@@ -18,3 +18,6 @@ The bottom nav has **Hoje · Semana · Compras · Eu**. **Despensa** is added in
 - **Eu**: plan (versions, editor, diff), supplements, goals, household, connector guide "Ligar ao Claude", Claude usage, notifications, export/delete, settings.
 
 Every screen has loading, empty, error and offline states.
+
+## Mock
+First mock (Hoje, Semana, Compras, Receita), private to the owner: https://claude.ai/code/artifact/d7418eee-3067-4e5e-b186-11718c923c69. If the owner hasn't commented, it is the default direction. See `docs/reference-patterns.md` for the onboarding patterns to adopt.

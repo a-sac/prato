@@ -32,7 +32,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 025 | Supplements (prescribed flag) + logging | 020 | no | todo | |
 | 026 | Recipe model + repertoire CRUD (ingredients, steps, Bimby variant, equipment, effort, tags) + exchange mapping per serving | 021 | no | todo | |
 | 027 | Recipe bank: ~150 PT-friendly recipes generated + reviewed (sources, steps, Bimby variants), JSON in `content/recipes`, schema-validated | 026 | no | todo | batch in 3 PRs of ~50 |
-| 028 | Repertoire quick-add onboarding (pick from bank + "outro prato") seeded from the owner's dish list | 026 | no | todo | dish list from `data/seed/onboarding.md` (read-only) |
+| 028 | Onboarding flow per `docs/reference-patterns.md`: live sample-week strip, allergies vs preferences, cooking rhythm (batch days, fridge/freezer), taste deck (Pass/Like/Love → repertoire), staples, novelty level, budget rule; repertoire seeded from the owner's dish list | 026, 029 | no | todo | dish list from `data/seed/onboarding.md` (read-only) |
 | 029 | Household context: attendance, busy days, who cooks/time, equipment, modes, recurring events | 012 | no | todo | |
 
 ## M3 — Weekly planner
