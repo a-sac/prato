@@ -1,0 +1,58 @@
+# Decision log (ADRs)
+
+Short records of decisions already made. Agents: don't relitigate; supersede with a new ADR if needed.
+
+## ADR-001: App-first PWA with Claude via remote MCP
+- **Date**: 2026-11-28 · **Status**: accepted
+- **Decision**: a phone-first PWA. Routine flows are deterministic in-app; Claude (owner on Max/Pro, partner on Free) connects through a remote MCP custom connector for work that needs reasoning.
+- **Why**: no API cost, works from the Claude mobile app, keeps working without Claude.
+- **Alternatives**: native app (too costly); in-app Claude API (recurring cost; optional in v2).
+
+## ADR-002: Stack — Vite React SPA + Hono on Vercel, Neon Postgres, Drizzle, pnpm workspaces
+- **Date**: 2026-11-28 · **Status**: accepted
+- **Why**: client-heavy offline UI with no SEO; web-standard API portable to Cloudflare; Neon free tier doesn't pause (Supabase free pauses after 7 idle days). Two packages only (`apps/app`, `packages/domain`).
+- **Alternatives**: Next.js (heavier, RSC/caching complexity); Supabase.
+
+## ADR-003: Auth — Better Auth, email+password allowlist, OAuth 2.1 provider for MCP
+- **Date**: 2026-11-28 · **Status**: accepted
+- **Decision**: Better Auth 1.7 with `@better-auth/oauth-provider` + `@better-auth/mcp` (NOT the legacy MCP plugin or `oidcProvider`). Requirements:
+  - CIMD advertised, DCR as fallback
+  - PKCE S256
+  - exact redirect `https://claude.ai/api/mcp/auth_callback` plus loopback
+  - 401 + `WWW-Authenticate` with `resource_metadata`
+  - form-encoded `/token`
+  - refresh rotation
+  - `aud` = MCP URL
+  - discovery and token endpoints that respond in under 10 s
+
+  Passkeys and Google sign-in are optional later.
+- **Why**: two users, the fewest external accounts to set up, and the claude.ai connector auth requirements (late 2026).
+
+## ADR-004: Token frugality as a tested requirement
+- **Date**: 2026-11-28 · **Status**: accepted
+- **Decision**: ~9 coarse MCP tools with `action` enums and brief digests by default. The CI test enforces tool definitions ≤ 2.5k tokens and brief responses ≤ 800 tokens. Content (recipes, tips) is generated at build time, not at runtime.
+
+## ADR-005: Git flow for the autonomous harness
+- **Date**: 2026-11-28 · **Status**: accepted
+- **Decision**: agents work on `feat/NNN-slug` branches and open PRs into `develop`, which auto-merge when CI is green and no verified blocking findings remain. `main` only changes through the owner-reviewed `develop → main` PR at milestone checkpoints. Blockers are raised as GitHub issues labelled `needs-you`.
+
+## ADR-006: Model routing
+- **Date**: 2026-11-28 · **Status**: accepted
+- **Decision**:
+  - Opus: planning and security/privacy review.
+  - Sonnet: implementation, tests, fixes and the other reviews.
+  - Haiku: checks, shipping, triage and docs.
+  - `critical` items, and anything that fails twice, escalate to Opus.
+  - On Claude Pro, the architecture review is skipped for non-critical items.
+- Enforced in `.claude/workflows/feature.js`.
+
+## ADR-007: Live shared list via polling
+- **Date**: 2026-11-28 · **Status**: accepted
+- **Decision**: no websockets (Vercel serverless). The list polls every ~3 s while visible, uses optimistic updates and an IndexedDB offline queue with last-write-wins per item field.
+
+## ADR-008: Price data sources
+- **Date**: 2026-11-28 · **Status**: accepted
+- **Decision**:
+  - v1 sources: receipts (digital PDF parse → on-device OCR → Claude fallback), user/manual entries, and a rationed Claude web lookup (`prices.record_prices`).
+  - Store scrapers wait until v2 and are only built where the store's ToS allows them.
+  - Every price point carries a source, a date and a confidence.

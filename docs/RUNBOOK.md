@@ -1,0 +1,23 @@
+# Runbook — running the autonomous build
+
+## Start (or resume) the loop
+1. Open a terminal in `~/dev/prato` and keep the Mac plugged in:
+   `caffeinate -dis &`
+2. Start Claude Code: `claude`, trust the folder, then run `/sandbox` and check it says it's enabled.
+3. Phone notifications: run `/remote-control` and turn on **Push when Claude decides** and **Push when actions required** in `/config`. Sign into the Claude app on the phone with the same account. Also install the **GitHub mobile** app and turn on notifications for this repo; `needs-you` issues reach you there.
+4. Run: `/loop /build-v1`. It is self-paced, does one backlog item per iteration and keeps going until v1 is ready to test or everything is blocked.
+5. To stop, press `Esc` on an empty prompt. To resume, run step 4 again; the backlog statuses hold the state.
+
+## When you get a `needs-you` issue
+Answer it in a comment (pick an option, or write your own) and close it. The next loop iteration reads your answer, records it in `docs/decisions.md` and unblocks the item.
+
+## Milestone reviews
+Each finished milestone opens a PR `develop → main` with a test checklist. Test the preview URL, then approve and merge it yourself.
+
+## After downgrading to Claude Pro
+Change `plan: max` to `plan: pro` in `docs/progress.md`. The workflow then uses leaner routing (fewer Opus calls, 3 reviewers on non-critical items).
+
+## Useful commands
+- `gh issue list -l needs-you`: what's waiting for you
+- `gh pr list --base develop`: in-flight work
+- `/workflows`: live view of running agent workflows

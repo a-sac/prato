@@ -1,0 +1,24 @@
+# Domain model
+
+Entities marked (v1.5) or (v2) are planned in the schema now but not built yet.
+
+- **Household** 1—2 **Person** (role owner|partner, dislikes, allergies, portion size, visibility prefs)
+- **Person** 0..1 **NutritionProfile** (goals, active PlanRules version, AthleteProfile?) — the partner's is empty until she opts in
+- **PlanRules** (versioned per profile)
+  - fields: `effectiveFrom`, source (pdf|images|manual|claude), notes, tolerance
+  - **Slot** (pequeno-almoço, meio-manhã, almoço, lanche, jantar, ceia, pré/pós-treino): exchange targets per group
+  - **DailyTargets**, **Rule** (e.g. "peixe ≥ 3×/semana", "≥ 2 peças de fruta", "sem fritos"), **ExchangeGroup** → equivalents (food + grams)
+- **Supplement** (name, dose, timing, prescribed)
+- **Food** (INSA/OFF nutrients per 100 g, exchange group, density) · **Product** (any shop item incl. non-food, barcode, aisle, default pack)
+- **Recipe** (ingredients→Food+qty, servings, steps (+ Bimby variant), time, effort, equipment, tags, source repertoire|bank|claude|imported, exchanges/serving)
+- **HouseholdContext**: Attendance(day, meal, person → home|out|lunchbox, guests), BusyDay, CookingCapacity(day → who, minutes), Equipment, Mode(holiday|sick|free-meal), RecurringEvent
+- **WeekPlan** → **PlannedMeal** (date, slot, shared|personal, recipe, `cooksFor[]`, `leftoverOf`, guests, notes, badges) → **MealServing** (person, portion scale, components[]) → Compliance (per person with rules)
+- **MealLog** (person, plannedMealId?, status as-planned|swapped|skipped|eaten-out, what, source app|claude|photo, estimated nutrition + confidence)
+- **HabitStats** (per person × recipe/food: frequency, recency, rating, compliance contribution) → **Anchor**
+- **GroceryList** → **GroceryItem** (product, qty+unit, origin meal|manual|recurring|predicted, aisle, store, checked_by/at) · **RecurringItem** (product, cadence, learned?) · **Staple**
+- **Store** · **StoreProduct** (store, product, pack size, unit) · **PricePoint** (storeProduct, price, date, source receipt|web|flyer|manual|fetcher, promo, confidence) · **Promotion** · **WeeklyBudget**
+- **Receipt** (store, date, total, lines → StoreProduct, parse method pdf|ocr|claude)
+- (v1.5) **TrainingSession**, **TrainingSchedule** (+ overrides), **BodyMeasurement**, **PantryItem**, **PurchaseHistory**, **ContentItem** (tip|quiz|game), **DietitianReport**
+- **McpUsage** (person, tool, action, payload bytes, est. tokens, at)
+
+Privacy: every person-owned table carries `personId`, and all access goes through `scopedDb(session.personId)`. Shared tables (WeekPlan, PlannedMeal, GroceryList, Recipe, prices) carry `householdId`.

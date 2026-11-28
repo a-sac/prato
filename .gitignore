@@ -1,0 +1,28 @@
+# --- PRIVATE DATA: never commit ---
+/data/
+!/data/README.md
+*.pdf
+.env
+.env.*
+!.env.example
+
+# deps / builds
+node_modules/
+dist/
+build/
+.vercel/
+.turbo/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# os / editors
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# claude local
+.claude/settings.local.json
+.claude/worktrees/

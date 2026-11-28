@@ -1,0 +1,89 @@
+# Backlog
+
+Statuses: `todo` → `specced` → (`awaiting-approval` → `approved` if critical) → `in-review` → `done` · also `blocked (#issue)` / `failed`.
+The `/build-v1` loop works through it in order, respecting `deps`. Each item is meant to fit in one PR (≤ ~600 changed lines); the planner splits bigger ones.
+
+## M0 — Setup (owner + Claude, tonight)
+| id | title | deps | critical | status | notes |
+|---|---|---|---|---|---|
+| 000 | Repo, harness, docs, CI skeleton | – | no | in-progress | done interactively |
+| 001 | Toolchain + workspace scaffold (pnpm, TS strict, ESLint, Prettier, Vitest, lefthook+gitleaks, `pnpm check`) | 000 | no | todo | domain + app packages build/test green on empty code |
+| 002 | App shell: Vite React PWA + Tailwind v4 + shadcn + design tokens + i18n pt-PT + bottom nav (Hoje/Semana/Compras/Eu) + Hono server stub on Vercel | 001 | no | todo | deploy preview works; `/api/health` |
+| 003 | CI: Playwright + axe smoke on Vercel preview, CodeQL, Dependabot config, token-budget test scaffold | 002 | no | todo | |
+
+## M1 — Foundations
+| id | title | deps | critical | status | notes |
+|---|---|---|---|---|---|
+| 010 | DB: Drizzle + Neon + pglite tests + migration CI job; core schema (household, person, profile) | 002 | yes | todo | expand-only migrations |
+| 011 | Auth: Better Auth email+password, 2-email allowlist (env `ALLOWED_EMAILS`), sessions, sign-in/up screens pt-PT | 010 | yes | todo | |
+| 012 | Household: create, invite partner (link), roles, person visibility prefs; privacy scoping helper + tests | 011 | yes | todo | `scopedDb(personId)` pattern |
+| 013 | MCP server at `/mcp` (Streamable HTTP, SDK) + OAuth 2.1 provider (CIMD + DCR fallback, PKCE, metadata, 401/WWW-Authenticate) + `context` tool (digest) | 012 | yes | todo | test with MCP Inspector; ADR-003 checklist |
+| 014 | Connector guide screen (Eu → "Ligar ao Claude") + install-to-home-screen onboarding step | 013 | no | todo | |
+| 015 | Token-budget CI test live for MCP tools + per-user MCP usage logging | 013 | no | todo | ADR-004 |
+
+## M2 — Plan rules, food data & recipes
+| id | title | deps | critical | status | notes |
+|---|---|---|---|---|---|
+| 020 | Domain: PlanRules model (slots, exchange groups/equivalents, daily targets, rules, tolerance), versioning, validation | 001 | yes | todo | pure + property tests |
+| 021 | Food data seed: INSA composition table + exchange group mapping (licence check → ADR) | 020 | no | todo | fallback: OFF + curated list |
+| 022 | `plan_rules` MCP tool (get, save_draft) + import prompt "importar plano" (PDF or multiple images → one draft) | 013, 020 | yes | todo | |
+| 023 | Plan review screen: diff vs active version, activate, structured editor per slot/rule | 022 | no | todo | |
+| 024 | Seed the owner's real plan from `data/plan` into prod via a one-off script that reads locally and posts to the API (never committed) | 023 | yes | todo | needs owner's PDF; output stays private |
+| 025 | Supplements (prescribed flag) + logging | 020 | no | todo | |
+| 026 | Recipe model + repertoire CRUD (ingredients, steps, Bimby variant, equipment, effort, tags) + exchange mapping per serving | 021 | no | todo | |
+| 027 | Recipe bank: ~150 PT-friendly recipes generated + reviewed (sources, steps, Bimby variants), JSON in `content/recipes`, schema-validated | 026 | no | todo | batch in 3 PRs of ~50 |
+| 028 | Repertoire quick-add onboarding (pick from bank + "outro prato") seeded from the owner's dish list | 026 | no | todo | dish list from `data/seed/onboarding.md` (read-only) |
+| 029 | Household context: attendance, busy days, who cooks/time, equipment, modes, recurring events | 012 | no | todo | |
+
+## M3 — Weekly planner
+| id | title | deps | critical | status | notes |
+|---|---|---|---|---|---|
+| 030 | Domain planner: week generation from repertoire + bank + rules + context (deterministic, seeded), ≥70% known | 020, 026, 029 | yes | todo | property tests on bounds |
+| 031 | Per-person servings & personal components for shared meals; compliance per profile | 030 | yes | todo | |
+| 032 | Batch cooking & leftovers (`cooksFor`/`leftoverOf`), lunch boxes from attendance, busy-day quick meals | 030 | no | todo | |
+| 033 | Semana screen (grid, attendance chips, badges, swap) + "Gerar semana" | 031 | no | todo | |
+| 034 | Hoje screen + Refeição/Receita detail with cook mode | 033 | no | todo | |
+| 035 | `plan` MCP tool (get, generate, patch, set_attendance) + prompts "planear semana", "adaptar refeição" | 031, 015 | no | todo | patch returns compliance + grocery diff |
+| 036 | Guests per meal | 031 | no | todo | |
+
+## M4 — Shopping
+| id | title | deps | critical | status | notes |
+|---|---|---|---|---|---|
+| 040 | Domain: grocery aggregation (units, conversions, pack rounding), aisles, staples exclusion | 030 | no | todo | property tests |
+| 041 | Product catalog incl. non-food, quick-add with autocomplete, recurring items | 040 | no | todo | |
+| 042 | Compras screen: by aisle, origin badges, live check-off (polling), offline queue | 041 | no | todo | ADR-007 |
+| 043 | `shopping` MCP tool (get, add, regenerate, estimate stub) + prompt "lista de compras" | 042 | no | todo | |
+| 044 | Partner's view audit: everything shared works with no diet content | 042 | no | todo | e2e as partner |
+
+## M5 — Logging & learning
+| id | title | deps | critical | status | notes |
+|---|---|---|---|---|---|
+| 050 | Meal logging (one-tap + swap/skip/eaten-out) + `log` MCP tool | 034 | no | todo | |
+| 051 | Habit stats + anchors feeding the planner | 050 | yes | todo | |
+| 052 | Weekly retro + rating of shared meals ("gostei / não repetir") | 050 | no | todo | |
+| 053 | Web push + prep reminders (descongelar, marmita) with quiet hours | 032 | no | todo | iOS requires installed PWA |
+
+## M6 — Prices & receipts → v1
+| id | title | deps | critical | status | notes |
+|---|---|---|---|---|---|
+| 060 | Stores, StoreProduct, PricePoint (source, date, confidence), promotions | 041 | no | todo | |
+| 061 | Domain: basket estimate per store, cheapest + split suggestion, pack-size rounding, confidence | 060 | no | todo | property tests |
+| 062 | Receipts: digital PDF parse → on-device OCR (Tesseract.js) → PT receipt parser; Claude fallback via `prices.record_receipt` | 060 | no | todo | research the receipt formats of Mercadona/Continente/Lidl |
+| 063 | `prices` MCP tool + "atualizar preços" prompt (rationed web lookup of stale items) | 061 | no | todo | |
+| 064 | Store totals + split UI in Compras, weekly budget bar | 061 | no | todo | |
+| 065 | "Uso do Claude" card + tips | 015 | no | todo | |
+| 066 | v1 hardening: acceptance scenarios e2e, export/delete data, backups job, perf pass | all M1–M6 | yes | todo | then "v1 ready to test" issue |
+
+## Later (not in the loop until v1 ships)
+- **v1.5**:
+  - athlete module (schedule, overrides, Apple Watch via iOS Shortcut, fuel, adequacy, measurements)
+  - dietitian report
+  - pantry + predictions
+  - daily tip/quiz/game content bank
+  - R2 storage
+- **v2**:
+  - partner profile and two-profile optimisation
+  - snap & decide (plate, barcode, menu helper)
+  - recipe import
+  - optional in-app API
+  - store price fetchers

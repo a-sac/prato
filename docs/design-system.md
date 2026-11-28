@@ -1,0 +1,37 @@
+# Design system — "warm & food-y"
+
+Feels like a friendly cookbook: calm, warm and quick to use with one hand at the supermarket.
+
+## Tokens
+| token | light | dark |
+|---|---|---|
+| `--bg` | #FBF7F0 (cream) | #1C1915 |
+| `--surface` | #FFFFFF | #26221D |
+| `--surface-2` | #F3EDE2 (oat) | #2F2A24 |
+| `--ink` | #2B2620 | #F3EDE2 |
+| `--ink-muted` | #6B6157 | #B5AA9C |
+| `--primary` (herb) | #4F7A52 | #8DB98F |
+| `--accent` (tomato) | #D9583B | #F08A6E |
+| `--butter` | #F2C14E | #E8C36A |
+| `--line` | #E6DCCB | #3A342C |
+| `--success` | #4F7A52 | #8DB98F |
+| `--warning` | #C98A1B | #E8B04B |
+
+Rule: tomato is for emphasis and new items, **never** for "bad food".
+
+## Type
+Fraunces (headings, 600) + Figtree (UI). Scale: 12 / 14 / 16 (body) / 18 / 22 / 28 / 34. Line height 1.45 body, 1.15 headings.
+
+## Space, shape, motion
+- 8-pt grid (4, 8, 12, 16, 24, 32)
+- radius 16 (cards) / 12 (inputs) / 999 (chips)
+- soft shadow `0 1px 2px rgb(43 38 32 / .06), 0 4px 16px rgb(43 38 32 / .06)`
+- motion 150–200 ms ease-out; respects `prefers-reduced-motion`
+
+## Accessibility
+WCAG AA contrast, tap targets ≥ 44px, visible focus rings (herb), works at 360px width, every icon labelled.
+
+## Components
+MealCard, SlotRow, PortionChip, AttendanceChip, ComplianceRing (owner only), ScoreBadge (neutral wording, optional), GroceryItemRow, AisleSection, StoreTotalCard, BudgetBar, DailyCard, TrendChart, DiffView, Sheet, BottomNav, EmptyState, OfflineBanner.
+
+A living catalogue lives at the `/dev/ui` route (dev builds only). A first HTML mock is linked in `docs/screens.md` once approved.

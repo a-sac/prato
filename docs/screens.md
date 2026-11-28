@@ -1,0 +1,20 @@
+# Screens (mobile-first)
+
+The bottom nav has **Hoje · Semana · Compras · Eu**. **Despensa** is added in v1.5.
+
+- **Onboarding**: account → household / invite partner → install to home screen → import plan (via Claude) + diff review → repertoire quick-add → household context (lunch pattern, who cooks, equipment) → training days (owner).
+- **Hoje**: today's meals per slot with one-tap log (Comi ✓ / Troquei / Saltei / Comi fora); personal portions; workout card and fuel tip (owner, v1.5); compliance ring (owner); daily card (v1.5).
+- **Semana**:
+  - 7-day grid with lunch and dinner shared, and breakfast/snacks per person
+  - attendance chips (casa / fora / marmita), batch and leftover links
+  - badges: novo, adaptado, promo, rápido
+  - "Gerar semana" and swap sheet
+- **Refeição / Receita**: ingredients for N people, portions per person, "porque encaixa no plano" (owner), steps + cook mode (large text, screen awake), Bimby variant.
+- **Compras**:
+  - items grouped by aisle, with origin badges (refeição / manual / recorrente / sugerido)
+  - quick-add bar
+  - store selector, per-store totals, split suggestion, budget bar
+  - offline banner
+- **Eu**: plan (versions, editor, diff), supplements, goals, household, connector guide "Ligar ao Claude", Claude usage, notifications, export/delete, settings.
+
+Every screen has loading, empty, error and offline states.
