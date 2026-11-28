@@ -14,8 +14,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: github/codeql-action/init@v4
+      - id: detect
+        run: if [ -f pnpm-lock.yaml ]; then echo "has=true" >> "$GITHUB_OUTPUT"; else echo "No app code yet — skipping CodeQL"; fi
+      - if: steps.detect.outputs.has == 'true'
+        uses: github/codeql-action/init@v4
         with:
           languages: javascript-typescript
           config-file: ./.github/codeql-config.yml
-      - uses: github/codeql-action/analyze@v4
+      - if: steps.detect.outputs.has == 'true'
+        uses: github/codeql-action/analyze@v4
