@@ -38,6 +38,9 @@ pnpm workspaces · Vite + React + TS SPA (TanStack Router/Query, Tailwind v4, sh
 - The agent loop works on `feat/NNN-slug` branches → PR into `develop` → auto-merge when CI is green and there are no blocking review findings.
 - Never force-push, never push to `main`, never rewrite published history.
 
+## Scope of GitHub actions (hard)
+Agents act **only** on `a-sac/prato` and only through branches, PRs, issues, labels and CI runs. Never change repo settings, branch protection, secrets, the account or any other repo. Anything like that is a `/blocker` for the owner. The guard hook enforces this.
+
 ## Model routing and escalation
 - Planning, specs, security/privacy review: Opus, high effort.
 - Implementation, tests, fixes: Sonnet, medium effort. Escalate to Opus when the spec is tagged `critical` (auth/OAuth, MCP auth, migrations, privacy boundaries, nutrition math) or after 2 failed attempts.

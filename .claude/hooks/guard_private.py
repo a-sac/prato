@@ -48,5 +48,21 @@ if tool == "Bash":
     for pat, why in rules:
         if re.search(pat, cmd):
             block(why)
+    # Scope: only ever touch the a-sac/prato repo, never the account or other repos
+    if re.search(r"\bgh\b", cmd):
+        for m in re.finditer(r"(?:-R|--repo)[ =]([\w.-]+/[\w.-]+)", cmd):
+            if m.group(1).lower() != "a-sac/prato":
+                block(f"gh targeting another repo ({m.group(1)})")
+        for m in re.finditer(r"repos/([\w.-]+/[\w.-]+)", cmd):
+            if m.group(1).lower() != "a-sac/prato":
+                block(f"gh api on another repo ({m.group(1)})")
+        if re.search(r"gh\s+(auth|secret|variable|ssh-key|gpg-key|config|org|extension|codespace)\b", cmd) or \
+           re.search(r"gh\s+repo\s+(create|edit|delete|fork|rename|archive|transfer)", cmd) or \
+           re.search(r"gh\s+api\b[^\n]*\b(user|orgs|enterprises|applications|authorizations)\b", cmd):
+            block("account-level or repo-admin gh command; ask the owner via /blocker")
+    if re.search(r"git\s+config\s+--global", cmd):
+        block("changing global git config")
+    if re.search(r"git\s+(clone|remote\s+(add|set-url))", cmd) and "a-sac/prato" not in cmd:
+        block("cloning or adding remotes for other repos")
 
 sys.exit(0)
