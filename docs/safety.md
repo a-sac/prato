@@ -9,6 +9,8 @@ The requirements and security reviewers check every change against these rules.
 4. **Supplements** that aren't in the plan are logged as "não prescrito" and surfaced for the dietitian. Prato never recommends starting a supplement.
 5. **Uncertainty.** Estimates (photo-based nutrition, prices, OCR) always show their confidence and source.
 
+3b. **Estimated targets** use published methods (e.g. Mifflin-St Jeor BMR × activity factor; protein 1.6–2.2 g/kg/day for strength-trained athletes, per ISSN/ACSM position stands), are shown as a range, carry the label "estimativa · rever com a nutricionista", and never go below BMR or change prescribed portions. Where the dietitian's portions and the estimate disagree, the portions win and the gap goes into the dietitian report as a question.
+
 ## Tone
 6. **No shaming**: neutral language ("abaixo do plano", never "mau", "falhaste", "culpa"). Scores are optional and can be hidden. No red-alert styling for food choices.
 7. No weight-centric gamification; streaks are gentle and skippable.

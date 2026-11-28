@@ -27,6 +27,8 @@ The owner follows a dietitian's meal plan (portion/exchange lists, example menus
 - **Accounts & household**: 2 allowlisted accounts, invite, roles, private personal data, install-to-home-screen PWA.
 - **Claude connector**: remote MCP with OAuth for both accounts; ~9 lean tools; guided prompts.
 - **Plan rules**: import from PDF or multiple images via Claude → draft → diff review → activate; versioned, editable in the app and via Claude; supplements tracked (prescribed vs not).
+- **Targets without screenshots**: the plan's documents may list portions but no macro targets. Prato (a) **derives** per-meal and daily macros from the prescribed foods and portions using food composition data, and (b) optionally **estimates** daily targets from measurements, goal and training load (standard equations). Every target is labelled with its source (`dietitian` / `derived` / `estimated`). Estimates are proposals for the dietitian to review and never override prescribed portions.
+- **Measurements (owner)**: weight, body fat, waist and trend; entered in the app or via Claude; private.
 - **Recipes**: household repertoire + curated recipe bank (~150 PT recipes, steps, Bimby variant, exchange mapping).
 - **Household context**: attendance per meal (home / out / lunch box / guests), busy days, who cooks + time, equipment, modes (holidays, sick, free meal).
 - **Weekly planner**: deterministic domain planner + Claude patches; shared vs personal meals; per-person portions/components; batch cooking & leftovers; busy-day quick meals; compliance for profiles that have rules.

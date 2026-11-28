@@ -30,6 +30,8 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 023 | Plan review screen: diff vs active version, activate, structured editor per slot/rule | 022 | no | todo | |
 | 024 | Seed the owner's real plan from `data/plan` into prod via a one-off script that reads locally and posts to the API (never committed) | 023 | yes | todo | needs owner's PDF; output stays private |
 | 025 | Supplements (prescribed flag) + logging | 020 | no | todo | |
+| 025a | Derived targets: compute per-slot + daily macros from prescribed foods/portions (food composition), with `source` labels | 020, 021 | yes | todo | no screenshots needed |
+| 025b | Measurements (owner, private) + estimated targets (BMR × activity, protein g/kg, training vs rest day) as ranges, `estimated` label, dietitian-review status; shown next to derived targets | 025a, 012 | yes | todo | inputs from `data/seed/onboarding.md` via seed script; safety 3b |
 | 026 | Recipe model + repertoire CRUD (ingredients, steps, Bimby variant, equipment, effort, tags) + exchange mapping per serving | 021 | no | todo | |
 | 027 | Recipe bank: ~150 PT-friendly recipes generated + reviewed (sources, steps, Bimby variants), JSON in `content/recipes`, schema-validated | 026 | no | todo | batch in 3 PRs of ~50 |
 | 028 | Onboarding flow per `docs/reference-patterns.md`: live sample-week strip, allergies vs preferences, cooking rhythm (batch days, fridge/freezer), taste deck (Pass/Like/Love → repertoire), staples, novelty level, budget rule; repertoire seeded from the owner's dish list | 026, 029 | no | todo | dish list from `data/seed/onboarding.md` (read-only) |

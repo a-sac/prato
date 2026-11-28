@@ -7,7 +7,7 @@ Entities marked (v1.5) or (v2) are planned in the schema now but not built yet.
 - **PlanRules** (versioned per profile)
   - fields: `effectiveFrom`, source (pdf|images|manual|claude), notes, tolerance
   - **Slot** (pequeno-almoço, meio-manhã, almoço, lanche, jantar, ceia, pré/pós-treino): exchange targets per group
-  - **DailyTargets**, **Rule** (e.g. "peixe ≥ 3×/semana", "≥ 2 peças de fruta", "sem fritos"), **ExchangeGroup** → equivalents (food + grams)
+  - **Targets** (per slot + daily: kcal, protein, carbs, fat, fibre) each with `source: dietitian|derived|estimated`, `reviewStatus: pending|confirmed-by-dietitian`, method notes. **DailyTargets** may differ for training vs rest days, **Rule** (e.g. "peixe ≥ 3×/semana", "≥ 2 peças de fruta", "sem fritos"), **ExchangeGroup** → equivalents (food + grams)
 - **Supplement** (name, dose, timing, prescribed)
 - **Food** (INSA/OFF nutrients per 100 g, exchange group, density) · **Product** (any shop item incl. non-food, barcode, aisle, default pack)
 - **Recipe** (ingredients→Food+qty, servings, steps (+ Bimby variant), time, effort, equipment, tags, source repertoire|bank|claude|imported, exchanges/serving)
