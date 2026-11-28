@@ -1,0 +1,5 @@
+name: prato-codeql
+paths-ignore:
+  - .claude/**
+  - content/**
+  - '**/*.test.ts'
