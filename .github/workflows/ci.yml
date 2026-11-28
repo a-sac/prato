@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ hashFiles('pnpm-lock.yaml') != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -30,7 +30,7 @@ jobs:
     name: docs sanity
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Fail if private data is tracked
         run: |
           if git ls-files | grep '^data/' | grep -v '^data/README.md$'; then echo "Private data tracked!"; exit 1; fi
@@ -39,7 +39,7 @@ jobs:
     name: secret scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: gitleaks/gitleaks-action@v2
