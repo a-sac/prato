@@ -75,3 +75,4 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - `pnpm check` mirrors the CI job step for step, including `build`.
   - Domain purity is enforced by untyped lint rules in `eslint/domain-purity.js` plus a `lib: ES2023`, `types: []` tsconfig.
   - Versions are the latest stable at the time. TypeScript is pinned to 6.x because typescript-eslint does not yet support 7. pnpm 12 uses `allowBuilds` in `pnpm-workspace.yaml` for dependency build scripts.
+  - `prepare` is `lefthook install || echo WARNING ... >&2` so installs outside a git work tree (tarballs, Docker layers, Vercel builds) do not fail, but a failed hook install is always visible. Hooks are a local convenience and CI is the hard gate. Deviation from spec 001 (`prepare` = `lefthook install`).

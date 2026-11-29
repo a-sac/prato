@@ -14,7 +14,7 @@
     "test:coverage": "pnpm -r test:coverage",
     "build": "pnpm -r --if-present build",
     "check": "pnpm lint && pnpm typecheck && pnpm test:coverage && pnpm build",
-    "prepare": "lefthook install"
+    "prepare": "lefthook install || echo 'WARNING: lefthook install failed; git hooks not installed' >&2"
   },
   "devDependencies": {
     "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
