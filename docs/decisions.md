@@ -56,3 +56,12 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - v1 sources: receipts (digital PDF parse → on-device OCR → Claude fallback), user/manual entries, and a rationed Claude web lookup (`prices.record_prices`).
   - Store scrapers wait until v2 and are only built where the store's ToS allows them.
   - Every price point carries a source, a date and a confidence.
+
+## ADR-009: Flexible adjustments — app first, chat in Claude
+- **Date**: 2026-11-29 · **Status**: accepted
+- **Context**: plans change daily (don't feel like a dish, swap with tomorrow's lunch, training moved). A built-in LLM chat would cost API money or quota, and the partner is on Claude Free.
+- **Decision**:
+  - The common adjustments are structured, deterministic actions in the app (`adjust.alternatives | swap | move | quick | eatenOut`) with compliance + grocery diff and undo. Zero tokens.
+  - Context changes produce domain-computed suggestion cards (accept / ignore).
+  - Free-form conversation happens in each user's own Claude via MCP (`plan.patch`, `adaptar-refeicao` prompt). The app offers a "Pedir ao Claude" hand-off with a short prepared prompt (copied, or deep-linked where supported).
+  - An in-app chat on the API stays the optional v2 escape hatch (off by default).

@@ -32,6 +32,7 @@ The owner follows a dietitian's meal plan (portion/exchange lists, example menus
 - **Recipes**: household repertoire + curated recipe bank (~150 PT recipes, steps, Bimby variant, exchange mapping).
 - **Household context**: attendance per meal (home / out / lunch box / guests), busy days, who cooks + time, equipment, modes (holidays, sick, free meal).
 - **Weekly planner**: deterministic domain planner + Claude patches; shared vs personal meals; per-person portions/components; batch cooking & leftovers; busy-day quick meals; compliance for profiles that have rules.
+- **Flexible day-to-day (ADR-009)**: every meal has an "Ajustar" sheet: something else tonight, swap with another meal (e.g. tomorrow's lunch), move, quick meal, eaten out, all instant and zero-token with compliance + shopping diff and undo. Context changes (attendance, busy day, guests, later training time) produce suggested fixes to accept or ignore. Anything free-form ("mudei o crossfit para as 7h, o que ajusto?") goes to the user's Claude via MCP, with a "Pedir ao Claude" hand-off button.
 - **Shopping**: single list for food + non-food; aisles; staples at home; recurring items; quick-add; live shared check-off (polling), offline.
 - **Logging & learning**: one-tap log (as planned / swapped / skipped / eaten out), chat logging, habit stats, anchors, weekly retro, prep reminders (web push).
 - **Prices**: stores (Mercadona, Continente, Lidl, Aldi, Auchan, Pingo Doce), price points from receipts (digital PDF → on-device OCR → Claude fallback), rationed web lookup via Claude, promotions, per-store estimate with confidence, cheapest + split suggestion, weekly budget; "Claude usage" card.
@@ -52,8 +53,9 @@ Native apps, public sign-up, multi-household SaaS, calorie-counting-first UX, pa
 4. "quinta não jantamos em casa, e adapta sexta para algo rápido" via Claude updates the plan and the shopping list (diff).
 5. The list contains meal items + detergent + recurring milk; the partner checks items off and the owner sees it within ~5 s; it works offline.
 6. After an in-app receipt scan (no Claude) and one "atualiza preços" chat, the list shows Mercadona/Continente/Lidl totals with confidence and a suggested split.
-7. Logging the same snack yogurt for 2 weeks makes it an anchor in the next generated week.
-8. Token frugality: "Gerar semana" uses no Claude; a "planear semana" chat finishes in ≤ 6 turns; the CI token-budget test is green; the partner completes a week with zero Claude usage.
+7. "Hoje não me apetece isto" on tonight's dinner shows 3 alternatives in the app (no Claude); picking one, or swapping it with tomorrow's lunch, updates the week and the list with a diff and can be undone.
+8. Logging the same snack yogurt for 2 weeks makes it an anchor in the next generated week.
+9. Token frugality: "Gerar semana" uses no Claude; a "planear semana" chat finishes in ≤ 6 turns; the CI token-budget test is green; the partner completes a week with zero Claude usage.
 
 ## 6. Reference product
 PlanMyMeals (PT): we match per-store basket price compare and batch cooking/leftovers. We differ on repertoire-first plans, real dietitian-plan nutrition, chat, no paywall, athlete support and two-person optimisation.

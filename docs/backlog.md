@@ -47,6 +47,8 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 034 | Hoje screen + Refeição/Receita detail with cook mode | 033 | no | todo | |
 | 035 | `plan` MCP tool (get, generate, patch, set_attendance) + prompts "planear semana", "adaptar refeição" | 031, 015 | no | todo | patch returns compliance + grocery diff |
 | 036 | Guests per meal | 031 | no | todo | |
+| 037 | "Ajustar" sheet on every meal (zero-token): "outra coisa" (3 ranked alternatives that fit the slot, both people's constraints and what's already on the list/bought), swap with another meal (e.g. tonight's dinner ↔ tomorrow's lunch, leftovers follow), move, quick meal, eaten out/delivery; every change shows compliance + grocery diff and is undoable | 032, 040 | no | todo | ADR-009; domain `adjust.*` with property tests |
+| 038 | Change suggestions: when context changes (attendance, busy day, guests, later training time) the domain lists affected meals + proposed fixes as cards (aceitar / ignorar); "Pedir ao Claude" hand-off opens Claude with a short prepared prompt for anything free-form | 037 | no | todo | ADR-009; free-form chat stays in the user's Claude via MCP |
 
 ## M4 — Shopping
 | id | title | deps | critical | status | notes |
@@ -78,7 +80,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 
 ## Later (not in the loop until v1 ships)
 - **v1.5**:
-  - athlete module (schedule, overrides, Apple Watch via iOS Shortcut, fuel, adequacy, measurements)
+  - athlete module (schedule, overrides, Apple Watch via iOS Shortcut, fuel, adequacy, measurements); changing a training time feeds 038's change suggestions (move pre/post fuel, shift dinner, swap a heavy lunch)
   - dietitian report
   - pantry + predictions
   - daily tip/quiz/game content bank
