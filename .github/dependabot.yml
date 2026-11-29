@@ -22,10 +22,13 @@ updates:
     groups:
       tanstack:
         patterns: ['@tanstack/*']
+        update-types: [minor, patch]
       vitest:
         patterns: ['vitest', '@vitest/*']
+        update-types: [minor, patch]
       playwright:
         patterns: ['@playwright/test', '@axe-core/playwright', 'axe-core']
+        update-types: [minor, patch]
       minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: github-actions

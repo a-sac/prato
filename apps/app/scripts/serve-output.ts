@@ -63,31 +63,23 @@ const types: Record<string, string> = {
   '.json': 'application/json',
 };
 
-async function main(): Promise<void> {
-  const out = fileURLToPath(new URL('../../../.vercel/output/', import.meta.url));
-  const configPath = `${out}config.json`;
-  if (!existsSync(configPath)) {
-    console.error('Build Output not found: run `pnpm build` first.');
-    process.exit(1);
-  }
-  const { routes } = JSON.parse(readFileSync(configPath, 'utf8')) as { routes: Route[] };
-  const staticDir = `${out}static`;
+/** Request handler: static files and the API function, with the route headers merged in. */
+export function createHandler(opts: {
+  routes: Route[];
+  staticDir: string;
+  listener: RequestListener;
+}): RequestListener {
+  const { routes, staticDir, listener } = opts;
   const isFile = (p: string): boolean => {
     const full = safeStaticPath(staticDir, p);
     return full !== null && existsSync(full) && statSync(full).isFile();
   };
-  const mod = (await import(pathToFileURL(`${out}functions/api.func/index.mjs`).href)) as {
-    default: RequestListener;
-  };
-
-  const portArg = process.argv.indexOf('--port');
-  const port = Number(process.argv[portArg + 1] ?? 4173);
-  const server = createServer((req, res) => {
+  return (req, res) => {
     const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
     const result = resolveRoute(routes, pathname, isFile);
     if (result.kind === 'function') {
       for (const [k, v] of Object.entries(result.headers)) res.setHeader(k, v);
-      mod.default(req, res);
+      listener(req, res);
       return;
     }
     const full = safeStaticPath(staticDir, result.path);
@@ -101,7 +93,32 @@ async function main(): Promise<void> {
       ...result.headers,
     });
     res.end(readFileSync(full));
-  });
+  };
+}
+
+async function main(): Promise<void> {
+  const portArg = process.argv.indexOf('--port');
+  const port = portArg >= 0 ? Number(process.argv[portArg + 1]) : 4173;
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    console.error('Invalid --port value.');
+    process.exit(1);
+  }
+  const override = process.env.PRATO_OUTPUT_DIR;
+  const out = override
+    ? `${resolve(override)}${sep}`
+    : fileURLToPath(new URL('../../../.vercel/output/', import.meta.url));
+  const configPath = `${out}config.json`;
+  if (!existsSync(configPath)) {
+    console.error('Build Output not found: run `pnpm build` first.');
+    process.exit(1);
+  }
+  const { routes } = JSON.parse(readFileSync(configPath, 'utf8')) as { routes: Route[] };
+  const mod = (await import(pathToFileURL(`${out}functions/api.func/index.mjs`).href)) as {
+    default: RequestListener;
+  };
+  const server = createServer(
+    createHandler({ routes, staticDir: `${out}static`, listener: mod.default }),
+  );
   server.listen(port, '127.0.0.1', () => {
     console.log(`serving .vercel/output on http://127.0.0.1:${String(port)}`);
   });

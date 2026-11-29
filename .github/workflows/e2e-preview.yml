@@ -17,12 +17,13 @@ jobs:
     env:
       E2E_BASE_URL: ${{ github.event.deployment_status.environment_url }}
       E2E_EXPECT_COMMIT: ${{ github.event.deployment.sha }}
-      VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
     steps:
       - name: Check bypass secret
         id: gate
+        env:
+          HAS_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET != '' }}
         run: |
-          if [ -z "$VERCEL_AUTOMATION_BYPASS_SECRET" ]; then
+          if [ "$HAS_BYPASS" != 'true' ]; then
             echo "::notice::VERCEL_AUTOMATION_BYPASS_SECRET is not set; skipping the preview smoke."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
@@ -42,4 +43,6 @@ jobs:
       - if: steps.gate.outputs.run == 'true'
         run: pnpm --filter @prato/app exec playwright install --with-deps chromium webkit
       - if: steps.gate.outputs.run == 'true'
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: pnpm --filter @prato/app test:e2e
