@@ -162,5 +162,6 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
     - Writes are op-based (set/remove semantics, so they are idempotent and commute).
     - The server runs a compare-and-swap on `rev` and reapplies ops up to 3 times, which makes it last-write-wins per op (as in ADR-007).
   - Defaults: weeks are indexed Monday = 0. A meal is quick when 20 minutes or fewer are available. Lunch boxes only exist at lunch. Holiday weekdays use Saturday's cooking capacity.
+  - Cook choice: an available preferred cook wins even with fewer minutes than another diner. So adding a busy entry can raise a cell's `minutes` by switching the cook; it never raises a member's own available minutes.
 - **Why**: shared meals can't be planned without the logistics, and none of it is safety-10 data. The private split keeps health and diet signals from leaking through shared plans. The data is small, capped and always read whole, so a document is simpler than six tables.
 - **Alternatives**: relational tables per concept (more migrations and arbitraries for no current query need; can be added expand-only later); a household-visible neutral "indisponível" mode (rejected because it would derive shared output from a health signal).

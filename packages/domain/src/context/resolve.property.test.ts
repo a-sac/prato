@@ -14,6 +14,25 @@ const scenario = memberIdsArb.chain((ids) =>
 );
 const M: Meal[] = ['lunch', 'dinner'];
 
+/** Independent oracle: min(capacity, lowest busy entry or busy event) for a member. */
+function availOf(h: HouseholdContext, date: string, k: Meal, capMinutes: number, m: string) {
+  let a = capMinutes;
+  for (const b of h.busy) if (b.memberId === m && b.date === date) a = Math.min(a, b.minutes);
+  for (const e of h.events) {
+    const n = daysBetween(e.anchor, date);
+    if (
+      e.effect === 'busy' &&
+      e.meal === k &&
+      e.members.includes(m) &&
+      n >= 0 &&
+      n % (7 * e.every) === 0 &&
+      (!e.until || date <= e.until)
+    )
+      a = Math.min(a, e.minutes ?? 0);
+  }
+  return a;
+}
+
 function deepFreeze<T>(o: T): T {
   if (o && typeof o === 'object') {
     for (const v of Object.values(o)) deepFreeze(v);
@@ -114,6 +133,20 @@ describe('resolveWeek properties', () => {
               expect(c.minutes).toBeGreaterThan(0);
             }
             if (c.diners.length === 0) expect(c.cook).toBeNull();
+            const av = (m: string) => availOf(h, d.date, k, cap.minutes, m);
+            if (c.cook !== null) {
+              expect(c.minutes).toBe(av(c.cook));
+              const preferred =
+                cap.cook !== 'either' && c.diners.includes(cap.cook) && av(cap.cook) > 0;
+              if (preferred) expect(c.cook).toBe(cap.cook);
+              else {
+                for (const m of c.diners) expect(av(m)).toBeLessThanOrEqual(c.minutes);
+                const first = ids.find((m) => c.diners.includes(m) && av(m) === c.minutes);
+                expect(c.cook).toBe(first);
+              }
+            } else {
+              for (const m of c.diners) expect(av(m)).toBe(0);
+            }
             if (cap.cook !== 'either' && c.diners.includes(cap.cook) && c.cook !== cap.cook) {
               // preferred cook only skipped when they have 0 minutes available
               const busy0 = h.busy.some(
@@ -156,8 +189,18 @@ describe('resolveWeek properties', () => {
           };
           const after = resolveWeek({ household: busyH, memberIds: ids, start });
           after.days.forEach((d, i) => {
-            for (const k of M)
-              expect(d.meals[k].minutes).toBeLessThanOrEqual(before.days[i]!.meals[k].minutes);
+            for (const k of M) {
+              const b = before.days[i]!.meals[k];
+              const c = d.meals[k];
+              const cap = busyH.cooking[d.holiday ? 5 : d.weekday][k];
+              expect(c.minutes).toBeLessThanOrEqual(cap.minutes);
+              // A preferred cook can be swapped out; otherwise minutes never grow.
+              if (c.cook === b.cook) expect(c.minutes).toBeLessThanOrEqual(b.minutes);
+              for (const m of ids)
+                expect(availOf(busyH, d.date, k, cap.minutes, m)).toBeLessThanOrEqual(
+                  availOf(h, d.date, k, cap.minutes, m),
+                );
+            }
           });
           const outH: HouseholdContext = {
             ...h,
@@ -438,3 +481,24 @@ describe('resolveWeek examples', () => {
   });
 });
 /* eslint-enable @typescript-eslint/no-non-null-assertion -- end of fixture indexing */
+
+describe('resolveWeek preferred cook', () => {
+  it('a 0-minute busy entry hands the cook role over and can raise minutes (AC6)', () => {
+    const ids = ['m-a', 'm-b'];
+    const base = defaultHouseholdContext(ids);
+    const cooking = base.cooking.map((day) => ({
+      ...day,
+      lunch: { cook: 'm-a', minutes: 60 },
+    })) as unknown as HouseholdContext['cooking'];
+    const start = '2026-03-02';
+    const withBusy = (minutes: number): HouseholdContext => ({
+      ...base,
+      cooking,
+      busy: [{ memberId: 'm-a', date: start, minutes }],
+    });
+    const lunch = (h: HouseholdContext) =>
+      resolveWeek({ household: h, memberIds: ids, start }).days[0]?.meals.lunch;
+    expect(lunch(withBusy(10))).toMatchObject({ cook: 'm-a', minutes: 10 });
+    expect(lunch(withBusy(0))).toMatchObject({ cook: 'm-b', minutes: 60 });
+  });
+});
