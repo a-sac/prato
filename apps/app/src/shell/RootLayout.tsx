@@ -1,20 +1,23 @@
 import { Outlet, useRouterState } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { OfflineBanner } from '@/components/states';
 import { SkipLink } from './SkipLink';
 import { NavigatedContext } from './navigated';
 
 export function RootLayout() {
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const pathname = useRouterState({
+    select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
+  });
   const [prev, setPrev] = useState(pathname);
-  const [navigated, setNavigated] = useState(false);
-  // Sticky: once any client-side navigation happened, it stays true (incl. returning to the entry route).
+  const [navId, setNavId] = useState(0);
+  const handled = useRef(0);
   if (prev !== pathname) {
     setPrev(pathname);
-    setNavigated(true);
+    setNavId(navId + 1);
   }
+  const value = useMemo(() => ({ id: navId, handled }), [navId]);
   return (
-    <NavigatedContext value={navigated}>
+    <NavigatedContext value={value}>
       <SkipLink />
       <OfflineBanner />
       <Outlet />

@@ -16,6 +16,8 @@ import { createQueryClient } from '@/lib/query-client';
 import { createAppRouter, routerDefaults } from '@/router';
 import { AppLayout } from '@/shell/AppLayout';
 import { RootLayout } from '@/shell/RootLayout';
+import { Screen } from '@/shell/Screen';
+import { NavigatedContext } from '@/shell/navigated';
 
 afterEach(() => {
   cleanup();
@@ -132,6 +134,72 @@ describe('shell', () => {
     expect(router.state.location.pathname).toBe('/hoje');
   });
 
+  it('AC9 offline status region stays mounted; only its content changes', async () => {
+    await setup('/hoje');
+    const region = screen.getByRole('status');
+    expect(region).toHaveAttribute('aria-live', 'polite');
+    expect(region).toBeEmptyDOMElement();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    expect(await screen.findByText(t('states.offline'))).toBeInTheDocument();
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region).toHaveTextContent(t('states.offline'));
+    act(() => {
+      onlineManager.setOnline(true);
+    });
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region).toBeEmptyDOMElement();
+  });
+
+  it('Screen remount without a new navigation does not steal focus', () => {
+    const value = { id: 1, handled: { current: 0 } };
+    const ui = (
+      <NavigatedContext value={value}>
+        <button type="button">outro</button>
+        <Screen title="X" />
+      </NavigatedContext>
+    );
+    const first = render(ui);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    first.unmount();
+    render(ui);
+    screen.getByRole('button', { name: 'outro' }).focus();
+    cleanup();
+    render(ui);
+    expect(screen.getByRole('heading', { level: 1 })).not.toHaveFocus();
+  });
+
+  it('error after client-side navigation moves focus to its heading and sets title', async () => {
+    const root = createRootRoute({ component: RootLayout });
+    const home = createRoute({
+      getParentRoute: () => root,
+      path: '/',
+      component: () => <h1>home</h1>,
+    });
+    const boom = createRoute({
+      getParentRoute: () => root,
+      path: '/boom',
+      loader: () => Promise.reject(new Error('x')),
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([home, boom]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      ...routerDefaults,
+    });
+    render(<RouterProvider router={router} />);
+    await screen.findByRole('heading', { level: 1, name: 'home' });
+    await act(async () => {
+      router.history.push('/boom');
+      await router.load();
+    });
+    const h1 = await screen.findByRole('heading', { level: 1, name: t('states.error.title') });
+    await waitFor(() => {
+      expect(h1).toHaveFocus();
+    });
+    expect(document.title).toBe(t('shell.pageTitle', { page: t('states.error.title') }));
+  });
+
   it('AC9 offline banner on tab and 404, axe clean', async () => {
     await setup('/hoje');
     expect(screen.queryByText(t('states.offline'))).toBeNull();
@@ -139,7 +207,11 @@ describe('shell', () => {
       onlineManager.setOnline(false);
     });
     expect(await screen.findByText(t('states.offline'))).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveClass('bg-surface-2', 'text-ink', 'border-line');
+    expect(screen.getByText(t('states.offline')).parentElement).toHaveClass(
+      'bg-surface-2',
+      'text-ink',
+      'border-line',
+    );
     const res = await axe.run(document.body, axeOpts);
     expect(res.violations).toEqual([]);
     act(() => {
