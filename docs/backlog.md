@@ -18,8 +18,10 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 |---|---|---|---|---|---|
 | 010 | DB: Drizzle + pglite tests + migration safety CI job; core schema (household, person, profile) + table scope registry; preview deploys limited to `develop`/`main` | 002 | yes | awaiting-approval (#8) | expand-only migrations; split from the original 010 (see spec) |
 | 010a | DB on Neon: runtime client, `db` in `/api/health`, guarded `db:migrate` in the Vercel build (production = `main`, preview = `preview/develop` branch, `deploy_target` guard), `fra1` region | 010 | yes | todo | split from 010; strategy decided in spec 010; no GitHub secret |
-| 011 | Auth: Better Auth email+password, 2-email allowlist (env `ALLOWED_EMAILS`), sessions, sign-in/up screens pt-PT | 010a | yes | todo | add `person.user_id` nullable + unique (expand-only) |
-| 012 | Household: create, invite partner (link), roles, person visibility prefs; privacy scoping helper + tests | 011 | yes | todo | `scopedDb(personId)` pattern |
+| 011 | Auth server: Better Auth email+password, 2-email allowlist (env `ALLOWED_EMAILS`), sessions, secure cookies, CSRF, DB rate limiting, `/api/auth/*` path allowlist, `auth` in `/api/health` | 010a | yes | todo | split from the original 011 (see spec); auth tables only, create-only migration |
+| 011a | Session context: `requireSession` (+ allowlist re-check), same-origin guard for mutating `/api/*`, `person.user_id` nullable + unique (expand-only; migration lint allows constraints on a column added in the same file), `GET /api/me`, person privacy tests | 011 | yes | todo | split from 011 |
+| 011b | Sign-in/up screens pt-PT (Entrar / Criar conta), auth client, route guard with safe same-origin `next`, sign-out in Eu; 44px, 360px, axe; e2e | 011, 002a | yes | todo | split from 011; maps 011's `{ code }` errors to catalog strings |
+| 012 | Household: create, invite partner (link), roles, person visibility prefs; privacy scoping helper + tests | 011a, 011b | yes | todo | `scopedDb(personId)` pattern |
 | 013 | MCP server at `/mcp` (Streamable HTTP, SDK) + OAuth 2.1 provider (CIMD + DCR fallback, PKCE, metadata, 401/WWW-Authenticate) + `context` tool (digest) | 012 | yes | todo | test with MCP Inspector; ADR-003 checklist |
 | 014 | Connector guide screen (Eu → "Ligar ao Claude") + install-to-home-screen onboarding step | 013, 002b | no | todo | |
 | 015 | Token-budget CI test live for MCP tools + per-user MCP usage logging | 013 | no | todo | ADR-004 |
