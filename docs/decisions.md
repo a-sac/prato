@@ -65,3 +65,13 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - Context changes produce domain-computed suggestion cards (accept / ignore).
   - Free-form conversation happens in each user's own Claude via MCP (`plan.patch`, `adaptar-refeicao` prompt). The app offers a "Pedir ao Claude" hand-off with a short prepared prompt (copied, or deep-linked where supported).
   - An in-app chat on the API stays the optional v2 escape hatch (off by default).
+
+## ADR-010: Toolchain and workspace scaffold
+- **Date**: 2026-11-29 · **Status**: accepted
+- **Context**: every later item needs a strict, CI-equivalent gate, and domain purity (rule 1) must be enforced by tooling.
+- **Decision**:
+  - ESLint flat config with typescript-eslint strict-type-checked + stylistic, Prettier (not Markdown), Vitest with v8 coverage (90% thresholds on domain), fast-check, lefthook (gitleaks locally best-effort; the CI `secret scan` job is the hard gate).
+  - `@prato/domain` is a source-only internal package with no build step; consumers bundle it.
+  - `pnpm check` mirrors the CI job step for step, including `build`.
+  - Domain purity is enforced by untyped lint rules in `eslint/domain-purity.js` plus a `lib: ES2023`, `types: []` tsconfig.
+  - Versions are the latest stable at the time. TypeScript is pinned to 6.x because typescript-eslint does not yet support 7. pnpm 12 uses `allowBuilds` in `pnpm-workspace.yaml` for dependency build scripts.

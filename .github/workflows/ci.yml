@@ -15,25 +15,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - id: detect
-        run: if [ -f pnpm-lock.yaml ]; then echo "has=true" >> "$GITHUB_OUTPUT"; else echo "No app code yet — skipping"; fi
-      - if: steps.detect.outputs.has == 'true'
-        uses: pnpm/action-setup@v6
-      - if: steps.detect.outputs.has == 'true'
-        uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
-      - if: steps.detect.outputs.has == 'true'
-        run: pnpm install --frozen-lockfile
-      - if: steps.detect.outputs.has == 'true'
-        run: pnpm lint
-      - if: steps.detect.outputs.has == 'true'
-        run: pnpm typecheck
-      - if: steps.detect.outputs.has == 'true'
-        run: pnpm test -- --coverage
-      - if: steps.detect.outputs.has == 'true'
-        run: pnpm build
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test:coverage
+      - run: pnpm build
   docs-only:
     name: docs sanity
     runs-on: ubuntu-latest
