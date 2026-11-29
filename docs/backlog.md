@@ -36,12 +36,14 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | id | title | deps | critical | status | notes |
 |---|---|---|---|---|---|
 | 020 | Domain: PlanRules model (slots, exchange groups/equivalents, daily targets, rules, tolerance), versioning, validation | 001 | yes | awaiting-approval (#7) | pure + property tests |
-| 021 | Food data seed: INSA composition table + exchange group mapping (licence check → ADR) | 020 | no | todo | fallback: OFF + curated list |
+| 021 | Food catalog: domain model, bounds/consistency validation, per-100 g normalisation, single-source `buildFoods`, exchange categories + `matchEquivalents`; committed `content/foods/catalog.json` (no nutrient values) | 020 | no | specced | split from the original 021 (see spec); licences decided in ADR-015 |
+| 021a | Food import scripts: xlsx reader (ADR for the dependency), INSA TCA + Ciqual adapters → validated `SourceTable` JSON; commit the Ciqual 2025 subset for the catalog (Etalab 2.0, attributed); INSA output only to gitignored `.cache/` | 021 | no | todo | split from 021; ADR-015; never read `data/` |
+| 021b | INSA TCA in production: Vercel build-time fetch of the official xlsx → validated, server-bundle only (never SPA/precache), fail-closed build; "Eu → Fontes" attribution screen pt-PT (source + version); 44px, 360px, axe | 021a, 002a | no | todo | split from 021; ADR-015; drop the fetch and commit the subset if INSA grants written permission |
 | 022 | `plan_rules` MCP tool (get, save_draft) + import prompt "importar plano" (PDF or multiple images → one draft) | 013b, 020 | yes | todo | |
 | 023 | Plan review screen: diff vs active version, activate, structured editor per slot/rule | 022 | no | todo | |
 | 024 | Seed the owner's real plan from `data/plan` into prod via a one-off script that reads locally and posts to the API (never committed) | 023 | yes | todo | needs owner's PDF; output stays private |
 | 025 | Supplements (prescribed flag) + logging | 020 | no | todo | |
-| 025a | Derived targets: compute per-slot + daily macros from prescribed foods/portions (food composition), with `source` labels | 020, 021 | yes | todo | no screenshots needed |
+| 025a | Derived targets: compute per-slot + daily macros from prescribed foods/portions (food composition), with `source` labels | 020, 021a | yes | todo | no screenshots needed |
 | 025b | Measurements (owner, private) + estimated targets (BMR × activity, protein g/kg, training vs rest day) as ranges, `estimated` label, dietitian-review status; shown next to derived targets | 025a, 012 | yes | todo | inputs from `data/seed/onboarding.md` via seed script; safety 3b |
 | 026 | Recipe model + repertoire CRUD (ingredients, steps, Bimby variant, equipment, effort, tags) + exchange mapping per serving | 021 | no | todo | |
 | 027 | Recipe bank: ~150 PT-friendly recipes generated + reviewed (sources, steps, Bimby variants), JSON in `content/recipes`, schema-validated | 026 | no | todo | batch in 3 PRs of ~50 |
