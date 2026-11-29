@@ -22,3 +22,11 @@ Entities marked (v1.5) or (v2) are planned in the schema now but not built yet.
 - **McpUsage** (person, tool, action, payload bytes, est. tokens, at)
 
 Privacy: every person-owned table carries `personId`, and all access goes through `scopedDb(session.personId)`. Shared tables (WeekPlan, PlannedMeal, GroceryList, Recipe, prices) carry `householdId`.
+
+## HouseholdContext (shared) and PersonContext (private)
+
+`packages/domain/src/context/` resolves, per date and meal (lunch, dinner), who eats at home, who takes a lunch box, who cooks and with how many minutes (`resolveWeek`), and what changed between two resolutions (`diffWeeks`). See ADR-016.
+
+- **Shared logistics** (`HouseholdContext`, both members read and write): equipment, cooking rhythm, weekly cooking capacity, each member's weekly attendance pattern, one-off attendance, busy days (minutes only), `holiday`/`away` modes and recurring events.
+- **Private** (`PersonContext`, own only): `sick` and `freeMeal`. They appear only in `ResolvedWeek.own`, never in `days`, so the shared result cannot depend on them.
+- Subjects are named `memberId`, never `personId`. Monday = 0. Attendance precedence: override, away, recurring `out` event, weekly pattern (a pattern lunch box becomes home on holiday).

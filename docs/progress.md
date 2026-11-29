@@ -9,3 +9,4 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 | 2026-11-29 | 002a shell navigation | done | https://github.com/a-sac/prato/pull/13 | 3 | 3 a11y should-fix → follow-up fix/002a-a11y |
 | 2026-11-29 | 002b PWA | done | https://github.com/a-sac/prato/pull/15 | 3 | 1 should-fix → PR 16 |
 | 2026-11-29 | 003 CI e2e | done | https://github.com/a-sac/prato/pull/17 | 3 | 0 (dependabot cooldown fixed) |
+| 2026-11-29 | 029 household context (read side) | done | pending | 1 | 0 |
