@@ -47,8 +47,11 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 025b | Measurements (owner, private) + estimated targets (BMR × activity, protein g/kg, training vs rest day) as ranges, `estimated` label, dietitian-review status; shown next to derived targets | 025a, 012 | yes | todo | inputs from `data/seed/onboarding.md` via seed script; safety 3b |
 | 026 | Recipe model + repertoire CRUD (ingredients, steps, Bimby variant, equipment, effort, tags) + exchange mapping per serving | 021 | no | todo | |
 | 027 | Recipe bank: ~150 PT-friendly recipes generated + reviewed (sources, steps, Bimby variants), JSON in `content/recipes`, schema-validated | 026 | no | todo | batch in 3 PRs of ~50 |
-| 028 | Onboarding flow per `docs/reference-patterns.md`: live sample-week strip, allergies vs preferences, cooking rhythm (batch days, fridge/freezer), taste deck (Pass/Like/Love → repertoire), staples, novelty level, budget rule; repertoire seeded from the owner's dish list | 026, 029 | no | todo | dish list from `data/seed/onboarding.md` (read-only) |
-| 029 | Household context: attendance, busy days, who cooks/time, equipment, modes, recurring events | 012 | no | todo | |
+| 028 | Onboarding flow per `docs/reference-patterns.md`: live sample-week strip, allergies vs preferences, cooking rhythm (batch days, fridge/freezer), taste deck (Pass/Like/Love → repertoire), staples, novelty level, budget rule; repertoire seeded from the owner's dish list | 026, 029c | no | todo | dish list from `data/seed/onboarding.md` (read-only) |
+| 029 | Household context domain (read side): types, `CONTEXT_BOUNDS`, dates, defaults, `resolveWeek` (attendance precedence, cook/minutes, quick, private `own` section), `diffWeeks`; property tests | 001 | no | specced | split from the original 029 (see spec); pure, so not blocked by 012; ADR-015 shared vs private |
+| 029a | Household context domain (write side): `validateHouseholdContext`/`validatePersonContext`, `applyHouseholdOps`/`applyPersonOps`, prune, sanitize; property tests (idempotent, commuting ops) | 029 | no | todo | split from 029; design decided in spec 029 |
+| 029b | Household context persistence + API: `household_context` (shared) + `person_context` (private sick/freeMeal) jsonb docs, CAS on `rev`, `GET`/`POST /api/household/context[/ops]`, `/api/me/context[/ops]`; privacy contract tests | 029a, 012 | yes | todo | split from 029; design decided in spec 029; create-only migration |
+| 029c | "Rotina da casa" screen pt-PT (equipment, rhythm, who cooks, attendance pattern, this week, recurring events, holidays, private "Doente"); 44px, 360px, axe; e2e with two contexts | 029b, 012c | no | todo | split from 029; design decided in spec 029 |
 
 ## M3 — Weekly planner
 | id | title | deps | critical | status | notes |
@@ -56,12 +59,12 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 030 | Domain planner: week generation from repertoire + bank + rules + context (deterministic, seeded), ≥70% known | 020, 026, 029 | yes | todo | property tests on bounds |
 | 031 | Per-person servings & personal components for shared meals; compliance per profile | 030 | yes | todo | |
 | 032 | Batch cooking & leftovers (`cooksFor`/`leftoverOf`), lunch boxes from attendance, busy-day quick meals | 030 | no | todo | |
-| 033 | Semana screen (grid, attendance chips, badges, swap) + "Gerar semana" | 031 | no | todo | |
+| 033 | Semana screen (grid, attendance chips, badges, swap) + "Gerar semana" | 031, 029b | no | todo | |
 | 034 | Hoje screen + Refeição/Receita detail with cook mode | 033 | no | todo | |
-| 035 | `plan` MCP tool (get, generate, patch, set_attendance) + prompts "planear semana", "adaptar refeição" | 031, 015 | no | todo | patch returns compliance + grocery diff |
+| 035 | `plan` MCP tool (get, generate, patch, set_attendance) + prompts "planear semana", "adaptar refeição" | 031, 015, 029b | no | todo | patch returns compliance + grocery diff |
 | 036 | Guests per meal | 031 | no | todo | |
 | 037 | "Ajustar" sheet on every meal (zero-token): "outra coisa" (3 ranked alternatives that fit the slot, both people's constraints and what's already on the list/bought), swap with another meal (e.g. tonight's dinner ↔ tomorrow's lunch, leftovers follow), move, quick meal, eaten out/delivery; every change shows compliance + grocery diff and is undoable | 032, 040 | no | todo | ADR-009; domain `adjust.*` with property tests |
-| 038 | Change suggestions: when context changes (attendance, busy day, guests, later training time) the domain lists affected meals + proposed fixes as cards (aceitar / ignorar); "Pedir ao Claude" hand-off opens Claude with a short prepared prompt for anything free-form | 037 | no | todo | ADR-009; free-form chat stays in the user's Claude via MCP |
+| 038 | Change suggestions: when context changes (attendance, busy day, guests, later training time) the domain lists affected meals + proposed fixes as cards (aceitar / ignorar); "Pedir ao Claude" hand-off opens Claude with a short prepared prompt for anything free-form | 037, 029b | no | todo | ADR-009; free-form chat stays in the user's Claude via MCP |
 
 ## M4 — Shopping
 | id | title | deps | critical | status | notes |

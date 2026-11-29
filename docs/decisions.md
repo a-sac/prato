@@ -143,3 +143,24 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - Each food takes all its nutrients from one source. There is no per-nutrient mixing across sources, which keeps provenance and licence isolation simple.
 - **Owner follow-up (non-blocking)**: email INSA asking whether a curated subset (about 200 foods, the main macronutrients) may be published in a public MIT repo under INSA's attribution terms. If they say yes, supersede this ADR, commit the INSA subset and drop the build-time fetch.
 - **Alternatives**: commit an INSA subset now, relying on the attribution clause and the "insubstantial part" exception of the EU database right (rejected: public history cannot be rewritten if INSA objects); OFF plus a hand-curated list (rejected: label data, share-alike contamination); runtime calls to INSA (rejected: no API, the site is sometimes unavailable).
+
+## ADR-016: Household context — shared logistics vs private modes
+- **Date**: 2026-11-29 · **Status**: accepted (spec 029; implemented by 029–029c)
+- **Context**: the planner (030), lunch boxes (032) and change suggestions (038) need attendance, cooking time and household constraints for both members. Safety 10 keeps health, compliance and similar data per person.
+- **Decision**:
+  - Shared logistics live in one household document that both members read and write:
+    - equipment, the cooking rhythm, and the weekly cooking plan (who cooks and for how many minutes);
+    - each member's weekly attendance pattern and one-off attendance;
+    - busy days, as minutes only, with no reason or free text;
+    - `holiday`/`away` modes, and recurring events (their labels are visible to the household).
+  - Either member may edit any of it (for example "não jantamos em casa" for both).
+  - `sick` (health status) and `freeMeal` (diet/compliance) are private and live in a per-person document reachable only through `sdb.own`.
+    - The shared week resolution never depends on them (a property test enforces this).
+    - Sharing a consequence such as "home and not cooking" is a separate, explicit user action. It writes neutral shared entries.
+  - Training and athlete schedules never enter the context.
+  - Storage: one domain-validated `jsonb` document per household (`household_context`) and one per person (`person_context`).
+    - Writes are op-based (set/remove semantics, so they are idempotent and commute).
+    - The server runs a compare-and-swap on `rev` and reapplies ops up to 3 times, which makes it last-write-wins per op (as in ADR-007).
+  - Defaults: weeks are indexed Monday = 0. A meal is quick when 20 minutes or fewer are available. Lunch boxes only exist at lunch. Holiday weekdays use Saturday's cooking capacity.
+- **Why**: shared meals can't be planned without the logistics, and none of it is safety-10 data. The private split keeps health and diet signals from leaking through shared plans. The data is small, capped and always read whole, so a document is simpler than six tables.
+- **Alternatives**: relational tables per concept (more migrations and arbitraries for no current query need; can be added expand-only later); a household-visible neutral "indisponível" mode (rejected because it would derive shared output from a health signal).
