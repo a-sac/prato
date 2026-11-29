@@ -30,19 +30,19 @@ export const ptPT = {
   screens: {
     today: {
       emptyTitle: 'Ainda não há nada para hoje',
-      emptyBody: 'Quando houver refeições planeadas, aparecem aqui.',
+      emptyBody: 'Esta secção ainda não tem conteúdo.',
     },
     week: {
       emptyTitle: 'Ainda não há semana planeada',
-      emptyBody: 'O plano da semana vai aparecer aqui.',
+      emptyBody: 'Esta secção ainda não tem conteúdo.',
     },
     shopping: {
       emptyTitle: 'A lista de compras está vazia',
-      emptyBody: 'Os itens a comprar vão aparecer aqui.',
+      emptyBody: 'Esta secção ainda não tem conteúdo.',
     },
     me: {
       emptyTitle: 'Ainda não há nada aqui',
-      emptyBody: 'As tuas definições vão aparecer aqui.',
+      emptyBody: 'Esta secção ainda não tem conteúdo.',
     },
   },
 } as const;

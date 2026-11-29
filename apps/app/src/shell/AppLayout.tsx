@@ -1,13 +1,9 @@
-import { Outlet, useRouterState } from '@tanstack/react-router';
-import { useState } from 'react';
+import { Outlet } from '@tanstack/react-router';
 import { BottomNav } from './BottomNav';
-import { NavigatedContext } from './navigated';
 
 export function AppLayout() {
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const [initial] = useState(pathname);
   return (
-    <NavigatedContext value={pathname !== initial}>
+    <>
       <main
         id="conteudo"
         tabIndex={-1}
@@ -16,6 +12,6 @@ export function AppLayout() {
         <Outlet />
       </main>
       <BottomNav />
-    </NavigatedContext>
+    </>
   );
 }

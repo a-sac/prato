@@ -1,12 +1,20 @@
 import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
-import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from '@tanstack/react-router';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
-import { createAppRouter } from '@/router';
+import { createAppRouter, routerDefaults } from '@/router';
+import { AppLayout } from '@/shell/AppLayout';
+import { RootLayout } from '@/shell/RootLayout';
 
 afterEach(() => {
   cleanup();
@@ -133,5 +141,66 @@ describe('shell', () => {
         (router.routesById as Record<string, { parentRoute: { id: string } }>)[id]?.parentRoute.id,
       ).toBe('/_app');
     }
+  });
+
+  it('AC3 focus and title follow every navigation, incl. back to the entry tab', async () => {
+    await setup('/hoje');
+    const steps = [['nav.week'], ['nav.today'], ['nav.me'], ['nav.today']] as const;
+    for (const [key] of steps) {
+      await userEvent.click(screen.getByRole('link', { name: t(key) }));
+      const h1 = await screen.findByRole('heading', { level: 1, name: t(key) });
+      await waitFor(() => {
+        expect(h1).toHaveFocus();
+      });
+      expect(document.title).toBe(t('shell.pageTitle', { page: t(key) }));
+    }
+  });
+
+  it('AC3 404 -> back to Hoje moves focus to h1', async () => {
+    await setup('/qualquer/rota');
+    await userEvent.click(screen.getByRole('link', { name: t('notFound.back') }));
+    const h1 = await screen.findByRole('heading', { level: 1, name: t('nav.today') });
+    await waitFor(() => {
+      expect(h1).toHaveFocus();
+    });
+  });
+
+  it('AC4 tab order: skip link then the four nav links', async () => {
+    await setup('/hoje');
+    const names = [t('shell.skipToContent'), ...tabs.map(([, k]) => t(k))];
+    for (const name of names) {
+      await userEvent.tab();
+      expect(screen.getByRole('link', { name })).toHaveFocus();
+    }
+  });
+
+  it('AC6 error state renders inside the shell with nav usable', async () => {
+    const root = createRootRoute({ component: RootLayout });
+    const layout = createRoute({ getParentRoute: () => root, id: '_app', component: AppLayout });
+    const boom = createRoute({
+      getParentRoute: () => layout,
+      path: '/hoje',
+      loader: () => {
+        throw new Error('boom');
+      },
+      component: () => null,
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([layout.addChildren([boom])]),
+      history: createMemoryHistory({ initialEntries: ['/hoje'] }),
+      ...routerDefaults,
+    });
+    await router.load();
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: t('nav.label') })).toBeInTheDocument();
+  });
+
+  it('AC10 safe-area padding on nav and main', async () => {
+    await setup('/hoje');
+    expect(screen.getByRole('navigation')).toHaveClass('pb-[env(safe-area-inset-bottom)]');
+    expect(document.getElementById('conteudo')).toHaveClass(
+      'pb-[calc(4.5rem+env(safe-area-inset-bottom))]',
+    );
   });
 });
