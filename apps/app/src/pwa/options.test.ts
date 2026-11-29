@@ -61,10 +61,10 @@ describe('pwaOptions', () => {
 
   it('denylist: server paths denied, SPA paths fall back', () => {
     expect(wb.navigateFallbackDenylist).toBe(NAVIGATE_DENYLIST);
-    for (const p of ['/api', '/api/auth/x', '/mcp', '/.well-known/oauth-x']) {
+    for (const p of ['/api', '/api/auth/x', '/mcp', '/api?x=1', '/mcp?x', '/.well-known/oauth-x']) {
       expect(denied(p)).toBe(true);
     }
-    for (const p of ['/', '/semana', '/apiario', '/apix', '/mcpx']) {
+    for (const p of ['/', '/semana', '/apiario', '/apix', '/mcpx', '/apix?x']) {
       expect(denied(p)).toBe(false);
     }
   });
@@ -78,10 +78,8 @@ describe('pwaOptions', () => {
         fc.option(seg, { nil: undefined }),
         (prefix, segs, q) => {
           const path = [prefix, ...segs].join('/') + (q ? `?${q}` : '');
-          // regexes are tested against the pathname only, as Workbox does
-          expect(denied(path.split('?')[0] ?? path)).toBe(
-            prefix !== '/.well-known' || segs.length > 0,
-          );
+          // Workbox tests pathname + search, so the query is included
+          expect(denied(path)).toBe(prefix !== '/.well-known' || segs.length > 0);
         },
       ),
     );

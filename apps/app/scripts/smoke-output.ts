@@ -50,7 +50,7 @@ need(
   'missing workbox-*.js',
 );
 const sw = readFileSync(`${staticDir}sw.js`, 'utf8');
-for (const src of ['^\\/api(\\/|$)', '^\\/mcp(\\/|$)', '^\\/\\.well-known\\/']) {
+for (const src of ['^\\/api(?:[/?]|$)', '^\\/mcp(?:[/?]|$)', '^\\/\\.well-known\\/']) {
   need(sw.includes(src), `sw.js lacks denylist ${src}`);
 }
 const precache = [...sw.matchAll(/url:\s*"([^"]+)"/g)].map((m) => m[1] ?? '');

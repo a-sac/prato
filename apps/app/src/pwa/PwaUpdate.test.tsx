@@ -68,3 +68,11 @@ describe('PwaUpdate', () => {
     expect(res.violations).toEqual([]);
   });
 });
+
+describe('nav height variable', () => {
+  it('defines --prato-nav-h so the banner clears the bottom nav', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync('src/index.css', 'utf8');
+    expect(css).toMatch(/:root\s*{[^}]*--prato-nav-h:\s*4rem/);
+  });
+});

@@ -5,7 +5,12 @@ import { ptPT } from '../i18n/pt-PT.ts';
 export const THEME = { light: '#fbf7f0', dark: '#1c1915' } as const;
 
 /** Paths owned by the server: never answered with the SPA shell. */
-export const NAVIGATE_DENYLIST: RegExp[] = [/^\/api(\/|$)/, /^\/mcp(\/|$)/, /^\/\.well-known\//];
+// Workbox tests these against pathname + search, so anchor on '/', '?' or end.
+export const NAVIGATE_DENYLIST: RegExp[] = [
+  /^\/api(?:[/?]|$)/,
+  /^\/mcp(?:[/?]|$)/,
+  /^\/\.well-known\//,
+];
 
 export function pwaManifest() {
   return {
