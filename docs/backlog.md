@@ -10,8 +10,8 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 001 | Toolchain + workspace scaffold (pnpm, TS strict, ESLint, Prettier, Vitest, lefthook+gitleaks, `pnpm check`) | 000 | no | done | domain + app packages build/test green on empty code; after merge, open a `needs-you` issue asking the owner to add the `lint · typecheck · test · build` required check (agents never change repo settings) |
 | 002 | App shell foundation: Vite React + Tailwind v4 design tokens + fonts + shadcn init + i18n pt-PT catalog + Hono `/api/health` on Vercel (Build Output API) | 001 | no | done | deploy preview works; `/api/health`; split from the original 002 (see spec) |
 | 002a | Shell navigation: TanStack Router/Query, bottom nav (Hoje/Semana/Compras/Eu), placeholder screens, loading/empty/error/offline/404 states, skip link, 360px | 002 | no | in-review | split from 002 |
-| 002b | PWA: vite-plugin-pwa manifest (pt-PT from catalog), icons, service worker (`/api` denylisted), update flow | 002 | no | todo | split from 002 |
-| 003 | CI: Playwright + axe smoke on Vercel preview, CodeQL, Dependabot config, token-budget test scaffold | 002a | no | todo | preview may need a Deployment Protection bypass secret (owner); after 010 only `develop`/`main` get Vercel previews, so target the develop preview post-merge or a local server in CI |
+| 002b | PWA: vite-plugin-pwa manifest (pt-PT from catalog), icons, service worker (`/api` denylisted), update flow | 002 | no | specced | split from 002 |
+| 003 | CI: Playwright + axe smoke on Vercel preview, CodeQL, Dependabot config, token-budget test scaffold | 002a | no | specced | preview may need a Deployment Protection bypass secret (owner); after 010 only `develop`/`main` get Vercel previews, so target the develop preview post-merge or a local server in CI |
 
 ## M1 — Foundations
 | id | title | deps | critical | status | notes |
@@ -21,17 +21,23 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 011 | Auth server: Better Auth email+password, 2-email allowlist (env `ALLOWED_EMAILS`), sessions, secure cookies, CSRF, DB rate limiting, `/api/auth/*` path allowlist, `auth` in `/api/health` | 010a | yes | awaiting-approval (#10) | split from the original 011 (see spec); auth tables only, create-only migration |
 | 011a | Session context: `requireSession` (+ allowlist re-check), same-origin guard for mutating `/api/*`, `person.user_id` nullable + unique (expand-only; migration lint allows constraints on a column added in the same file), `GET /api/me`, person privacy tests | 011 | yes | todo | split from 011 |
 | 011b | Sign-in/up screens pt-PT (Entrar / Criar conta), auth client, route guard with safe same-origin `next`, sign-out in Eu; 44px, 360px, axe; e2e | 011, 002a | yes | todo | split from 011; maps 011's `{ code }` errors to catalog strings |
-| 012 | Household: create, invite partner (link), roles, person visibility prefs; privacy scoping helper + tests | 011a, 011b | yes | todo | `scopedDb(personId)` pattern |
-| 013 | MCP server at `/mcp` (Streamable HTTP, SDK) + OAuth 2.1 provider (CIMD + DCR fallback, PKCE, metadata, 401/WWW-Authenticate) + `context` tool (digest) | 012 | yes | todo | test with MCP Inspector; ADR-003 checklist |
-| 014 | Connector guide screen (Eu → "Ligar ao Claude") + install-to-home-screen onboarding step | 013, 002b | no | todo | |
-| 015 | Token-budget CI test live for MCP tools + per-user MCP usage logging | 013 | no | todo | ADR-004 |
+| 012 | Household privacy core: `scopedDb` capability layer (own/shared rows, member projections), `resolveScope` + `requireScope`, server db import-boundary lint, `POST`/`GET /api/household`, `household` in `/api/me`; property tests | 011a | yes | awaiting-approval (#11) | split from the original 012 (see spec); no migration; 013 reuses `resolveScope` + `scopedDb` |
+| 012a | Household invites: `household_invite` (hashed single-use token, 72 h, bound to an allowlisted email), create/revoke/accept API with uniform `INVITE_INVALID`, `INVITE_PENDING` guard, domain `inviteStatus` + `can(role, action)` | 012 | yes | todo | split from 012; design decided in spec 012; create-only migration |
+| 012b | Visibility prefs + rename: `person.share_personal_meals` / `share_portions` (expand-only), domain `visibleFacets` (diet never cross-person), `PATCH /api/me/sharing`, owner-only `PATCH /api/household` | 012 | yes | todo | split from 012; design decided in spec 012; consumers 030/031/033/040/042, audited by 044 |
+| 012c | Household screens pt-PT: Criar casa, Aceitar convite (`/convite#token`), Eu → Casa (members, invite link copy/share/cancel, sharing switches), no-household guard; 44px, 360px, axe; e2e with two contexts | 012a, 012b, 011b | no | todo | split from 012; design decided in spec 012 |
+| 013 | MCP OAuth 2.1 authorization server: Better Auth `jwt` + `mcp()` + `cimd()` (CIMD for claude.ai, capped DCR fallback), PKCE S256, `prato` + `offline_access` scopes, `aud` = `<baseURL>/mcp`, AS + protected-resource metadata, redirect allowlist, `oauth_*` tables, scripted-flow harness | 012 | yes | awaiting-approval (#12) | split from the original 013 (see spec); ADR-003 checklist; create-only migration |
+| 013a | Consent screen pt-PT (`/autorizar`, verified `consent-info`, loopback warning) + sign-in continuation in Entrar; 44px, 360px, axe; Playwright e2e with captured claude.ai callback | 013, 011b | yes | todo | split from 013; design decided in spec 013 |
+| 013b | `/mcp` endpoint (SDK v2 `createMcpHandler`, stateless + legacy lane), bearer gate (401/403 `WWW-Authenticate`, grant check for immediate revocation), `resolveScope` + `scopedDb`, per-user rate limit, content-free logging, `context` tool + domain digest, live token-budget sources | 013, 012 | yes | todo | split from 013; design decided in spec 013; test with MCP Inspector |
+| 013c | Claude connections API: `GET`/`DELETE /api/me/claude` (list, revoke one/all: consent + refresh tokens) | 013b | yes | todo | split from 013; design decided in spec 013; backs 014's "Desligar Claude" |
+| 014 | Connector guide screen (Eu → "Ligar ao Claude", incl. "Desligar Claude" via 013c) + install-to-home-screen onboarding step | 013a, 013b, 013c, 002b | no | todo | |
+| 015 | Token-budget CI test live for MCP tools + per-user MCP usage logging | 013b | no | todo | ADR-004 |
 
 ## M2 — Plan rules, food data & recipes
 | id | title | deps | critical | status | notes |
 |---|---|---|---|---|---|
 | 020 | Domain: PlanRules model (slots, exchange groups/equivalents, daily targets, rules, tolerance), versioning, validation | 001 | yes | awaiting-approval (#7) | pure + property tests |
 | 021 | Food data seed: INSA composition table + exchange group mapping (licence check → ADR) | 020 | no | todo | fallback: OFF + curated list |
-| 022 | `plan_rules` MCP tool (get, save_draft) + import prompt "importar plano" (PDF or multiple images → one draft) | 013, 020 | yes | todo | |
+| 022 | `plan_rules` MCP tool (get, save_draft) + import prompt "importar plano" (PDF or multiple images → one draft) | 013b, 020 | yes | todo | |
 | 023 | Plan review screen: diff vs active version, activate, structured editor per slot/rule | 022 | no | todo | |
 | 024 | Seed the owner's real plan from `data/plan` into prod via a one-off script that reads locally and posts to the API (never committed) | 023 | yes | todo | needs owner's PDF; output stays private |
 | 025 | Supplements (prescribed flag) + logging | 020 | no | todo | |
