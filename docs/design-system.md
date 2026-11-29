@@ -37,3 +37,8 @@ WCAG AA contrast, tap targets ≥ 44px, visible focus rings (herb), works at 360
 MealCard, SlotRow, PortionChip, AttendanceChip, ComplianceRing (owner only), ScoreBadge (neutral wording, optional), GroceryItemRow, AisleSection, StoreTotalCard, BudgetBar, DailyCard, TrendChart, DiffView, Sheet, BottomNav, EmptyState, OfflineBanner.
 
 A living catalogue lives at the `/dev/ui` route (dev builds only). A first HTML mock is linked in `docs/screens.md` once approved.
+
+## PWA
+- **Icon mark**: a cream plate on a herb background (`apps/app/public/favicon.svg`, paths only). PNG/ICO variants are generated once with `pnpm --filter @prato/app icons` and committed; the maskable and Apple icons use the light `--prato-bg` background and keep content inside the safe zone.
+- **UpdateBanner**: non-modal, inside a persistent `role="status"` region, fixed above the bottom nav at `bottom: calc(env(safe-area-inset-bottom) + var(--prato-nav-h, 0px) + 8px)`. Two ≥ 44px buttons ("Atualizar", "Agora não"); it never takes focus.
+- **`--prato-nav-h`**: CSS variable for the BottomNav height, set to `4rem` on `:root` in `apps/app/src/index.css`; BottomNav's inner row consumes it as its height (`h-[var(--prato-nav-h)]`), so it is the single source; the banner sits above it.

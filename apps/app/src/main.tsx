@@ -4,6 +4,7 @@ import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createQueryClient } from './lib/query-client.ts';
+import { PwaUpdate } from './pwa/PwaUpdate.tsx';
 import { createAppRouter } from './router.tsx';
 
 const root = document.getElementById('root');
@@ -15,5 +16,6 @@ createRoot(root).render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>
+    <PwaUpdate />
   </StrictMode>,
 );

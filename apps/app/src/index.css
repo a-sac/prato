@@ -2,6 +2,11 @@
 @import './styles/tokens.css';
 @import './styles/fonts.css';
 
+:root {
+  /* BottomNav height; UpdateBanner sits above it */
+  --prato-nav-h: 4rem;
+}
+
 @theme inline {
   --color-bg: var(--prato-bg);
   --color-surface: var(--prato-surface);

@@ -102,3 +102,15 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - No CSP change; `smoke-output.ts` fails the build on inline `<script>`/`<style>` in `index.html`.
 - **New dependencies**: @tanstack/react-router, @tanstack/react-query, lucide-react; dev: @testing-library/user-event.
 
+
+## ADR-013: PWA via vite-plugin-pwa
+- **Date**: 2026-11-29 · **Status**: accepted
+- **Context**: Prato must be installable on iOS and Android, open its shell offline and pick up deploys, without ever caching person data.
+- **Decision**:
+  - `vite-plugin-pwa` with Workbox `generateSW`, `registerType: "prompt"`, precache only, no `runtimeCaching`. Registration comes from `useRegisterSW` (no injected inline script, CSP stays strict; `worker-src 'self'` added).
+  - Navigation fallback denylist: `/api`, `/mcp`, `/.well-known` (OAuth and connector top-level navigations must reach the server). Any new server-owned path joins the denylist in the same PR.
+  - Offline data comes later through the IndexedDB queue (ADR-007), not SW caches; caching `/api` needs a new ADR plus a privacy test.
+  - Update flow: explicit "Atualizar" banner, no skipWaiting/clientsClaim, no "offline ready" toast.
+  - `sw.js` and `manifest.webmanifest` are served `no-cache`.
+  - Icons are generated once from a synthetic SVG (`pnpm --filter @prato/app icons`) and committed; builds never run the generator. `sharp` stays `allowBuilds: false` (prebuilt binaries worked).
+- **New dependencies**: `vite-plugin-pwa` (workbox-build), `workbox-window` (must be an explicit dep under pnpm strictness), dev `@vite-pwa/assets-generator` (sharp).

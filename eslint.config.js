@@ -36,6 +36,7 @@ export default tseslint.config(
             'packages/*/vitest.config.ts',
             'apps/*/vitest.config.ts',
             'apps/*/vite.config.ts',
+            'apps/*/pwa-assets.config.ts',
           ],
         },
         tsconfigRootDir: import.meta.dirname,
