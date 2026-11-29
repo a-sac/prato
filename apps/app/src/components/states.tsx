@@ -1,8 +1,10 @@
 import { useRouter } from '@tanstack/react-router';
 import { WifiOff } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { t } from '@/i18n';
 import { useOnline } from '@/lib/use-online';
+import { useFocusOnNavigation } from '@/shell/navigated';
 
 export function LoadingState() {
   return (
@@ -36,9 +38,14 @@ export function EmptyState({
 }
 
 export function ErrorState({ onRetry }: { onRetry: () => void }) {
+  const h1 = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    document.title = t('shell.pageTitle', { page: t('states.error.title') });
+  }, []);
+  useFocusOnNavigation(h1);
   return (
     <div role="alert" className="flex flex-col items-start gap-2 p-4">
-      <h1 tabIndex={-1} className="text-xl">
+      <h1 ref={h1} tabIndex={-1} className="text-xl focus:outline-none">
         {t('states.error.title')}
       </h1>
       <p className="text-ink-muted">{t('states.error.body')}</p>
@@ -66,14 +73,14 @@ export function RouteError() {
 
 export function OfflineBanner() {
   const online = useOnline();
-  if (online) return null;
   return (
-    <div
-      role="status"
-      className="flex items-center gap-2 border-b border-line bg-surface-2 px-4 py-2 text-ink"
-    >
-      <WifiOff aria-hidden="true" className="size-5 shrink-0" />
-      <p>{t('states.offline')}</p>
+    <div role="status" aria-live="polite">
+      {online ? null : (
+        <div className="flex items-center gap-2 border-b border-line bg-surface-2 px-4 py-2 text-ink">
+          <WifiOff aria-hidden="true" className="size-5 shrink-0" />
+          <p>{t('states.offline')}</p>
+        </div>
+      )}
     </div>
   );
 }
