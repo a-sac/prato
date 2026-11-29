@@ -25,16 +25,19 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 012a | Household invites: `household_invite` (hashed single-use token, 72 h, bound to an allowlisted email), create/revoke/accept API with uniform `INVITE_INVALID`, `INVITE_PENDING` guard, domain `inviteStatus` + `can(role, action)` | 012 | yes | todo | split from 012; design decided in spec 012; create-only migration |
 | 012b | Visibility prefs + rename: `person.share_personal_meals` / `share_portions` (expand-only), domain `visibleFacets` (diet never cross-person), `PATCH /api/me/sharing`, owner-only `PATCH /api/household` | 012 | yes | todo | split from 012; design decided in spec 012; consumers 030/031/033/040/042, audited by 044 |
 | 012c | Household screens pt-PT: Criar casa, Aceitar convite (`/convite#token`), Eu → Casa (members, invite link copy/share/cancel, sharing switches), no-household guard; 44px, 360px, axe; e2e with two contexts | 012a, 012b, 011b | no | todo | split from 012; design decided in spec 012 |
-| 013 | MCP server at `/mcp` (Streamable HTTP, SDK) + OAuth 2.1 provider (CIMD + DCR fallback, PKCE, metadata, 401/WWW-Authenticate) + `context` tool (digest) | 012 | yes | todo | test with MCP Inspector; ADR-003 checklist |
-| 014 | Connector guide screen (Eu → "Ligar ao Claude") + install-to-home-screen onboarding step | 013, 002b | no | todo | |
-| 015 | Token-budget CI test live for MCP tools + per-user MCP usage logging | 013 | no | todo | ADR-004 |
+| 013 | MCP OAuth 2.1 authorization server: Better Auth `jwt` + `mcp()` + `cimd()` (CIMD for claude.ai, capped DCR fallback), PKCE S256, `prato` + `offline_access` scopes, `aud` = `<baseURL>/mcp`, AS + protected-resource metadata, redirect allowlist, `oauth_*` tables, scripted-flow harness | 012 | yes | awaiting-approval (#12) | split from the original 013 (see spec); ADR-003 checklist; create-only migration |
+| 013a | Consent screen pt-PT (`/autorizar`, verified `consent-info`, loopback warning) + sign-in continuation in Entrar; 44px, 360px, axe; Playwright e2e with captured claude.ai callback | 013, 011b | yes | todo | split from 013; design decided in spec 013 |
+| 013b | `/mcp` endpoint (SDK v2 `createMcpHandler`, stateless + legacy lane), bearer gate (401/403 `WWW-Authenticate`, grant check for immediate revocation), `resolveScope` + `scopedDb`, per-user rate limit, content-free logging, `context` tool + domain digest, live token-budget sources | 013, 012 | yes | todo | split from 013; design decided in spec 013; test with MCP Inspector |
+| 013c | Claude connections API: `GET`/`DELETE /api/me/claude` (list, revoke one/all: consent + refresh tokens) | 013b | yes | todo | split from 013; design decided in spec 013; backs 014's "Desligar Claude" |
+| 014 | Connector guide screen (Eu → "Ligar ao Claude", incl. "Desligar Claude" via 013c) + install-to-home-screen onboarding step | 013a, 013b, 013c, 002b | no | todo | |
+| 015 | Token-budget CI test live for MCP tools + per-user MCP usage logging | 013b | no | todo | ADR-004 |
 
 ## M2 — Plan rules, food data & recipes
 | id | title | deps | critical | status | notes |
 |---|---|---|---|---|---|
 | 020 | Domain: PlanRules model (slots, exchange groups/equivalents, daily targets, rules, tolerance), versioning, validation | 001 | yes | awaiting-approval (#7) | pure + property tests |
 | 021 | Food data seed: INSA composition table + exchange group mapping (licence check → ADR) | 020 | no | todo | fallback: OFF + curated list |
-| 022 | `plan_rules` MCP tool (get, save_draft) + import prompt "importar plano" (PDF or multiple images → one draft) | 013, 020 | yes | todo | |
+| 022 | `plan_rules` MCP tool (get, save_draft) + import prompt "importar plano" (PDF or multiple images → one draft) | 013b, 020 | yes | todo | |
 | 023 | Plan review screen: diff vs active version, activate, structured editor per slot/rule | 022 | no | todo | |
 | 024 | Seed the owner's real plan from `data/plan` into prod via a one-off script that reads locally and posts to the API (never committed) | 023 | yes | todo | needs owner's PDF; output stays private |
 | 025 | Supplements (prescribed flag) + logging | 020 | no | todo | |
