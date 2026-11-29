@@ -8,6 +8,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "icons": "pwa-assets-generator",
+    "test:e2e": "playwright test",
     "build": "pnpm typecheck && vite build && node scripts/vercel-output.ts && node scripts/smoke-output.ts"
   },
   "dependencies": {
@@ -25,7 +26,9 @@
     "tailwind-merge": "^3.7.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@hono/vite-dev-server": "^0.26.1",
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",
@@ -39,6 +42,7 @@
     "axe-core": "^4.14.1",
     "esbuild": "^0.28.2",
     "fast-check": "^4.11.0",
+    "gpt-tokenizer": "^4.1.2",
     "jsdom": "^31.0.1",
     "tailwindcss": "^4.3.5",
     "vite": "^8.4.0",
