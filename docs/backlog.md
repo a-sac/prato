@@ -7,7 +7,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | id | title | deps | critical | status | notes |
 |---|---|---|---|---|---|
 | 000 | Repo, harness, docs, CI skeleton | – | no | done | github.com/a-sac/prato |
-| 001 | Toolchain + workspace scaffold (pnpm, TS strict, ESLint, Prettier, Vitest, lefthook+gitleaks, `pnpm check`) | 000 | no | todo | domain + app packages build/test green on empty code; after merge, open a `needs-you` issue asking the owner to add the `lint · typecheck · test · build` required check (agents never change repo settings) |
+| 001 | Toolchain + workspace scaffold (pnpm, TS strict, ESLint, Prettier, Vitest, lefthook+gitleaks, `pnpm check`) | 000 | no | specced | domain + app packages build/test green on empty code; after merge, open a `needs-you` issue asking the owner to add the `lint · typecheck · test · build` required check (agents never change repo settings) |
 | 002 | App shell: Vite React PWA + Tailwind v4 + shadcn + design tokens + i18n pt-PT + bottom nav (Hoje/Semana/Compras/Eu) + Hono server stub on Vercel | 001 | no | todo | deploy preview works; `/api/health` |
 | 003 | CI: Playwright + axe smoke on Vercel preview, CodeQL, Dependabot config, token-budget test scaffold | 002 | no | todo | |
 
