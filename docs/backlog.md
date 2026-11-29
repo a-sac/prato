@@ -24,7 +24,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 ## M2 — Plan rules, food data & recipes
 | id | title | deps | critical | status | notes |
 |---|---|---|---|---|---|
-| 020 | Domain: PlanRules model (slots, exchange groups/equivalents, daily targets, rules, tolerance), versioning, validation | 001 | yes | awaiting-approval | pure + property tests |
+| 020 | Domain: PlanRules model (slots, exchange groups/equivalents, daily targets, rules, tolerance), versioning, validation | 001 | yes | awaiting-approval (#7) | pure + property tests |
 | 021 | Food data seed: INSA composition table + exchange group mapping (licence check → ADR) | 020 | no | todo | fallback: OFF + curated list |
 | 022 | `plan_rules` MCP tool (get, save_draft) + import prompt "importar plano" (PDF or multiple images → one draft) | 013, 020 | yes | todo | |
 | 023 | Plan review screen: diff vs active version, activate, structured editor per slot/rule | 022 | no | todo | |
