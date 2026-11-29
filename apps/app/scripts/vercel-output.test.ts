@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildConfig, buildCsp, funcConfig, securityHeaders } from './vercel-output.ts';
+import { buildConfig, buildCsp, funcConfig, headersFor, securityHeaders } from './vercel-output.ts';
 
 const root = (p: string) => new URL(`../../../${p}`, import.meta.url);
 
@@ -18,7 +18,7 @@ describe('vercel output', () => {
   it('routes: api first, then filesystem, SPA fallback last', () => {
     const { version, routes } = buildConfig();
     expect(version).toBe(3);
-    expect(routes.slice(1)).toEqual([
+    expect(routes.slice(3)).toEqual([
       { src: '^/api(?:/.*)?$', dest: '/api' },
       { handle: 'filesystem' },
       { src: '^/.*$', dest: '/index.html' },
@@ -28,6 +28,23 @@ describe('vercel output', () => {
     expect(spa).toBe(routes.length - 1);
     const first = routes.find((r) => r.dest && r.src && new RegExp(r.src).test('/api/health'));
     expect(first?.dest).toBe('/api');
+  });
+
+  it('headersFor: sw.js and manifest are no-cache, the API keeps its own caching', () => {
+    const { routes } = buildConfig();
+    const sw = headersFor('/sw.js', routes);
+    expect(sw['Cache-Control']).toBe('no-cache');
+    expect(sw['X-Content-Type-Options']).toBe('nosniff');
+    expect(sw['Content-Security-Policy']).toBeDefined();
+    const m = headersFor('/manifest.webmanifest', routes);
+    expect(m['Content-Type']).toBe('application/manifest+json');
+    expect(m['Cache-Control']).toBe('no-cache');
+    expect(headersFor('/api/health', routes)['Cache-Control']).toBeUndefined();
+    expect(headersFor('/semana', routes)['Cache-Control']).toBeUndefined();
+  });
+
+  it('CSP allows same-origin workers only', () => {
+    expect(buildCsp()).toContain("worker-src 'self'");
   });
 
   it('security headers apply to SPA and API paths before routing', () => {

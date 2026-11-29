@@ -1,9 +1,15 @@
 export const ptPT = {
   app: {
     name: 'Prato',
+    shortName: 'Prato',
     tagline: 'As refeições da semana, sem complicações.',
     description:
       'Planeia as refeições da semana, junta as compras numa só lista e aprende com o que comeste.',
+  },
+  pwa: {
+    updateAvailable: 'Há uma nova versão do Prato.',
+    update: 'Atualizar',
+    later: 'Agora não',
   },
   nav: {
     label: 'Navegação principal',

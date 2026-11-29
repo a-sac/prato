@@ -10,7 +10,7 @@ export interface Route {
   continue?: boolean;
 }
 
-/** CSP directives. Extend here (service worker in 002b, MCP/OAuth in 013). */
+/** CSP directives. Extend here (MCP/OAuth in 013). */
 export const cspDirectives: Record<string, string[]> = {
   'default-src': ["'self'"],
   'script-src': ["'self'"],
@@ -19,6 +19,7 @@ export const cspDirectives: Record<string, string[]> = {
   'font-src': ["'self'"],
   'connect-src': ["'self'"],
   'manifest-src': ["'self'"],
+  'worker-src': ["'self'"],
   'frame-ancestors': ["'none'"],
   'base-uri': ["'self'"],
   'object-src': ["'none'"],
@@ -47,11 +48,27 @@ export function buildConfig(): { version: 3; routes: Route[] } {
     version: 3,
     routes: [
       { src: '^/.*$', headers: securityHeaders(), continue: true },
+      { src: '^/sw\\.js$', headers: { 'Cache-Control': 'no-cache' }, continue: true },
+      {
+        src: '^/manifest\\.webmanifest$',
+        headers: { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-cache' },
+        continue: true,
+      },
       { src: '^/api(?:/.*)?$', dest: '/api' },
       { handle: 'filesystem' },
       { src: '^/.*$', dest: '/index.html' },
     ],
   };
+}
+
+/** Merge the headers of every matching `continue` header route, in order. */
+export function headersFor(path: string, routes: Route[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const r of routes) {
+    if (!r.continue || !r.headers || !r.src || !new RegExp(r.src).test(path)) continue;
+    Object.assign(out, r.headers);
+  }
+  return out;
 }
 
 export function funcConfig() {

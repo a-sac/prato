@@ -1,8 +1,9 @@
 import { createServer } from 'node:http';
 import type { RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { headersFor, type Route } from './vercel-output.ts';
 
 const entry = fileURLToPath(
   new URL('../../../.vercel/output/functions/api.func/index.mjs', import.meta.url),
@@ -14,6 +15,69 @@ const html = readFileSync(
 if (/<script(?![^>]*\ssrc=)[^>]*>/i.test(html) || /<style[\s>]/i.test(html)) {
   throw new Error('smoke failed: index.html contains an inline <script> or <style>');
 }
+
+const need = (cond: boolean, msg: string): void => {
+  if (!cond) throw new Error(`smoke failed: ${msg}`);
+};
+const staticDir = fileURLToPath(new URL('../../../.vercel/output/static/', import.meta.url));
+
+for (const re of [
+  /<link rel="manifest" href="[^"]+"/,
+  /<link rel="icon" href="\/favicon\.svg"/,
+  /<link rel="icon" href="\/favicon\.ico"/,
+  /<link rel="apple-touch-icon" href="\/apple-touch-icon-180x180\.png"/,
+  /<meta name="apple-mobile-web-app-capable" content="yes"/,
+  /<meta name="mobile-web-app-capable" content="yes"/,
+  /<meta name="apple-mobile-web-app-title" content="[^"%]+"/,
+  /<meta name="apple-mobile-web-app-status-bar-style" content="default"/,
+  /<meta name="color-scheme" content="light dark"/,
+  /<meta name="theme-color" media="\(prefers-color-scheme: light\)" content="#[0-9a-f]{6}"/,
+  /<meta name="theme-color" media="\(prefers-color-scheme: dark\)" content="#[0-9a-f]{6}"/,
+]) {
+  need(re.test(html), `index.html is missing ${String(re)}`);
+}
+
+const manifest = JSON.parse(readFileSync(`${staticDir}manifest.webmanifest`, 'utf8')) as {
+  lang: string;
+  icons: { src: string }[];
+};
+need(manifest.lang === 'pt-PT', 'manifest lang is not pt-PT');
+for (const icon of manifest.icons)
+  need(existsSync(`${staticDir}${icon.src}`), `missing ${icon.src}`);
+need(existsSync(`${staticDir}sw.js`), 'missing sw.js');
+need(
+  readdirSync(staticDir).some((f) => /^workbox-.*\.js$/.test(f)),
+  'missing workbox-*.js',
+);
+const sw = readFileSync(`${staticDir}sw.js`, 'utf8');
+for (const src of ['^\\/api(\\/|$)', '^\\/mcp(\\/|$)', '^\\/\\.well-known\\/']) {
+  need(sw.includes(src), `sw.js lacks denylist ${src}`);
+}
+const precache = [...sw.matchAll(/url:\s*"([^"]+)"/g)].map((m) => m[1] ?? '');
+need(precache.length > 0, 'sw.js has no precache entries');
+for (const url of precache) {
+  need(!/^\/?(api|mcp)/.test(url), `sw.js precaches ${url}`);
+}
+
+const config = JSON.parse(
+  readFileSync(
+    fileURLToPath(new URL('../../../.vercel/output/config.json', import.meta.url)),
+    'utf8',
+  ),
+) as { routes: Route[] };
+const swHeaders = headersFor('/sw.js', config.routes);
+need(swHeaders['Cache-Control'] === 'no-cache', '/sw.js is not no-cache');
+need('Content-Security-Policy' in swHeaders, '/sw.js lacks security headers');
+const mHeaders = headersFor('/manifest.webmanifest', config.routes);
+need(
+  mHeaders['Content-Type'] === 'application/manifest+json' &&
+    mHeaders['Cache-Control'] === 'no-cache',
+  'manifest headers wrong',
+);
+need(
+  !('Cache-Control' in headersFor('/api/health', config.routes)),
+  '/api/health got Cache-Control',
+);
 
 const mod = (await import(entry)) as { default: RequestListener };
 const server = createServer(mod.default);
