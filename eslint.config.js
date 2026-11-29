@@ -2,8 +2,11 @@ import eslint from '@eslint/js';
 import comments from '@eslint-community/eslint-plugin-eslint-comments/configs';
 import vitest from '@vitest/eslint-plugin';
 import prettier from 'eslint-config-prettier';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
+import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 import { domainPurity } from './eslint/domain-purity.js';
+import { i18nLiterals } from './eslint/i18n-literals.js';
 
 export default tseslint.config(
   {
@@ -15,6 +18,7 @@ export default tseslint.config(
       'data/**',
       '.claude/**',
       '.vercel/**',
+      '**/dev-dist/**',
     ],
   },
   eslint.configs.recommended,
@@ -31,6 +35,7 @@ export default tseslint.config(
             'eslint/*.d.ts',
             'packages/*/vitest.config.ts',
             'apps/*/vitest.config.ts',
+            'apps/*/vite.config.ts',
           ],
         },
         tsconfigRootDir: import.meta.dirname,
@@ -55,7 +60,7 @@ export default tseslint.config(
     extends: [tseslint.configs.disableTypeChecked],
   },
   {
-    files: ['**/*.test.ts', '**/test/**/*.ts'],
+    files: ['**/*.test.ts', '**/*.test.tsx', '**/test/**/*.ts'],
     plugins: { vitest },
     rules: {
       'vitest/no-disabled-tests': 'error',
@@ -75,6 +80,11 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    files: ['apps/app/src/**/*.tsx'],
+    extends: [reactHooks.configs.flat.recommended, jsxA11y.flatConfigs.strict],
+  },
   domainPurity,
+  i18nLiterals,
   prettier,
 );

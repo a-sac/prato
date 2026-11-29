@@ -1,0 +1,101 @@
+@import 'tailwindcss';
+@import './styles/tokens.css';
+@import './styles/fonts.css';
+
+@theme inline {
+  --color-bg: var(--prato-bg);
+  --color-surface: var(--prato-surface);
+  --color-surface-2: var(--prato-surface-2);
+  --color-ink: var(--prato-ink);
+  --color-ink-muted: var(--prato-ink-muted);
+  --color-primary: var(--prato-primary);
+  --color-on-primary: var(--prato-on-primary);
+  --color-tomato: var(--prato-tomato);
+  --color-butter: var(--prato-butter);
+  --color-line: var(--prato-line);
+  --color-success: var(--prato-success);
+  --color-warning: var(--prato-warning);
+
+  --radius-card: 16px;
+  --radius-input: 12px;
+  --radius-chip: 999px;
+
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --text-2xl: 28px;
+  --text-3xl: 34px;
+
+  --font-display: 'Fraunces Variable', Georgia, serif;
+  --font-sans: 'Figtree Variable', system-ui, sans-serif;
+
+  --shadow-soft: 0 1px 2px rgb(43 38 32 / 0.06), 0 4px 16px rgb(43 38 32 / 0.06);
+
+  /* shadcn semantic variables alias the Prato tokens (accent = surface-2 hover; tomato stays "tomato"). */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+}
+
+:root {
+  --background: var(--prato-bg);
+  --foreground: var(--prato-ink);
+  --card: var(--prato-surface);
+  --muted: var(--prato-surface-2);
+  --muted-foreground: var(--prato-ink-muted);
+  --primary: var(--prato-primary);
+  --primary-foreground: var(--prato-on-primary);
+  --accent: var(--prato-surface-2);
+  --border: var(--prato-line);
+  --input: var(--prato-line);
+  --ring: var(--prato-primary);
+  --destructive: var(--prato-tomato);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.45;
+    background: var(--prato-bg);
+    color: var(--prato-ink);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: var(--font-display);
+    font-weight: 600;
+    line-height: 1.15;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--prato-primary);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
