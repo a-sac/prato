@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import fc from 'fast-check';
+import { countTokens } from 'gpt-tokenizer/encoding/cl100k_base';
+import { briefSamples, listToolDefinitions } from './budget-sources.ts';
+import {
+  BRIEF_BUDGET,
+  TOOL_DEFS_BUDGET,
+  estimateTokens,
+  missingBriefSamples,
+  type BriefSample,
+  type ToolDefinition,
+} from './tokens.ts';
+
+const tool = (name: string, actions?: string[]): ToolDefinition => ({
+  name,
+  description: 'd',
+  inputSchema: actions ? { properties: { action: { enum: actions } } } : { properties: {} },
+});
+
+describe('MCP token budget (CLAUDE.md rule 3)', () => {
+  it('tool definitions stay within budget', async () => {
+    const defs = await listToolDefinitions();
+    expect(estimateTokens(JSON.stringify(defs))).toBeLessThanOrEqual(TOOL_DEFS_BUDGET);
+  });
+
+  it('every brief sample stays within budget', async () => {
+    for (const s of await briefSamples()) {
+      expect(estimateTokens(s.text), s.label).toBeLessThanOrEqual(BRIEF_BUDGET);
+    }
+  });
+
+  it('every tool and action has a brief sample', async () => {
+    expect(missingBriefSamples(await listToolDefinitions(), await briefSamples())).toEqual([]);
+  });
+
+  describe('self-tests', () => {
+    it('flags oversized definitions', () => {
+      const big = [{ ...tool('x'), description: 'palavra '.repeat(3000) }];
+      expect(estimateTokens(JSON.stringify(big))).toBeGreaterThan(TOOL_DEFS_BUDGET);
+    });
+    it('flags oversized brief samples', () => {
+      expect(estimateTokens('palavra '.repeat(1000))).toBeGreaterThan(BRIEF_BUDGET);
+    });
+    it('reports tools and actions without samples', () => {
+      const tools = [tool('context'), tool('plan', ['get', 'patch'])];
+      expect(missingBriefSamples(tools, [])).toEqual(['context', 'plan.get', 'plan.patch']);
+      const some: BriefSample[] = [
+        { label: 'context', text: '' },
+        { label: 'plan.get', text: '' },
+      ];
+      expect(missingBriefSamples(tools, some)).toEqual(['plan.patch']);
+    });
+  });
+
+  describe('properties', () => {
+    it('estimateTokens is a non-negative integer, 0 for empty, >= raw count', () => {
+      expect(estimateTokens('')).toBe(0);
+      fc.assert(
+        fc.property(fc.string(), (s) => {
+          const n = estimateTokens(s);
+          expect(Number.isInteger(n) && n >= 0).toBe(true);
+          expect(n).toBeGreaterThanOrEqual(countTokens(s));
+        }),
+      );
+    });
+    it('missingBriefSamples is empty iff every label is covered', () => {
+      const names = fc.uniqueArray(fc.stringMatching(/^[a-z]{1,6}$/), { maxLength: 4 });
+      const acts = fc.uniqueArray(fc.stringMatching(/^[a-z]{1,6}$/), { maxLength: 3 });
+      fc.assert(
+        fc.property(names, acts, fc.boolean(), (ns, as, dropOne) => {
+          const tools = ns.map((n) => tool(n, as.length > 0 ? as : undefined));
+          const labels = ns.flatMap((n) => (as.length > 0 ? as.map((a) => `${n}.${a}`) : [n]));
+          const kept = dropOne ? labels.slice(1) : labels;
+          const missing = missingBriefSamples(
+            tools,
+            kept.map((label) => ({ label, text: '' })),
+          );
+          expect(missing.length === 0).toBe(!dropOne || labels.length === 0);
+        }),
+      );
+    });
+  });
+});

@@ -114,3 +114,16 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - `sw.js` and `manifest.webmanifest` are served `no-cache`.
   - Icons are generated once from a synthetic SVG (`pnpm --filter @prato/app icons`) and committed; builds never run the generator. `sharp` stays `allowBuilds: false` (prebuilt binaries worked).
 - **New dependencies**: `vite-plugin-pwa` (workbox-build), `workbox-window` (must be an explicit dep under pnpm strictness), dev `@vite-pwa/assets-generator` (sharp).
+
+## ADR-014: Browser CI and token measurement
+- **Date**: 2026-11-29 · **Status**: accepted
+- **Context**: 010 limits Vercel deployments to `develop` and `main`, so PRs have no preview to test. iPhone Safari is a primary target. CLAUDE.md rule 3 needs an enforced MCP token budget before 013 adds tools.
+- **Decision**:
+  - The PR gate runs Playwright against `scripts/serve-output.ts`, a local emulator of `.vercel/output` (`resolveRoute` implements only the route features `buildConfig()` uses; its contract test fails if routes drift).
+  - Projects: Chromium at 360px and 1280px, plus WebKit at 360px (extra install cost accepted). If the job exceeds about 6 minutes, drop WebKit from the PR gate and keep it for previews.
+  - A post-merge `e2e-preview` job smokes the `develop` preview, gated on the optional `VERCEL_AUTOMATION_BYPASS_SECRET` (notice and green when absent; no traces or artifacts, since they would hold the bypass header).
+  - CodeQL uses the advanced setup (default setup must be off) with `javascript-typescript` and `actions`.
+  - Dependabot: weekly Monday 05:00 Lisbon, cooldown 3/7 days, groups for tanstack, vitest, playwright and minor/patch, no majors of `typescript` (ADR-010 pin) or `@types/node` (tracks Node 24).
+  - Tokens are estimated as cl100k (`gpt-tokenizer`, offline) x 1.3, a conservative Claude proxy needing no API key. 013 may recalibrate once against Anthropic's `count_tokens` (manual, never in CI).
+- **New dependencies**: dev `@playwright/test`, `@axe-core/playwright`, `gpt-tokenizer`.
+- **Notes**: `tsconfig.server.json` now includes the DOM lib so `e2e/` page-evaluate callbacks typecheck.

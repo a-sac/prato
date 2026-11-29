@@ -1,7 +1,7 @@
 # MCP tools (contract)
 
 Endpoint: `POST /mcp` (Streamable HTTP), OAuth 2.1 bearer. All tools act as the authenticated person.
-Budget: tool definitions ≤ 2.5k tokens in total; brief responses ≤ 800 tokens (CI-enforced). The `detail` argument defaults to `"brief"`.
+Budget: tool definitions ≤ 2.5k tokens in total; brief responses ≤ 800 tokens (CI-enforced). Tokens are estimated as cl100k count x 1.3 (`server/mcp/__tests__/tokens.ts`, ADR-014); every tool and action needs a brief sample in `budget-sources.ts`. The `detail` argument defaults to `"brief"`.
 
 | tool | actions | annotations | notes |
 |---|---|---|---|

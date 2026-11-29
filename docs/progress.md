@@ -8,3 +8,4 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 | 2026-11-29 | 002 app shell foundation | done | https://github.com/a-sac/prato/pull/9 | 3 | 0 (security headers fixed; 14 nits deferred) |
 | 2026-11-29 | 002a shell navigation | done | https://github.com/a-sac/prato/pull/13 | 3 | 3 a11y should-fix → follow-up fix/002a-a11y |
 | 2026-11-29 | 002b PWA | done | https://github.com/a-sac/prato/pull/15 | 3 | 1 should-fix → PR 16 |
+| 2026-11-29 | 003 CI e2e | in review | - | - | first e2e-preview run to log after merge |

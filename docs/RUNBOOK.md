@@ -21,3 +21,8 @@ Change `plan: max` to `plan: pro` in `docs/progress.md`. The workflow then uses 
 - `gh issue list -l needs-you`: what's waiting for you
 - `gh pr list --base develop`: in-flight work
 - `/workflows`: live view of running agent workflows
+
+## Browser e2e
+- Locally: `pnpm test:e2e` (builds, serves `.vercel/output` on 127.0.0.1:4173, runs Playwright). First time: `pnpm --filter @prato/app exec playwright install chromium webkit`.
+- Against a deployment: set `E2E_BASE_URL` (and `E2E_EXPECT_COMMIT`), plus `VERCEL_AUTOMATION_BYPASS_SECRET` if Deployment Protection is on, then `pnpm --filter @prato/app test:e2e`.
+- Owner steps: make `e2e · playwright + axe` a required check; turn CodeQL default setup off; optionally store a Vercel "Protection Bypass for Automation" secret as the Actions secret `VERCEL_AUTOMATION_BYPASS_SECRET` (without it, the preview job only logs a notice).
