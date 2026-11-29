@@ -30,6 +30,18 @@ describe('i18n literal lint', () => {
     expect(await errors(`export const A = () => <img ${attr}="x" />;`)).toHaveLength(1);
   });
 
+  it.each(['aria-label', 'title', 'placeholder', 'alt'])(
+    'rejects expression-container literal %s',
+    async (attr) => {
+      expect(await errors(`export const A = () => <img ${attr}={'x'} />;`)).toHaveLength(1);
+      expect(await errors(`export const A = () => <img ${attr}={\`x\`} />;`)).toHaveLength(1);
+    },
+  );
+
+  it('rejects string literal as JSX child', async () => {
+    expect(await errors("export const A = () => <p>{'Olá'}</p>;")).toHaveLength(1);
+  });
+
   it('accepts t() usage and whitespace-only text', async () => {
     const code = `export const A = () => (
       <p aria-label={t('a')}>

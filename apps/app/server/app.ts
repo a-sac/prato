@@ -19,7 +19,10 @@ export function createApp({ commit }: AppOptions) {
   });
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));
-  app.onError((_err, c) => c.json({ error: 'internal' }, 500));
+  app.onError((err, c) => {
+    console.error(err);
+    return c.json({ error: 'internal' }, 500);
+  });
 
   return app;
 }

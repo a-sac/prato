@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createApp } from './app.js';
 
 describe('createApp', () => {
@@ -22,7 +22,10 @@ describe('createApp', () => {
     app.get('/boom', () => {
       throw new Error('secret detail');
     });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const res = await app.request('/api/boom');
+    expect(spy).toHaveBeenCalledOnce();
+    spy.mockRestore();
     expect(res.status).toBe(500);
     const text = await res.text();
     expect(JSON.parse(text)).toEqual({ error: 'internal' });

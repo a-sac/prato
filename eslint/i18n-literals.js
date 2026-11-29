@@ -12,6 +12,15 @@ export const i18nLiterals = {
         selector: 'JSXAttribute[name.name=/^(aria-label|title|placeholder|alt)$/] > Literal',
         message: `${MSG} Literal attribute value found.`,
       },
+      {
+        selector:
+          'JSXAttribute[name.name=/^(aria-label|title|placeholder|alt)$/] > JSXExpressionContainer > :matches(Literal[value=/\\S/], TemplateLiteral)',
+        message: `${MSG} Literal attribute value found.`,
+      },
+      {
+        selector: 'JSXElement > JSXExpressionContainer > Literal[value=/\\S/]',
+        message: `${MSG} Literal JSX child found.`,
+      },
     ],
   },
 };
