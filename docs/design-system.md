@@ -19,6 +19,8 @@ Feels like a friendly cookbook: calm, warm and quick to use with one hand at the
 
 Rule: tomato is for emphasis and new items, **never** for "bad food".
 
+Implementation: tokens are CSS variables named `--prato-<token>` in `apps/app/src/styles/tokens.css` (tomato is `--prato-tomato`; shadcn `--accent` maps to surface-2). `--prato-on-primary` (#FFFFFF light, #1C1915 dark) is the text colour on primary. Contrast notes: herb text is not used on oat, and tomato is not used as small text in light mode. `tokens.test.ts` checks AA contrast in both themes.
+
 ## Type
 Fraunces (headings, 600) + Figtree (UI). Scale: 12 / 14 / 16 (body) / 18 / 22 / 28 / 34. Line height 1.45 body, 1.15 headings.
 

@@ -1,0 +1,31 @@
+:root {
+  --prato-bg: #fbf7f0;
+  --prato-surface: #ffffff;
+  --prato-surface-2: #f3ede2;
+  --prato-ink: #2b2620;
+  --prato-ink-muted: #6b6157;
+  --prato-primary: #4f7a52;
+  --prato-on-primary: #ffffff;
+  --prato-tomato: #d9583b;
+  --prato-butter: #f2c14e;
+  --prato-line: #e6dccb;
+  --prato-success: #4f7a52;
+  --prato-warning: #c98a1b;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --prato-bg: #1c1915;
+    --prato-surface: #26221d;
+    --prato-surface-2: #2f2a24;
+    --prato-ink: #f3ede2;
+    --prato-ink-muted: #b5aa9c;
+    --prato-primary: #8db98f;
+    --prato-on-primary: #1c1915;
+    --prato-tomato: #f08a6e;
+    --prato-butter: #e8c36a;
+    --prato-line: #3a342c;
+    --prato-success: #8db98f;
+    --prato-warning: #e8b04b;
+  }
+}
