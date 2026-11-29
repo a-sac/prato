@@ -75,4 +75,10 @@ describe('nav height variable', () => {
     const css = readFileSync('src/index.css', 'utf8');
     expect(css).toMatch(/:root\s*{[^}]*--prato-nav-h:\s*4rem/);
   });
+
+  it('is consumed by BottomNav as its height', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync('src/shell/BottomNav.tsx', 'utf8');
+    expect(src).toContain('h-[var(--prato-nav-h)]');
+  });
 });

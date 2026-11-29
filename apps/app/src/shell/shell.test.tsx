@@ -82,14 +82,8 @@ describe('shell', () => {
   it('AC2/AC10 nav order, aria-current, classes, client navigation + focus', async () => {
     const router = await setup('/hoje');
     const nav = screen.getByRole('navigation', { name: t('nav.label') });
-    expect(nav).toHaveClass(
-      'fixed',
-      'bottom-0',
-      'grid-cols-4',
-      'bg-surface',
-      'border-t',
-      'border-line',
-    );
+    expect(nav).toHaveClass('fixed', 'bottom-0', 'bg-surface', 'border-t', 'border-line');
+    expect(nav.firstElementChild).toHaveClass('grid', 'grid-cols-4', 'h-[var(--prato-nav-h)]');
     const links = within(nav).getAllByRole('link');
     expect(links.map((l) => l.textContent)).toEqual(tabs.map(([, k]) => t(k)));
     for (const l of links) expect(l).toHaveClass('min-h-11', 'min-w-11');
