@@ -11,13 +11,14 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 002 | App shell foundation: Vite React + Tailwind v4 design tokens + fonts + shadcn init + i18n pt-PT catalog + Hono `/api/health` on Vercel (Build Output API) | 001 | no | specced | deploy preview works; `/api/health`; split from the original 002 (see spec) |
 | 002a | Shell navigation: TanStack Router/Query, bottom nav (Hoje/Semana/Compras/Eu), placeholder screens, loading/empty/error/offline/404 states, skip link, 360px | 002 | no | todo | split from 002 |
 | 002b | PWA: vite-plugin-pwa manifest (pt-PT from catalog), icons, service worker (`/api` denylisted), update flow | 002 | no | todo | split from 002 |
-| 003 | CI: Playwright + axe smoke on Vercel preview, CodeQL, Dependabot config, token-budget test scaffold | 002a | no | todo | preview may need a Deployment Protection bypass secret (owner) |
+| 003 | CI: Playwright + axe smoke on Vercel preview, CodeQL, Dependabot config, token-budget test scaffold | 002a | no | todo | preview may need a Deployment Protection bypass secret (owner); after 010 only `develop`/`main` get Vercel previews, so target the develop preview post-merge or a local server in CI |
 
 ## M1 — Foundations
 | id | title | deps | critical | status | notes |
 |---|---|---|---|---|---|
-| 010 | DB: Drizzle + Neon + pglite tests + migration CI job; core schema (household, person, profile) | 002 | yes | todo | expand-only migrations |
-| 011 | Auth: Better Auth email+password, 2-email allowlist (env `ALLOWED_EMAILS`), sessions, sign-in/up screens pt-PT | 010 | yes | todo | |
+| 010 | DB: Drizzle + pglite tests + migration safety CI job; core schema (household, person, profile) + table scope registry; preview deploys limited to `develop`/`main` | 002 | yes | awaiting-approval (#8) | expand-only migrations; split from the original 010 (see spec) |
+| 010a | DB on Neon: runtime client, `db` in `/api/health`, guarded `db:migrate` in the Vercel build (production = `main`, preview = `preview/develop` branch, `deploy_target` guard), `fra1` region | 010 | yes | todo | split from 010; strategy decided in spec 010; no GitHub secret |
+| 011 | Auth: Better Auth email+password, 2-email allowlist (env `ALLOWED_EMAILS`), sessions, sign-in/up screens pt-PT | 010a | yes | todo | add `person.user_id` nullable + unique (expand-only) |
 | 012 | Household: create, invite partner (link), roles, person visibility prefs; privacy scoping helper + tests | 011 | yes | todo | `scopedDb(personId)` pattern |
 | 013 | MCP server at `/mcp` (Streamable HTTP, SDK) + OAuth 2.1 provider (CIMD + DCR fallback, PKCE, metadata, 401/WWW-Authenticate) + `context` tool (digest) | 012 | yes | todo | test with MCP Inspector; ADR-003 checklist |
 | 014 | Connector guide screen (Eu → "Ligar ao Claude") + install-to-home-screen onboarding step | 013, 002b | no | todo | |
