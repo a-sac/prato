@@ -1,11 +1,20 @@
 import { createServer } from 'node:http';
 import type { RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const entry = fileURLToPath(
   new URL('../../../.vercel/output/functions/api.func/index.mjs', import.meta.url),
 );
+const html = readFileSync(
+  fileURLToPath(new URL('../../../.vercel/output/static/index.html', import.meta.url)),
+  'utf8',
+);
+if (/<script(?![^>]*\ssrc=)[^>]*>/i.test(html) || /<style[\s>]/i.test(html)) {
+  throw new Error('smoke failed: index.html contains an inline <script> or <style>');
+}
+
 const mod = (await import(entry)) as { default: RequestListener };
 const server = createServer(mod.default);
 await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
