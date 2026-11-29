@@ -9,7 +9,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 000 | Repo, harness, docs, CI skeleton | – | no | done | github.com/a-sac/prato |
 | 001 | Toolchain + workspace scaffold (pnpm, TS strict, ESLint, Prettier, Vitest, lefthook+gitleaks, `pnpm check`) | 000 | no | done | domain + app packages build/test green on empty code; after merge, open a `needs-you` issue asking the owner to add the `lint · typecheck · test · build` required check (agents never change repo settings) |
 | 002 | App shell foundation: Vite React + Tailwind v4 design tokens + fonts + shadcn init + i18n pt-PT catalog + Hono `/api/health` on Vercel (Build Output API) | 001 | no | done | deploy preview works; `/api/health`; split from the original 002 (see spec) |
-| 002a | Shell navigation: TanStack Router/Query, bottom nav (Hoje/Semana/Compras/Eu), placeholder screens, loading/empty/error/offline/404 states, skip link, 360px | 002 | no | todo | split from 002 |
+| 002a | Shell navigation: TanStack Router/Query, bottom nav (Hoje/Semana/Compras/Eu), placeholder screens, loading/empty/error/offline/404 states, skip link, 360px | 002 | no | specced | split from 002 |
 | 002b | PWA: vite-plugin-pwa manifest (pt-PT from catalog), icons, service worker (`/api` denylisted), update flow | 002 | no | todo | split from 002 |
 | 003 | CI: Playwright + axe smoke on Vercel preview, CodeQL, Dependabot config, token-budget test scaffold | 002a | no | todo | preview may need a Deployment Protection bypass secret (owner); after 010 only `develop`/`main` get Vercel previews, so target the develop preview post-merge or a local server in CI |
 
