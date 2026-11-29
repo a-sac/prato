@@ -8,8 +8,10 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 |---|---|---|---|---|---|
 | 000 | Repo, harness, docs, CI skeleton | – | no | done | github.com/a-sac/prato |
 | 001 | Toolchain + workspace scaffold (pnpm, TS strict, ESLint, Prettier, Vitest, lefthook+gitleaks, `pnpm check`) | 000 | no | done | domain + app packages build/test green on empty code; after merge, open a `needs-you` issue asking the owner to add the `lint · typecheck · test · build` required check (agents never change repo settings) |
-| 002 | App shell: Vite React PWA + Tailwind v4 + shadcn + design tokens + i18n pt-PT + bottom nav (Hoje/Semana/Compras/Eu) + Hono server stub on Vercel | 001 | no | todo | deploy preview works; `/api/health` |
-| 003 | CI: Playwright + axe smoke on Vercel preview, CodeQL, Dependabot config, token-budget test scaffold | 002 | no | todo | |
+| 002 | App shell foundation: Vite React + Tailwind v4 design tokens + fonts + shadcn init + i18n pt-PT catalog + Hono `/api/health` on Vercel (Build Output API) | 001 | no | specced | deploy preview works; `/api/health`; split from the original 002 (see spec) |
+| 002a | Shell navigation: TanStack Router/Query, bottom nav (Hoje/Semana/Compras/Eu), placeholder screens, loading/empty/error/offline/404 states, skip link, 360px | 002 | no | todo | split from 002 |
+| 002b | PWA: vite-plugin-pwa manifest (pt-PT from catalog), icons, service worker (`/api` denylisted), update flow | 002 | no | todo | split from 002 |
+| 003 | CI: Playwright + axe smoke on Vercel preview, CodeQL, Dependabot config, token-budget test scaffold | 002a | no | todo | preview may need a Deployment Protection bypass secret (owner) |
 
 ## M1 — Foundations
 | id | title | deps | critical | status | notes |
@@ -18,7 +20,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 011 | Auth: Better Auth email+password, 2-email allowlist (env `ALLOWED_EMAILS`), sessions, sign-in/up screens pt-PT | 010 | yes | todo | |
 | 012 | Household: create, invite partner (link), roles, person visibility prefs; privacy scoping helper + tests | 011 | yes | todo | `scopedDb(personId)` pattern |
 | 013 | MCP server at `/mcp` (Streamable HTTP, SDK) + OAuth 2.1 provider (CIMD + DCR fallback, PKCE, metadata, 401/WWW-Authenticate) + `context` tool (digest) | 012 | yes | todo | test with MCP Inspector; ADR-003 checklist |
-| 014 | Connector guide screen (Eu → "Ligar ao Claude") + install-to-home-screen onboarding step | 013 | no | todo | |
+| 014 | Connector guide screen (Eu → "Ligar ao Claude") + install-to-home-screen onboarding step | 013, 002b | no | todo | |
 | 015 | Token-budget CI test live for MCP tools + per-user MCP usage logging | 013 | no | todo | ADR-004 |
 
 ## M2 — Plan rules, food data & recipes
