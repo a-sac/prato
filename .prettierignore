@@ -1,0 +1,9 @@
+*.md
+pnpm-lock.yaml
+node_modules
+dist
+build
+coverage
+data
+.claude
+.vercel
