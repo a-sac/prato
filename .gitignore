@@ -26,3 +26,4 @@ test-results/
 # claude local
 .claude/settings.local.json
 .claude/worktrees/
+.vercel
