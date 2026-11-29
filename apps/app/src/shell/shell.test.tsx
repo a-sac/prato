@@ -1,0 +1,243 @@
+import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from '@tanstack/react-router';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LoadingState } from '@/components/states';
+import { t } from '@/i18n';
+import { createQueryClient } from '@/lib/query-client';
+import { createAppRouter, routerDefaults } from '@/router';
+import { AppLayout } from '@/shell/AppLayout';
+import { RootLayout } from '@/shell/RootLayout';
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  onlineManager.setOnline(true);
+});
+
+async function setup(path: string) {
+  const router = createAppRouter({
+    history: createMemoryHistory({ initialEntries: [path] }),
+    queryClient: createQueryClient(),
+  });
+  await router.load();
+  const queryClient = router.options.context.queryClient;
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('heading', { level: 1 });
+  return router;
+}
+
+const tabs = [
+  ['/hoje', 'nav.today'],
+  ['/semana', 'nav.week'],
+  ['/compras', 'nav.shopping'],
+  ['/eu', 'nav.me'],
+] as const;
+
+const emptyKeys = {
+  '/hoje': 'today',
+  '/semana': 'week',
+  '/compras': 'shopping',
+  '/eu': 'me',
+} as const;
+
+const axeOpts = { rules: { 'color-contrast': { enabled: false } } };
+
+describe('shell', () => {
+  it('AC1 redirects / to /hoje', async () => {
+    const router = await setup('/');
+    expect(router.state.location.pathname).toBe('/hoje');
+    expect(router.history.length).toBe(1);
+  });
+
+  it.each(tabs)('AC1/AC3 %s renders one main, h1, nav; title set; axe clean', async (path, key) => {
+    await setup(path);
+    expect(document.querySelectorAll('main#conteudo')).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(t(key));
+    expect(screen.getAllByRole('navigation')).toHaveLength(1);
+    expect(document.title).toBe(t('shell.pageTitle', { page: t(key) }));
+    expect(screen.getByRole('heading', { level: 1 })).not.toHaveFocus();
+    const k = emptyKeys[path];
+    expect(
+      screen.getByRole('heading', { level: 2, name: t(`screens.${k}.emptyTitle`) }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(t(`screens.${k}.emptyBody`))).toBeInTheDocument();
+    const res = await axe.run(document.body, axeOpts);
+    expect(res.violations).toEqual([]);
+  });
+
+  it('AC2/AC10 nav order, aria-current, classes, client navigation + focus', async () => {
+    const router = await setup('/hoje');
+    const nav = screen.getByRole('navigation', { name: t('nav.label') });
+    expect(nav).toHaveClass(
+      'fixed',
+      'bottom-0',
+      'grid-cols-4',
+      'bg-surface',
+      'border-t',
+      'border-line',
+    );
+    const links = within(nav).getAllByRole('link');
+    expect(links.map((l) => l.textContent)).toEqual(tabs.map(([, k]) => t(k)));
+    for (const l of links) expect(l).toHaveClass('min-h-11', 'min-w-11');
+    expect(nav.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(4);
+    const marker = document.body;
+    marker.dataset.noReload = '1';
+    expect(links.filter((l) => l.getAttribute('aria-current') === 'page')).toHaveLength(1);
+    expect(links[0]).toHaveClass('text-primary', 'font-semibold');
+    expect(links[1]).toHaveClass('text-ink-muted');
+    await userEvent.click(screen.getByRole('link', { name: t('nav.week') }));
+    expect(router.state.location.pathname).toBe('/semana');
+    expect(document.body.dataset.noReload).toBe('1');
+    expect(links[1]).toHaveAttribute('aria-current', 'page');
+    expect(links[0]).not.toHaveAttribute('aria-current');
+    const h1 = await screen.findByRole('heading', { level: 1, name: t('nav.week') });
+    await waitFor(() => {
+      expect(h1).toHaveFocus();
+    });
+    expect(document.title).toBe(t('shell.pageTitle', { page: t('nav.week') }));
+  });
+
+  it('AC4 skip link is first tab stop and focuses main', async () => {
+    await setup('/hoje');
+    await userEvent.tab();
+    const skip = screen.getByRole('link', { name: t('shell.skipToContent') });
+    expect(skip).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    expect(document.getElementById('conteudo')).toHaveFocus();
+  });
+
+  it('AC5 404 has no nav and links to /hoje', async () => {
+    const router = await setup('/qualquer/rota');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(t('notFound.title'));
+    expect(screen.getByText(t('notFound.body'))).toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(document.querySelectorAll('main#conteudo')).toHaveLength(1);
+    const res = await axe.run(document.body, axeOpts);
+    expect(res.violations).toEqual([]);
+    await userEvent.click(screen.getByRole('link', { name: t('notFound.back') }));
+    expect(router.state.location.pathname).toBe('/hoje');
+  });
+
+  it('AC9 offline banner on tab and 404, axe clean', async () => {
+    await setup('/hoje');
+    expect(screen.queryByText(t('states.offline'))).toBeNull();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    expect(await screen.findByText(t('states.offline'))).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveClass('bg-surface-2', 'text-ink', 'border-line');
+    const res = await axe.run(document.body, axeOpts);
+    expect(res.violations).toEqual([]);
+    act(() => {
+      onlineManager.setOnline(true);
+    });
+    expect(screen.queryByText(t('states.offline'))).toBeNull();
+    cleanup();
+    await setup('/nada');
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    expect(await screen.findByText(t('states.offline'))).toBeInTheDocument();
+  });
+
+  it('AC11 route structure', async () => {
+    const router = await setup('/hoje');
+    for (const id of ['/_app/hoje', '/_app/semana', '/_app/compras', '/_app/eu']) {
+      expect(
+        (router.routesById as Record<string, { parentRoute: { id: string } }>)[id]?.parentRoute.id,
+      ).toBe('/_app');
+    }
+    expect(router.options.context.queryClient).toBeDefined();
+  });
+
+  it('AC9 banner shows when the app starts offline', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await setup('/hoje');
+    expect(await screen.findByText(t('states.offline'))).toBeInTheDocument();
+  });
+
+  it('AC7 loading skeleton is aria-hidden', () => {
+    const { container } = render(<LoadingState />);
+    expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull();
+  });
+
+  it('AC3 focus and title follow every navigation, incl. back to the entry tab', async () => {
+    await setup('/hoje');
+    const steps = [['nav.week'], ['nav.today'], ['nav.me'], ['nav.today']] as const;
+    for (const [key] of steps) {
+      await userEvent.click(screen.getByRole('link', { name: t(key) }));
+      const h1 = await screen.findByRole('heading', { level: 1, name: t(key) });
+      await waitFor(() => {
+        expect(h1).toHaveFocus();
+      });
+      expect(document.title).toBe(t('shell.pageTitle', { page: t(key) }));
+    }
+  });
+
+  it('AC3 404 -> back to Hoje moves focus to h1', async () => {
+    await setup('/qualquer/rota');
+    await userEvent.click(screen.getByRole('link', { name: t('notFound.back') }));
+    const h1 = await screen.findByRole('heading', { level: 1, name: t('nav.today') });
+    await waitFor(() => {
+      expect(h1).toHaveFocus();
+    });
+  });
+
+  it('AC4 tab order: skip link then the four nav links', async () => {
+    await setup('/hoje');
+    const names = [t('shell.skipToContent'), ...tabs.map(([, k]) => t(k))];
+    for (const name of names) {
+      await userEvent.tab();
+      expect(screen.getByRole('link', { name })).toHaveFocus();
+    }
+  });
+
+  it('AC6 error state renders inside the shell with nav usable', async () => {
+    let calls = 0;
+    const root = createRootRoute({ component: RootLayout });
+    const layout = createRoute({ getParentRoute: () => root, id: '_app', component: AppLayout });
+    const boom = createRoute({
+      getParentRoute: () => layout,
+      path: '/hoje',
+      loader: () => {
+        calls += 1;
+        if (calls === 1) throw new Error('boom-secret');
+      },
+      component: () => <h1>ok</h1>,
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([layout.addChildren([boom])]),
+      history: createMemoryHistory({ initialEntries: ['/hoje'] }),
+      ...routerDefaults,
+    });
+    await router.load();
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: t('nav.label') })).toBeInTheDocument();
+    expect(screen.queryByText(/boom-secret/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: t('states.error.retry') }));
+    expect(await screen.findByRole('heading', { name: 'ok' })).toBeInTheDocument();
+  });
+
+  it('AC10 safe-area padding on nav and main', async () => {
+    await setup('/hoje');
+    expect(screen.getByRole('navigation')).toHaveClass('pb-[env(safe-area-inset-bottom)]');
+    expect(document.getElementById('conteudo')).toHaveClass(
+      'pb-[calc(4.5rem+env(safe-area-inset-bottom))]',
+    );
+  });
+});

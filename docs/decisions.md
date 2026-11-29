@@ -90,3 +90,15 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - Security headers (strict CSP with no `'unsafe-inline'`, `nosniff`, HSTS, `X-Frame-Options: DENY`, Referrer-Policy, Permissions-Policy) are set on every SPA and `/api/*` response by a `continue` route in the generated `config.json`; the CSP is built from one exported directive map in `scripts/vercel-output.ts` so 002b and 013 extend it. Local dev does not set them (Vite HMR needs inline code).
 - **New dependencies**: react, react-dom, vite, @vitejs/plugin-react, tailwindcss, @tailwindcss/vite, hono, @hono/node-server, @hono/vite-dev-server, esbuild, clsx, tailwind-merge, @fontsource-variable/{fraunces,figtree}, jsdom, @testing-library/*, axe-core, fast-check, @types/node, @types/react(-dom), eslint-plugin-react-hooks, eslint-plugin-jsx-a11y.
 - **Deviations**: `shadcn init` was not run (no network CLI in the sandbox); `components.json` and `cn` were written by hand to the same shape.
+
+## ADR-012: Shell navigation: code-based TanStack Router, Query onlineManager, lucide icons
+- **Date**: 2026-11-29 · **Status**: accepted
+- **Context**: Every screen needs one router, one QueryClient and shared states; 011b needs an auth-guard hook.
+- **Decision**:
+  - Code-based TanStack Router (no file-based plugin) with a pathless `_app` layout route that holds the four tabs; 011b adds `beforeLoad` there and public routes as siblings. Path names are pt-PT (`/hoje`, `/semana`, `/compras`, `/eu`).
+  - TanStack Query `onlineManager` is the single source of truth for connectivity (`useOnline`).
+  - `lucide-react` is the icon set (shadcn default), imported per icon and always `aria-hidden`.
+  - Focus moves to the new `h1` on client-side navigation (not on first load) via a context set by `AppLayout`.
+  - No CSP change; `smoke-output.ts` fails the build on inline `<script>`/`<style>` in `index.html`.
+- **New dependencies**: @tanstack/react-router, @tanstack/react-query, lucide-react; dev: @testing-library/user-event.
+

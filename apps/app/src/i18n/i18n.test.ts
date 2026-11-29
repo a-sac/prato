@@ -36,6 +36,14 @@ describe('t()', () => {
     );
   });
 
+  it('pageTitle contains the page verbatim', () => {
+    fc.assert(
+      fc.property(fc.string(), (page) => {
+        expect(t('shell.pageTitle', { page })).toContain(page);
+      }),
+    );
+  });
+
   it('a missing var throws', () => {
     expect(() => interpolate('{x}', {})).toThrow();
   });
