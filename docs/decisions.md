@@ -87,5 +87,6 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - Self-hosted Fontsource variable fonts (latin and latin-ext only, via `src/styles/fonts.css`), with no third-party font CDN.
   - In-house typed `t()` with no i18n library (single locale). A lint rule (`eslint/i18n-literals.js`) bans literal JSX copy.
   - System-only dark mode for now.
+  - Security headers (strict CSP with no `'unsafe-inline'`, `nosniff`, HSTS, `X-Frame-Options: DENY`, Referrer-Policy, Permissions-Policy) are set on every SPA and `/api/*` response by a `continue` route in the generated `config.json`; the CSP is built from one exported directive map in `scripts/vercel-output.ts` so 002b and 013 extend it. Local dev does not set them (Vite HMR needs inline code).
 - **New dependencies**: react, react-dom, vite, @vitejs/plugin-react, tailwindcss, @tailwindcss/vite, hono, @hono/node-server, @hono/vite-dev-server, esbuild, clsx, tailwind-merge, @fontsource-variable/{fraunces,figtree}, jsdom, @testing-library/*, axe-core, fast-check, @types/node, @types/react(-dom), eslint-plugin-react-hooks, eslint-plugin-jsx-a11y.
 - **Deviations**: `shadcn init` was not run (no network CLI in the sandbox); `components.json` and `cn` were written by hand to the same shape.

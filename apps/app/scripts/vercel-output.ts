@@ -6,12 +6,47 @@ export interface Route {
   src?: string;
   dest?: string;
   handle?: string;
+  headers?: Record<string, string>;
+  continue?: boolean;
+}
+
+/** CSP directives. Extend here (service worker in 002b, MCP/OAuth in 013). */
+export const cspDirectives: Record<string, string[]> = {
+  'default-src': ["'self'"],
+  'script-src': ["'self'"],
+  'style-src': ["'self'"],
+  'img-src': ["'self'", 'data:'],
+  'font-src': ["'self'"],
+  'connect-src': ["'self'"],
+  'manifest-src': ["'self'"],
+  'frame-ancestors': ["'none'"],
+  'base-uri': ["'self'"],
+  'object-src': ["'none'"],
+  'form-action': ["'self'"],
+};
+
+export function buildCsp(directives: Record<string, string[]> = cspDirectives): string {
+  return Object.entries(directives)
+    .map(([name, values]) => `${name} ${values.join(' ')}`)
+    .join('; ');
+}
+
+export function securityHeaders(): Record<string, string> {
+  return {
+    'Content-Security-Policy': buildCsp(),
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Strict-Transport-Security': 'max-age=63072000; includeSubDomains',
+    'X-Frame-Options': 'DENY',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  };
 }
 
 export function buildConfig(): { version: 3; routes: Route[] } {
   return {
     version: 3,
     routes: [
+      { src: '^/.*$', headers: securityHeaders(), continue: true },
       { src: '^/api(?:/.*)?$', dest: '/api' },
       { handle: 'filesystem' },
       { src: '^/.*$', dest: '/index.html' },
