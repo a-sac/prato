@@ -13,7 +13,9 @@ export function PwaUpdate() {
       if (!registration) return;
       cleanup.current?.();
       const check = () => {
-        if (document.visibilityState === 'visible') void registration.update();
+        // update() rejects when offline or the server is unreachable; the next
+        // visibility change retries, so the failure is safe to ignore.
+        if (document.visibilityState === 'visible') registration.update().catch(() => undefined);
       };
       document.addEventListener('visibilitychange', check);
       cleanup.current = () => {

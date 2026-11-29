@@ -54,6 +54,23 @@ describe('PwaUpdate', () => {
     expect(update).toHaveBeenCalledTimes(1);
   });
 
+  it('swallows update() rejections while offline', async () => {
+    const update = vi
+      .spyOn(pwaStub.registration, 'update')
+      .mockRejectedValue(new TypeError('Failed to fetch'));
+    const onUnhandled = vi.fn();
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      render(<PwaUpdate />);
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(update).toHaveBeenCalledTimes(1);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(onUnhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
   it('is axe clean with the banner visible', async () => {
     pwaStub.needRefresh = true;
     const { container } = render(
