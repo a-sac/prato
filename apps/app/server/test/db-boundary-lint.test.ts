@@ -1,0 +1,77 @@
+import { ESLint } from 'eslint';
+import tseslint from 'typescript-eslint';
+import { describe, expect, it } from 'vitest';
+import { dbBoundary } from '../../../../eslint/db-boundary.js';
+
+const root = new URL('../../../..', import.meta.url).pathname;
+const eslint = new ESLint({
+  cwd: root,
+  overrideConfigFile: true,
+  overrideConfig: [
+    { files: ['**/*.ts'], languageOptions: { parser: tseslint.parser } },
+    dbBoundary,
+  ],
+});
+
+async function errors(code: string, file: string): Promise<string[]> {
+  const [res] = await eslint.lintText(code, { filePath: `${root}/apps/app/server/${file}` });
+  return (res?.messages ?? []).filter((m) => m.severity === 2).map((m) => m.message);
+}
+
+const BANNED = [
+  'drizzle-orm',
+  'drizzle-orm/pg-core',
+  'drizzle-orm/node-postgres',
+  'drizzle-orm/pglite',
+  '../db/schema.ts',
+  '../db/schema',
+  '../../db/schema.js',
+  '../db/auth-schema.ts',
+  '../db/client.ts',
+  '../db/types.ts',
+  './db/types',
+  '../db/test/scope.ts',
+  '../db/test/fixtures.ts',
+  '@electric-sql/pglite',
+  'pg',
+  '@vercel/functions',
+];
+
+const ALLOWED = ['../db/scoped.ts', '../http/session.ts', 'hono', '@prato/domain', '../db/me.ts'];
+
+describe('db import boundary (012 AC7)', () => {
+  it('is wired in eslint.config.js', async () => {
+    const real = new ESLint({ cwd: root });
+    const routes = (await real.calculateConfigForFile(`${root}/apps/app/server/routes/x.ts`)) as {
+      rules: Record<string, unknown>;
+    };
+    const own = dbBoundary.rules?.['no-restricted-imports'];
+    expect(Array.isArray(own)).toBe(true);
+    expect(routes.rules['no-restricted-imports']).toEqual([
+      2,
+      ...(Array.isArray(own) ? own.slice(1) : []),
+    ]);
+  });
+
+  describe.each(['routes/x.ts', 'mcp/x.ts', 'http/x.ts'])('%s', (file) => {
+    it.each(BANNED)('bans %s', async (spec) => {
+      expect(await errors(`import x from '${spec}';\nexport default x;\n`, file)).toHaveLength(1);
+      expect(await errors(`export * from '${spec}';\n`, file)).toHaveLength(1);
+    });
+
+    it.each(ALLOWED)('allows %s', async (spec) => {
+      expect(await errors(`import x from '${spec}';\nexport default x;\n`, file)).toEqual([]);
+    });
+  });
+
+  it.each(BANNED)('does not apply to server/db/x.ts (%s)', async (spec) => {
+    expect(await errors(`import x from '${spec}';\nexport default x;\n`, 'db/x.ts')).toEqual([]);
+  });
+
+  it.each(['auth/x.ts', 'routes/x.test.ts', 'mcp/__tests__/x.ts', 'http/test/x.ts'])(
+    'does not apply to %s',
+    async (file) => {
+      expect(await errors(`import x from 'drizzle-orm';\nexport default x;\n`, file)).toEqual([]);
+    },
+  );
+});
