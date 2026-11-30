@@ -423,7 +423,62 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Why**: bounded and fast (< 500 ms target), explainable, testable against an independent `checkWeek`; safety 3 (never below the plan's minimums, never above its maximums), ADR-035's hard rules, and CLAUDE.md rules 2 and 4.
 - **Alternatives**: ILP/SAT solver (new dependency, opaque explanations); random restarts (non-obvious determinism, slower); `smallOk` as hard per dish (over-restricts the shared kitchen); per-group fit without buckets (double counts foods that belong to two groups); rejecting all leftover chains (measuring from the root keeps cook-once-eat-twice-more valid within the fridge limit).
 
-## ADR-043: Week generation details (030a): ladder, relaxation reporting, fixed meals
+## ADR-043: Derived targets — ranges over equivalents, unknown never 0, computed on read
+- **Date**: 2026-11-30 · **Status**: accepted (spec 025a; owner defaults Q1–Q4, issue #35)
+- **Decision**:
+  - One exchange portion is summarised per macro as min/mean/max over the equivalents that resolve to a food. When a specific food is chosen (planner, logging), its exact values are used instead.
+  - Totals add `lo`, `mid` and `hi` separately.
+  - An unresolved prescribed portion makes that macro unknown (`null`) for the slot and the day. There is no partial lower bound, because an understated total could read as a deficit. A slot with no exchanges is skipped and marked `partial`. A day with no contributing slot is unknown, not 0.
+  - Training days with no training slots fall back to rest.
+  - Sums are unrounded. Rounding is half-up, once, at the output (kcal 5, g 1), after removing float noise below 1e-9 of a step. Bounds warnings (`derivedOutsideBounds`) compare the rounded target against `PLAN_BOUNDS` and never block or clamp.
+  - Derived targets are a separate read model next to the plan's own targets. The plan's value wins (`plan ?? derived`). They are never stored and never edit PlanRules. `reviewStatus` is always `pending`.
+  - Energy is the source's `energyKcal`, and each food comes from a single source (ADR-015).
+- **Owner note**: if computing on read becomes a performance or cost problem, storing derived targets is acceptable, keyed by plan version and recomputed only when a new plan version is activated (or the food catalog version changes).
+- **Why**: safety 2 (the plan is the authority), 3 (no implied deficits) and 5 (show uncertainty), plus CLAUDE.md rules 1 and 2.
+- **Alternatives**: mean only, with no range (hides uncertainty); a "typical" food per group (arbitrary); partial sums as lower bounds (can understate energy); persisting derived targets in the plan (stale when the food table changes; safety 2); outward rounding (noise such as "12–13 g" for a point value).
+
+## ADR-044: Multi-day batch components (soups, sides, homemade desserts)
+- **Date**: 2026-11-30 · **Status**: accepted (owner)
+- **Decision**: batch cooking (032) works at the level of **components** as well as whole meals. A soup, a side or a homemade dessert can be cooked once and served across several meals or days.
+  - The planner tracks how many servings remain, with each serving landing on the right days.
+  - It respects fridge days (and freezer where it applies).
+  - It counts the ingredients once on the shopping list.
+  - It doesn't plan another starter or dessert while the batch lasts.
+  - Recipes (026) need a component role (starter / main / side / dessert / snack) and a typical batch yield. Leftover age rules (030 `checkWeek`) apply to components too.
+- **Why**: this matches how the household cooks (one soup pot or dessert batch for several days); it cuts cooking time and waste.
+
+## ADR-045: Capture leftovers after meals and adapt upcoming meals to use them
+- **Date**: 2026-11-30 · **Status**: accepted (owner)
+- **Decision**: after a cooked meal is logged (050), Prato asks one optional question, **"Sobrou alguma coisa?"**, answered in one tap (nada / um pouco / uma porção / mais), optionally naming the component. Leftovers are tracked with fridge days and count as pantry (045).
+- **Adaptation**: change suggestions (038) then propose adapting upcoming meals to use leftovers before they expire.
+  - Example: next lunch has rice and there is leftover pasta; both are in the same plan exchange group, so suggest swapping.
+  - Another option is turning the leftover into a lunch box.
+  - Suggestions show compliance and grocery diffs, need the person's accept, and never auto-change the week.
+  - They respect the edit rule (own and shared cells only).
+- **Why**: real-life kitchens produce leftovers; using them reduces waste and shopping.
+
+## ADR-046: Voice logging through the user's own Claude, not in-app AI
+- **Date**: 2026-11-30 · **Status**: accepted (owner)
+- **Decision**: spoken meal logging happens through the Claude mobile app's voice mode, calling Prato's `log` MCP tool. Claude parses free speech; the server validates; responses stay brief, within the token budget.
+  - One `log` call can describe a whole meal: as planned / swapped / skipped / eaten out, plus leftovers (ADR-045).
+  - Claude can confirm or ask follow-ups.
+  - In the app there is an optional free-text "nota da refeição" field, usable with iOS keyboard dictation. There is no in-app speech or AI parsing.
+- **Why**: no extra API cost, it works hands-free, and it fits ADR-001 (app-first; free-form goes through the user's Claude).
+
+## ADR-047: In-app quick voice log (v1), health journal (v1.5), AI voice parsing (v2)
+- **Date**: 2026-11-30 · **Status**: accepted (owner)
+- **Decision (proposed)**:
+  - v1: a "Registo rápido" field with iOS dictation and a deterministic pt-PT phrase parser (chips to confirm, no AI API).
+  - v1.5: a private health journal (symptoms; medication recorded only, never advised; sleep from Apple Watch via an iOS Shortcut, or dictated). It is private by default, with new sharing categories off by default, and needs its own critical spec and safety review.
+  - v2: optional in-app AI parsing of free speech via the optional in-app API.
+- **Unified daily log ("Registo")**: one place to track everything that helps Prato guide the person:
+  - v1: meals and leftovers (050), supplements (025), water (048), workouts done (039a).
+  - v1.5: detailed workouts and Apple Watch, sleep, symptoms, medication.
+  - v3+: patterns.
+  - Everything is private by default under ADR-033 categories.
+- **Why**: tracking and voice are part of real life; keeping v1 lean and medical-adjacent features behind a dedicated safety review.
+
+## ADR-049: Week generation details (030a): ladder, relaxation reporting, fixed meals
 - **Date**: 2026-11-30 · **Status**: accepted (spec 030a; builds on ADR-035 and ADR-042)
 - **Decision**: `generateWeek` in `packages/domain/src/planner/generate.ts` follows the 030 spec's design, with these loop defaults:
   - **Hard, never relaxed**: everything `eligible` checks, tag `max` count rules per eater (per day or week) and each eater's weekly `smallOk` cap (ADR-035). When even the full ladder leaves no candidate, the cell is `noEligibleRecipe`.
