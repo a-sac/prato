@@ -1,0 +1,270 @@
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { deepFreeze, markStrings } from '../../test/arbitraries/plan-rules';
+import {
+  days,
+  eater,
+  eaterArb,
+  input,
+  PLAN,
+  plannerInputArb,
+  recipe,
+} from '../../test/arbitraries/planner';
+import { daysBetween } from '../dates';
+import { RECIPE_PROTEINS } from '../recipes/types';
+import { SENSITIVITIES } from '../sensitivities';
+import { checkWeek } from './check';
+import { generateWeek } from './generate';
+import { validatePlannerInput } from './validate';
+import type { PlannedMeal, PlannerInput, PlannerRecipe, WeekPlanDraft } from './types';
+
+const run = (inp: PlannerInput): WeekPlanDraft => {
+  const r = generateWeek(inp);
+  if (!r.ok) throw new Error(`invalid input: ${JSON.stringify(r.issues)}`);
+  return r.value;
+};
+
+const order = (m: PlannedMeal) => `${m.date}:${m.meal === 'lunch' ? '0' : '1'}`;
+
+/** A rich, safe pool: 3+ known recipes eligible for any cell, plus a few new ones. */
+const feasibleArb: fc.Arbitrary<PlannerInput> = fc
+  .record({
+    seed: fc.integer({ min: 0, max: 0xffffffff }),
+    maxNew: fc.integer({ min: 0, max: 7 }),
+    known: fc.integer({ min: 12, max: 24 }),
+    fresh: fc.integer({ min: 0, max: 8 }),
+    lunchbox: fc.array(fc.boolean(), { minLength: 7, maxLength: 7 }),
+    away: fc.array(fc.constantFrom('none', 'a', 'b'), { minLength: 14, maxLength: 14 }),
+    affinity: fc.dictionary(
+      fc.integer({ min: 0, max: 30 }).map((i) => `r-${String(i).padStart(3, '0')}`),
+      fc.double({ min: 0, max: 1, noNaN: true }),
+    ),
+  })
+  .map(({ seed, maxNew, known, fresh, lunchbox, away, affinity }) => {
+    const recipes: PlannerRecipe[] = Array.from({ length: known + fresh }, (_, i) =>
+      recipe(`r-${String(i).padStart(3, '0')}`, {
+        known: i < known,
+        protein: RECIPE_PROTEINS[i % RECIPE_PROTEINS.length] ?? 'none',
+        totalMinutes: 5 + (i % 15),
+      }),
+    );
+    const diners = (k: number) => {
+      const a = away[k];
+      return a === 'a' ? ['m-b'] : a === 'b' ? ['m-a'] : ['m-a', 'm-b'];
+    };
+    return input({
+      seed,
+      novelty: { maxNew },
+      recipes,
+      affinity,
+      eaters: [eater('m-a'), eater('m-b')],
+      days: days(['m-a', 'm-b'], (i) =>
+        lunchbox[i]
+          ? { lunch: { diners: ['m-a'], lunchboxes: ['m-b'] }, dinner: { diners: diners(7 + i) } }
+          : { lunch: { diners: diners(i) }, dinner: { diners: diners(7 + i) } },
+      ),
+    });
+  });
+
+/** Variety limits over all filled fresh cooks: repeats, gaps and one protein per day. */
+function varietyHolds(d: WeekPlanDraft, inp: PlannerInput): boolean {
+  const protein = new Map(inp.recipes.map((r) => [r.id, r.protein]));
+  const meals = d.meals.filter((m) => m.recipeId !== null);
+  const counts = new Map<string, number>();
+  for (const m of meals) {
+    if (m.recipeId === null) continue;
+    counts.set(m.recipeId, (counts.get(m.recipeId) ?? 0) + 1);
+    for (const o of meals) {
+      if (o === m) continue;
+      if (o.recipeId === m.recipeId && Math.abs(daysBetween(o.date, m.date)) < 3) return false;
+      const p = protein.get(m.recipeId);
+      if (
+        o.date === m.date &&
+        p !== 'none' &&
+        p !== 'legumes' &&
+        p === protein.get(o.recipeId ?? '')
+      )
+        return false;
+    }
+  }
+  return [...counts.values()].every((n) => n <= 2);
+}
+
+describe('generateWeek properties (030a)', () => {
+  it('G1: every generated week passes checkWeek; G2: same input, same week', () => {
+    fc.assert(
+      fc.property(plannerInputArb, (inp) => {
+        const d = run(deepFreeze(inp));
+        expect(checkWeek(d, inp)).toEqual({ shared: [], personal: {} });
+        expect(run(inp)).toEqual(d);
+        expect(d.stats.cells).toBe(d.meals.length);
+        expect(d.stats.filled).toBe(d.meals.filter((m) => m.recipeId !== null).length);
+      }),
+      { seed: 301, numRuns: 200 },
+    );
+  }, 60_000);
+
+  it('G1 also on rich, feasible weeks', () => {
+    fc.assert(
+      fc.property(feasibleArb, (inp) => {
+        expect(checkWeek(run(inp), inp)).toEqual({ shared: [], personal: {} });
+      }),
+      { seed: 302, numRuns: 200 },
+    );
+  }, 60_000);
+
+  it('G3: the order of recipes does not matter', () => {
+    fc.assert(
+      fc.property(
+        plannerInputArb.chain((inp) =>
+          fc.shuffledSubarray([...inp.recipes], { minLength: inp.recipes.length }).map((rs) => ({
+            inp,
+            shuffled: { ...inp, recipes: rs },
+          })),
+        ),
+        ({ inp, shuffled }) => {
+          expect(run(shuffled)).toEqual(run(inp));
+        },
+      ),
+      { seed: 303, numRuns: 200 },
+    );
+  }, 60_000);
+
+  it('G4: on feasible weeks the quotas hold with no knownRatio or novelty relax', () => {
+    fc.assert(
+      fc.property(feasibleArb, (inp) => {
+        const d = run(inp);
+        expect(d.stats.filled).toBe(d.stats.cells);
+        expect(d.stats.known).toBeGreaterThanOrEqual(Math.ceil(0.7 * d.stats.filled));
+        expect(d.stats.newDistinct).toBeLessThanOrEqual(inp.novelty.maxNew);
+        expect(d.relaxed).not.toContain('knownRatio');
+        expect(d.relaxed).not.toContain('novelty');
+      }),
+      { seed: 304, numRuns: 200 },
+    );
+  }, 60_000);
+
+  it('G4: generally, no knownRatio relax means the ratio holds, no novelty relax means the cap holds', () => {
+    fc.assert(
+      fc.property(plannerInputArb, (inp) => {
+        const d = run(inp);
+        if (!d.relaxed.includes('knownRatio'))
+          expect(d.stats.known).toBeGreaterThanOrEqual(Math.ceil(0.7 * d.stats.filled));
+        if (!d.relaxed.includes('novelty'))
+          expect(d.stats.newDistinct).toBeLessThanOrEqual(inp.novelty.maxNew);
+      }),
+      { seed: 305, numRuns: 200 },
+    );
+  }, 60_000);
+
+  it('G5: no variety relax means repeat, gap and protein limits hold', () => {
+    fc.assert(
+      fc.property(fc.oneof(plannerInputArb, feasibleArb), (inp) => {
+        const d = run(inp);
+        const flagged = d.meals.some((m) => m.why.includes('relaxedVariety'));
+        expect(flagged).toBe(d.relaxed.includes('variety'));
+        if (!flagged) expect(varietyHolds(d, inp)).toBe(true);
+      }),
+      { seed: 306, numRuns: 200 },
+    );
+  }, 60_000);
+
+  it('G6: fixed cells are kept verbatim', () => {
+    fc.assert(
+      fc.property(
+        feasibleArb,
+        fc.array(fc.nat(), { maxLength: 6 }),
+        fc.integer({ min: 0, max: 0xffffffff }),
+        (inp, picks, seed) => {
+          const first = run(inp).meals.filter((m) => m.recipeId !== null);
+          const chosen = [...new Set(picks.map((i) => first[i % first.length]))].filter(
+            (m): m is PlannedMeal => m !== undefined,
+          );
+          const fixed = chosen.map((m) => ({ key: m.key, recipeId: m.recipeId ?? '' }));
+          const d = run({ ...inp, seed, fixed });
+          for (const f of fixed) {
+            expect(d.meals.find((m) => m.key === f.key)).toMatchObject({
+              recipeId: f.recipeId,
+              leftoverOf: null,
+              why: ['fixed'],
+            });
+          }
+          expect(checkWeek(d, { ...inp, fixed })).toEqual({ shared: [], personal: {} });
+        },
+      ),
+      { seed: 307, numRuns: 150 },
+    );
+  }, 60_000);
+
+  it('G7: m-b’s private data never shows in meals or in m-a’s personal output beyond the picks', () => {
+    let compared = 0;
+    fc.assert(
+      fc.property(
+        plannerInputArb.filter((i) => i.eaters.length === 2),
+        eaterArb('m-b'),
+        (inp, other) => {
+          const marked = {
+            ...other,
+            rules: other.rules ? markStrings(other.rules, '§', false) : null,
+          };
+          const variant = { ...inp, eaters: [inp.eaters[0] ?? eater('m-a'), marked] };
+          // Marking can push a plan text past 020's length bounds; such inputs are rejected anyway.
+          fc.pre(validatePlannerInput(variant).ok);
+          const a = run(inp);
+          const b = run(variant);
+          const json = JSON.stringify({ meals: b.meals, a: b.personal['m-a'], s: b.stats });
+          expect(json).not.toContain('§');
+          if (
+            JSON.stringify(a.meals.map((m) => m.recipeId)) ===
+            JSON.stringify(b.meals.map((m) => m.recipeId))
+          ) {
+            compared += 1;
+            expect(b.meals).toEqual(a.meals);
+            expect(b.personal['m-a']).toEqual(a.personal['m-a']);
+          }
+        },
+      ),
+      { seed: 308, numRuns: 200 },
+    );
+    expect(compared).toBeGreaterThan(20);
+  }, 60_000);
+
+  it('P1: shared output carries no member data, sensitivity or diet code', () => {
+    fc.assert(
+      fc.property(plannerInputArb, (inp) => {
+        const d = run(inp);
+        for (const m of d.meals) {
+          const shared = JSON.stringify({ why: m.why, unfilled: m.unfilled ?? null });
+          for (const s of SENSITIVITIES) expect(shared).not.toContain(`"${s}"`);
+          for (const id of ['m-a', 'm-b']) expect(shared).not.toContain(id);
+          for (const w of ['fitsSlot', 'components', 'ruleProgress', 'noSlot', 'unverified'])
+            expect(shared).not.toContain(w);
+        }
+        const serving = new Set(d.meals.filter((m) => m.recipeId !== null).map((m) => m.key));
+        for (const [id, p] of Object.entries(d.personal)) {
+          for (const s of p.servings) {
+            expect(serving.has(s.key)).toBe(true);
+            expect(d.meals.find((m) => m.key === s.key)?.eaters).toContain(id);
+          }
+        }
+      }),
+      { seed: 309, numRuns: 200 },
+    );
+  }, 60_000);
+
+  it('D1: deep-frozen PLAN inputs never throw and outputs are stable', () => {
+    const inp = deepFreeze(
+      input({
+        recipes: Array.from({ length: 30 }, (_, i) =>
+          recipe(`r-${String(i).padStart(3, '0')}`, {
+            protein: RECIPE_PROTEINS[i % RECIPE_PROTEINS.length] ?? 'none',
+          }),
+        ),
+        eaters: [eater('m-a', { rules: PLAN }), eater('m-b', { rules: PLAN })],
+      }),
+    );
+    const d = run(inp);
+    expect(run(inp)).toEqual(d);
+    expect(d.meals.map(order)).toEqual([...d.meals.map(order)].sort());
+  }, 60_000);
+});

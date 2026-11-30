@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mealCells } from '../src/planner/cells';
 import { eligible, prepareEaters } from '../src/planner/eligible';
+import { generateWeek } from '../src/planner/generate';
 import { days, eater, input, PLAN, recipe } from './arbitraries/planner';
 
 /**
@@ -44,5 +45,52 @@ describe('eligible performance', () => {
     const ms = (used.user + used.system) / 1000;
     expect(ok).toBeGreaterThan(0);
     expect(ms).toBeLessThan(300);
+  });
+});
+
+describe('generateWeek performance (G8)', () => {
+  it('a max-size input generates in under 500 ms of CPU (median of 5)', () => {
+    const foods = ['f-rice', 'f-fish', 'f-oil', 'f-veg', 'f-chicken', 'f-potato', 'f-salt'];
+    const proteins = ['fish', 'poultry', 'eggs', 'redMeat', 'pork', 'legumes', 'none'] as const;
+    const recipes = Array.from({ length: 1000 }, (_, i) =>
+      recipe(`r-${String(i).padStart(4, '0')}`, {
+        known: i % 5 !== 0,
+        protein: proteins[i % proteins.length] ?? 'none',
+        totalMinutes: 10 + (i % 10),
+        tags: i % 3 === 0 ? ['packable', 'pasta'] : ['packable'],
+        ingredients: Array.from({ length: 60 }, (_, j) => ({
+          key: `k${String(j)}`,
+          foodId: foods[(i + j) % foods.length] ?? 'f-rice',
+          grams: 1 + ((i * 7 + j * 3) % 20),
+        })),
+      }),
+    );
+    const inp = input({
+      days: days(['m-a', 'm-b'], () => ({ lunch: { diners: ['m-a'], lunchboxes: ['m-b'] } })),
+      eaters: [
+        eater('m-a', { rules: PLAN }),
+        eater('m-b', {
+          rules: PLAN,
+          sensitivities: [{ id: 'milk', level: 'smallOk' }],
+          excludedFoodIds: ['f-cheese'],
+        }),
+      ],
+      recipes,
+      recent: Array.from({ length: 200 }, (_, i) => ({
+        recipeId: `r-${String(i * 5).padStart(4, '0')}`,
+        date: '2027-01-01',
+      })),
+      affinity: Object.fromEntries(recipes.slice(0, 300).map((r, i) => [r.id, (i % 10) / 10])),
+    });
+    const times: number[] = [];
+    for (let k = 0; k < 5; k += 1) {
+      const t0 = process.cpuUsage();
+      const r = generateWeek(inp);
+      const used = process.cpuUsage(t0);
+      expect(r.ok).toBe(true);
+      times.push((used.user + used.system) / 1000);
+    }
+    times.sort((a, b) => a - b);
+    expect(times[2]).toBeLessThan(500);
   });
 });
