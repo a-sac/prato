@@ -129,6 +129,10 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
   - the household manager (owner) can remove the other member (decide the data rules first: what happens to the removed person's private data and shared history)
 - **Plan files (owner, ADR-037)**: once private storage exists (R2, v1.5), store each person's plan PDF and photos with version history, newest used by default, replaceable.
 - **AI starter plan for people without a dietitian plan (owner, ADR-037, needs its own critical spec and safety review)**: e.g. the partner asks her Claude for direction. Rules: clearly labelled "gerado por IA, não revisto por um profissional, não é aconselhamento médico"; conservative guardrails (no deficits, standard healthy-eating ranges, respects intolerances); stored as `estimated` and never as `dietitian`; prominent suggestion to see a dietitian.
+- **v3+ "Desempenho" insights (owner vision, 2026-11-30; builds on the v1.5 athlete module)**: an opt-in area, separate from the everyday screens, for tracking performance (e.g. snatch / clean & jerk weights, WOD results, running) next to measurements and intake.
+  - Surfaces patterns between eating and performance (e.g. pre-workout carbs and session energy) as **hypotheses to try**, with confidence and sample size shown, never as causal claims.
+  - Suggestions stay within the dietitian plan. Plan changes go through the dietitian (same path as 025c).
+  - Training tips may come later still, framed as general information, not coaching or medical advice.
 - **v2**:
   - partner profile and two-profile optimisation
   - snap & decide (plate, barcode, menu helper)
