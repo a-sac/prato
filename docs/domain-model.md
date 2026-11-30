@@ -57,3 +57,15 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 - **Write side**: `validateHouseholdContext`/`validatePersonContext` return every issue (code, path, numeric params, never user text); `applyHouseholdOps`/`applyPersonOps` apply idempotent, commuting set/remove ops atomically and return a canonical document; `pruneContext` and `sanitizeHouseholdContext` keep it tidy. Issue/Result types: ADR-017.
 - **Private** (`PersonContext`, own only): `sick` and `freeMeal`. They appear only in `ResolvedWeek.own`, never in `days`, so the shared result cannot depend on them.
 - Subjects are named `memberId`, never `personId`. Monday = 0. Attendance precedence: override, away, recurring `out` event, weekly pattern (a pattern lunch box becomes home on holiday).
+
+## Planner (030; ADR-036)
+
+`packages/domain/src/planner/` turns a `PlannerInput` into checks today and into a `WeekPlanDraft` from 030a. The server builds the input from both members' constraints in a dedicated read that is never returned.
+
+- **Input**: `start` (a Monday), 029 `days` (never `own`), household equipment and rhythm, `eaters` (per member: plan rules or `null`, seven day types, sensitivities with level, `avoidTags`, `blocked` recipe ids), `recipes` (`PlannerRecipe` from 026's `recipePool`), `categoryOfFood`, `seed`, `novelty.maxNew`, `recent`, `affinity`, `fixed`. `validatePlannerInput` is total over `unknown`; limits live in `PLANNER_BOUNDS`.
+- **Cells**: `mealCells(days)` yields one `shared` cell (≥ 2 diners) or one `individual` cell per (date, meal), plus one `lunchbox` cell per lunch-box member (20 min, `packable`). Key `${date}:${meal}:${kind}:${memberId|all}`.
+- **Buckets and fit**: plan groups merge into buckets by 021 category; `slotNeeds` gives per-bucket portions with 020's band; `recipePortions` measures a recipe serving in the same units; `fitRecipe` picks the best scale in `PORTION_SCALE` that never exceeds a band and reports exact `gaps` below it.
+- **Hard constraints**: `eligible(recipe, cell, prepareEaters(input), household)`. **Validator**: `checkWeek(week, input)` → `{ shared, personal }`, empty iff valid.
+- **WeekPlanDraft** (030a): `meals: PlannedMeal[]` (key, date, meal, kind, eaters, cook, minutes, `recipeId | null`, `leftoverOf`, `cooksFor`, shared `why` codes, `unfilled`), week-level `relaxed`, `stats`, and `personal[memberId] = { servings, ruleShort }`.
+- **Serving seam for 031**: one `Serving { key, scale, gaps, fit: within|gaps|noSlot|unverified, why }` per (cell, eater with rules). 031 turns `scale` + `gaps` into portions and components from the plan's own equivalents and must end with every bucket inside its band.
+- **Privacy**: shared outputs (`meals`, `why`, shared violations) never name a member, a sensitivity or a diet reason; everything about one member's diet or health is under `personal[memberId]`, which servers return only to that member (or to the other member if the subject shares that category, ADR-033).

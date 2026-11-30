@@ -72,7 +72,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 ## M3 — Weekly planner
 | id | title | deps | critical | status | notes |
 |---|---|---|---|---|---|
-| 030 | Domain planner core: input types/checks, slot needs, recipe-to-slot fit, meal cells from attendance, hard eligibility, `checkWeek` (validates any week/patch, test oracle) | 020, 026, 029 | yes | approved | spec docs/specs/030-domain-planner.md; 026 must satisfy `PlannerRecipe` |
+| 030 | Domain planner core: input types/checks, slot needs, recipe-to-slot fit, meal cells from attendance, hard eligibility, `checkWeek` (validates any week/patch, test oracle) | 020, 026, 029 | yes | in-review | spec docs/specs/030-domain-planner.md; 026 must satisfy `PlannerRecipe` |
 | 030a | `generateWeek`: deterministic seeded greedy search, scoring, known ≥70% / maxNew quotas, variety, relaxation ladder that never relaxes safety, explanations | 030 | yes | approved | designed in 030 spec |
 | 030b | Personal slots per person (breakfast, snacks, pre/post-workout) from that person's plan equivalents + plan count rules (max hard, min as ranking) | 030a, 021 | yes | approved | designed in 030 spec |
 | 031 | Per-person servings & personal components for shared meals; compliance per profile | 030, 012b | yes | awaiting-approval (batch 2) | |
