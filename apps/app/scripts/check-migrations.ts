@@ -1,7 +1,10 @@
 /**
  * Migration safety gate (spec 010, ADR-023). Migrations are expand-only and append-only:
  * - `lintMigrationSql` rejects statements that could drop, rewrite or break existing data;
- * - `checkAppendOnly` rejects edits to committed migrations and out-of-order additions.
+ * - `checkAppendOnly` rejects edits to committed migrations and out-of-order additions;
+ * - `checkJournalFiles` makes the lint read exactly the files the migrator runs: journal tags must
+ *   be plain `NNNN_name` (`badTag`) and every `.sql` under the folder must be in the journal
+ *   (`orphan`).
  * Statements must also be one of a small set of expand-only forms (see `EXPAND_ONLY`); anything
  * else, including procedural bodies (`DO`, functions, triggers, `EXECUTE`) whose text this check
  * cannot see, is `unsupported`. There is no exemption list: a contract migration needs its own
@@ -12,6 +15,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export type LintCode =
@@ -283,7 +287,8 @@ export interface JournalEntry {
   breakpoints?: boolean;
 }
 
-export type AppendCode = 'modified' | 'deleted' | 'journalRewritten' | 'outOfOrder';
+export type AppendCode =
+  'modified' | 'deleted' | 'journalRewritten' | 'outOfOrder' | 'badTag' | 'orphan';
 
 export interface AppendIssue {
   code: AppendCode;
@@ -332,6 +337,31 @@ export function checkAppendOnly(
   return issues;
 }
 
+/** drizzle-kit tags. The migrator joins the tag into a path unchecked, so `/` and `..` are out. */
+const TAG = /^\d{4}_[a-z0-9_]+$/;
+
+/**
+ * Pure. The migrator runs `<migrations>/<tag>.sql` for every journal entry, so the lint must read
+ * exactly those files. `sqlFiles` are every `.sql` path under the migrations folder (recursive,
+ * `/`-separated, relative to it). Returns the issues and the files to lint.
+ */
+export function checkJournalFiles(
+  head: readonly JournalEntry[] | null,
+  sqlFiles: readonly string[],
+): { issues: AppendIssue[]; lint: string[] } {
+  const issues: AppendIssue[] = [];
+  const lint: string[] = [];
+  (head ?? []).forEach((e, i) => {
+    if (typeof e.tag === 'string' && TAG.test(e.tag)) lint.push(`${e.tag}.sql`);
+    else issues.push({ code: 'badTag', file: `${JOURNAL_FILE} entry ${String(i)}` });
+  });
+  const referenced = new Set(lint);
+  for (const f of [...sqlFiles].sort()) {
+    if (!referenced.has(f)) issues.push({ code: 'orphan', file: f });
+  }
+  return { issues, lint };
+}
+
 /** Parses `git diff --name-status` output. */
 export function parseNameStatus(out: string): FileChange[] {
   return out
@@ -378,10 +408,16 @@ function main(argv: string[]): number {
   const lines: string[] = checkAppendOnly(changes, baseJournal, headJournal).map(
     (i) => `${i.code}\t${i.file}`,
   );
+  // Lint what the migrator will run (journal tags), and fail on any `.sql` it would not run.
   const sqlFiles = existsSync(MIGRATIONS)
-    ? readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql'))
+    ? readdirSync(MIGRATIONS, { recursive: true, encoding: 'utf8' })
+        .map((f) => f.split(sep).join('/'))
+        .filter((f) => f.endsWith('.sql'))
     : [];
-  for (const f of sqlFiles.sort()) {
+  const files = checkJournalFiles(headJournal, sqlFiles);
+  for (const i of files.issues) lines.push(`${i.code}\t${i.file}`);
+  // A tag without its file throws here, so the gate fails closed.
+  for (const f of files.lint) {
     for (const i of lintMigrationSql(readFileSync(`${MIGRATIONS}/${f}`, 'utf8'))) {
       lines.push(`${i.code}\t${MIGRATIONS}/${f}`);
     }
@@ -392,7 +428,7 @@ function main(argv: string[]): number {
     return 1;
   }
   console.log(
-    `check-migrations: ok (${String(sqlFiles.length)} files, base ${mergeBase.slice(0, 7)})`,
+    `check-migrations: ok (${String(files.lint.length)} files, base ${mergeBase.slice(0, 7)})`,
   );
   return 0;
 }

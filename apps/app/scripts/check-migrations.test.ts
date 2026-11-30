@@ -7,6 +7,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   checkAppendOnly,
+  checkJournalFiles,
   lintMigrationSql,
   parseNameStatus,
   type FileChange,
@@ -429,6 +430,45 @@ describe('checkAppendOnly (AC6)', () => {
   });
 });
 
+describe('checkJournalFiles (AC6)', () => {
+  const e0 = entry(0, 1);
+
+  it('lints exactly the journal tags when every .sql is referenced', () => {
+    const e1 = entry(1, 2);
+    expect(checkJournalFiles([e0, e1], [`${e1.tag}.sql`, `${e0.tag}.sql`])).toEqual({
+      issues: [],
+      lint: [`${e0.tag}.sql`, `${e1.tag}.sql`],
+    });
+  });
+
+  it.each(['x/0001_add', '../x', '/etc/x', '0001_a/../../x', '0001_A', '0001-add', ''])(
+    'rejects tag %j as badTag and does not lint it',
+    (tag) => {
+      const bad = { ...entry(1, 2), tag };
+      expect(checkJournalFiles([e0, bad], [`${e0.tag}.sql`])).toEqual({
+        issues: [{ code: 'badTag', file: 'meta/_journal.json entry 1' }],
+        lint: [`${e0.tag}.sql`],
+      });
+    },
+  );
+
+  it('flags .sql files the journal does not reference, nested or not', () => {
+    expect(
+      checkJournalFiles([e0], [`${e0.tag}.sql`, 'x/0001_add.sql', '0001_extra.sql']).issues,
+    ).toEqual([
+      { code: 'orphan', file: '0001_extra.sql' },
+      { code: 'orphan', file: 'x/0001_add.sql' },
+    ]);
+  });
+
+  it('every .sql is an orphan when there is no journal', () => {
+    expect(checkJournalFiles(null, ['0000_a.sql'])).toEqual({
+      issues: [{ code: 'orphan', file: '0000_a.sql' }],
+      lint: [],
+    });
+  });
+});
+
 describe('parseNameStatus', () => {
   it('parses git diff --name-status output', () => {
     expect(
@@ -536,6 +576,66 @@ describe('check-migrations CLI', () => {
       const r = run();
       expect(r.status).toBe(1);
       expect(r.out).toContain('outOfOrder\t0001_late');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('fails on a nested journal tag whose file the lint would otherwise skip', () => {
+    try {
+      setup();
+      write(`${MIG}/x/0001_add.sql`, 'DROP TABLE "secret_table" CASCADE;\n');
+      write(
+        `${MIG}/meta/_journal.json`,
+        journal([entry(0, 1000), { ...entry(1, 2000), tag: 'x/0001_add' }]),
+      );
+      commit('head');
+      const r = run();
+      expect(r.status).toBe(1);
+      expect(r.out).toContain('badTag\tmeta/_journal.json entry 1');
+      expect(r.out).toContain('orphan\tx/0001_add.sql');
+      expect(r.out).not.toMatch(/secret_table|DROP/);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('fails on a journal tag that escapes the migrations folder', () => {
+    try {
+      setup();
+      write('server/db/x.sql', 'DROP TABLE "secret_table" CASCADE;\n');
+      write(
+        `${MIG}/meta/_journal.json`,
+        journal([entry(0, 1000), { ...entry(1, 2000), tag: '../x' }]),
+      );
+      commit('head');
+      const r = run();
+      expect(r.status).toBe(1);
+      expect(r.out).toContain('badTag\tmeta/_journal.json entry 1');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('fails on a .sql file no journal entry references', () => {
+    try {
+      setup();
+      write(`${MIG}/0001_extra.sql`, 'CREATE TABLE "t" ("id" uuid);\n');
+      commit('head');
+      const r = run();
+      expect(r.status).toBe(1);
+      expect(r.out).toContain('orphan\t0001_extra.sql');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('fails closed when a journal tag has no file', () => {
+    try {
+      setup();
+      write(`${MIG}/meta/_journal.json`, journal([entry(0, 1000), entry(1, 2000)]));
+      commit('head');
+      expect(run().status).toBe(2);
     } finally {
       cleanup();
     }
