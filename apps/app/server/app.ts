@@ -4,7 +4,11 @@ import { createAuth, type CreateAuthOptions } from './auth/auth.ts';
 import type { AuthConfig } from './auth/config.ts';
 import { mountAuth } from './auth/http.ts';
 import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './db/health.ts';
+import { type Me, readMe } from './db/me.ts';
 import type { Db } from './db/types.ts';
+import { originGuard } from './http/origin.ts';
+import { requireSession, type SessionEnv } from './http/session.ts';
+import { meRoutes } from './routes/me.ts';
 
 export interface AppOptions {
   commit: string;
@@ -30,9 +34,10 @@ export const DB_PROBE_TTL_MS = 30_000;
 export const DB_PROBE_DOWN_TTL_MS = 5_000;
 
 export function createApp({ commit, db, auth, authOptions, pool, now = Date.now }: AppOptions) {
-  const app = new Hono().basePath('/api');
+  const app = new Hono<SessionEnv>().basePath('/api');
   // One Better Auth instance per app instance (per serverless instance in production).
   const authInstance = db && auth ? createAuth(db, auth, authOptions) : null;
+  const authConfig = authInstance ? auth : null;
   let cached: { at: number; ttl: number; probe: Promise<DbProbe> } | null = null;
 
   function probeCached(d: Db): Promise<DbProbe> {
@@ -55,6 +60,10 @@ export function createApp({ commit, db, auth, authOptions, pool, now = Date.now 
     return cached.probe;
   }
 
+  // Order matters (spec 011a): origin guard on everything, then the public routes, then the
+  // session gate, then every app route. Routes registered after `requireSession` are protected.
+  app.use('*', originGuard(authConfig));
+
   app.get('/health', async (c) => {
     const [value] = nextFloat(seedRng(1));
     const dbStatus = db ? await probeCached(db) : 'unconfigured';
@@ -75,6 +84,15 @@ export function createApp({ commit, db, auth, authOptions, pool, now = Date.now 
         ? { handler: authInstance.handler, trustedOrigins: auth.trustedOrigins }
         : null,
     ),
+  );
+
+  app.use('*', requireSession(authInstance, authConfig));
+  app.route(
+    '/me',
+    meRoutes({
+      readMe: (userId): Promise<Me> =>
+        db ? readMe(db, userId) : Promise.reject(new Error('db_unconfigured')),
+    }),
   );
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));
