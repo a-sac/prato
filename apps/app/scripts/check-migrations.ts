@@ -8,7 +8,8 @@
  * Statements must also be one of a small set of expand-only forms (see `EXPAND_ONLY`); anything
  * else, including procedural bodies (`DO`, functions, triggers, `EXECUTE`) whose text this check
  * cannot see, is `unsupported`. There is no exemption list: a contract migration needs its own
- * `critical` spec that changes this file.
+ * `critical` spec that changes this file. The one refinement (spec 011a): a `UNIQUE` or
+ * `FOREIGN KEY` on columns added as plain nullable columns earlier in the same file is expand-only.
  *
  * CLI: `node scripts/check-migrations.ts [--base <ref>]` (run from apps/app). Prints codes and file
  * names only, never SQL.
@@ -206,8 +207,103 @@ const ALTER_TABLE_REST = new RegExp(
   'i',
 );
 
+// ---------- fresh nullable columns (spec 011a, AC7) ----------
+//
+// `ALTER TABLE t ADD [CONSTRAINT n] UNIQUE (cols)` / `… FOREIGN KEY (cols) REFERENCES …` on an
+// existing table is expand-only when every column in `cols` was added to `t` by an earlier
+// statement of the same file as a plain nullable column of a built-in type: such a column is all
+// NULL, so the constraint cannot fail at deploy time or reject old code's writes. Parsing is
+// strict and fails closed: anything unrecognised stays `constraintOnExisting`.
+
+const NAME_LIST = String.raw`${NAME_PART}(?:\s*,\s*${NAME_PART})*`;
+const QUALIFIED_NC = String.raw`${NAME_PART}(?:\s*\.\s*${NAME_PART})?`;
+const CONSTRAINT_NAME = String.raw`(?:CONSTRAINT\s+${NAME_PART}\s+)?`;
+const FRESH_UNIQUE = new RegExp(
+  String.raw`^\s*ADD\s+${CONSTRAINT_NAME}UNIQUE\s*\(\s*(${NAME_LIST})\s*\)\s*$`,
+  'i',
+);
+const FK_ACTION = String.raw`(?:ON\s+(?:DELETE|UPDATE)\s+(?:NO\s+ACTION|RESTRICT|CASCADE|SET\s+NULL|SET\s+DEFAULT)|MATCH\s+(?:SIMPLE|FULL)|NOT\s+VALID|NOT\s+DEFERRABLE|DEFERRABLE|INITIALLY\s+(?:DEFERRED|IMMEDIATE))`;
+const FRESH_FK = new RegExp(
+  String.raw`^\s*ADD\s+${CONSTRAINT_NAME}FOREIGN\s+KEY\s*\(\s*(${NAME_LIST})\s*\)\s*REFERENCES\s+${QUALIFIED_NC}\s*(?:\(\s*${NAME_LIST}\s*\))?(?:\s+${FK_ACTION})*\s*$`,
+  'i',
+);
+/** Built-in types only: a domain could carry a DEFAULT or NOT NULL. */
+const BUILTIN_TYPE = String.raw`(?:uuid|text|integer|int[248]?|bigint|smallint|boolean|bool|date|jsonb|json|real|double\s+precision|interval|timestamptz|numeric(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?|(?:character\s+varying|varchar|character|char)(?:\s*\(\s*\d+\s*\))?|(?:timestamp|time)(?:\s*\(\s*\d\s*\))?(?:\s+with(?:out)?\s+time\s+zone)?)(?:\s*\[\s*\])*`;
+const FRESH_COLUMN = new RegExp(
+  String.raw`^\s*ADD\s+(?:COLUMN\s+)?(${NAME_PART})\s+${BUILTIN_TYPE}(?:\s+COLLATE\s+${NAME_PART})?(?:\s+NULL)?\s*$`,
+  'i',
+);
+/** Words that make `ADD <word>` something other than a column name. */
+const NOT_A_COLUMN =
+  /^(?:column|constraint|primary|unique|check|foreign|exclude|if|key|references|not|null)$/i;
+
+/** Splits on commas outside parentheses and double-quoted identifiers. */
+function rawClauses(s: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let quoted = false;
+  let cur = '';
+  for (const ch of s) {
+    if (ch === '"') quoted = !quoted;
+    else if (!quoted && ch === '(') depth++;
+    else if (!quoted && ch === ')') depth--;
+    if (!quoted && ch === ',' && depth === 0) {
+      out.push(cur);
+      cur = '';
+    } else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
+/** Table identity and raw clauses of an `ALTER TABLE` without literals or dollar quotes. */
+function alterClauses(s: Statement): { table: string; clauses: string[] } | null {
+  if (s.unparsed || s.masked.includes("''")) return null;
+  const m = ALTER_TABLE_REST.exec(s.raw);
+  if (!m) return null;
+  return { table: tableName(m[1] ?? ''), clauses: rawClauses(m[2] ?? '') };
+}
+
+function freshColumn(clause: string): string | null {
+  const name = FRESH_COLUMN.exec(clause)?.[1];
+  if (name === undefined || NOT_A_COLUMN.test(name)) return null;
+  return foldIdent(name);
+}
+
+/** The columns of a single-clause UNIQUE/FOREIGN KEY addition, or null. */
+function constraintColumns(clauses: readonly string[]): string[] | null {
+  if (clauses.length !== 1) return null;
+  const clause = clauses[0] ?? '';
+  const list = FRESH_UNIQUE.exec(clause)?.[1] ?? FRESH_FK.exec(clause)?.[1];
+  return list === undefined ? null : nameParts(list);
+}
+
+/** Indices of statements whose constraint only touches fresh nullable columns of this file. */
+function freshConstraintStatements(statements: readonly Statement[]): Set<number> {
+  const fresh = new Set<string>();
+  const exempt = new Set<number>();
+  statements.forEach((s, i) => {
+    const alter = alterClauses(s);
+    if (!alter) return;
+    const key = (col: string) => JSON.stringify([alter.table, col]);
+    const cols = constraintColumns(alter.clauses);
+    if (cols && cols.length > 0 && cols.every((c) => fresh.has(key(c)))) exempt.add(i);
+    for (const c of alter.clauses) {
+      const col = freshColumn(c);
+      if (col !== null) fresh.add(key(col));
+    }
+  });
+  return exempt;
+}
+
+interface RuleContext {
+  created: ReadonlySet<string>;
+  /** The statement adds a UNIQUE/FK constraint on fresh nullable columns only (AC7). */
+  freshConstraint: boolean;
+}
+
 /** Ordered: the first matching rule names the statement's issue. */
-const RULES: readonly [LintCode, (s: Statement, created: ReadonlySet<string>) => boolean][] = [
+const RULES: readonly [LintCode, (s: Statement, ctx: RuleContext) => boolean][] = [
   ['unsupported', (s) => s.unparsed],
   ['drop', (s) => /\bDROP\b/i.test(s.masked)],
   ['rename', (s) => /\bRENAME\b/i.test(s.masked)],
@@ -228,15 +324,20 @@ const RULES: readonly [LintCode, (s: Statement, created: ReadonlySet<string>) =>
   ],
   [
     'constraintOnExisting',
-    (s, created) => {
+    (s, { created, freshConstraint }) => {
       const m = ALTER_TABLE.exec(s.raw);
-      return !!m && ADD_CONSTRAINT.test(s.masked) && !created.has(tableName(m[1] ?? ''));
+      return (
+        !!m &&
+        ADD_CONSTRAINT.test(s.masked) &&
+        !created.has(tableName(m[1] ?? '')) &&
+        !freshConstraint
+      );
     },
   ],
   [
     // A unique index on an existing table fails at deploy time when duplicates exist.
     'constraintOnExisting',
-    (s, created) => {
+    (s, { created }) => {
       const m = CREATE_UNIQUE_INDEX.exec(s.raw);
       return !!m && !created.has(tableName(m[1] ?? ''));
     },
@@ -302,9 +403,11 @@ export function lintMigrationSql(sql: string): LintIssue[] {
     const m = CREATE_TABLE.exec(s.raw);
     if (m) created.add(tableName(m[1] ?? ''));
   }
+  const fresh = freshConstraintStatements(statements);
   const issues: LintIssue[] = [];
   statements.forEach((s, statement) => {
-    const hit = RULES.find(([, test]) => test(s, created));
+    const ctx = { created, freshConstraint: fresh.has(statement) };
+    const hit = RULES.find(([, test]) => test(s, ctx));
     if (hit) issues.push({ code: hit[0], statement });
     else if (!isExpandOnly(s)) issues.push({ code: 'unsupported', statement });
   });
