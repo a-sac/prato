@@ -20,8 +20,11 @@ test('AC7 health is ok JSON', async ({ request }) => {
   if (expected) expect(body.commit).toBe(expected.slice(0, 7));
 });
 
-test('AC7 unknown api path is a JSON 404', async ({ request }) => {
+// Since 011a every non-public /api path requires a session, so an anonymous request to an
+// unknown path gets the same JSON 401 as any protected route (no route enumeration). The
+// signed-in 404 is covered by the server contract tests (and by 011c's e2e harness).
+test('AC7 unknown api path is a JSON 401 when signed out', async ({ request }) => {
   const res = await request.get('/api/nope');
-  expect(res.status()).toBe(404);
+  expect(res.status()).toBe(401);
   expect(res.headers()['content-type'] ?? '').toContain('application/json');
 });
