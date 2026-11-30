@@ -378,3 +378,4 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - Sources are dietitian, another health professional, or self.
   - Logs can be edited up to 7 days back.
 - **Owner note**: supplements not in the dietitian's plan get a neutral "pode valer a pena confirmar com a nutricionista" note, and are listed as neutral questions in the 025c summary. Prato never judges appropriateness or gives dosing advice.
+- **Refinement**: Prato may warn that a supplement *type* generally needs professional review, using a curated, sourced category list (iron, high-dose vitamins and minerals, stimulants and pre-workouts, fat burners and weight-loss products, pro-hormones and hormone boosters, herbals with interaction concerns). It also flags conflicts with the person's known intolerances and allergies. It never judges the individual case and never advises stopping, starting or dosing.
