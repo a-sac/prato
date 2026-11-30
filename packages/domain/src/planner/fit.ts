@@ -1,0 +1,63 @@
+import { FIT_EPSILON, PORTION_SCALE, TRACE_PORTIONS, UNVERIFIED_SHARE } from './bounds';
+import type { RecipePortions, SlotNeeds } from './needs';
+import type { Gap } from './types';
+
+export type Fit =
+  | { readonly ok: false }
+  | {
+      readonly ok: true;
+      readonly scale: number;
+      readonly gaps: readonly Gap[];
+      readonly score: number;
+      /** Unmapped slot groups or > 10% unverified grams: kept, scored down, shown privately. */
+      readonly unverified: boolean;
+    };
+
+/** Penalty per bucket left below its band (031 fills it from the plan's equivalents). */
+const GAP_PENALTY = 0.1;
+/** Unverified fits keep half their score. */
+const UNVERIFIED_FACTOR = 0.5;
+
+/** Scales ordered for tie-breaking: nearest to 1 first, then smaller. */
+const SCALES_BY_PREFERENCE = [...PORTION_SCALE].sort(
+  (a, b) => Math.abs(a - 1) - Math.abs(b - 1) || a - b,
+);
+
+/** `true` iff eating `scale` servings exceeds some bucket's band (traces in unlisted buckets ignored). */
+export function exceeds(portions: readonly number[], needs: SlotNeeds, scale: number): boolean {
+  return needs.needs.some((n, b) => {
+    const x = scale * (portions[b] ?? 0);
+    if (n.need === 0 && x < TRACE_PORTIONS) return false;
+    return x > n.band.hi + FIT_EPSILON;
+  });
+}
+
+/**
+ * The best portion scale of a recipe for a slot. Not `ok` when every scale in `PORTION_SCALE`
+ * exceeds some bucket's band (the plan's maximums are hard). Deficits are reported as exact `gaps`,
+ * never dropped.
+ */
+export function fitRecipe(r: RecipePortions, needs: SlotNeeds): Fit {
+  const total = r.bucketedGrams + r.otherGrams + r.unverifiedGrams;
+  const unverified = needs.unmapped || r.unverifiedGrams > UNVERIFIED_SHARE * total;
+  let best: { scale: number; gaps: Gap[]; score: number } | undefined;
+  for (const s of SCALES_BY_PREFERENCE) {
+    if (exceeds(r.portions, needs, s)) continue;
+    const gaps: Gap[] = [];
+    let dev = 0;
+    let listed = 0;
+    needs.needs.forEach((n, b) => {
+      const x = s * (r.portions[b] ?? 0);
+      if (x < n.band.lo) gaps.push({ bucket: b, portions: n.band.lo - x });
+      if (n.need > 0) {
+        dev += Math.min(1, Math.abs(x - n.need) / n.need);
+        listed += 1;
+      }
+    });
+    const raw = 1 - (listed === 0 ? 0 : dev / listed) - GAP_PENALTY * gaps.length;
+    const score = Math.min(1, Math.max(0, raw)) * (unverified ? UNVERIFIED_FACTOR : 1);
+    if (!best || score > best.score + FIT_EPSILON) best = { scale: s, gaps, score };
+  }
+  if (!best) return { ok: false };
+  return { ok: true, scale: best.scale, gaps: best.gaps, score: best.score, unverified };
+}
