@@ -187,3 +187,8 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Owner notes for all future specs** (direction, not current scope):
   - **Both members may have their own nutrition profile.** The partner may later want her own goals; `nutrition_profile` is already 0..1 per person. Don't tie diet features to the `owner` role or assume a single profile per household.
   - **A multi-household product is a possible long-term direction** (possibly selling Prato to other people). Keep household as the tenant boundary and avoid hard-coding single-household or two-email assumptions where it costs nothing. Don't build for it now: public sign-up, >2 members per household, billing, terms/GDPR and Postgres RLS would each be a later, deliberate change with its own ADR.
+
+## ADR-019: Owner approval of spec 011 (auth server)
+- **Date**: 2026-11-30 · **Status**: accepted (owner, issue #10)
+- **Decision**: spec 011 approved with all defaults: no sign-up code; no password reset or email verification until a later backlog item; 30-day sessions renewed daily with no cookie cache; passwords 12–128 characters, 5 sign-in attempts per minute per IP, no per-account lockout.
+- **Consequence**: a forgotten password needs a manual reset until password reset is added.
