@@ -286,3 +286,12 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 ## ADR-030: Owner approval of spec 011a (session context)
 - **Date**: 2026-11-30 · **Status**: accepted (owner, issue #27)
 - **Decision**: approved with all defaults: `person.user_id` ON DELETE RESTRICT; a member removed from the allowlist has all sessions revoked on their next request; a narrow migration-lint exception allows UNIQUE/FK only on a column added nullable with no default earlier in the same migration; one household per login.
+
+## ADR-031: Owner approval of spec 011b (sign-in, plus 011c/011d) and member visibility
+- **Date**: 2026-11-30 · **Status**: accepted (owner, issue #27)
+- **Decision**: 011b, 011c and 011d are approved. Sign-out is one tap with no confirmation. Entrar's forgotten-password copy is "Esqueceste-te da palavra-passe? Fala com quem gere o Prato." Eu → Conta shows the person's own name and email. The 011b/011c/011d split is accepted.
+- **Owner notes**:
+  - A member's email is never shown to the other member; their display name is.
+  - An optional avatar may be added later, and it would be visible to the other member.
+  - Removing a member is the household manager's job. This is a future decision, listed under Later in the backlog.
+  - Consistent with 012's member summaries, which already exclude emails.
