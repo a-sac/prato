@@ -76,7 +76,7 @@ function resolveMeal(
     caps.set(m, cap);
   }
 
-  const capacity = h.cooking[holiday ? 5 : weekday][meal];
+  const capacity = h.cooking[holiday && weekday < 5 ? 5 : weekday][meal];
   const avail = (m: PersonId): number => Math.min(capacity.minutes, caps.get(m) ?? Infinity);
   let cook: PersonId | null = null;
   if (capacity.cook !== 'either' && diners.includes(capacity.cook) && avail(capacity.cook) > 0) {

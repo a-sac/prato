@@ -125,7 +125,7 @@ describe('resolveWeek properties', () => {
         for (const d of w.days) {
           for (const k of M) {
             const c = d.meals[k];
-            const cap = h.cooking[d.holiday ? 5 : d.weekday][k];
+            const cap = h.cooking[d.holiday && d.weekday <= 4 ? 5 : d.weekday][k];
             if (c.cook === null) expect(c.minutes).toBe(0);
             else {
               expect(c.diners).toContain(c.cook);
@@ -192,7 +192,7 @@ describe('resolveWeek properties', () => {
             for (const k of M) {
               const b = before.days[i]!.meals[k];
               const c = d.meals[k];
-              const cap = busyH.cooking[d.holiday ? 5 : d.weekday][k];
+              const cap = busyH.cooking[d.holiday && d.weekday <= 4 ? 5 : d.weekday][k];
               expect(c.minutes).toBeLessThanOrEqual(cap.minutes);
               // A preferred cook can be swapped out; otherwise minutes never grow.
               if (c.cook === b.cook) expect(c.minutes).toBeLessThanOrEqual(b.minutes);
@@ -357,6 +357,28 @@ describe('resolveWeek examples', () => {
     });
     expect(hol.days[0]!.holiday).toBe(true);
     // Monday on holiday uses Saturday capacity (60)
+    expect(hol.days[0]!.meals.lunch.minutes).toBe(60);
+  });
+
+  it('holiday keeps its own Sunday capacity; weekdays use Saturday', () => {
+    const b = base();
+    const cooking = b.cooking.map((c, i) =>
+      i === 6 ? { ...c, lunch: { cook: 'm-b', minutes: 90 } } : c,
+    ) as unknown as HouseholdContext['cooking'];
+    const hol = resolveWeek({
+      household: {
+        ...b,
+        cooking,
+        modes: [{ id: 'h', kind: 'holiday', from: '2026-11-30', to: '2026-12-06' }],
+      },
+      memberIds: ids,
+      start: '2026-11-30',
+    });
+    const sunday = hol.days[6]!;
+    expect(sunday.weekday).toBe(6);
+    expect(sunday.holiday).toBe(true);
+    expect(sunday.meals.lunch.cook).toBe('m-b');
+    expect(sunday.meals.lunch.minutes).toBe(90);
     expect(hol.days[0]!.meals.lunch.minutes).toBe(60);
   });
 
