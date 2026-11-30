@@ -5,6 +5,7 @@ import { validHouseholdArb, validPersonArb } from '../../test/arbitraries/contex
 import { defaultHouseholdContext } from './defaults';
 import {
   CONTEXT_ISSUE_CODES,
+  MAX_ISSUES,
   validateHouseholdContext,
   validatePersonContext,
   type ContextIssueCode,
@@ -710,5 +711,76 @@ describe('validatePersonContext', () => {
   it('rejects non-objects', () => {
     expect(validatePersonContext(null).errors).toEqual([{ code: 'badShape', path: '' }]);
     expect(validateHouseholdContext([], IDS).ok).toBe(false);
+  });
+});
+
+describe('label filter and issue bounds', () => {
+  const unsafe = fc.oneof(
+    fc.integer({ min: 0, max: 0x1f }),
+    fc.integer({ min: 0x7f, max: 0x9f }),
+    fc.constantFrom(0x2028, 0x2029, 0x061c, 0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x2060, 0xfeff),
+    fc.integer({ min: 0x202a, max: 0x202e }),
+    fc.integer({ min: 0x2066, max: 0x2069 }),
+    fc.integer({ min: 0xe0000, max: 0xe007f }),
+  );
+  const labelIssues = (label: string) => {
+    const d = defaultHouseholdContext(IDS) as unknown as Doc;
+    (d.events as unknown[]).push({
+      id: 'e1',
+      label,
+      anchor: '2026-01-05',
+      every: 1,
+      meal: 'dinner',
+      members: ['m-a'],
+      effect: 'out',
+    });
+    return validateHouseholdContext(d, IDS);
+  };
+
+  it('rejects labels containing invisible or line-breaking characters', () => {
+    fc.assert(
+      fc.property(unsafe, fc.constantFrom('a', 'ç', 'Ginásio'), (cp, w) => {
+        for (const label of [
+          `§${w}${String.fromCodePoint(cp)}${w}`,
+          `§${w}${String.fromCodePoint(cp)}`,
+        ]) {
+          const r = labelIssues(label);
+          expect(r.ok).toBe(false);
+          expect(JSON.stringify(r.errors)).not.toContain('§');
+        }
+      }),
+      runs,
+    );
+  });
+
+  it('accepts pt-PT words with accents and emoji', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.constantFrom('ação', 'Pão', 'çúbico', 'à', 'Ginásio', '🍽️', '🙂'), {
+          minLength: 1,
+          maxLength: 5,
+        }),
+        (ws) => {
+          expect(labelIssues(`§${ws.join(' ')}`).ok).toBe(true);
+        },
+      ),
+      runs,
+    );
+  });
+
+  it('bounds the issue count for arbitrarily large inputs', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 3000 }), (n) => {
+        const d = defaultHouseholdContext(IDS) as unknown as Doc;
+        d.events = Array.from({ length: n }, () => 1);
+        d.attendance = Array.from({ length: n }, () => 1);
+        d.equipment = Array.from({ length: n }, () => 1);
+        const extra = Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${String(i)}`, 1]));
+        const r = validateHouseholdContext({ ...d, ...extra }, IDS);
+        expect(r.errors.length).toBeLessThanOrEqual(MAX_ISSUES);
+        expect(r.ok).toBe(false);
+      }),
+      { numRuns: 30, seed: 2902 },
+    );
   });
 });
