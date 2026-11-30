@@ -1,7 +1,8 @@
 /**
  * Session context for app routes (spec 011a, AC1–AC3, AC5). The caller's identity comes only from
  * a valid Better Auth session cookie: never from query, headers or body. A user removed from
- * `ALLOWED_EMAILS` has every session revoked on their next request.
+ * `ALLOWED_EMAILS` has every session revoked on their next request, on app routes and on the
+ * `/api/auth/*` mount alike (`revokeIfNotAllowlisted`, ADR-044).
  */
 import type { MiddlewareHandler } from 'hono';
 import { generateCookie } from 'hono/cookie';
@@ -74,21 +75,18 @@ export function requireSession(
     if (!response) return plain(UNAUTHENTICATED, 401);
     const { user } = response;
 
-    if (!isAllowedEmail(config, user.email)) {
-      try {
-        const ctx = await auth.$context;
-        await ctx.internalAdapter.deleteUserSessions(user.id);
-        const { sessionToken, sessionData, dontRememberToken } = ctx.authCookies;
-        console.error(REVOKED_LOG_CODE);
+    try {
+      if (await revokeIfNotAllowlisted(auth, config, user)) {
+        const { sessionToken, sessionData, dontRememberToken } = (await auth.$context).authCookies;
         return plain(
           UNAUTHENTICATED,
           401,
           expiredCookies([sessionToken, sessionData, dontRememberToken]),
         );
-      } catch (e) {
-        console.error(internalLogLine(e));
-        return plain('{"error":"internal"}', 500);
       }
+    } catch (e) {
+      console.error(internalLogLine(e));
+      return plain('{"error":"internal"}', 500);
     }
 
     // Sliding session: forward Better Auth's refreshed cookie.
@@ -101,4 +99,32 @@ export function requireSession(
 
 function getSession(auth: Auth, headers: Headers) {
   return auth.api.getSession({ headers, returnHeaders: true });
+}
+
+/**
+ * The one allowlist cut-off (ADR-044): if `user` is no longer in `ALLOWED_EMAILS`, deletes every
+ * session of theirs, logs `session_revoked_not_allowlisted` and returns true. Throws on DB errors.
+ */
+export async function revokeIfNotAllowlisted(
+  auth: Auth,
+  config: AuthConfig,
+  user: Readonly<{ id: string; email: string }>,
+): Promise<boolean> {
+  if (isAllowedEmail(config, user.email)) return false;
+  await (await auth.$context).internalAdapter.deleteUserSessions(user.id);
+  console.error(REVOKED_LOG_CODE);
+  return true;
+}
+
+/**
+ * For `mountAuth`: runs the allowlist cut-off on the request's session before Better Auth sees it,
+ * so `get-session` (and 013's OAuth authorize) never serve or slide a de-allowlisted user's
+ * session. Reads without refreshing; Better Auth then finds no session and expires the cookie.
+ */
+export function authSessionGate(auth: Auth, config: AuthConfig) {
+  return async (headers: Headers): Promise<void> => {
+    if (!headers.get('cookie')) return;
+    const session = await auth.api.getSession({ headers, query: { disableRefresh: true } });
+    if (session) await revokeIfNotAllowlisted(auth, config, session.user);
+  };
 }

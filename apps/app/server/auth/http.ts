@@ -115,6 +115,8 @@ export function resolveAuthConfig(
 /** What `mountAuth` needs from a Better Auth instance. */
 export interface AuthHandler {
   handler: (req: Request) => Promise<Response>;
+  /** Allowlist cut-off on the request's session, run before `handler` (`authSessionGate`). */
+  gate: (headers: Headers) => Promise<void>;
 }
 
 const NO_STORE = 'no-store';
@@ -174,9 +176,9 @@ async function normalize(path: string, res: Response): Promise<Response> {
 
 /**
  * The `/api/auth/*` sub-app (mount with `app.route('/auth', mountAuth(auth))` under `/api`):
- * 503 gate, 404 gate, then Better Auth with error normalization and `no-store`. CSRF is not
+ * 503 gate, 404 gate, the allowlist cut-off (ADR-044), then Better Auth with error normalization and `no-store`. CSRF is not
  * checked here: `originGuard` (server/http/origin.ts) runs first on every `/api/*` request and
- * is the only CSRF gate (ADR-042).
+ * is the only CSRF gate (ADR-044).
  */
 export function mountAuth(auth: AuthHandler | null): Hono {
   const app = new Hono();
@@ -189,6 +191,7 @@ export function mountAuth(auth: AuthHandler | null): Hono {
     if (!isAuthPath(c.req.method, path)) return json({ error: 'not_found' }, 404);
     let res: Response;
     try {
+      await auth.gate(c.req.raw.headers);
       res = await auth.handler(c.req.raw);
     } catch (e) {
       // Includes DB-backed rate-limiter failures, which run outside Better Auth's error hook.

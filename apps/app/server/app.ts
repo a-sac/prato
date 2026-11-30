@@ -7,7 +7,7 @@ import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './
 import { type Me, readMe } from './db/me.ts';
 import type { Db } from './db/types.ts';
 import { originGuard } from './http/origin.ts';
-import { requireSession, type SessionEnv } from './http/session.ts';
+import { authSessionGate, requireSession, type SessionEnv } from './http/session.ts';
 import { meRoutes } from './routes/me.ts';
 
 export interface AppOptions {
@@ -77,7 +77,14 @@ export function createApp({ commit, db, auth, authOptions, pool, now = Date.now 
     });
   });
 
-  app.route('/auth', mountAuth(authInstance ? { handler: authInstance.handler } : null));
+  app.route(
+    '/auth',
+    mountAuth(
+      authInstance && authConfig
+        ? { handler: authInstance.handler, gate: authSessionGate(authInstance, authConfig) }
+        : null,
+    ),
+  );
 
   app.use('*', requireSession(authInstance, authConfig));
   app.route(

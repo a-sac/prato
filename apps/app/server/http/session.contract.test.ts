@@ -155,6 +155,35 @@ describe('AC2 allowlist re-check', () => {
     expect(((await b.json()) as { user: { email: string } }).user.email).toBe(USER_B.email);
   });
 
+  it('GET /api/auth/get-session as the first request after the switch returns null and revokes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-01T00:00:00Z') });
+    const h = createTestAuthApp(t.db);
+    const cookie = sessionCookie(await h.signIn(USER_A)) ?? '';
+    const second = sessionCookie(await h.signIn(USER_A)) ?? '';
+    expect(await sessionsOf(hh.users.a)).toBe(3);
+    const sessionsB = await sessionsOf(hh.users.b);
+    // Past the update age: a served session would also be slid another 30 days.
+    vi.setSystemTime(new Date('2026-01-02T00:00:01Z'));
+    const onlyB = createTestAuthApp(t.db, { allowedEmails: [USER_B.email] });
+    const logs = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const res = await onlyB.getSession(cookie);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('null');
+    const expired = res.headers.getSetCookie().find((c) => c.startsWith(`${COOKIE_NAME}=`));
+    expect(expired).toMatch(/Max-Age=0/i);
+    expect(await sessionsOf(hh.users.a)).toBe(0);
+    expect(logs.mock.calls).toEqual([[REVOKED_LOG_CODE]]);
+
+    for (const c of [cookie, second, hh.cookies.a]) {
+      expect(await (await onlyB.getSession(c)).text()).toBe('null');
+      expect(await (await h.getSession(c)).text()).toBe('null');
+    }
+    expect(await sessionsOf(hh.users.b)).toBe(sessionsB);
+    const b = await onlyB.getSession(hh.cookies.b);
+    expect(((await b.json()) as { user: { email: string } }).user.email).toBe(USER_B.email);
+  });
+
   it('matches the allowlist case- and whitespace-insensitively (011 helper)', async () => {
     const parsed = parseAuthConfig({
       BETTER_AUTH_SECRET: TEST_AUTH_CONFIG.secret,

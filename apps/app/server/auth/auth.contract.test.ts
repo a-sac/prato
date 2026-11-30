@@ -500,6 +500,7 @@ describe('logging: database errors are logged as codes only', () => {
   it('a non-DB thrown error logs plain auth_internal', async () => {
     const spies = spyAllLogs();
     const res = await mountAuth({
+      gate: () => Promise.resolve(),
       handler: () => Promise.reject(new Error(`boom ${LEAK_EMAIL}`)),
     }).request('/api/auth/get-session');
     expect(res.status).toBe(500);
