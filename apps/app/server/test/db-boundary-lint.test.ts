@@ -55,16 +55,35 @@ describe('db import boundary (012 AC7)', () => {
       2,
       ...(Array.isArray(own) ? own.slice(1) : []),
     ]);
+    const syntax = dbBoundary.rules?.['no-restricted-syntax'];
+    expect(Array.isArray(syntax)).toBe(true);
+    expect(routes.rules['no-restricted-syntax']).toEqual([
+      2,
+      ...(Array.isArray(syntax) ? syntax.slice(1) : []),
+    ]);
   });
 
   describe.each(['routes/x.ts', 'mcp/x.ts', 'http/x.ts'])('%s', (file) => {
     it.each(BANNED)('bans %s', async (spec) => {
       expect(await errors(`import x from '${spec}';\nexport default x;\n`, file)).toHaveLength(1);
       expect(await errors(`export * from '${spec}';\n`, file)).toHaveLength(1);
+      expect(await errors(`export const x = await import('${spec}');\n`, file)).toHaveLength(1);
+      expect(await errors(`export type X = import('${spec}').X;\n`, file)).toHaveLength(1);
+    });
+
+    it.each([
+      ['a computed import()', 'const m = "pg";\nexport const x = await import(m);\n'],
+      ['a template import()', 'export const x = await import(`pg`);\n'],
+      ['require()', "export const x: unknown = require('hono');\n"],
+      ['import = require()', "import x = require('hono');\nexport default x;\n"],
+    ])('bans %s', async (_label, code) => {
+      expect(await errors(code, file)).toHaveLength(1);
     });
 
     it.each(ALLOWED)('allows %s', async (spec) => {
       expect(await errors(`import x from '${spec}';\nexport default x;\n`, file)).toEqual([]);
+      expect(await errors(`export const x = await import('${spec}');\n`, file)).toEqual([]);
+      expect(await errors(`export type X = import('${spec}').X;\n`, file)).toEqual([]);
     });
   });
 

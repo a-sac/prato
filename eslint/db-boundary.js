@@ -13,6 +13,38 @@ const banned = [
   { regex: '^@vercel/functions(/.*)?$', what: '@vercel/functions' },
 ];
 
+/** esquery regex literals cannot contain `/`, so it is written as `\x2F` in selectors. */
+const selectorRegex = (regex) => `/${regex.replaceAll('/', '\\x2F')}/`;
+
+/**
+ * `no-restricted-imports` only sees static import/export declarations, so dynamic `import()`,
+ * `import('...')` type queries, `require` and `import x = require()` are banned by syntax.
+ */
+const bannedSyntax = [
+  {
+    selector: "ImportExpression[source.type!='Literal']",
+    message: `${RULE} Dynamic import() with a computed specifier is forbidden here.`,
+  },
+  {
+    selector: "CallExpression[callee.name='require']",
+    message: `${RULE} require() is forbidden here.`,
+  },
+  {
+    selector: 'TSImportEqualsDeclaration',
+    message: `${RULE} import = require() is forbidden here.`,
+  },
+  ...banned.flatMap(({ regex, what }) => [
+    {
+      selector: `ImportExpression[source.value=${selectorRegex(regex)}]`,
+      message: `${RULE} Importing ${what} is forbidden here.`,
+    },
+    {
+      selector: `TSImportType[source.value=${selectorRegex(regex)}]`,
+      message: `${RULE} Importing ${what} is forbidden here.`,
+    },
+  ]),
+];
+
 /**
  * Applies to `apps/app/server/**` except the trusted zone (`server/db`, `server/auth`), tests, and
  * the composition roots that build the Db and bind capabilities (`app.ts`, `dev.ts`, `vercel.ts`).
@@ -39,5 +71,6 @@ export const dbBoundary = {
         })),
       },
     ],
+    'no-restricted-syntax': ['error', ...bannedSyntax],
   },
 };
