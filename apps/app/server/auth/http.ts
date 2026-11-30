@@ -176,9 +176,9 @@ async function normalize(path: string, res: Response): Promise<Response> {
 
 /**
  * The `/api/auth/*` sub-app (mount with `app.route('/auth', mountAuth(auth))` under `/api`):
- * 503 gate, 404 gate, the allowlist cut-off (ADR-044), then Better Auth with error normalization and `no-store`. CSRF is not
+ * 503 gate, 404 gate, the allowlist cut-off (ADR-048), then Better Auth with error normalization and `no-store`. CSRF is not
  * checked here: `originGuard` (server/http/origin.ts) runs first on every `/api/*` request and
- * is the only CSRF gate (ADR-044).
+ * is the only CSRF gate (ADR-048).
  */
 export function mountAuth(auth: AuthHandler | null): Hono {
   const app = new Hono();

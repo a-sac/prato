@@ -437,7 +437,48 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Why**: safety 2 (the plan is the authority), 3 (no implied deficits) and 5 (show uncertainty), plus CLAUDE.md rules 1 and 2.
 - **Alternatives**: mean only, with no range (hides uncertainty); a "typical" food per group (arbitrary); partial sums as lower bounds (can understate energy); persisting derived targets in the plan (stale when the food table changes; safety 2); outward rounding (noise such as "12–13 g" for a point value).
 
-## ADR-044: Session context, origin guard and person link
+## ADR-044: Multi-day batch components (soups, sides, homemade desserts)
+- **Date**: 2026-11-30 · **Status**: accepted (owner)
+- **Decision**: batch cooking (032) works at the level of **components** as well as whole meals. A soup, a side or a homemade dessert can be cooked once and served across several meals or days.
+  - The planner tracks how many servings remain, with each serving landing on the right days.
+  - It respects fridge days (and freezer where it applies).
+  - It counts the ingredients once on the shopping list.
+  - It doesn't plan another starter or dessert while the batch lasts.
+  - Recipes (026) need a component role (starter / main / side / dessert / snack) and a typical batch yield. Leftover age rules (030 `checkWeek`) apply to components too.
+- **Why**: this matches how the household cooks (one soup pot or dessert batch for several days); it cuts cooking time and waste.
+
+## ADR-045: Capture leftovers after meals and adapt upcoming meals to use them
+- **Date**: 2026-11-30 · **Status**: accepted (owner)
+- **Decision**: after a cooked meal is logged (050), Prato asks one optional question, **"Sobrou alguma coisa?"**, answered in one tap (nada / um pouco / uma porção / mais), optionally naming the component. Leftovers are tracked with fridge days and count as pantry (045).
+- **Adaptation**: change suggestions (038) then propose adapting upcoming meals to use leftovers before they expire.
+  - Example: next lunch has rice and there is leftover pasta; both are in the same plan exchange group, so suggest swapping.
+  - Another option is turning the leftover into a lunch box.
+  - Suggestions show compliance and grocery diffs, need the person's accept, and never auto-change the week.
+  - They respect the edit rule (own and shared cells only).
+- **Why**: real-life kitchens produce leftovers; using them reduces waste and shopping.
+
+## ADR-046: Voice logging through the user's own Claude, not in-app AI
+- **Date**: 2026-11-30 · **Status**: accepted (owner)
+- **Decision**: spoken meal logging happens through the Claude mobile app's voice mode, calling Prato's `log` MCP tool. Claude parses free speech; the server validates; responses stay brief, within the token budget.
+  - One `log` call can describe a whole meal: as planned / swapped / skipped / eaten out, plus leftovers (ADR-045).
+  - Claude can confirm or ask follow-ups.
+  - In the app there is an optional free-text "nota da refeição" field, usable with iOS keyboard dictation. There is no in-app speech or AI parsing.
+- **Why**: no extra API cost, it works hands-free, and it fits ADR-001 (app-first; free-form goes through the user's Claude).
+
+## ADR-047: In-app quick voice log (v1), health journal (v1.5), AI voice parsing (v2)
+- **Date**: 2026-11-30 · **Status**: accepted (owner)
+- **Decision (proposed)**:
+  - v1: a "Registo rápido" field with iOS dictation and a deterministic pt-PT phrase parser (chips to confirm, no AI API).
+  - v1.5: a private health journal (symptoms; medication recorded only, never advised; sleep from Apple Watch via an iOS Shortcut, or dictated). It is private by default, with new sharing categories off by default, and needs its own critical spec and safety review.
+  - v2: optional in-app AI parsing of free speech via the optional in-app API.
+- **Unified daily log ("Registo")**: one place to track everything that helps Prato guide the person:
+  - v1: meals and leftovers (050), supplements (025), water (048), workouts done (039a).
+  - v1.5: detailed workouts and Apple Watch, sleep, symptoms, medication.
+  - v3+: patterns.
+  - Everything is private by default under ADR-033 categories.
+- **Why**: tracking and voice are part of real life; keeping v1 lean and medical-adjacent features behind a dedicated safety review.
+
+## ADR-048: Session context, origin guard and person link
 - **Date**: 2026-11-30 · **Status**: accepted (spec 011a, owner-approved critical spec)
 - **Decision**:
   - App routes get the caller only from `requireSession` (`server/http/session.ts`) as `c.var.user = { id, email, name }`. A user no longer in `ALLOWED_EMAILS` has all their sessions revoked on their next request (`internalAdapter.deleteUserSessions`, the 1.7.29 name for the spec's `deleteSessions(userId)`) and gets the session cookies expired; only `session_revoked_not_allowlisted` is logged. The same cut-off (`revokeIfNotAllowlisted`) also runs in `mountAuth` ahead of Better Auth for every `/api/auth/*` request that carries a cookie (a non-refreshing session read), so `get-session`, and later 013's OAuth authorize, never serve or slide a removed member's session.

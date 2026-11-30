@@ -2,7 +2,7 @@
  * Session context for app routes (spec 011a, AC1–AC3, AC5). The caller's identity comes only from
  * a valid Better Auth session cookie: never from query, headers or body. A user removed from
  * `ALLOWED_EMAILS` has every session revoked on their next request, on app routes and on the
- * `/api/auth/*` mount alike (`revokeIfNotAllowlisted`, ADR-044).
+ * `/api/auth/*` mount alike (`revokeIfNotAllowlisted`, ADR-048).
  */
 import type { MiddlewareHandler } from 'hono';
 import { generateCookie } from 'hono/cookie';
@@ -102,7 +102,7 @@ function getSession(auth: Auth, headers: Headers) {
 }
 
 /**
- * The one allowlist cut-off (ADR-044): if `user` is no longer in `ALLOWED_EMAILS`, deletes every
+ * The one allowlist cut-off (ADR-048): if `user` is no longer in `ALLOWED_EMAILS`, deletes every
  * session of theirs, logs `session_revoked_not_allowlisted` and returns true. Throws on DB errors.
  */
 export async function revokeIfNotAllowlisted(
