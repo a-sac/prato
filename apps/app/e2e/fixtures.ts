@@ -1,6 +1,17 @@
+import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test as base, type Page } from '@playwright/test';
 import { ptPT } from '../src/i18n/pt-PT.ts';
+import { testIp } from './ip.ts';
+
+/** Set for preview runs; the local harness (synthetic API, per-test IP) is off then. */
+export const EXTERNAL = !!process.env.E2E_BASE_URL;
+
+/** Storage states written by `auth.setup.ts` (gitignored; a session of an in-memory DB). */
+export const STATE = {
+  a: fileURLToPath(new URL('.auth/a.json', import.meta.url)),
+  b: fileURLToPath(new URL('.auth/b.json', import.meta.url)),
+} as const;
 
 export const ROUTES = [
   { path: '/hoje', h1: ptPT.nav.today },
@@ -11,6 +22,16 @@ export const ROUTES = [
 ] as const;
 
 export const test = base.extend<{ errors: string[] }>({
+  // AC5 (011c): every request of a local test (browser context and `request`) comes from its own
+  // client IP, so 011's real rate limits stay on without cross-test interference. Previews keep
+  // the config headers (bypass) only: Vercel overwrites `x-forwarded-for` anyway.
+  extraHTTPHeaders: async ({ extraHTTPHeaders }, use, testInfo) => {
+    await use(
+      EXTERNAL
+        ? extraHTTPHeaders
+        : { ...extraHTTPHeaders, 'x-forwarded-for': testIp(testInfo.testId, testInfo.retry) },
+    );
+  },
   errors: async ({ page }, use) => {
     const errors: string[] = [];
     page.on('console', (m) => {

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { buildConfig } from './vercel-output.ts';
-import { createHandler, resolveRoute, safeStaticPath } from './serve-output.ts';
+import { createHandler, parseArgs, resolveRoute, safeStaticPath } from './serve-output.ts';
 
 const { routes } = buildConfig();
 const files = new Set(['/index.html', '/assets/x.js']);
@@ -78,7 +78,60 @@ const run = (args: string[]) =>
     timeout: 20000,
   });
 
+describe('parseArgs (011c AC3)', () => {
+  it('defaults to the bundled function on 4173', () => {
+    expect(parseArgs([], {})).toEqual({ port: 4173, api: 'function' });
+    expect(parseArgs(['--port', '5000'], {})).toEqual({ port: 5000, api: 'function' });
+  });
+  it('selects the synthetic API only for exactly --api synthetic', () => {
+    expect(parseArgs(['--port', '4173', '--api', 'synthetic'], {})).toEqual({
+      port: 4173,
+      api: 'synthetic',
+    });
+    for (const bad of [['--api'], ['--api', 'Synthetic'], ['--api', 'function'], ['--api', '']]) {
+      expect(parseArgs(bad, {})).toHaveProperty('error');
+    }
+  });
+  it('refuses the synthetic API when VERCEL is set', () => {
+    expect(parseArgs(['--api', 'synthetic'], { VERCEL: '1' })).toHaveProperty('error');
+    expect(parseArgs([], { VERCEL: '1' })).toEqual({ port: 4173, api: 'function' });
+  });
+  it('rejects an invalid port', () => {
+    expect(parseArgs(['--port', 'abc'], {})).toEqual({ error: 'Invalid --port value.' });
+  });
+  it('property: synthetic iff --api synthetic; with VERCEL set it is always an error', () => {
+    const tok = fc.oneof(
+      fc.constantFrom('--api', 'synthetic', 'function', '--port', '4173'),
+      fc.string({ maxLength: 6 }),
+    );
+    fc.assert(
+      fc.property(fc.array(tok, { maxLength: 6 }), fc.boolean(), (argv, vercel) => {
+        const r = parseArgs(argv, vercel ? { VERCEL: '1' } : {});
+        const i = argv.indexOf('--api');
+        const wantsSynthetic = i >= 0 && argv[i + 1] === 'synthetic';
+        if ('api' in r) expect(r.api === 'synthetic').toBe(wantsSynthetic);
+        if (vercel && wantsSynthetic) expect(r).toHaveProperty('error');
+      }),
+      { seed: 3 },
+    );
+  });
+});
+
 describe('serve-output process', () => {
+  it('AC3 refuses --api synthetic when VERCEL is set, before anything else', () => {
+    const r = spawnSync('node', [script, '--api', 'synthetic'], {
+      env: { ...process.env, PRATO_OUTPUT_DIR: missing, VERCEL: '1' },
+      encoding: 'utf8',
+      timeout: 20000,
+    });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain('VERCEL');
+  });
+  it('AC3 rejects an unknown --api value', () => {
+    const r = run(['--api', 'nope']);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain('--api');
+  });
   it('AC1 exits non-zero when the build output is missing', () => {
     const r = run([]);
     expect(r.status).not.toBe(0);
