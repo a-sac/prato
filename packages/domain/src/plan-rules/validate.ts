@@ -62,8 +62,10 @@ const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinit
  * allowed key set: extra properties are one `unknownKey` error at that object's path (the key names
  * are not echoed), so `ok: true` means the input holds only known, bounded fields. Every string is
  * also plain text (`isPlainText`; `badText` otherwise, before `blank`/`tooLong`; LF allowed only in
- * `notes`), so `ok: true` content is safe to persist as-is and to show in a digest. Nothing is
- * stripped or normalised: the validator only rejects. Reports all
+ * `notes`), so `ok: true` content is safe to persist as-is, and safe to show inline except LF in
+ * `notes`: renderers must pass notes through `toDigestLine` or show them as a separate block, never
+ * inline them raw in a one-line digest entry. Nothing is stripped or normalised: the validator only
+ * rejects. Reports all
  * issues in document order. Issues carry only codes, paths and numeric params, never plan text.
  */
 export function validatePlanRules(content: unknown): ValidationResult {

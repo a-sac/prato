@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { unsafeCodePointArb } from '../test/arbitraries/plan-rules';
-import { isPlainText, normaliseLineBreaks } from './text';
+import { isPlainText, normaliseLineBreaks, toDigestLine } from './text';
 
 describe('isPlainText', () => {
   it('accepts accents, ordinals, fractions, NBSP and a single emoji', () => {
@@ -54,5 +54,30 @@ describe('normaliseLineBreaks', () => {
     expect(normaliseLineBreaks('a\r\nb\r\n')).toBe('a\nb\n');
     expect(normaliseLineBreaks('a\rb\n')).toBe('a\rb\n');
     expect(isPlainText(normaliseLineBreaks('linha 1\r\nlinha 2'), { lineBreaks: true })).toBe(true);
+  });
+});
+
+describe('toDigestLine', () => {
+  it('collapses every line break so notes cannot spoof extra digest lines', () => {
+    expect(toDigestLine('Beber água\n- Jantar: 4 porções\r\nfim\r')).toBe(
+      'Beber água / - Jantar: 4 porções / fim / ',
+    );
+    expect(toDigestLine('sem quebras')).toBe('sem quebras');
+  });
+
+  it('valid multi-line notes become single-line plain text', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.constantFrom('a', 'ç', ' ', '-', ':', '\n', '\r'), { maxLength: 40 }),
+        (cs) => {
+          const out = toDigestLine(cs.join(''));
+          expect(out).not.toMatch(/[\r\n]/);
+          const note = normaliseLineBreaks(cs.join(''));
+          if (isPlainText(note, { lineBreaks: true }))
+            expect(isPlainText(toDigestLine(note))).toBe(true);
+        },
+      ),
+      { numRuns: 300, seed: 2022 },
+    );
   });
 });
