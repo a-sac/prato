@@ -27,3 +27,6 @@ test-results/
 .claude/settings.local.json
 .claude/worktrees/
 .vercel
+
+# local source files for food imports (021a/021b)
+/.cache/

@@ -5,3 +5,4 @@ export type { IsoDate } from './dates';
 export * from './context';
 export type { Issue, Result } from './result';
 export * from './plan-rules';
+export * from './foods';
