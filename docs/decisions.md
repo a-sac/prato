@@ -295,3 +295,22 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - An optional avatar may be added later, and it would be visible to the other member.
   - Removing a member is the household manager's job. This is a future decision, listed under Later in the backlog.
   - Consistent with 012's member summaries, which already exclude emails.
+
+## ADR-033: Diet data is private by default and shareable by its owner, per category
+- **Date**: 2026-11-30 · **Status**: accepted (owner, issue #27); supersedes ADR-020's rule that diet details are never shareable
+- **Decision**: each person may share their own diet data with the other household member through six independent switches in Eu → Casa → "O que partilho". All are **off by default**:
+  1. **Plano alimentar**: plan structure (slots, portions, exchange groups, rules).
+  2. **Objetivos**: targets and estimated ranges.
+  3. **Registos e cumprimento**: logged meals vs plan, weekly adherence.
+  4. **Medidas**: off, **trend only** (direction of change, no values) or full values.
+  5. **Suplementos**: list and timing.
+  6. **Treino**: training days and times.
+- **Rules**:
+  - Shared data is read-only for the viewer.
+  - A person controls only their own switches.
+  - Revocation takes effect on the next request.
+  - The other member's Claude (MCP) follows exactly the same switches.
+  - The meal-name and portion switches from ADR-020 are unchanged (both default on).
+  - Everything not shared stays private, and scoping still goes through `scopedDb` + `visibleFacets`.
+- **Why**: the data belongs to its person (CLAUDE.md rule 4), so sharing is that person's explicit, granular, revocable choice. A leak is still any exposure the owner did not choose.
+- **Consequences**: 012b's facet model gains per-category diet facets with defaults off. Specs that said "never visible to the partner" (025b, 025c, 031 and others) now mean "visible only if the subject shares that category". 044 audits both the off and on states.
