@@ -19,10 +19,10 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 010 | DB: Drizzle + pglite tests + migration safety CI job; core schema (household, person, profile) + table scope registry; preview deploys limited to `develop`/`main` | 002 | yes | done | expand-only migrations; split from the original 010 (see spec) |
 | 010a | DB on Neon: runtime client, `db` in `/api/health`, guarded `db:migrate` in the Vercel build (production = `main`, preview = `preview/develop` branch, `deploy_target` guard), `fra1` region | 010 | yes | done | split from 010; strategy decided in spec 010; no GitHub secret |
 | 011 | Auth server: Better Auth email+password, 2-email allowlist (env `ALLOWED_EMAILS`), sessions, secure cookies, CSRF, DB rate limiting, `/api/auth/*` path allowlist, `auth` in `/api/health` | 010a | yes | approved | split from the original 011 (see spec); auth tables only, create-only migration |
-| 011a | Session context: `requireSession` (+ allowlist re-check), same-origin guard for mutating `/api/*`, `person.user_id` nullable + unique (expand-only; migration lint allows constraints on a column added in the same file), `GET /api/me`, person privacy tests | 011 | yes | awaiting-approval (batch 1) | split from 011 |
-| 011b | Sign-in/up screens pt-PT (Entrar / Criar conta), auth client, route guard with safe same-origin `next`, sign-out in Eu; 44px, 360px, axe; e2e | 011, 011a, 002a, 011c | yes | awaiting-approval (batch 1) | split from 011; maps 011's `{ code }` errors to catalog strings |
-| 011c | E2E and dev auth harness: in-process test API on an in-memory DB with synthetic users (A, B, unregistered allowlisted C), per-test client IP so real rate limits stay on, never shipped (build check fails if bundled); `pnpm dev` works offline | 011a | yes | awaiting-approval (batch 1) | designed in docs/specs/011b-sign-in-screens.md; lands before 011b |
-| 011d | Criar conta screen, Eu → "Conta" (name, email, "Terminar sessão" clearing the data cache), two-user e2e journey | 011b | yes | awaiting-approval (batch 1) | designed in docs/specs/011b-sign-in-screens.md |
+| 011a | Session context: `requireSession` (+ allowlist re-check), same-origin guard for mutating `/api/*`, `person.user_id` nullable + unique (expand-only; migration lint allows constraints on a column added in the same file), `GET /api/me`, person privacy tests | 011 | yes | approved | split from 011 |
+| 011b | Sign-in/up screens pt-PT (Entrar / Criar conta), auth client, route guard with safe same-origin `next`, sign-out in Eu; 44px, 360px, axe; e2e | 011, 011a, 002a, 011c | yes | approved | split from 011; maps 011's `{ code }` errors to catalog strings |
+| 011c | E2E and dev auth harness: in-process test API on an in-memory DB with synthetic users (A, B, unregistered allowlisted C), per-test client IP so real rate limits stay on, never shipped (build check fails if bundled); `pnpm dev` works offline | 011a | yes | approved | designed in docs/specs/011b-sign-in-screens.md; lands before 011b |
+| 011d | Criar conta screen, Eu → "Conta" (name, email, "Terminar sessão" clearing the data cache), two-user e2e journey | 011b | yes | approved | designed in docs/specs/011b-sign-in-screens.md |
 | 012 | Household privacy core: `scopedDb` capability layer (own/shared rows, member projections), `resolveScope` + `requireScope`, server db import-boundary lint, `POST`/`GET /api/household`, `household` in `/api/me`; property tests | 011a | yes | approved | split from the original 012 (see spec); no migration; 013 reuses `resolveScope` + `scopedDb` |
 | 012a | Household invites: `household_invite` (hashed single-use token, 72 h, bound to an allowlisted email), create/revoke/accept API with uniform `INVITE_INVALID`, `INVITE_PENDING` guard, domain `inviteStatus` + `can(role, action)` | 012 | yes | awaiting-approval (batch 1) | split from 012; design decided in spec 012; create-only migration |
 | 012b | Visibility prefs + rename: `person.share_personal_meals` / `share_portions` (expand-only), domain `visibleFacets` (diet never cross-person), `PATCH /api/me/sharing`, owner-only `PATCH /api/household` | 012 | yes | awaiting-approval (batch 1) | split from 012; design decided in spec 012; consumers 030/031/033/040/042, audited by 044 |
@@ -123,6 +123,9 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
   - pantry predictions (auto-depletion, restock suggestions) on top of 045
   - daily tip/quiz/game content bank
   - R2 storage
+- **Household members (owner notes, ADR-031)**:
+  - optional avatar/picture per person, visible to the other member
+  - the household manager (owner) can remove the other member (decide the data rules first: what happens to the removed person's private data and shared history)
 - **v2**:
   - partner profile and two-profile optimisation
   - snap & decide (plate, barcode, menu helper)
