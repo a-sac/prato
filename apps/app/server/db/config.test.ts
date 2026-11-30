@@ -40,18 +40,17 @@ describe('no credentials path (AC8)', () => {
     }
   });
 
-  it('no test imports a Neon driver', () => {
+  it('no test imports a DB driver (010a AC10)', () => {
     const self = fileURLToPath(import.meta.url);
     const files = [
       ...testFiles(join(appDir, 'server')),
       ...testFiles(join(appDir, 'scripts')),
     ].filter((f) => f !== self);
     expect(files.length).toBeGreaterThan(0);
+    const banned =
+      /@neondatabase|drizzle-orm\/neon|drizzle-orm\/node-postgres|@vercel\/functions|from\s+['"]pg['"]|import\(\s*['"]pg['"]\s*\)/;
     for (const f of files) {
-      expect({ f, neon: /@neondatabase|drizzle-orm\/neon/.test(readFileSync(f, 'utf8')) }).toEqual({
-        f,
-        neon: false,
-      });
+      expect({ f, driver: banned.test(readFileSync(f, 'utf8')) }).toEqual({ f, driver: false });
     }
   });
 });

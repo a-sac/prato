@@ -13,6 +13,9 @@ pre-commit:
         if [ -n "$bad" ]; then echo "Private/forbidden paths staged:" >&2; echo "$bad" >&2; exit 1; fi
     prettier:
       glob: '*.{ts,tsx,js,mjs,cjs,json,yml,yaml}'
+      # drizzle-kit output is committed verbatim; reformatting it breaks the append-only gate.
+      exclude:
+        - 'apps/app/server/db/migrations/**'
       run: pnpm exec prettier --write {staged_files}
       stage_fixed: true
     eslint:

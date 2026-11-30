@@ -78,8 +78,13 @@ export function funcConfig() {
     launcherType: 'Nodejs',
     shouldAddHelpers: false,
     supportsResponseStreaming: true,
+    // Next to Neon aws-eu-central-1 (Frankfurt), spec 010a.
+    regions: ['fra1'],
   };
 }
+
+export const ESM_REQUIRE_BANNER =
+  "import { createRequire as __prato_createRequire } from 'node:module'; const require = __prato_createRequire(import.meta.url);";
 
 async function main(): Promise<void> {
   const appDir = fileURLToPath(new URL('..', import.meta.url));
@@ -97,6 +102,9 @@ async function main(): Promise<void> {
     format: 'esm',
     target: 'node24',
     logLevel: 'warning',
+    // CommonJS dependencies (pg, @vercel/functions) `require()` Node built-ins; an ESM bundle needs
+    // a real `require` for that.
+    banner: { js: ESM_REQUIRE_BANNER },
   });
   writeFileSync(`${out}/config.json`, JSON.stringify(buildConfig(), null, 2));
   writeFileSync(`${fn}/.vc-config.json`, JSON.stringify(funcConfig(), null, 2));
