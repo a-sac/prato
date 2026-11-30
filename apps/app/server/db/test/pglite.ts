@@ -1,0 +1,39 @@
+import { fileURLToPath } from 'node:url';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { migrate } from 'drizzle-orm/pglite/migrator';
+import * as schema from '../schema.ts';
+import type { Db } from '../types.ts';
+
+export const migrationsFolder = fileURLToPath(new URL('../migrations', import.meta.url));
+
+export interface TestDb {
+  db: Db;
+  close: () => Promise<void>;
+  /** Re-runs the drizzle migrator on this database (a no-op once applied). */
+  migrate: () => Promise<void>;
+  /** Raw SQL for catalog assertions (information_schema, drizzle's journal table). */
+  query: <T>(sql: string) => Promise<T[]>;
+}
+
+// Booting PGlite costs ~2-3 s; cloning a migrated template costs ~0.4 s. One template per worker.
+let template: Promise<PGlite> | undefined;
+
+async function migratedTemplate(): Promise<PGlite> {
+  const client = new PGlite();
+  await migrate(drizzle({ client, schema }), { migrationsFolder });
+  return client;
+}
+
+/** A fresh in-memory Postgres with every committed migration applied by the drizzle migrator. */
+export async function createTestDb(): Promise<TestDb> {
+  template ??= migratedTemplate();
+  const client = (await (await template).clone()) as PGlite;
+  const db = drizzle({ client, schema });
+  return {
+    db,
+    close: () => client.close(),
+    migrate: () => migrate(db, { migrationsFolder }),
+    query: async <T>(sql: string) => (await client.query<T>(sql)).rows,
+  };
+}

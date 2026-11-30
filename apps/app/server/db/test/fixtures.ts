@@ -1,0 +1,50 @@
+import { household, nutritionProfile, person } from '../schema.ts';
+import type { Db } from '../types.ts';
+
+export interface SeededHouseholds {
+  h1: string;
+  h2: string;
+  personA: string;
+  personB: string;
+  personC: string;
+  profileA: string;
+  profileB: string;
+}
+
+function one<T>(rows: T[]): T {
+  const [row] = rows;
+  if (!row) throw new Error('insert returned no row');
+  return row;
+}
+
+/**
+ * Synthetic data only. H1: owner "Pessoa A" and partner "Pessoa B", each with a profile.
+ * H2: owner "Pessoa C", no profile.
+ */
+export async function seedHouseholds(db: Db): Promise<SeededHouseholds> {
+  const h1 = one(await db.insert(household).values({ name: 'Casa 1' }).returning()).id;
+  const h2 = one(await db.insert(household).values({ name: 'Casa 2' }).returning()).id;
+  const [a, b, c] = await db
+    .insert(person)
+    .values([
+      { householdId: h1, role: 'owner', displayName: 'Pessoa A' },
+      { householdId: h1, role: 'partner', displayName: 'Pessoa B' },
+      { householdId: h2, role: 'owner', displayName: 'Pessoa C' },
+    ])
+    .returning();
+  if (!a || !b || !c) throw new Error('insert returned no row');
+  const [pa, pb] = await db
+    .insert(nutritionProfile)
+    .values([{ personId: a.id }, { personId: b.id }])
+    .returning();
+  if (!pa || !pb) throw new Error('insert returned no row');
+  return {
+    h1,
+    h2,
+    personA: a.id,
+    personB: b.id,
+    personC: c.id,
+    profileA: pa.id,
+    profileB: pb.id,
+  };
+}

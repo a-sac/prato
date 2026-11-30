@@ -23,9 +23,24 @@ Entities marked (v1.5) or (v2) are planned in the schema now but not built yet.
 
 Privacy: every person-owned table carries `personId`, and all access goes through `scopedDb(session.personId)`. Shared tables (WeekPlan, PlannedMeal, GroceryList, Recipe, prices) carry `householdId`.
 
+## Database tables and scope registry (ADR-023)
+
+`apps/app/server/db/schema.ts` holds the tables; `server/db/scope.ts` classifies each one in `TABLE_SCOPE` and a test fails if a table is missing or misclassified.
+
+| table | scope | key columns |
+|---|---|---|
+| `household` | root | `name` (≤ 80, nullable) |
+| `person` | household | `household_id` → household (RESTRICT), `role` owner\|partner, `display_name` (1–60 after trim); unique `(household_id, role)`, so ≤ 2 people |
+| `nutrition_profile` | person | `person_id` → person (CASCADE), unique, so 0..1 per person |
+
+- `root`: only `household`, the tenant boundary.
+- `household`: `household_id uuid NOT NULL` → household.
+- `person`: `person_id uuid NOT NULL` → person `ON DELETE CASCADE`; read only through `scopedDb` (012).
+- `system`: neither column; listed in the commented `SYSTEM_TABLES` allowlist (empty until 010a's `deploy_target`).
+
 ## PlanRules (private, per person)
 
-`packages/domain/src/plan-rules/` holds the dietitian's plan as pure data (ADR-024). Plan rules are diet data: never shared with the other member.
+`packages/domain/src/plan-rules/` holds the dietitian's plan as pure data (ADR-025). Plan rules are diet data: never shared with the other member.
 
 - **Content**: exchange `groups` (slug id, name, equivalents of food + grams), `slots` (kind, `dayTypes` training and/or rest, exchanges of `portions` in 0.25 steps, optional macro targets), `daily` targets for `rest` and optionally `training` (falls back to rest), `rules` (`count` per day/week of a group or tag, or a free `note`), optional `tolerance.pct` and notes. Each target has `min`/`max`, a `source` (dietitian, derived, estimated; an estimate must be a range) and a `reviewStatus`.
 - **Validation**: `validatePlanRules` returns `{ ok, errors, warnings }`. Limits come from `PLAN_BOUNDS`; warnings (`lowDailyEnergy`, `macroEnergyMismatch`) never block. Issues carry a code, a path and numeric params, never plan text.

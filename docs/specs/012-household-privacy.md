@@ -37,7 +37,7 @@ Assumption: 011a's `requireSession` sets `c.var.user = { id, email, name }`. If 
 - [ ] AC7 Boundary. `eslint/db-boundary.js` (wired in `eslint.config.js`) applies to `apps/app/server/**`, except `server/db/**`, `server/auth/**` and tests. It bans imports of:
   - `drizzle-orm` and its subpaths;
   - `**/db/schema`, `**/db/auth-schema`, `**/db/client`, `**/db/types` and `**/db/test/**` (the test scope minter);
-  - `@electric-sql/pglite` and `@neondatabase/serverless`.
+  - `@electric-sql/pglite`, `pg`, `drizzle-orm/node-postgres` and `@vercel/functions` (driver per ADR-024; formerly `@neondatabase/serverless`).
 
   Route and 013 MCP code therefore receive the `sdb` and `onboarding` capabilities through context variables, never `Db` or table objects. A lint test shows every ban firing for `server/routes/x.ts` and `server/mcp/x.ts`, and none for `server/db/x.ts`.
 - [ ] AC8 Create. `POST /api/household` takes `{ name?: string | null }`.

@@ -9,6 +9,8 @@
     "test:coverage": "vitest run --coverage",
     "icons": "pwa-assets-generator",
     "test:e2e": "playwright test",
+    "db:generate": "drizzle-kit generate",
+    "db:check": "drizzle-kit check && node scripts/check-migrations.ts",
     "build": "pnpm typecheck && vite build && node scripts/vercel-output.ts && node scripts/smoke-output.ts"
   },
   "dependencies": {
@@ -19,6 +21,7 @@
     "@tanstack/react-query": "^5.108.4",
     "@tanstack/react-router": "^1.170.46",
     "clsx": "^2.1.1",
+    "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
     "lucide-react": "^1.83.0",
     "react": "^19.3.1",
@@ -27,6 +30,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
+    "@electric-sql/pglite": "^0.6.1",
     "@hono/vite-dev-server": "^0.26.1",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4.3.5",
@@ -40,13 +44,14 @@
     "@vite-pwa/assets-generator": "^2.0.0",
     "@vitejs/plugin-react": "^6.3.0",
     "axe-core": "^4.14.1",
+    "drizzle-kit": "^0.31.11",
     "esbuild": "^0.28.2",
     "fast-check": "^4.11.0",
     "gpt-tokenizer": "^4.1.2",
     "jsdom": "^31.0.1",
     "tailwindcss": "^4.3.5",
     "vite": "^8.4.0",
-    "vite-plugin-pwa": "^1.3.0",
+    "vite-plugin-pwa": "^2.0.0",
     "workbox-window": "^7.4.1"
   }
 }
