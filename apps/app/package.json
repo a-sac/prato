@@ -12,7 +12,8 @@
     "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
     "db:check": "drizzle-kit check && node scripts/check-migrations.ts",
-    "build": "pnpm typecheck && vite build && node scripts/vercel-output.ts && node scripts/smoke-output.ts"
+    "db:migrate": "node scripts/db-migrate.ts",
+    "build": "pnpm typecheck && vite build && node scripts/vercel-output.ts && node scripts/smoke-output.ts && node scripts/db-migrate.ts"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^5.3.0",
@@ -21,10 +22,12 @@
     "@prato/domain": "workspace:*",
     "@tanstack/react-query": "^5.108.4",
     "@tanstack/react-router": "^1.170.46",
+    "@vercel/functions": "^3.12.0",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
     "lucide-react": "^1.83.0",
+    "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwind-merge": "^3.7.1"
@@ -40,6 +43,7 @@
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.13",
     "@types/node": "^24.19.4",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vite-pwa/assets-generator": "^2.0.0",

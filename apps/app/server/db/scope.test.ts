@@ -34,6 +34,7 @@ describe('TABLE_SCOPE registry', () => {
       household: 'root',
       person: 'household',
       nutrition_profile: 'person',
+      deploy_target: 'system',
     });
   });
 

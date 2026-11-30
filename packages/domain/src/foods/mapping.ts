@@ -18,15 +18,10 @@ export interface MatchResult<G> {
   readonly coverage: Coverage;
 }
 
-/**
- * Sets `foodId` where the normalised food text equals exactly one catalog name or alias.
- * Never changes anything else (plan authority). Issues and coverage hold only codes, paths and counts.
- */
-export function matchEquivalents<G extends GroupLike>(
-  groups: readonly G[],
+/** Normalised name/alias to the set of catalog ids that carry it. Shared by plan and recipe mapping. */
+export function buildNameIndex(
   catalog: readonly Pick<CatalogEntry, 'id' | 'name' | 'aliases'>[],
-): MatchResult<G> {
-  const known = new Set(catalog.map((c) => c.id));
+): ReadonlyMap<string, ReadonlySet<string>> {
   const index = new Map<string, Set<string>>();
   for (const c of catalog) {
     for (const text of [c.name, ...c.aliases]) {
@@ -36,6 +31,29 @@ export function matchEquivalents<G extends GroupLike>(
       index.set(key, set);
     }
   }
+  return index;
+}
+
+/** The single catalog id a name maps to, or undefined when it has no match or an ambiguous one. */
+export function uniqueHit(
+  index: ReadonlyMap<string, ReadonlySet<string>>,
+  name: string,
+): string | undefined {
+  const hits = index.get(normaliseName(name));
+  const [only] = hits?.size === 1 ? [...hits] : [];
+  return only;
+}
+
+/**
+ * Sets `foodId` where the normalised food text equals exactly one catalog name or alias.
+ * Never changes anything else (plan authority). Issues and coverage hold only codes, paths and counts.
+ */
+export function matchEquivalents<G extends GroupLike>(
+  groups: readonly G[],
+  catalog: readonly Pick<CatalogEntry, 'id' | 'name' | 'aliases'>[],
+): MatchResult<G> {
+  const known = new Set(catalog.map((c) => c.id));
+  const index = buildNameIndex(catalog);
   const issues: FoodIssue<'unknownFoodId'>[] = [];
   const unmappedPaths: string[] = [];
   let total = 0;
@@ -53,8 +71,7 @@ export function matchEquivalents<G extends GroupLike>(
         }
         return e;
       }
-      const hits = index.get(normaliseName(e.food));
-      const [only] = hits?.size === 1 ? [...hits] : [];
+      const only = uniqueHit(index, e.food);
       if (only === undefined) {
         unmappedPaths.push(path);
         return e;

@@ -15,6 +15,7 @@ export const TABLE_SCOPE: Record<TableName, TableScope> = {
   household: 'root',
   person: 'household',
   nutrition_profile: 'person',
+  deploy_target: 'system',
 };
 
 /**
@@ -22,5 +23,5 @@ export const TABLE_SCOPE: Record<TableName, TableScope> = {
  * only way to store rows without a person or household owner.
  */
 export const SYSTEM_TABLES: readonly TableName[] = [
-  // (none yet; 010a adds `deploy_target`)
+  'deploy_target', // deploy guard, no person or household data
 ];

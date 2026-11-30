@@ -12,6 +12,10 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 | 2026-11-29 | 029 household context (read side) | done | https://github.com/a-sac/prato/pull/22 | 3 | 0 |
 | 2026-11-30 | 029a household context write side | done | https://github.com/a-sac/prato/pull/24 | 3 | 2 security should-fix → fix/029a-label-validation |
 | 2026-11-30 | 010 db core schema | in review | (branch feat/010-db-core-schema) | 1 | 0 |
+| 2026-11-30 | 010a db on Neon | in review | (branch feat/010a-db-neon) | 1 | 0 |
 | 2026-11-30 | 020 PlanRules model, validation, tolerance | in-review | – | 1 | – (versions split to 020a) |
 | 2026-11-30 | 020a PlanRules versioning + plain-text rule | in-review | (branch feat/020a-plan-rules-versioning) | 1 | – |
 | 2026-11-30 | 021 food catalog model, validation, mapping | in-review | – | 1 | – |
+| 2026-11-30 | 026 recipe model (pure domain, allergen map) | in-review | (branch feat/026-recipe-model) | 1 | – |
+| 2026-11-30 | 025 supplements domain (pure) | in-review | (branch feat/025-supplements) | 1 | – |
+| 2026-11-30 | 021a food import scripts + Ciqual subset | in-review | (branch feat/021a-food-import) | 1 | – (INSA refs deferred to 021b) |
