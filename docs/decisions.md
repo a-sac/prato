@@ -217,3 +217,17 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - **Buy in real pack sizes.** The list turns "600 g of rice needed" into "1 × 1 kg pack"; the leftover counts as pantry (045). This is part of 040, with real prices and pack sizes in 061.
   - **Training changes week to week** (a Thursday session dropped for work, or moved to another time). Individual meals adapt fully (day type, timing around training); shared meals ideally change only time or portions, since replacing them is hard. New item **039**, a v1-lite of the athlete module; the full module stays v1.5.
   - **Lunch and dinner can be individual** (e.g. eating at work). This already comes from 029 attendance, where a person out or with a lunch box makes that meal individual for the others.
+
+## ADR-023: PlanRules model, validation, tolerance and version lifecycle
+- **Date**: 2026-11-30 · **Status**: accepted (spec 020, owner-approved in ADR-022)
+- **Decision**:
+  - The PlanRules model lives in `packages/domain/src/plan-rules/` with a hand-written validator and no new dependency. Any boundary schema parsing (e.g. zod) belongs to 022.
+  - Every limit is in one `PLAN_BOUNDS` const. Out-of-bounds numbers, bad steps, broken references and structure caps are errors. Implausible but possible values (`lowDailyEnergy` for 800–1199 kcal/day, `macroEnergyMismatch` when 4·P + 4·C + 9·F + 2·fibre at the midpoints differs from the kcal midpoint by more than 15%) are warnings that never block.
+  - Issues use ADR-017's `Issue` with a closed `PlanIssueCode` union. The path holds only keys and indices, never ids or text. Items past a structural cap are reported as `tooMany` and not checked one by one, so the issue list stays bounded.
+  - Tolerance is one symmetric relative band (`lo = max(0, min·(1−pct))`, `hi = max·(1+pct)`), default ±10% and capped at ±25%. It applies to numeric targets and exchange portions only. Count-rule minimums are hard floors (`countRuleBand` never widens them).
+  - `SLOT_ORDER` puts pre/post-workout last, because where they fall in a day depends on that week's training time (039).
+  - Version lifecycle (built in 020a): Prato only saves drafts, with at most one open draft per person that a re-save overwrites. Only an explicit `activateDraft` makes a version active, immediately, and supersedes the previous one. `effectiveFrom` may be backdated but never earlier than the current active's. Every stored version is valid.
+  - 020 is split by its own size rule: model, validation and tolerance land in 020, and the version lifecycle (`saveDraft`, `activateDraft`, `activeVersion`, P6) in 020a.
+- **Why**: one trusted, pure representation that all later features share; the server bounds-checks model-provided numbers (CLAUDE.md rule 2); the dietitian's plan stays the authority (safety 2, 3).
+- **Alternatives**: zod in the domain (a dependency for checks the domain needs anyway, and less control over paths and params); per-target tolerance (more surface for the review screen with no current need).
+

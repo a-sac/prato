@@ -23,6 +23,16 @@ Entities marked (v1.5) or (v2) are planned in the schema now but not built yet.
 
 Privacy: every person-owned table carries `personId`, and all access goes through `scopedDb(session.personId)`. Shared tables (WeekPlan, PlannedMeal, GroceryList, Recipe, prices) carry `householdId`.
 
+## PlanRules (private, per person)
+
+`packages/domain/src/plan-rules/` holds the dietitian's plan as pure data (ADR-023). Plan rules are diet data: never shared with the other member.
+
+- **Content**: exchange `groups` (slug id, name, equivalents of food + grams), `slots` (kind, `dayTypes` training and/or rest, exchanges of `portions` in 0.25 steps, optional macro targets), `daily` targets for `rest` and optionally `training` (falls back to rest), `rules` (`count` per day/week of a group or tag, or a free `note`), optional `tolerance.pct` and notes. Each target has `min`/`max`, a `source` (dietitian, derived, estimated; an estimate must be a range) and a `reviewStatus`.
+- **Validation**: `validatePlanRules` returns `{ ok, errors, warnings }`. Limits come from `PLAN_BOUNDS`; warnings (`lowDailyEnergy`, `macroEnergyMismatch`) never block. Issues carry a code, a path and numeric params, never plan text.
+- **Tolerance**: `effectiveTolerance` is the plan's `pct` or 0.10. `toleranceBand` widens a target to `[max(0, min·(1−pct)), max·(1+pct)]`; `exchangeBand` does the same for portions. Count-rule minimums are hard floors and are never widened (`countRuleBand`).
+- **Day type**: `dailyTargetsFor(content, dayType)` and `slotsFor(content, dayType)` (canonical `SLOT_ORDER`).
+- **Versions** (020a): `PlanRulesVersion` carries `personId`, a per-person `version` number, `basedOn` and a status lifecycle `draft → active → superseded`. Prato only saves drafts (one open draft per person); only an explicit activation makes a version active and supersedes the previous one; content of non-draft versions never changes.
+
 ## HouseholdContext (shared) and PersonContext (private)
 
 `packages/domain/src/context/` resolves, per date and meal (lunch, dinner), who eats at home, who takes a lunch box, who cooks and with how many minutes (`resolveWeek`), and what changed between two resolutions (`diffWeeks`). See ADR-016.
