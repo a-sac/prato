@@ -5,6 +5,7 @@ export const CONTEXT_BOUNDS = {
   label: { min: 1, max: 60 },
   maxRangeDays: 62,
   every: [1, 2],
+  maxOps: 50,
   maxOverrides: 400,
   maxBusy: 200,
   maxEvents: 30,

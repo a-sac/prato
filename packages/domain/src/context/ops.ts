@@ -1,5 +1,6 @@
 import { addDays, daysBetween, type IsoDate } from '../dates';
 import type { Result } from '../result';
+import { CONTEXT_BOUNDS } from './bounds';
 import {
   add,
   checkAtt,
@@ -297,6 +298,10 @@ function checkAllOps(
 ): ops is readonly unknown[] {
   if (!Array.isArray(ops)) {
     add(issues, 'badShape', 'ops');
+    return false;
+  }
+  if (ops.length > CONTEXT_BOUNDS.maxOps) {
+    add(issues, 'tooMany', 'ops', { max: CONTEXT_BOUNDS.maxOps });
     return false;
   }
   ops.forEach((o, i) => {

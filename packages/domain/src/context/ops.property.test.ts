@@ -8,6 +8,7 @@ import {
   validHouseholdArb,
   validPersonArb,
 } from '../../test/arbitraries/context';
+import { CONTEXT_BOUNDS } from './bounds';
 import { defaultHouseholdContext, defaultPersonContext } from './defaults';
 import { applyHouseholdOps, applyPersonOps, type HouseholdOp, type PersonOp } from './ops';
 import { resolveWeek } from './resolve';
@@ -271,6 +272,27 @@ describe('applyPersonOps properties', () => {
 describe('ops examples', () => {
   const d0 = defaultHouseholdContext(IDS);
   const run = (ops: unknown[], d: unknown = d0) => applyHouseholdOps(d, ops as HouseholdOp[], ctx);
+
+  it('rejects more than maxOps ops before applying any', () => {
+    const op = {
+      op: 'setAttendance',
+      memberId: 'm-a',
+      from: '2028-03-01',
+      to: '2028-03-02',
+      meals: ['lunch'],
+      value: 'out',
+    };
+    const many = Array.from({ length: CONTEXT_BOUNDS.maxOps + 1 }, () => op);
+    const r = run(many);
+    expect(r.ok).toBe(false);
+    if (!r.ok)
+      expect(r.issues).toEqual([
+        { code: 'tooMany', path: 'ops', params: { max: CONTEXT_BOUNDS.maxOps } },
+      ]);
+    expect(run(many.slice(1)).ok).toBe(true);
+    const p = applyPersonOps(defaultPersonContext(), many as unknown as PersonOp[], pctx);
+    expect(p.ok).toBe(false);
+  });
 
   it('setAttendance over a range then null on the middle day', () => {
     const set = run([

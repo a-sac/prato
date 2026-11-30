@@ -486,7 +486,26 @@ describe('validateHouseholdContext', () => {
     expect(validateHouseholdContext(base(), IDS)).toEqual({ ok: true, errors: [] });
   });
   it('exports the 18 codes', () => {
-    expect(CONTEXT_ISSUE_CODES).toHaveLength(18);
+    expect([...CONTEXT_ISSUE_CODES]).toEqual([
+      'badDate',
+      'outOfBounds',
+      'badStep',
+      'notFinite',
+      'badShape',
+      'unknownMember',
+      'unknownEquipment',
+      'duplicateId',
+      'duplicateEntry',
+      'rangeOrder',
+      'rangeTooLong',
+      'lunchboxNotLunch',
+      'emptyBatchDays',
+      'needsFreezer',
+      'tooMany',
+      'blank',
+      'tooLong',
+      'badId',
+    ]);
   });
   it.each(mutators)('V2 %s', (_n, mutate, code, path) => {
     const d = base();
