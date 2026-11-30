@@ -223,6 +223,24 @@ export function markStrings(c: PlanRulesContent, mark: string, ids: boolean): Pl
   return go(c, '') as PlanRulesContent;
 }
 
+const range = (lo: number, hi: number) =>
+  fc.integer({ min: lo, max: hi }).map((n) => String.fromCodePoint(n));
+
+/**
+ * One character the plain-text rule rejects (029a's ranges plus NUL, soft hyphen and lone
+ * surrogates). Includes LF: callers that allow line breaks filter it out.
+ */
+export const unsafeCodePointArb: fc.Arbitrary<string> = fc.oneof(
+  range(0x00, 0x1f),
+  range(0x7f, 0x9f),
+  fc.constantFrom('\u0000', '\u00AD', '\u061C', '\u2060', '\u2028', '\u2029', '\uFEFF'),
+  range(0x200b, 0x200f),
+  range(0x202a, 0x202e),
+  range(0x2066, 0x2069),
+  range(0xe0000, 0xe007f),
+  fc.integer({ min: 0xd800, max: 0xdfff }).map((n) => String.fromCharCode(n)),
+);
+
 export function deepFreeze<T>(v: T): T {
   if (v && typeof v === 'object') {
     Object.freeze(v);

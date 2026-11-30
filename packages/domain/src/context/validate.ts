@@ -1,5 +1,6 @@
 import { daysBetween, isIsoDate } from '../dates';
 import type { Issue } from '../result';
+import { isPlainText } from '../text';
 import { CONTEXT_BOUNDS as B } from './bounds';
 import { EQUIPMENT } from './types';
 
@@ -144,20 +145,12 @@ export function checkId(v: unknown, p: string, issues: Issues): string | undefin
   return undefined;
 }
 
-/**
- * Labels are plain text: control (Cc), format (Cf: bidi marks, zero-width incl. ZWJ, BOM, tags)
- * and line/paragraph separator (Zl, Zp) characters are rejected. They break digest lines or spoof text.
- * ZWJ emoji sequences are therefore rejected too (accepted trade-off).
- */
-const UNSAFE_LABEL_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u{E0000}-\u{E007F}]/u;
-const LONE_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
-
 export function checkLabel(v: unknown, p: string, issues: Issues): void {
   if (typeof v !== 'string') {
     add(issues, 'badShape', p);
     return;
   }
-  if (UNSAFE_LABEL_RE.test(v) || LONE_SURROGATE_RE.test(v)) {
+  if (!isPlainText(v)) {
     add(issues, 'badShape', p);
     return;
   }

@@ -1,4 +1,5 @@
 import type { Issue } from '../result';
+import { isPlainText } from '../text';
 import { PLAN_BOUNDS as B } from './bounds';
 import { DAY_TYPES, MACRO_KEYS, SLOT_ORDER } from './types';
 
@@ -21,6 +22,7 @@ export const PLAN_ISSUE_CODES = [
   'badSlug',
   'estimateNotRange',
   'unknownKey',
+  'badText',
 ] as const;
 export type PlanIssueCode = (typeof PLAN_ISSUE_CODES)[number];
 
@@ -58,7 +60,10 @@ const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinit
  * mistyped container is reported as `badShape` at its path and not descended into, so malformed
  * model-provided JSON yields issues, never an exception. Every object is also checked against its
  * allowed key set: extra properties are one `unknownKey` error at that object's path (the key names
- * are not echoed), so `ok: true` means the input holds only known, bounded fields. Reports all
+ * are not echoed), so `ok: true` means the input holds only known, bounded fields. Every string is
+ * also plain text (`isPlainText`; `badText` otherwise, before `blank`/`tooLong`; LF allowed only in
+ * `notes`), so `ok: true` content is safe to persist as-is and to show in a digest. Nothing is
+ * stripped or normalised: the validator only rejects. Reports all
  * issues in document order. Issues carry only codes, paths and numeric params, never plan text.
  */
 export function validatePlanRules(content: unknown): ValidationResult {
@@ -100,13 +105,15 @@ export function validatePlanRules(content: unknown): ValidationResult {
     else return v;
     return undefined;
   };
-  const text = (v: unknown, p: string, max: number, required: boolean) => {
+  /** `lines`: multi-line notes, where LF is allowed (ADR). */
+  const text = (v: unknown, p: string, max: number, required: boolean, lines = false) => {
     if (typeof v !== 'string') err('badShape', p);
+    else if (!isPlainText(v, { lineBreaks: lines })) err('badText', p);
     else if (required && v.trim() === '') err('blank', p);
     else if (v.length > max) err('tooLong', p, { max });
   };
-  const optText = (v: unknown, p: string, max: number) => {
-    if (v !== undefined) text(v, p, max, false);
+  const optText = (v: unknown, p: string, max: number, lines = false) => {
+    if (v !== undefined) text(v, p, max, false, lines);
   };
   const slug = (v: unknown, p: string) => {
     if (typeof v !== 'string' || !B.slug.test(v)) err('badSlug', p);
@@ -218,7 +225,7 @@ export function validatePlanRules(content: unknown): ValidationResult {
       stepped(num(x.portions, `${q}.portions`, B.portions, true), `${q}.portions`, B.portions.step);
     });
     if (s.targets !== undefined) targets(s.targets, `${p}.targets`, B.slot);
-    optText(s.notes, `${p}.notes`, B.text.notes);
+    optText(s.notes, `${p}.notes`, B.text.notes, true);
   };
 
   const countRule = (r: Obj, p: string, known: Set<string>) => {
@@ -258,7 +265,7 @@ export function validatePlanRules(content: unknown): ValidationResult {
     const tol = obj(c.tolerance, 'tolerance', ['pct']);
     if (tol) num(tol.pct, 'tolerance.pct', B.tolerancePct);
   }
-  optText(c.notes, 'notes', B.text.notes);
+  optText(c.notes, 'notes', B.text.notes, true);
 
   const groupIds = new Set<string>();
   list(c.groups, 'groups', B.maxGroups).forEach((g, i) => {
