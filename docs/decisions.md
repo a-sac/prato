@@ -436,3 +436,13 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Owner note**: if computing on read becomes a performance or cost problem, storing derived targets is acceptable, keyed by plan version and recomputed only when a new plan version is activated (or the food catalog version changes).
 - **Why**: safety 2 (the plan is the authority), 3 (no implied deficits) and 5 (show uncertainty), plus CLAUDE.md rules 1 and 2.
 - **Alternatives**: mean only, with no range (hides uncertainty); a "typical" food per group (arbitrary); partial sums as lower bounds (can understate energy); persisting derived targets in the plan (stale when the food table changes; safety 2); outward rounding (noise such as "12–13 g" for a point value).
+
+## ADR-044: Multi-day batch components (soups, sides, homemade desserts)
+- **Date**: 2026-11-30 · **Status**: accepted (owner)
+- **Decision**: batch cooking (032) works at the level of **components** as well as whole meals. A soup, a side or a homemade dessert can be cooked once and served across several meals or days.
+  - The planner tracks how many servings remain, with each serving landing on the right days.
+  - It respects fridge days (and freezer where it applies).
+  - It counts the ingredients once on the shopping list.
+  - It doesn't plan another starter or dessert while the batch lasts.
+  - Recipes (026) need a component role (starter / main / side / dessert / snack) and a typical batch yield. Leftover age rules (030 `checkWeek`) apply to components too.
+- **Why**: this matches how the household cooks (one soup pot or dessert batch for several days); it cuts cooking time and waste.
