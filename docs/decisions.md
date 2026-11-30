@@ -204,3 +204,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - **What's already at home must reduce the list**, e.g. enough oats for the week means no oats on the list. New item **045 Pantry lite**: mark what we have, the list subtracts it, and either person's Claude can record it from a photo or a sentence via MCP. Pantry predictions stay in v1.5.
   - **Flexible by design** (reinforces ADR-001/ADR-009): buttons make the common cases one tap; anything unusual can be adapted through Claude chat, and Claude may ask clarifying questions when building the list or planning, for either person.
   - **Shared changes are visible to both**: new item **046 Household activity log**: who added, removed or checked what, and who swapped which meal, on the item and as a feed, so the other person understands and can talk about it. Shared data only, never diet data.
+
+## ADR-021: Owner approval of spec 013 (MCP + OAuth, incl. 013a–c)
+- **Date**: 2026-11-30 · **Status**: accepted (owner, issue #12)
+- **Decision**: approved with all defaults: CIMD first, with restricted DCR fallback (claude.ai callback or loopback only, max 50 clients); loopback redirects allowed in production with a consent-screen warning; 1 h access tokens with 30-day sliding refresh and strict rotation; real claude.ai verification on production after the M1 develop → main merge (previews stay behind Deployment Protection).
