@@ -12,3 +12,4 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 | 2026-11-29 | 029 household context (read side) | done | https://github.com/a-sac/prato/pull/22 | 3 | 0 |
 | 2026-11-30 | 029a household context write side | done | https://github.com/a-sac/prato/pull/24 | 3 | 2 security should-fix → fix/029a-label-validation |
 | 2026-11-30 | 020 PlanRules model, validation, tolerance | in-review | – | 1 | – (versions split to 020a) |
+| 2026-11-30 | 020a PlanRules version lifecycle | in-review | – | 1 | – (stacked on feat/020-plan-rules-model) |
