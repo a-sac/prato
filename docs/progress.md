@@ -10,4 +10,4 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 | 2026-11-29 | 002b PWA | done | https://github.com/a-sac/prato/pull/15 | 3 | 1 should-fix → PR 16 |
 | 2026-11-29 | 003 CI e2e | done | https://github.com/a-sac/prato/pull/17 | 3 | 0 (dependabot cooldown fixed) |
 | 2026-11-29 | 029 household context (read side) | done | https://github.com/a-sac/prato/pull/22 | 3 | 0 |
-| 2026-11-30 | 029a household context write side | in review | (branch feat/029a-household-context-ops) | 1 | 0 |
+| 2026-11-30 | 029a household context write side | done | https://github.com/a-sac/prato/pull/24 | 3 | 2 security should-fix → fix/029a-label-validation |
