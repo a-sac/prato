@@ -9,3 +9,4 @@ export * from './plan-rules';
 export * from './foods';
 export * from './sensitivities';
 export * from './recipes';
+export * from './supplements';
