@@ -17,19 +17,27 @@ function one<T>(rows: T[]): T {
   return row;
 }
 
+export interface SeedOptions {
+  /** Auth user ids to link to persons A, B and C (`person.user_id`); unlinked when absent. */
+  users?: { a?: string; b?: string; c?: string };
+}
+
 /**
  * Synthetic data only. H1: owner "Pessoa A" and partner "Pessoa B", each with a profile.
  * H2: owner "Pessoa C", no profile.
  */
-export async function seedHouseholds(db: Db): Promise<SeededHouseholds> {
+export async function seedHouseholds(
+  db: Db,
+  { users = {} }: SeedOptions = {},
+): Promise<SeededHouseholds> {
   const h1 = one(await db.insert(household).values({ name: 'Casa 1' }).returning()).id;
   const h2 = one(await db.insert(household).values({ name: 'Casa 2' }).returning()).id;
   const [a, b, c] = await db
     .insert(person)
     .values([
-      { householdId: h1, role: 'owner', displayName: 'Pessoa A' },
-      { householdId: h1, role: 'partner', displayName: 'Pessoa B' },
-      { householdId: h2, role: 'owner', displayName: 'Pessoa C' },
+      { householdId: h1, role: 'owner', displayName: 'Pessoa A', userId: users.a ?? null },
+      { householdId: h1, role: 'partner', displayName: 'Pessoa B', userId: users.b ?? null },
+      { householdId: h2, role: 'owner', displayName: 'Pessoa C', userId: users.c ?? null },
     ])
     .returning();
   if (!a || !b || !c) throw new Error('insert returned no row');

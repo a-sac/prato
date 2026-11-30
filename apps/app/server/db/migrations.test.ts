@@ -17,6 +17,20 @@ const journal = JSON.parse(
 
 const applied = 'select count(*)::int as n from drizzle.__drizzle_migrations';
 
+/** Synthetic H1 (A, B with profiles) and H2 (C), using only the columns of the first migration. */
+const SEED_CORE_SQL = `
+  insert into household (id, name) values
+    ('00000000-0000-4000-8000-0000000000a1', 'Casa 1'),
+    ('00000000-0000-4000-8000-0000000000a2', 'Casa 2');
+  insert into person (id, household_id, role, display_name) values
+    ('00000000-0000-4000-8000-0000000000b1', '00000000-0000-4000-8000-0000000000a1', 'owner', 'Pessoa A'),
+    ('00000000-0000-4000-8000-0000000000b2', '00000000-0000-4000-8000-0000000000a1', 'partner', 'Pessoa B'),
+    ('00000000-0000-4000-8000-0000000000b3', '00000000-0000-4000-8000-0000000000a2', 'owner', 'Pessoa C');
+  insert into nutrition_profile (person_id) values
+    ('00000000-0000-4000-8000-0000000000b1'),
+    ('00000000-0000-4000-8000-0000000000b2');
+`;
+
 async function publicTables(pg: PGlite): Promise<string[]> {
   const r = await pg.query<{ table_name: string }>(
     `select table_name from information_schema.tables
@@ -88,14 +102,19 @@ describe('migrations (AC3)', () => {
         for (const [table, n] of Object.entries(countsBefore)) {
           expect({ table, n: countsAfter[table] }).toEqual({ table, n });
         }
-        // Seed once the core tables exist, so later steps run against populated tables.
+        // Seed once the core tables exist, so later steps run against populated tables. Raw SQL
+        // with only the 0000 columns: the drizzle schema names columns later steps add.
         if (!seeded && core.every((c) => columnsAfter.some((x) => x.startsWith(`${c}.`)))) {
-          await seedHouseholds(db);
+          await pg.exec(SEED_CORE_SQL);
           seeded = true;
         }
       }
       expect(seeded).toBe(true);
       expect(await publicTables(pg)).toEqual(Object.keys(TABLE_SCOPE).sort());
+      // 011a: pre-existing persons stay unlinked, and the drizzle schema reads them.
+      const people = await db.select().from(schema.person);
+      expect(people).toHaveLength(3);
+      expect(people.every((p) => p.userId === null)).toBe(true);
     } finally {
       await pg.close();
     }

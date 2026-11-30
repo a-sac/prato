@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { household, nutritionProfile, person } from './schema.ts';
+import { auth_user, household, nutritionProfile, person } from './schema.ts';
 import { seedHouseholds, type SeededHouseholds } from './test/fixtures.ts';
 import { createTestDb, type TestDb } from './test/pglite.ts';
 
@@ -145,5 +145,76 @@ describe('privacy cascade', () => {
     expect(profiles.map((p) => p.personId).sort()).toEqual([ids.personB].sort());
     const people = await t.db.select().from(person).where(eq(person.householdId, ids.h1));
     expect(people.map((p) => p.id)).toEqual([ids.personB]);
+  });
+});
+
+describe('person ↔ auth user link (011a AC6)', () => {
+  async function insertUser(email: string): Promise<string> {
+    const [u] = await t.db
+      .insert(auth_user)
+      .values({ name: 'Utilizador', email, emailVerified: false, updatedAt: new Date() })
+      .returning();
+    if (!u) throw new Error('insert returned no row');
+    return u.id;
+  }
+
+  it('existing rows keep user_id NULL and two unlinked persons coexist', async () => {
+    const rows = await t.db.select().from(person);
+    expect(rows).toHaveLength(3);
+    expect(rows.every((r) => r.userId === null)).toBe(true);
+  });
+
+  it('links a person to a user, and rejects a second person for the same user (23505)', async () => {
+    const u = await insertUser('a@example.com');
+    await t.db.update(person).set({ userId: u }).where(eq(person.id, ids.personA));
+    expect(
+      await rejection(t.db.update(person).set({ userId: u }).where(eq(person.id, ids.personC))),
+    ).toEqual({ code: '23505', constraint: 'person_user_id_key' });
+  });
+
+  it('rejects an unknown user_id (23503)', async () => {
+    expect(
+      await rejection(
+        t.db
+          .update(person)
+          .set({ userId: '00000000-0000-4000-8000-000000000000' })
+          .where(eq(person.id, ids.personA)),
+      ),
+    ).toEqual({ code: '23503', constraint: 'person_user_id_fkey' });
+  });
+
+  it('rejects deleting a linked auth user (23001, ON DELETE RESTRICT)', async () => {
+    const u = await insertUser('a@example.com');
+    await t.db.update(person).set({ userId: u }).where(eq(person.id, ids.personA));
+    expect(await rejection(t.db.delete(auth_user).where(eq(auth_user.id, u)))).toEqual({
+      code: '23001',
+      constraint: 'person_user_id_fkey',
+    });
+  });
+
+  it('seedHouseholds links persons to the given users', async () => {
+    const t2 = await createTestDb();
+    try {
+      const users = {
+        a: await (async () => {
+          const [u] = await t2.db
+            .insert(auth_user)
+            .values({
+              name: 'A',
+              email: 'a@example.com',
+              emailVerified: false,
+              updatedAt: new Date(),
+            })
+            .returning();
+          return u?.id ?? '';
+        })(),
+      };
+      const s = await seedHouseholds(t2.db, { users });
+      const rows = await t2.db.select().from(person);
+      expect(rows.find((r) => r.id === s.personA)?.userId).toBe(users.a);
+      expect(rows.filter((r) => r.userId === null)).toHaveLength(2);
+    } finally {
+      await t2.close();
+    }
   });
 });
