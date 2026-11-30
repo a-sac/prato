@@ -1,0 +1,335 @@
+/**
+ * Migration safety gate (spec 010, ADR-019). Migrations are expand-only and append-only:
+ * - `lintMigrationSql` rejects statements that could drop, rewrite or break existing data;
+ * - `checkAppendOnly` rejects edits to committed migrations and out-of-order additions.
+ * There is no allowlist: a contract migration needs its own `critical` spec that changes this file.
+ *
+ * CLI: `node scripts/check-migrations.ts [--base <ref>]` (run from apps/app). Prints codes and file
+ * names only, never SQL.
+ */
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+export type LintCode =
+  | 'drop'
+  | 'rename'
+  | 'alterType'
+  | 'setNotNull'
+  | 'dataRewrite'
+  | 'notNullNoDefault'
+  | 'constraintOnExisting';
+
+export interface LintIssue {
+  code: LintCode;
+  /** 0-based index of the offending statement in the file. */
+  statement: number;
+}
+
+interface Statement {
+  /** Comments removed; literals and quoted identifiers kept. */
+  raw: string;
+  /** Comments removed; literals become `''` and quoted identifiers become `"_"`. */
+  masked: string;
+}
+
+const DOLLAR_TAG = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/;
+
+/** Splits SQL into statements, stripping `--` and (nested) `/* *\/` comments outside literals. */
+function splitStatements(sql: string): Statement[] {
+  const out: Statement[] = [];
+  let raw = '';
+  let masked = '';
+  const push = () => {
+    if (raw.trim()) out.push({ raw, masked });
+    raw = '';
+    masked = '';
+  };
+  let i = 0;
+  const n = sql.length;
+  while (i < n) {
+    const ch = sql.charAt(i);
+    const next = sql.charAt(i + 1);
+    if (ch === '-' && next === '-') {
+      const end = sql.indexOf('\n', i);
+      i = end < 0 ? n : end;
+      raw += ' ';
+      masked += ' ';
+    } else if (ch === '/' && next === '*') {
+      let depth = 1;
+      i += 2;
+      while (i < n && depth > 0) {
+        if (sql.startsWith('/*', i)) {
+          depth++;
+          i += 2;
+        } else if (sql.startsWith('*/', i)) {
+          depth--;
+          i += 2;
+        } else i++;
+      }
+      raw += ' ';
+      masked += ' ';
+    } else if (ch === "'") {
+      const escapes = /(^|[^\w$])[eE]$/.test(sql.slice(Math.max(0, i - 2), i));
+      let j = i + 1;
+      while (j < n) {
+        const c = sql.charAt(j);
+        if (escapes && c === '\\') j += 2;
+        else if (c === "'" && sql.charAt(j + 1) === "'") j += 2;
+        else if (c === "'") break;
+        else j++;
+      }
+      raw += sql.slice(i, j + 1);
+      masked += "''";
+      i = j + 1;
+    } else if (ch === '"') {
+      let j = i + 1;
+      while (j < n) {
+        if (sql.charAt(j) === '"' && sql.charAt(j + 1) === '"') j += 2;
+        else if (sql.charAt(j) === '"') break;
+        else j++;
+      }
+      raw += sql.slice(i, j + 1);
+      masked += '"_"';
+      i = j + 1;
+    } else if (ch === '$' && !/[\w$]/.test(sql.charAt(i - 1)) && DOLLAR_TAG.test(sql.slice(i))) {
+      const tag = DOLLAR_TAG.exec(sql.slice(i))?.[0] ?? '$$';
+      const close = sql.indexOf(tag, i + tag.length);
+      const end = close < 0 ? n : close + tag.length;
+      raw += sql.slice(i, end);
+      masked += "''";
+      i = end;
+    } else if (ch === ';') {
+      push();
+      i++;
+    } else {
+      raw += ch;
+      masked += ch;
+      i++;
+    }
+  }
+  push();
+  return out;
+}
+
+const NAME_PART = String.raw`(?:"(?:[^"]|"")*"|[A-Za-z_][\w$]*)`;
+const QUALIFIED = String.raw`(${NAME_PART}(?:\s*\.\s*${NAME_PART})?)`;
+const CREATE_TABLE = new RegExp(
+  String.raw`^\s*CREATE\s+(?:(?:GLOBAL|LOCAL)\s+)?(?:(?:TEMP|TEMPORARY|UNLOGGED)\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?${QUALIFIED}`,
+  'i',
+);
+const ALTER_TABLE = new RegExp(
+  String.raw`^\s*ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${QUALIFIED}`,
+  'i',
+);
+
+/** Postgres identifier folding: unquoted → lower case; schema qualifier dropped. */
+function tableName(qualified: string): string {
+  const parts = qualified.match(new RegExp(NAME_PART, 'g')) ?? [];
+  const last = parts.at(-1) ?? '';
+  return last.startsWith('"') ? last.slice(1, -1).replaceAll('""', '"') : last.toLowerCase();
+}
+
+/** Splits on commas outside parentheses. */
+function clauses(s: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of s) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    if (ch === ',' && depth === 0) {
+      out.push(cur);
+      cur = '';
+    } else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
+const ADD_COLUMN =
+  /\bADD\s+(?!\s)(?:COLUMN\s+(?!\s))?(?:IF\s+NOT\s+EXISTS\s+)?(?!(?:CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN|EXCLUDE)\b)/i;
+const ADD_CONSTRAINT = /\bADD\s+(?:CONSTRAINT|PRIMARY\s+KEY|UNIQUE|CHECK|FOREIGN\s+KEY|EXCLUDE)\b/i;
+
+/** Ordered: the first matching rule names the statement's issue. */
+const RULES: readonly [LintCode, (s: Statement, created: ReadonlySet<string>) => boolean][] = [
+  ['drop', (s) => /\bDROP\b/i.test(s.masked)],
+  ['rename', (s) => /\bRENAME\b/i.test(s.masked)],
+  [
+    'alterType',
+    (s) =>
+      /\bALTER\s+(?:COLUMN\s+)?(?:"_"|[A-Za-z_][\w$]*)\s+(?:SET\s+DATA\s+)?TYPE\b/i.test(s.masked),
+  ],
+  ['setNotNull', (s) => /\bSET\s+NOT\s+NULL\b/i.test(s.masked)],
+  ['dataRewrite', (s) => /(?<!\bON\s+)\b(?:UPDATE|DELETE|TRUNCATE)\b/i.test(s.masked)],
+  [
+    'notNullNoDefault',
+    (s) =>
+      /^\s*ALTER\s+TABLE\b/i.test(s.masked) &&
+      clauses(s.masked).some(
+        (c) => ADD_COLUMN.test(c) && /\bNOT\s+NULL\b/i.test(c) && !/\bDEFAULT\b/i.test(c),
+      ),
+  ],
+  [
+    'constraintOnExisting',
+    (s, created) => {
+      const m = ALTER_TABLE.exec(s.raw);
+      return !!m && ADD_CONSTRAINT.test(s.masked) && !created.has(tableName(m[1] ?? ''));
+    },
+  ],
+];
+
+/** Pure. Reports one issue per statement that is not expand-only. */
+export function lintMigrationSql(sql: string): LintIssue[] {
+  const statements = splitStatements(sql);
+  const created = new Set<string>();
+  for (const s of statements) {
+    const m = CREATE_TABLE.exec(s.raw);
+    if (m) created.add(tableName(m[1] ?? ''));
+  }
+  const issues: LintIssue[] = [];
+  statements.forEach((s, statement) => {
+    const hit = RULES.find(([, test]) => test(s, created));
+    if (hit) issues.push({ code: hit[0], statement });
+  });
+  return issues;
+}
+
+// ---------- append-only ----------
+
+export interface FileChange {
+  /** git status letter, possibly with a score (`R087`). */
+  status: string;
+  path: string;
+  newPath?: string;
+}
+
+/** One entry of drizzle-kit's `meta/_journal.json`. */
+export interface JournalEntry {
+  idx: number;
+  when: number;
+  tag: string;
+  version?: string;
+  breakpoints?: boolean;
+}
+
+export type AppendCode = 'modified' | 'deleted' | 'journalRewritten' | 'outOfOrder';
+
+export interface AppendIssue {
+  code: AppendCode;
+  file: string;
+}
+
+const JOURNAL_FILE = 'meta/_journal.json';
+const MIGRATION_FILE = /(?:^|\/)(?:meta\/\d+_snapshot\.json|[^/]+\.sql)$/;
+
+const sameEntry = (a: JournalEntry, b: JournalEntry | undefined) =>
+  !!b &&
+  a.idx === b.idx &&
+  a.when === b.when &&
+  a.tag === b.tag &&
+  a.version === b.version &&
+  a.breakpoints === b.breakpoints;
+
+/**
+ * Pure. `changes` are the migration-folder changes between base and head; journals are `null`
+ * when absent.
+ */
+export function checkAppendOnly(
+  changes: readonly FileChange[],
+  base: readonly JournalEntry[] | null,
+  head: readonly JournalEntry[] | null,
+): AppendIssue[] {
+  const issues: AppendIssue[] = [];
+  for (const c of changes) {
+    if (!MIGRATION_FILE.test(c.path)) continue;
+    const s = c.status.charAt(0);
+    if (s === 'M' || s === 'T') issues.push({ code: 'modified', file: c.path });
+    if (s === 'D' || s === 'R') issues.push({ code: 'deleted', file: c.path });
+  }
+  if (base) {
+    const prefix = head !== null && base.every((e, i) => sameEntry(e, head[i]));
+    if (!prefix) issues.push({ code: 'journalRewritten', file: JOURNAL_FILE });
+  }
+  const baseEntries = base ?? [];
+  const baseTags = new Set(baseEntries.map((e) => e.tag));
+  for (const e of head ?? []) {
+    if (baseTags.has(e.tag)) continue;
+    if (baseEntries.some((b) => b.when >= e.when || b.idx >= e.idx)) {
+      issues.push({ code: 'outOfOrder', file: e.tag });
+    }
+  }
+  return issues;
+}
+
+/** Parses `git diff --name-status` output. */
+export function parseNameStatus(out: string): FileChange[] {
+  return out
+    .split('\n')
+    .filter((l) => l.trim())
+    .map((l) => {
+      const [status = '', path = '', newPath] = l.split('\t');
+      return newPath === undefined ? { status, path } : { status, path, newPath };
+    });
+}
+
+// ---------- CLI ----------
+
+const MIGRATIONS = 'server/db/migrations';
+
+function parseJournal(text: string): JournalEntry[] {
+  const j = JSON.parse(text) as { entries?: unknown };
+  if (!Array.isArray(j.entries)) throw new Error('journal has no entries');
+  return j.entries as JournalEntry[];
+}
+
+function git(args: string[]): string {
+  return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+function main(argv: string[]): number {
+  const at = argv.indexOf('--base');
+  const base = at >= 0 ? argv[at + 1] : 'origin/develop';
+  if (!base || !/^[\w][\w./~^-]*$/.test(base)) {
+    console.error('check-migrations: invalid --base ref');
+    return 2;
+  }
+  const mergeBase = git(['merge-base', base, 'HEAD']).trim();
+  const changes = parseNameStatus(
+    git(['diff', '--name-status', '--no-renames', mergeBase, 'HEAD', '--', MIGRATIONS]),
+  );
+  let baseJournal: JournalEntry[] | null;
+  try {
+    baseJournal = parseJournal(git(['show', `${mergeBase}:./${MIGRATIONS}/${JOURNAL_FILE}`]));
+  } catch {
+    // Absent at the base (the first migration lands in the same change).
+    baseJournal = null;
+  }
+  const headPath = `${MIGRATIONS}/${JOURNAL_FILE}`;
+  const headJournal = existsSync(headPath) ? parseJournal(readFileSync(headPath, 'utf8')) : null;
+
+  const lines: string[] = checkAppendOnly(changes, baseJournal, headJournal).map(
+    (i) => `${i.code}\t${i.file}`,
+  );
+  const sqlFiles = existsSync(MIGRATIONS)
+    ? readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql'))
+    : [];
+  for (const f of sqlFiles.sort()) {
+    for (const i of lintMigrationSql(readFileSync(`${MIGRATIONS}/${f}`, 'utf8'))) {
+      lines.push(`${i.code}\t${MIGRATIONS}/${f}`);
+    }
+  }
+  if (lines.length) {
+    console.error('check-migrations: migrations must be expand-only and append-only (ADR-019)');
+    for (const l of lines) console.error(l);
+    return 1;
+  }
+  console.log(
+    `check-migrations: ok (${String(sqlFiles.length)} files, base ${mergeBase.slice(0, 7)})`,
+  );
+  return 0;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  process.exitCode = main(process.argv.slice(2));
+}
