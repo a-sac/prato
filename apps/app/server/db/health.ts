@@ -31,17 +31,60 @@ async function latestApplied(db: Db): Promise<number | null> {
   return typeof m === 'string' || typeof m === 'number' ? Number(m) : null;
 }
 
+/** The slice of `pg.Pool` the probe needs, so tests can stub it. */
+export interface ProbePool {
+  connect(): Promise<ProbeClient>;
+}
+export interface ProbeClient {
+  query(text: string): Promise<{ rows: unknown[] }>;
+  /** A truthy argument destroys the connection instead of returning it to the pool. */
+  release(destroy?: boolean): void;
+}
+
+const LATEST_SQL = 'select max(created_at)::text as m from drizzle.__drizzle_migrations';
+
+/**
+ * Runs the probe on a checked-out client with a server-side `statement_timeout` shorter than the
+ * budget, so a stuck query is cancelled by Postgres. If the budget still runs out (or the client
+ * checks out late), the client is destroyed, never returned to the pool.
+ */
+async function latestAppliedOnPool(
+  pool: ProbePool,
+  timeoutMs: number,
+  abandoned: () => boolean,
+): Promise<number | null> {
+  const client = await pool.connect();
+  let destroy = true;
+  try {
+    if (abandoned()) return null;
+    await client.query('begin');
+    const stmtMs = Math.max(1, Math.trunc(timeoutMs) - 500);
+    await client.query(`set local statement_timeout = ${String(stmtMs)}`);
+    const res = await client.query(LATEST_SQL);
+    await client.query('rollback');
+    destroy = abandoned();
+    const m = (res.rows[0] as { m?: unknown } | undefined)?.m;
+    return typeof m === 'string' || typeof m === 'number' ? Number(m) : null;
+  } finally {
+    client.release(destroy);
+  }
+}
+
 export async function probeDb(
   db: Db,
   { expectedWhen, timeoutMs }: { expectedWhen: number; timeoutMs: number },
+  pool?: ProbePool,
 ): Promise<DbProbe> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
   const timeout = new Promise<'down'>((resolve) => {
     timer = setTimeout(() => {
+      timedOut = true;
       resolve('down');
     }, timeoutMs);
   });
-  const probe = latestApplied(db).then(
+  const applied = pool ? latestAppliedOnPool(pool, timeoutMs, () => timedOut) : latestApplied(db);
+  const probe = applied.then(
     (when): DbProbe => (when !== null && when >= expectedWhen ? 'ok' : 'behind'),
     (err: unknown): DbProbe => (sqlState(err) === UNDEFINED_TABLE ? 'behind' : 'down'),
   );

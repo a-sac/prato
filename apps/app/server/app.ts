@@ -1,12 +1,14 @@
 import { nextFloat, seedRng } from '@prato/domain';
 import { Hono } from 'hono';
-import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb } from './db/health.ts';
+import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './db/health.ts';
 import type { Db } from './db/types.ts';
 
 export interface AppOptions {
   commit: string;
   /** `null` when no database is configured (local dev, CI, the build smoke). */
   db: Db | null;
+  /** Pool for the health probe (deployed API); without it the probe runs through `db`. */
+  pool?: ProbePool;
   /** Clock for the probe cache; defaults to `Date.now`. */
   now?: () => number;
 }
@@ -20,7 +22,7 @@ export const DB_PROBE_TTL_MS = 30_000;
 /** A `down` result (possibly a one-off 3 s timeout) is reused only this long, so a blip does not stick. */
 export const DB_PROBE_DOWN_TTL_MS = 5_000;
 
-export function createApp({ commit, db, now = Date.now }: AppOptions) {
+export function createApp({ commit, db, pool, now = Date.now }: AppOptions) {
   const app = new Hono().basePath('/api');
   let cached: { at: number; ttl: number; probe: Promise<DbProbe> } | null = null;
 
@@ -30,7 +32,11 @@ export function createApp({ commit, db, now = Date.now }: AppOptions) {
       const entry = {
         at: t,
         ttl: DB_PROBE_TTL_MS,
-        probe: probeDb(d, { expectedWhen: LATEST_MIGRATION_WHEN, timeoutMs: DB_PROBE_TIMEOUT_MS }),
+        probe: probeDb(
+          d,
+          { expectedWhen: LATEST_MIGRATION_WHEN, timeoutMs: DB_PROBE_TIMEOUT_MS },
+          pool,
+        ),
       };
       void entry.probe.then((r) => {
         if (r === 'down') entry.ttl = DB_PROBE_DOWN_TTL_MS;
