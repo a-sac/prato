@@ -145,3 +145,11 @@ A person without a plan gets a simple portion preference and never has diet data
   - 031 re-choosing the scale (rejected: it would duplicate 030 and could disagree with `checkWeek`).
   - Storing compliance (rejected: it goes stale when a plan is activated).
   - Leaving A's serving provisional until A opens the app (rejected: the list and cook totals would be wrong).
+
+## Owner decisions (2026-11-30, issue #35, ADR-036)
+- **Q1–Q4:** defaults.
+- **Cooking by feel.** The owner cooks by eye and won't weigh or size portions precisely every day. Portions are therefore **rough guidance**, not a measurement task:
+  - Show portions in **household terms first** (e.g. "um prato normal", "meio prato", "1 concha", "2 colheres de sopa", "do tamanho da palma da mão"), with grams secondary or on tap. Use coarse kitchen steps; never show false precision such as "137 g".
+  - Cook mode (034) shows the total to cook in the same rough terms ("um pouco mais do que o costume").
+  - Logging (050) defaults to "comi mais ou menos o planeado", one tap, with no quantities required. Adjusting is optional and coarse: menos / igual / mais.
+  - Compliance and plan-fit (025c) treat portions as approximate. Small deviations never count against the person, and the shown uncertainty reflects that portions were estimated.

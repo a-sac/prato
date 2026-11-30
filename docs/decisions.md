@@ -330,3 +330,8 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Owner notes**:
   - Lunch boxes should normally come from the previous dinner cooked in a larger amount (032).
   - Intolerances with a tolerance level allow small amounts (toppings, smaller portions), up to a weekly frequency cap, with a per-person list of always-excluded products such as regular milk, liquid yoghurts and lots of cheese. The cap and the excluded products are hard rules. Configured in 028 and enforced in 030a/030b and 031. See the "Owner decisions" section in the 030 spec.
+
+## ADR-036: Owner approval of spec 031 (per-person servings); portions are rough guidance
+- **Date**: 2026-11-30 · **Status**: accepted (owner, issue #35)
+- **Decision**: 031 is approved with defaults: a server-side function computes the other person's serving from their own settings; a no-plan preference of 0.5–2 in quarter steps, default 1; up to 3 automatic personal components; hiding portions doesn't hide the shared cook totals.
+- **Owner note (applies across the product)**: the household cooks by feel. Portions are shown in household terms first (meio prato, 1 concha, colheres), with coarse steps and no false precision. Logging defaults to a single tap "mais ou menos o planeado", and compliance treats portions as approximate. Affects 031, 034, 050 and 025c.

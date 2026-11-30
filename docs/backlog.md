@@ -75,11 +75,11 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 030 | Domain planner core: input types/checks, slot needs, recipe-to-slot fit, meal cells from attendance, hard eligibility, `checkWeek` (validates any week/patch, test oracle) | 020, 026, 029 | yes | approved | spec docs/specs/030-domain-planner.md; 026 must satisfy `PlannerRecipe` |
 | 030a | `generateWeek`: deterministic seeded greedy search, scoring, known ≥70% / maxNew quotas, variety, relaxation ladder that never relaxes safety, explanations | 030 | yes | approved | designed in 030 spec |
 | 030b | Personal slots per person (breakfast, snacks, pre/post-workout) from that person's plan equivalents + plan count rules (max hard, min as ranking) | 030a, 021 | yes | approved | designed in 030 spec |
-| 031 | Per-person servings & personal components for shared meals; compliance per profile | 030, 012b | yes | awaiting-approval (batch 2) | |
+| 031 | Per-person servings & personal components for shared meals; compliance per profile | 030, 012b | yes | approved | |
 | 031b | Usual portion per person: `person.portion_scale` (expand-only, default 1, under portion sharing), endpoint, "Porção habitual" control in Eu | 031, 012b | no | todo | proposed in 031 spec; without it a person with no plan always gets scale 1 |
 | 032 | Batch cooking & leftovers (`cooksFor`/`leftoverOf`), lunch boxes from attendance, busy-day quick meals | 030 | no | todo | · per-person "reheated leftovers OK?" preference: leftovers and batch portions go only to people who accept them (e.g. to lunch boxes) · owner pattern: on a lunch-box day, size up the previous dinner and use its leftovers for the lunch box when packable (ADR-035) |
 | 033 | Semana screen (grid, attendance chips, badges, swap) + "Gerar semana" | 031, 029b | no | todo | |
-| 034 | Hoje screen + Refeição/Receita detail with cook mode | 033 | no | todo | |
+| 034 | Hoje screen + Refeição/Receita detail with cook mode | 033 | no | todo | · portions in household terms, not grams; cook by feel (ADR-036) |
 | 035 | `plan` MCP tool (get, generate, patch, set_attendance) + prompts "planear semana", "adaptar refeição" | 031, 015, 029b | no | todo | patch returns compliance + grocery diff |
 | 035a | `recipes` MCP tool (search, add to repertoire) per docs/mcp-tools.md | 026a, 013b | no | todo | gap found while speccing 026 |
 | 036 | Guests per meal | 031 | no | todo | |
@@ -101,7 +101,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 ## M5 — Logging & learning
 | id | title | deps | critical | status | notes |
 |---|---|---|---|---|---|
-| 050 | Meal logging (one-tap + swap/skip/eaten-out) + `log` MCP tool | 034 | no | todo | |
+| 050 | Meal logging (one-tap + swap/skip/eaten-out) + `log` MCP tool | 034 | no | todo | · default one-tap "comi mais ou menos o planeado"; optional menos/igual/mais (ADR-036) |
 | 051 | Habit stats + anchors feeding the planner | 050 | yes | todo | |
 | 052 | Weekly retro + rating of shared meals ("gostei / não repetir") | 050 | no | todo | |
 | 053 | Web push + prep reminders (descongelar, marmita) with quiet hours | 032 | no | todo | iOS requires installed PWA |
