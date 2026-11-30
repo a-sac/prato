@@ -41,6 +41,15 @@ export type ExchangeCategory = (typeof EXCHANGE_CATEGORIES)[number];
 export const FOOD_SOURCE_IDS = ['insa-tca', 'ciqual', 'usda-fdc'] as const;
 export type FoodSourceId = (typeof FOOD_SOURCE_IDS)[number];
 
+/** How well a source row matches the catalog entry; `approx` means a proxy row (consumers show "estimate"). */
+export const REF_MATCHES = ['exact', 'approx'] as const;
+export type RefMatch = (typeof REF_MATCHES)[number];
+export interface RefNote {
+  readonly match: RefMatch;
+  /** Plain text, at most `FOOD_BOUNDS.refNoteMaxLength` characters. */
+  readonly note: string;
+}
+
 export interface CatalogEntry {
   readonly id: string;
   readonly name: string;
@@ -49,6 +58,8 @@ export interface CatalogEntry {
   readonly basis: 'g' | 'ml';
   readonly densityGPerMl?: number;
   readonly refs: Readonly<Partial<Record<FoodSourceId, string>>>;
+  /** Optional per source, only for sources present in `refs`. Absent means exact. */
+  readonly refNotes?: Readonly<Partial<Record<FoodSourceId, RefNote>>>;
 }
 
 export interface SourceTable {

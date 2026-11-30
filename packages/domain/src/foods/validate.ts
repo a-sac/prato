@@ -132,6 +132,7 @@ const ALLOWED_KEYS: ReadonlySet<string> = new Set([
   'basis',
   'densityGPerMl',
   'refs',
+  'refNotes',
 ]);
 
 export function validateCatalog(
@@ -169,7 +170,7 @@ export function validateCatalog(
     for (const key of Object.keys(entry)) {
       if (!ALLOWED_KEYS.has(key)) errors.push({ code: 'unknownKey', path: `${p}.${key}` });
     }
-    const { id, name, aliases, category, basis, densityGPerMl: d, refs } = entry;
+    const { id, name, aliases, category, basis, densityGPerMl: d, refs, refNotes } = entry;
     if (typeof id !== 'string') errors.push({ code: 'badType', path: `${p}.id` });
     else {
       if (!B.idPattern.test(id)) errors.push({ code: 'badSlug', path: `${p}.id` });
@@ -205,6 +206,37 @@ export function validateCatalog(
         else if (typeof code !== 'string') errors.push({ code: 'badType', path: rp });
         else if (code.trim() === '') errors.push({ code: 'blank', path: rp });
         else if (!B.codePattern.test(code)) errors.push({ code: 'badRef', path: rp });
+      }
+    }
+    if (refNotes !== undefined) {
+      const np = `${p}.refNotes`;
+      if (typeof refNotes !== 'object' || refNotes === null || Array.isArray(refNotes)) {
+        errors.push({ code: 'badType', path: np });
+      } else {
+        const have =
+          typeof refs === 'object' && refs !== null ? (refs as Record<string, unknown>) : {};
+        for (const [src, rn] of Object.entries(refNotes)) {
+          const sp = `${np}.${src}`;
+          if (!sources.includes(src) || typeof have[src] !== 'string') {
+            errors.push({ code: 'unknownKey', path: sp });
+            continue;
+          }
+          if (typeof rn !== 'object' || rn === null || Array.isArray(rn)) {
+            errors.push({ code: 'badType', path: sp });
+            continue;
+          }
+          const { match, note, ...extra } = rn as Record<string, unknown>;
+          for (const k of Object.keys(extra))
+            errors.push({ code: 'unknownKey', path: `${sp}.${k}` });
+          if (match !== 'exact' && match !== 'approx') {
+            errors.push({ code: 'badType', path: `${sp}.match` });
+          }
+          if (typeof note !== 'string') errors.push({ code: 'badType', path: `${sp}.note` });
+          else if (note.trim() === '') errors.push({ code: 'blank', path: `${sp}.note` });
+          else if (!isPlainText(note)) errors.push({ code: 'badText', path: `${sp}.note` });
+          else if (note.length > B.refNoteMaxLength)
+            errors.push({ code: 'tooLong', path: `${sp}.note` });
+        }
       }
     }
   });

@@ -4,7 +4,7 @@
 
 | Source                     | Use                                                                                                                                              | Terms                                                                               |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| Ciqual (ANSES), Etalab 2.0 | Nutrient values may be committed (spec 021a), with attribution.                                                                                  | Reuse and redistribution allowed with attribution (source and date of last update). |
+| Ciqual (ANSES), Etalab 2.0 | Nutrient values are committed in `sources/ciqual-2025.json` (spec 021a), with attribution.                                                                                  | Reuse and redistribution allowed with attribution (source and date of last update). |
 | INSA TCA (PortFIR)         | Preferred source. Values are never committed. They are imported locally or at build time (021b) and shown with the INSA attribution and version. | Use with visible attribution; redistribution is not granted.                        |
 | USDA FoodData Central      | Fills gaps only.                                                                                                                                 | CC0, credit requested.                                                              |
 | Open Food Facts (ODbL)     | Not used for generic foods.                                                                                                                      | Share-alike; kept out of this table.                                                |
@@ -28,3 +28,9 @@ Transformations applied by `apps/app/scripts/foods/`:
 3. Values written with a decimal comma read as decimal numbers (decimal comma to decimal point).
 4. Censored values: `traces` and `< x` become 0 with a `censored` flag recording the original (`trace` or the bound); unknown values (`-`) stay unknown, never 0.
 5. Whitespace in names collapsed to single spaces and trimmed.
+
+## Catalog conventions
+
+- Unqualified meat and fish entries (for example `lombo-de-porco`, `coxa-de-frango`) mean raw weight, because recipes and shopping use raw weights. Cooked variants carry an explicit state in the id and name (`-cozido`, `-grelhado`).
+- `refNotes.<source>` records proxy uncertainty: `{ match: 'exact' | 'approx', note }`. No note means exact. `approx` means the source row is a stand-in (another species, a sweetened variant, an average row), and consumers must present the values as an estimate ("estimativa"). The type is exported from the domain (`RefNote`) and is available on every built `Food`.
+- `bacalhau-cru` is dried salted cod as sold, before soaking (Ciqual 26098); soaked cod is not a catalog entry.

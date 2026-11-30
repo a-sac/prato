@@ -216,6 +216,47 @@ describe('validateCatalog', () => {
     ['blank ref code', [E(1, { refs: { 'insa-tca': '' } })], 'blank', 'entries[0].refs.insa-tca'],
     ['non-string ref', [E(1, { refs: { ciqual: 5 } })], 'badType', 'entries[0].refs.ciqual'],
     ['refs missing', [E(1, { refs: undefined })], 'badType', 'entries[0].refs'],
+    ['refNotes not an object', [E(1, { refNotes: 3 })], 'badType', 'entries[0].refNotes'],
+    [
+      'refNotes source without ref',
+      [E(1, { refNotes: { ciqual: { match: 'approx', note: 'x' } } })],
+      'unknownKey',
+      'entries[0].refNotes.ciqual',
+    ],
+    [
+      'refNotes bad match',
+      [E(1, { refs: { ciqual: '1' }, refNotes: { ciqual: { match: 'close', note: 'x' } } })],
+      'badType',
+      'entries[0].refNotes.ciqual.match',
+    ],
+    [
+      'refNotes blank note',
+      [E(1, { refs: { ciqual: '1' }, refNotes: { ciqual: { match: 'approx', note: ' ' } } })],
+      'blank',
+      'entries[0].refNotes.ciqual.note',
+    ],
+    [
+      'refNotes long note',
+      [
+        E(1, {
+          refs: { ciqual: '1' },
+          refNotes: { ciqual: { match: 'approx', note: 'a'.repeat(121) } },
+        }),
+      ],
+      'tooLong',
+      'entries[0].refNotes.ciqual.note',
+    ],
+    [
+      'refNotes extra key',
+      [
+        E(1, {
+          refs: { ciqual: '1' },
+          refNotes: { ciqual: { match: 'approx', note: 'x', url: 'y' } },
+        }),
+      ],
+      'unknownKey',
+      'entries[0].refNotes.ciqual.url',
+    ],
     ['aliases missing', [E(1, { aliases: undefined })], 'badType', 'entries[0].aliases'],
     ['alias not a string', [E(1, { aliases: [3] })], 'badType', 'entries[0].aliases[0]'],
     ['name not a string', [E(1, { name: 7 })], 'badType', 'entries[0].name'],
@@ -234,5 +275,15 @@ describe('validateCatalog', () => {
       E(2),
     ]);
     expect(r).toEqual({ ok: true, errors: [], warnings: [] });
+  });
+
+  it('accepts a bounded refNote on a present ref', () => {
+    const r = validateCatalog([
+      E(1, {
+        refs: { ciqual: '1' },
+        refNotes: { ciqual: { match: 'approx', note: 'Proxy: outro feijão cozido' } },
+      }),
+    ]);
+    expect(r.ok).toBe(true);
   });
 });

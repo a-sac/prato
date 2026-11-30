@@ -68,7 +68,7 @@ blocked_on: ""
 - [ ] AC8 Committed content.
   - `content/foods/sources/ciqual-2025.json` validates with no errors, and its codes are exactly the set of catalog `refs.ciqual`.
   - `buildFoods(catalog, [ciqual])` returns `invalid: []`, and `missing` is at most 5% of entries.
-  - At least 90% of catalog entries carry `refs['insa-tca']`.
+  - ~~At least 90% of catalog entries carry `refs['insa-tca']`.~~ Moved to 021b.
   - `content/foods/` holds no INSA file: only `catalog.json`, `NOTICE.md` and `sources/ciqual-*.json` are allowed.
   - `NOTICE.md` quotes the Ciqual attribution (ANSES, DOI 10.57745/RDMHWY, update 2025-11-03, Etalab 2.0) and lists the transformations (column subset, decimal comma, censored values → 0 with a flag, whitespace in names).
 - [ ] AC9 Network isolation. `fetch(` appears only in `scripts/foods/cli.ts` (a test greps `scripts/foods/**`). Tests and CI never download. `foods fetch` writes only to `.cache/foods/raw/`, and only after the sha256 matches the pin in `sources.ts`. A mismatch exits 1 and writes nothing. The CLI takes no path arguments, so it never reads `data/`.

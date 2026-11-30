@@ -245,7 +245,8 @@
     "aliases": [],
     "category": "cereals-tubers",
     "basis": "g",
-    "refs": { "ciqual": "7125" }
+    "refs": { "ciqual": "7125" },
+    "refNotes": { "ciqual": { "match": "approx", "note": "Pão de centeio e trigo como proxy" } }
   },
   {
     "id": "papa-de-aveia",
@@ -701,7 +702,10 @@
     "aliases": [],
     "category": "fruit",
     "basis": "g",
-    "refs": { "ciqual": "13614" }
+    "refs": { "ciqual": "13614" },
+    "refNotes": {
+      "ciqual": { "match": "approx", "note": "Pomelo (Citrus maxima) como proxy da toranja" }
+    }
   },
   {
     "id": "nectarina",
@@ -849,7 +853,8 @@
     "aliases": [],
     "category": "dairy",
     "basis": "g",
-    "refs": { "ciqual": "12729" }
+    "refs": { "ciqual": "12729" },
+    "refNotes": { "ciqual": { "match": "approx", "note": "Edam como proxy" } }
   },
   {
     "id": "queijo-mozzarella",
@@ -865,7 +870,10 @@
     "aliases": [],
     "category": "dairy",
     "basis": "g",
-    "refs": { "ciqual": "12100" }
+    "refs": { "ciqual": "12100" },
+    "refNotes": {
+      "ciqual": { "match": "approx", "note": "Média de queijos de massa prensada cozida" }
+    }
   },
   {
     "id": "queijo-cottage",
@@ -875,7 +883,14 @@
     "basis": "g",
     "refs": {}
   },
-  { "id": "skyr", "name": "Skyr", "aliases": [], "category": "dairy", "basis": "g", "refs": {} },
+  {
+    "id": "skyr",
+    "name": "Skyr",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "g",
+    "refs": {}
+  },
   {
     "id": "quefir",
     "name": "Quefir",
@@ -934,7 +949,13 @@
     "category": "dairy",
     "basis": "ml",
     "densityGPerMl": 1.03,
-    "refs": { "ciqual": "19593" }
+    "refs": { "ciqual": "19508" },
+    "refNotes": {
+      "ciqual": {
+        "match": "approx",
+        "note": "Iogurte para beber aromatizado e açucarado; sem açúcar difere"
+      }
+    }
   },
   {
     "id": "queijo-creme",
@@ -983,7 +1004,8 @@
     "aliases": [],
     "category": "meat-fish-eggs",
     "basis": "g",
-    "refs": { "ciqual": "36006" }
+    "refs": { "ciqual": "36024" },
+    "refNotes": { "ciqual": { "match": "approx", "note": "Peso cru; carne sem pele nem osso" } }
   },
   {
     "id": "peito-de-peru",
@@ -991,7 +1013,7 @@
     "aliases": [],
     "category": "meat-fish-eggs",
     "basis": "g",
-    "refs": { "ciqual": "36306" }
+    "refs": { "ciqual": "36304" }
   },
   {
     "id": "bife-de-vaca-grelhado",
@@ -1015,7 +1037,10 @@
     "aliases": [],
     "category": "meat-fish-eggs",
     "basis": "g",
-    "refs": { "ciqual": "28202" }
+    "refs": { "ciqual": "28204" },
+    "refNotes": {
+      "ciqual": { "match": "approx", "note": "Peso cru; filete mignon cru, sem lombo cru na fonte" }
+    }
   },
   {
     "id": "carne-de-borrego",
@@ -1023,7 +1048,10 @@
     "aliases": [],
     "category": "meat-fish-eggs",
     "basis": "g",
-    "refs": { "ciqual": "21523" }
+    "refs": { "ciqual": "21504" },
+    "refNotes": {
+      "ciqual": { "match": "approx", "note": "Peso cru; espadúa de borrego crua como proxy" }
+    }
   },
   {
     "id": "presunto",
@@ -1084,10 +1112,11 @@
   {
     "id": "bacalhau-cru",
     "name": "Bacalhau cru",
-    "aliases": [],
+    "aliases": ["bacalhau salgado seco"],
     "category": "meat-fish-eggs",
     "basis": "g",
-    "refs": { "ciqual": "26098" }
+    "refs": { "ciqual": "26098" },
+    "refNotes": { "ciqual": { "match": "approx", "note": "Salgado seco, antes de demolhar" } }
   },
   {
     "id": "bacalhau-cozido",
@@ -1239,7 +1268,10 @@
     "aliases": [],
     "category": "meat-fish-eggs",
     "basis": "g",
-    "refs": { "ciqual": "36301" }
+    "refs": { "ciqual": "36301" },
+    "refNotes": {
+      "ciqual": { "match": "approx", "note": "Carne de peru crua, sem a gordura da carne picada" }
+    }
   },
   {
     "id": "salsichas-de-frango",
@@ -1255,7 +1287,7 @@
     "aliases": [],
     "category": "meat-fish-eggs",
     "basis": "g",
-    "refs": { "ciqual": "34002" }
+    "refs": { "ciqual": "34001" }
   },
   {
     "id": "grao-de-bico-cozido",
@@ -1279,7 +1311,8 @@
     "aliases": [],
     "category": "legumes",
     "basis": "g",
-    "refs": { "ciqual": "20503" }
+    "refs": { "ciqual": "20503" },
+    "refNotes": { "ciqual": { "match": "approx", "note": "Proxy: feijão vermelho cozido" } }
   },
   {
     "id": "feijao-vermelho-cozido",
@@ -1303,7 +1336,8 @@
     "aliases": [],
     "category": "legumes",
     "basis": "g",
-    "refs": { "ciqual": "20503" }
+    "refs": { "ciqual": "20503" },
+    "refNotes": { "ciqual": { "match": "approx", "note": "Proxy: feijão vermelho cozido" } }
   },
   {
     "id": "lentilhas-cozidas",
@@ -1383,7 +1417,8 @@
     "aliases": [],
     "category": "legumes",
     "basis": "g",
-    "refs": { "ciqual": "20502" }
+    "refs": { "ciqual": "20502" },
+    "refNotes": { "ciqual": { "match": "approx", "note": "Proxy: feijão branco cozido" } }
   },
   {
     "id": "ervilhas-secas-cruas",
@@ -1754,7 +1789,10 @@
     "category": "other",
     "basis": "ml",
     "densityGPerMl": 1.04,
-    "refs": { "ciqual": "18029" }
+    "refs": { "ciqual": "18018" },
+    "refNotes": {
+      "ciqual": { "match": "approx", "note": "Cola açucarada como proxy de refrigerante comum" }
+    }
   },
   {
     "id": "caldo-de-legumes",

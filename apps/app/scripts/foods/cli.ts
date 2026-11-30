@@ -94,7 +94,12 @@ async function importSource(
 
 async function find(source: ImportSource, text: string, root: string, io: Io): Promise<number> {
   const cfg = SOURCES[source];
-  const grid = await readGrid(rawPath(root, source), cfg.sheet);
+  const raw = readFileSync(rawPath(root, source));
+  if (sha256(raw) !== cfg.sha256) {
+    io.err('raw file sha256 does not match the pin. Nothing read.');
+    return 1;
+  }
+  const grid = await readGrid(raw, cfg.sheet);
   const header = grid?.[cfg.headerRow - 1];
   if (!grid || !header) {
     io.err('sheet not found');

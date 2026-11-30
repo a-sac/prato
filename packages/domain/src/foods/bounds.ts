@@ -11,6 +11,7 @@ export const FOOD_BOUNDS = {
   partToleranceG: 0.5,
   nameMaxLength: 80,
   sourceNameMaxLength: 200,
+  refNoteMaxLength: 120,
   codePattern: /^[A-Za-z0-9._-]{1,20}$/,
   idPattern: /^[a-z0-9-]{1,40}$/,
   atwaterTolerancePct: 0.15,
