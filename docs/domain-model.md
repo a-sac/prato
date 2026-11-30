@@ -28,5 +28,6 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 `packages/domain/src/context/` resolves, per date and meal (lunch, dinner), who eats at home, who takes a lunch box, who cooks and with how many minutes (`resolveWeek`), and what changed between two resolutions (`diffWeeks`). See ADR-016.
 
 - **Shared logistics** (`HouseholdContext`, both members read and write): equipment, cooking rhythm, weekly cooking capacity, each member's weekly attendance pattern, one-off attendance, busy days (minutes only), `holiday`/`away` modes and recurring events.
+- **Write side**: `validateHouseholdContext`/`validatePersonContext` return every issue (code, path, numeric params, never user text); `applyHouseholdOps`/`applyPersonOps` apply idempotent, commuting set/remove ops atomically and return a canonical document; `pruneContext` and `sanitizeHouseholdContext` keep it tidy. Issue/Result types: ADR-017.
 - **Private** (`PersonContext`, own only): `sick` and `freeMeal`. They appear only in `ResolvedWeek.own`, never in `days`, so the shared result cannot depend on them.
 - Subjects are named `memberId`, never `personId`. Monday = 0. Attendance precedence: override, away, recurring `out` event, weekly pattern (a pattern lunch box becomes home on holiday).
