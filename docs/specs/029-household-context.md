@@ -115,7 +115,7 @@ Assumptions: if 020 has merged, reuse its `IsoDate`, `Issue` and `Result` (move 
   - R2 privacy: `days` does not depend on `own` or `viewerId`. The private dates of `own` appear only in `own`.
   - R3 precedence: an override always wins. `away` puts everyone without an override `out`. Without an override, `holiday` never yields `lunchbox`.
   - R4 cook: the cook is a diner or `null`. `minutes` is at most the capacity and at most the cook's cap. `cook === null` implies `minutes === 0`. An available preferred cook is chosen.
-  - R5 monotonicity: adding a busy entry never increases any `minutes`. Adding an `out` override never adds a diner.
+  - R5 monotonicity: adding a busy entry never raises `minutes` above the capacity, and never increases the busy member's own available minutes. It can raise a cell's `minutes` when it moves the cook away from a preferred cook (AC6: an available preferred cook wins even with fewer minutes, so a 0-minute busy entry for them hands the cook role to a diner with more minutes). When the cook is unchanged, `minutes` never increases. Adding an `out` override never adds a diner.
   - R6 recurrence against a brute-force day-by-day model.
   - R7 purity and determinism on deep-frozen inputs.
   - D1 and D2: `diffWeeks(a, a)` is empty. The diff is empty if and only if the `days` are equal on the compared fields, and every reported kind really differs.
