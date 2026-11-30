@@ -296,6 +296,7 @@ describe('AC10 CSRF', () => {
       const c = await h.signIn({ ...USER_A, email: 'c@example.com' }, opts);
       for (const r of [a, b, c]) {
         expect(r.status).toBe(403);
+        expect(await r.json()).toEqual({ error: 'forbidden_origin' });
         expect(r.headers.getSetCookie()).toEqual([]);
       }
     }
@@ -313,15 +314,17 @@ describe('AC10 CSRF', () => {
       { cookie, origin: 'https://evil.example' },
     );
     expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'forbidden_origin' });
     const session = (await (await h.getSession(cookie)).json()) as { user: { email: string } };
     expect(session.user.email).toBe(USER_A.email);
   });
 
-  it('rejects a cookie-bearing POST without Origin (Better Auth origin check)', async () => {
+  it('rejects a cookie-bearing POST without Origin (origin guard)', async () => {
     const h = createTestAuthApp(t.db);
     const cookie = sessionCookie(await h.signUp(USER_A)) ?? '';
     const res = await authRequest(h.app, 'POST', '/sign-out', {}, { cookie, origin: null });
     expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'forbidden_origin' });
     expect((await counts())?.s).toBe(1);
   });
 
