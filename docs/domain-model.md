@@ -23,6 +23,21 @@ Entities marked (v1.5) or (v2) are planned in the schema now but not built yet.
 
 Privacy: every person-owned table carries `personId`, and all access goes through `scopedDb(session.personId)`. Shared tables (WeekPlan, PlannedMeal, GroceryList, Recipe, prices) carry `householdId`.
 
+## Database tables and scope registry (ADR-023)
+
+`apps/app/server/db/schema.ts` holds the tables; `server/db/scope.ts` classifies each one in `TABLE_SCOPE` and a test fails if a table is missing or misclassified.
+
+| table | scope | key columns |
+|---|---|---|
+| `household` | root | `name` (≤ 80, nullable) |
+| `person` | household | `household_id` → household (RESTRICT), `role` owner\|partner, `display_name` (1–60 after trim); unique `(household_id, role)`, so ≤ 2 people |
+| `nutrition_profile` | person | `person_id` → person (CASCADE), unique, so 0..1 per person |
+
+- `root`: only `household`, the tenant boundary.
+- `household`: `household_id uuid NOT NULL` → household.
+- `person`: `person_id uuid NOT NULL` → person `ON DELETE CASCADE`; read only through `scopedDb` (012).
+- `system`: neither column; listed in the commented `SYSTEM_TABLES` allowlist (empty until 010a's `deploy_target`).
+
 ## HouseholdContext (shared) and PersonContext (private)
 
 `packages/domain/src/context/` resolves, per date and meal (lunch, dinner), who eats at home, who takes a lunch box, who cooks and with how many minutes (`resolveWeek`), and what changed between two resolutions (`diffWeeks`). See ADR-016.

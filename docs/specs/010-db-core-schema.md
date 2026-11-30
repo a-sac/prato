@@ -15,21 +15,21 @@ The full item (schema, pglite harness, migration checks, Neon runtime client, gu
 Every later item stores person or household data, so the first schema has to make privacy (rule 4, safety 10) and safe evolution structural rather than a convention. This item delivers the minimal core tables, a registry that classifies every table as person-, household- or system-scoped (012's `scopedDb` reads it), a fast in-memory Postgres (pglite) for tests, and a CI gate that rejects migrations that would drop, rewrite or break existing data. It never touches Neon and holds no credentials.
 
 ## Acceptance criteria
-- [ ] AC1 Schema. Given `apps/app/server/db/schema.ts`, Then it defines exactly these tables, with `uuid` primary keys defaulting to `gen_random_uuid()` and `timestamptz` `created_at`/`updated_at` columns defaulting to `now()`:
+- [x] AC1 Schema. Given `apps/app/server/db/schema.ts`, Then it defines exactly these tables, with `uuid` primary keys defaulting to `gen_random_uuid()` and `timestamptz` `created_at`/`updated_at` columns defaulting to `now()`:
   - `household (id, name text null CHECK char_length(name) <= 80, created_at, updated_at)`.
   - `person (id, household_id uuid not null FK → household.id ON DELETE RESTRICT, role text not null CHECK role IN ('owner','partner'), display_name text not null CHECK char_length(btrim(display_name)) BETWEEN 1 AND 60, created_at, updated_at)` with `UNIQUE (household_id, role)`. This gives at most one owner and one partner, so at most 2 people per household.
   - `nutrition_profile (id, person_id uuid not null UNIQUE FK → person.id ON DELETE CASCADE, created_at, updated_at)`. This is the 0..1 profile anchor; 022 and 025b add columns.
-- [ ] AC2 First migration. Given `pnpm db:generate`, Then `server/db/migrations/` holds one generated migration (`--name core_schema`) that creates the AC1 tables. Re-running generate produces no new file (no drift).
-- [ ] AC3 pglite harness. Given `createTestDb()` from `server/db/test/pglite.ts`, When it is called, Then it returns `{ db, close }` on a fresh in-memory PGlite with all migrations applied through `drizzle-orm/pglite/migrator`. Applying the migrations a second time is a no-op and does not throw.
-- [ ] AC4 Constraints (pglite). Each of these is rejected with a Postgres constraint error (asserted by SQLSTATE, not message):
+- [x] AC2 First migration. Given `pnpm db:generate`, Then `server/db/migrations/` holds one generated migration (`--name core_schema`) that creates the AC1 tables. Re-running generate produces no new file (no drift).
+- [x] AC3 pglite harness. Given `createTestDb()` from `server/db/test/pglite.ts`, When it is called, Then it returns `{ db, close }` on a fresh in-memory PGlite with all migrations applied through `drizzle-orm/pglite/migrator`. Applying the migrations a second time is a no-op and does not throw.
+- [x] AC4 Constraints (pglite). Each of these is rejected with a Postgres constraint error (asserted by SQLSTATE, not message):
   - role `'admin'`;
   - a second owner, or a third person, in one household;
   - a blank or 61-character `display_name`;
   - an 81-character household name;
   - a second profile for the same person;
   - a profile for a non-existent person;
-  - deleting a household that still has people.
-- [ ] AC5 Expand-only lint. Given a migration SQL file, When `lintMigrationSql(sql)` (pure, in `scripts/check-migrations.ts`) runs with SQL comments stripped and matching case-insensitive, Then it reports one issue per offending statement, with codes:
+  - deleting a household that still has people (`ON DELETE RESTRICT` raises `23001` restrict_violation, not `23503`).
+- [x] AC5 Expand-only lint. Given a migration SQL file, When `lintMigrationSql(sql)` (pure, in `scripts/check-migrations.ts`) runs with SQL comments stripped and matching case-insensitive, Then it reports one issue per offending statement, with codes:
   - `drop` (any `DROP`);
   - `rename`;
   - `alterType` (`ALTER COLUMN … TYPE`);
@@ -39,19 +39,19 @@ Every later item stores person or household data, so the first schema has to mak
   - `constraintOnExisting` (`ADD CONSTRAINT` on a table not created in the same file).
 
   The AC2 migration has zero issues. There is no allowlist: a future contract migration needs its own `critical` spec that changes this check.
-- [ ] AC6 Append-only. Given the list of changed files against a base ref, When `checkAppendOnly(changes, baseMigrations, headMigrations)` runs, Then it reports:
+- [x] AC6 Append-only. Given the list of changed files against a base ref, When `checkAppendOnly(changes, baseMigrations, headMigrations)` runs, Then it reports:
   - `modified` or `deleted` for any existing migration SQL or snapshot;
   - `journalRewritten` if drizzle-kit's journal (when present) is not a strict prefix-extension of the base journal;
   - `outOfOrder` if a new migration's timestamp/index is not greater than every base migration's.
-- [ ] AC7 CI job. Given `.github/workflows/ci.yml`, Then a new job `db migrations` runs on PRs and pushes. It checks out with `fetch-depth: 0` and runs these steps in order; any failure fails the job:
+- [x] AC7 CI job. Given `.github/workflows/ci.yml`, Then a new job `db migrations` runs on PRs and pushes. It checks out with `fetch-depth: 0` and runs these steps in order; any failure fails the job:
   - `pnpm --filter @prato/app db:check`: `drizzle-kit check`, then `node scripts/check-migrations.ts --base <ref>`. The base ref is `pull_request.base.sha`; on a push it is `github.event.before`, falling back to `origin/develop` when that is all zeros.
   - `pnpm --filter @prato/app db:generate` followed by `git diff --exit-code && test -z "$(git status --porcelain)"`.
   - `pnpm --filter @prato/app test server/db`.
 
   The job has no secrets and no `env` database URL.
-- [ ] AC8 No credentials path. `drizzle.config.ts` reads no `process.env` and has no `dbCredentials`. There is no `db:push` or `db:studio` script. No test imports a Neon driver. A test asserts the config object has no `dbCredentials` key.
-- [ ] AC9 Preview budget. Given `vercel.json`, Then `git.deploymentEnabled` is exactly `{ "**": false, "develop": true, "main": true }`. Only `develop` (preview) and `main` (production) deploy, so feat/* and dependabot/* branches never create Neon `preview/*` branches (free plan: 10 per project). A test in `scripts/vercel-output.test.ts` asserts it.
-- [ ] Privacy:
+- [x] AC8 No credentials path. `drizzle.config.ts` reads no `process.env` and has no `dbCredentials`. There is no `db:push` or `db:studio` script. No test imports a Neon driver. A test asserts the config object has no `dbCredentials` key.
+- [x] AC9 Preview budget. Given `vercel.json`, Then `git.deploymentEnabled` is exactly `{ "**": false, "develop": true, "main": true }`. Only `develop` (preview) and `main` (production) deploy, so feat/* and dependabot/* branches never create Neon `preview/*` branches (free plan: 10 per project). A test in `scripts/vercel-output.test.ts` asserts it.
+- [x] Privacy:
   - `server/db/scope.ts` exports `TABLE_SCOPE: Record<TableName, 'root' | 'household' | 'person' | 'system'>` (`household` is root, `person` is household, `nutrition_profile` is person). A test asserts all of the following:
     - every table exported from `schema.ts` is classified, and nothing else is;
     - each `person`-scoped table has `person_id uuid NOT NULL` with an FK to `person.id` `ON DELETE CASCADE`;
@@ -60,8 +60,8 @@ Every later item stores person or household data, so the first schema has to mak
     - each `system` table has neither column and appears in a commented allowlist (empty in 010).
   - Deleting person A deletes A's profile and leaves B's (same household) untouched, which supports safety 13.
   - All fixtures are synthetic.
-- [ ] pt-PT copy / a11y: N/A. There is no UI and no user-facing string. Constraint names and issue codes are English identifiers.
-- [ ] Token budget (if MCP): N/A.
+- [x] pt-PT copy / a11y: N/A. There is no UI and no user-facing string. Constraint names and issue codes are English identifiers.
+- [x] Token budget (if MCP): N/A.
 
 ## Design
 - **Domain (pure)**: none. DB constraints mirror domain invariants (≤ 2 people, 0..1 profile); the planner logic stays in `packages/domain`.
