@@ -81,3 +81,13 @@ DB, API, UI, MCP (025f–h); push reminders (053); dietitian report (v1.5) beyon
 3. Can Claude add a new supplement? **Default: yes**, only with `create: true` after the user confirms, as "não prescrito", "quando necessário".
 4. A third source "outro profissional de saúde" (e.g. a doctor's iron)? **Default: yes**, so it is not mislabelled "não prescrito".
 5. How far back can a log be edited? **Default: 7 days.**
+
+## Owner decisions (2026-11-30, issue #35, ADR-039)
+- **Q1–Q5:** defaults.
+- **Owner note: nudge to check non-prescribed supplements.** Any supplement whose source is "self" (não prescrito), or that the dietitian's active plan doesn't include, shows a neutral, non-judgemental note: "Não consta do plano da tua nutricionista. Pode valer a pena confirmar com ela." This appears in Eu → Suplementos (025g) and once when the supplement is added via Claude (025h).
+  - Prato never judges whether a supplement is appropriate, never says to stop or start one, and gives no dosing advice (not medical advice).
+  - The 025c shareable summary lists these supplements (names and timing only) under neutral questions for the dietitian, e.g. "Suplementos fora do plano: creatina (diária). Faz sentido manter?". The person can remove them from the summary before sharing.
+- **Refinement (owner, same day): category-based warnings.** Beyond the gentle "não consta do plano" note, Prato may **warn** that a supplement *type* generally needs professional review. It never judges the individual case and never says to stop, start or dose.
+  - **Review categories:** a curated, versioned, sourced content file (e.g. `content/supplements/review-categories.json`) with pt-PT names and aliases. Initial categories: iron; high-dose vitamins A, D, E and K; high-dose minerals (zinc, selenium, magnesium above typical doses); stimulants and caffeinated pre-workouts; "fat burners" and weight-loss products; pro-hormones, testosterone boosters and hormone-related products; herbal products with known interaction concerns (e.g. St John's wort). A matched supplement shows: "Este tipo de suplemento deve ser revisto por um profissional de saúde, mesmo que te pareça adequado."
+  - **Conflicts with known person data:** matches against that person's intolerances and allergies (e.g. whey with a lactose limit, a stimulant on a late training day once 039 exists) show a specific neutral note.
+  - These notes appear in Eu → Suplementos, when Claude adds the supplement (025h), and in the 025c summary questions. Matching is pure domain with tests, and it never blocks saving.
