@@ -30,6 +30,7 @@ Change `plan: max` to `plan: pro` in `docs/progress.md`. The workflow then uses 
 
 ## Local dev auth (spec 011c)
 - `pnpm dev` needs no network, `.env` or database: `/api` runs the synthetic API on an in-memory database at `http://localhost:5173`. Sign in as "Pessoa A" (`a@example.com`) or "Pessoa B" (`b@example.com`); their public test passwords live in `apps/app/e2e/users.ts`. `c@example.com` is allowlisted but has no account yet.
+- The dev auth origin is exactly `http://localhost:5173`: Vite uses `strictPort`, so if 5173 is busy `pnpm dev` exits instead of moving to 5174 (free the port). Open the app at `http://localhost:5173`, not `127.0.0.1` or a LAN address, or sign-in answers 403.
 - Editing a server file rebuilds the database and drops sessions. Without `x-forwarded-for` the browser shares one rate-limit bucket: after 5 sign-ins in a minute, restart the dev server.
 - Never run Vite with `--host`: the secret and passwords are public by design.
 

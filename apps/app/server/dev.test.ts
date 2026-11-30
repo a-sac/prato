@@ -28,6 +28,11 @@ describe('server/dev.ts (011c AC6)', () => {
     expect((await signIn('http://127.0.0.1:5173')).status).toBe(403);
   });
 
+  it('Vite dev serves exactly that origin (strict port 5173)', async () => {
+    const { default: config } = await import('../vite.config.ts');
+    expect(config).toMatchObject({ server: { port: 5173, strictPort: true } });
+  });
+
   it.each(['./dev.ts', './synthetic.ts'])('%s reads no env', (file) => {
     const src = readFileSync(new URL(file, import.meta.url), 'utf8');
     expect(src).not.toContain('process.env');
