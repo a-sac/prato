@@ -1,6 +1,7 @@
 import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { SYNTHETIC_MARKER } from '../e2e/users.ts';
 
 export interface Route {
   src?: string;
@@ -85,6 +86,19 @@ export function funcConfig() {
 
 export const ESM_REQUIRE_BANNER =
   "import { createRequire as __prato_createRequire } from 'node:module'; const require = __prato_createRequire(import.meta.url);";
+
+/**
+ * Strings that must never appear in the production function bundle (spec 011c, AC7). PGlite is
+ * matched by its package specifier: a bare `pglite` already occurs in pnpm store paths (peer-dep
+ * suffixes such as `@electric-sql+pglite@…`) and in kysely's engine-less PGlite dialect (ADR-049).
+ */
+export const LEAK_MARKERS: readonly string[] = ['@electric-sql/pglite', SYNTHETIC_MARKER];
+
+/** Pure. The markers found in `source`, case-insensitively, in `markers` order. */
+export function bundleLeaks(source: string, markers: readonly string[]): string[] {
+  const haystack = source.toLowerCase();
+  return markers.filter((m) => haystack.includes(m.toLowerCase()));
+}
 
 async function main(): Promise<void> {
   const appDir = fileURLToPath(new URL('..', import.meta.url));
