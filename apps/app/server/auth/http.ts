@@ -3,6 +3,7 @@
  * normalization and the `/api/auth/*` mount. Everything except `mountAuth` is pure.
  */
 import { Hono } from 'hono';
+import { sqlState } from '../http/errors.ts';
 import {
   type AuthConfig,
   type AuthEnv,
@@ -140,16 +141,10 @@ async function errorCode(res: Response): Promise<string | undefined> {
   return undefined;
 }
 
-const SQLSTATE = /^[0-9A-Z]{5}$/;
-
 /** `auth_internal[:<SQLSTATE>]`: never the error message, which can carry query params. */
 export function internalLogLine(e: unknown): string {
-  const cause: unknown = e instanceof Error ? e.cause : undefined;
-  const code =
-    typeof cause === 'object' && cause !== null && 'code' in cause ? cause.code : undefined;
-  return typeof code === 'string' && SQLSTATE.test(code)
-    ? `auth_internal:${code}`
-    : 'auth_internal';
+  const code = sqlState(e);
+  return code ? `auth_internal:${code}` : 'auth_internal';
 }
 
 async function normalize(path: string, res: Response): Promise<Response> {

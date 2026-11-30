@@ -6,7 +6,8 @@
 const NAME = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
 const SQLSTATE = /^[0-9A-Z]{5}$/;
 
-function sqlState(err: unknown): string | undefined {
+/** The SQLSTATE of an error or its first two causes; the only DB detail any log line carries. */
+export function sqlState(err: unknown): string | undefined {
   for (let e: unknown = err, i = 0; typeof e === 'object' && e !== null && i < 3; i++) {
     const code: unknown = (e as { code?: unknown }).code;
     if (typeof code === 'string' && SQLSTATE.test(code)) return code;
