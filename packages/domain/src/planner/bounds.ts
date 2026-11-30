@@ -19,6 +19,8 @@ export const PLANNER_BOUNDS = {
   maxFixed: 21,
   maxEaters: 2,
   maxBlocked: 1000,
+  maxExcludedFoods: 200,
+  smallOkWeeklyCap: { min: 0, max: 21 },
   days: 7,
 } as const;
 
@@ -36,3 +38,6 @@ export const LUNCHBOX_MINUTES = QUICK_MAX_MINUTES;
 
 /** Float slack when comparing scaled portions with a band. */
 export const FIT_EPSILON = 1e-9;
+
+/** Weekly cap on `smallOk` dishes per person while 028 has not configured one (ADR-035). */
+export const SMALL_OK_WEEKLY_CAP_DEFAULT = 2;

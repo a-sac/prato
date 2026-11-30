@@ -136,6 +136,8 @@ export function eater(memberId: string, o: Partial<Eater> = {}): Eater {
     sensitivities: [],
     avoidTags: [],
     blocked: [],
+    excludedFoodIds: [],
+    smallOkWeeklyCap: null,
     ...o,
   };
 }
@@ -307,6 +309,8 @@ export const eaterArb = (memberId: string): fc.Arbitrary<Eater> =>
       ),
     avoidTags: fc.subarray(['soup', 'fried']),
     blocked: fc.subarray(['r-000', 'r-001', 'r-002', 'r-003']),
+    excludedFoodIds: fc.subarray(['f-cheese', 'f-fish', 'f-unknown'], { maxLength: 2 }),
+    smallOkWeeklyCap: fc.option(fc.integer({ min: 0, max: 7 }), { nil: null }),
   });
 
 /** A valid `PlannerInput` whose days come from 029's `resolveWeek` on a valid household. */

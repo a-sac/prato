@@ -1,9 +1,10 @@
 import type { PersonId } from '../context/types';
 import { daysBetween } from '../dates';
 import type { CountRule } from '../plan-rules/types';
-import type { PlannerRecipe } from '../recipes/types';
+import { PACKABLE_TAG, type PlannerRecipe } from '../recipes/types';
+import { SMALL_OK_WEEKLY_CAP_DEFAULT } from './bounds';
 import { mealCells } from './cells';
-import { fitFor, hardHit, prepareEaters, type PreparedEater } from './eligible';
+import { fitFor, hardHit, prepareEaters, smallOkHit, type PreparedEater } from './eligible';
 import type {
   CheckedMeal,
   MealCell,
@@ -29,9 +30,12 @@ const tagMaxRules = (p: PreparedEater): readonly (CountRule & { readonly max: nu
 
 /**
  * The independent validator for any week or patch (CLAUDE.md rule 2) and the planner's test oracle.
- * Assumes `validatePlannerInput(input).ok`. Empty (`shared: []`, `personal: {}`) iff the week is
- * valid. Shared violations name a cell only; anything about one member's diet or health is under
- * `personal[memberId]` (servers return `personal[viewer]`).
+ * Assumes `validatePlannerInput(input).ok` and a well-formed `week` (the server validates its shape
+ * first). Empty (`shared: []`, `personal: {}`) iff the week is valid; gate on `isWeekValid` of this
+ * full result, never on one member's projection. Shared violations name a cell only, and never carry
+ * anything derived from one member's private data except `notForEveryone`, which only appears on a
+ * `shared` cell; on a single-eater cell (individual, lunch box) that eater's hits are personal only.
+ * Anything about one member's diet or health is under `personal[memberId]`.
  */
 export function checkWeek(
   week: { readonly meals: readonly CheckedMeal[] },
@@ -82,15 +86,18 @@ export function checkWeek(
       continue;
     }
     eaten.push({ meal: m, recipe });
+    if (!recipe.meals.includes(m.meal)) addShared('wrongMeal', m.key);
 
     const leftover = m.leftoverOf !== null;
     if (m.leftoverOf !== null) {
       const src = firstByKey.get(m.leftoverOf);
+      const root = rootCook(m, firstByKey);
       if (
         !src ||
+        !root ||
         !earlier(src, m) ||
         src.recipeId !== m.recipeId ||
-        daysBetween(src.date, m.date) > input.household.rhythm.fridgeDays
+        daysBetween(root.date, m.date) > input.household.rhythm.fridgeDays
       ) {
         addShared('badLeftover', m.key);
       }
@@ -103,13 +110,19 @@ export function checkWeek(
       const noCookTime = cell !== undefined && cell.kind !== 'lunchbox' && minutes === 0;
       if (cell && (noCookTime || recipe.totalMinutes > minutes)) addShared('tooLong', m.key);
     }
-    if ((cell?.packable ?? m.kind === 'lunchbox') && !recipe.tags.includes('packable'))
+    if ((cell?.packable ?? m.kind === 'lunchbox') && !recipe.tags.includes(PACKABLE_TAG))
       addShared('notPackable', m.key);
 
+    const diners = new Set(m.eaters);
     let notForEveryone = false;
-    for (const id of new Set(m.eaters)) {
+    let unknownEater = false;
+    for (const id of diners) {
       const p = preparedById.get(id);
-      if (!p) continue;
+      // Fail closed: someone the planner knows nothing about can never be cleared.
+      if (!p) {
+        unknownEater = true;
+        continue;
+      }
       const hit = hardHit(p, recipe);
       if (hit) {
         notForEveryone = true;
@@ -118,7 +131,11 @@ export function checkWeek(
       const fit = fitFor(p, recipe, m.date, m.meal);
       if (fit && !fit.ok) addPersonal(id, { code: 'excess', key: m.key });
     }
-    if (notForEveryone) addShared('notForEveryone', m.key);
+    if (unknownEater) addShared('unknownEater', m.key);
+    // Only a cell everyone shares may say "not for everyone": on a one-person cell it would name
+    // that person's health or diet data in a shared result.
+    if (notForEveryone && cell?.kind === 'shared' && diners.size >= 2)
+      addShared('notForEveryone', m.key);
   }
   for (const c of cells) if (!seen.has(c.key)) addShared('wrongEaters', c.key);
 
@@ -140,6 +157,19 @@ export function checkWeek(
     }
   }
 
+  // Weekly cap on dishes with one of the member's `smallOk` sensitivities (ADR-035, hard).
+  for (const p of prepared) {
+    if (p.smallOk.size === 0) continue;
+    const id = p.eater.memberId;
+    const cap = p.eater.smallOkWeeklyCap ?? SMALL_OK_WEEKLY_CAP_DEFAULT;
+    let n = 0;
+    for (const { meal, recipe } of sorted) {
+      if (!meal.eaters.includes(id) || !smallOkHit(p, recipe)) continue;
+      n += 1;
+      if (n === cap + 1) addPersonal(id, { code: 'smallOkCap', key: meal.key });
+    }
+  }
+
   return {
     shared,
     personal: Object.fromEntries(
@@ -149,4 +179,29 @@ export function checkWeek(
       }),
     ),
   };
+}
+
+/**
+ * The fresh cook a leftover chain starts from, walking `leftoverOf` (a leftover of a leftover is as
+ * old as the first cook). `undefined` when a link is missing or the chain loops.
+ */
+function rootCook(
+  m: CheckedMeal,
+  byKey: ReadonlyMap<string, CheckedMeal>,
+): CheckedMeal | undefined {
+  const seen = new Set<string>([m.key]);
+  let cur = m;
+  while (cur.leftoverOf !== null) {
+    if (seen.has(cur.leftoverOf)) return undefined;
+    seen.add(cur.leftoverOf);
+    const next = byKey.get(cur.leftoverOf);
+    if (!next) return undefined;
+    cur = next;
+  }
+  return cur;
+}
+
+/** `true` iff the week has no shared violation and no personal violation for anyone. */
+export function isWeekValid(check: WeekCheck): boolean {
+  return check.shared.length === 0 && Object.values(check.personal).every((v) => v.length === 0);
 }

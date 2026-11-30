@@ -39,6 +39,8 @@ export type UnfilledCode = (typeof UNFILLED_CODES)[number];
 export const SHARED_VIOLATION_CODES = [
   'unknownRecipe',
   'wrongEaters',
+  'unknownEater',
+  'wrongMeal',
   'notForEveryone',
   'equipment',
   'tooLong',
@@ -46,7 +48,14 @@ export const SHARED_VIOLATION_CODES = [
   'badLeftover',
 ] as const;
 /** Personal violations: only under that member's `personal` entry. */
-export const PERSONAL_VIOLATION_CODES = ['excess', 'sensitivity', 'blocked', 'ruleMax'] as const;
+export const PERSONAL_VIOLATION_CODES = [
+  'excess',
+  'sensitivity',
+  'blocked',
+  'excluded',
+  'ruleMax',
+  'smallOkCap',
+] as const;
 export const VIOLATION_CODES = [...SHARED_VIOLATION_CODES, ...PERSONAL_VIOLATION_CODES] as const;
 export type SharedViolationCode = (typeof SHARED_VIOLATION_CODES)[number];
 export type PersonalViolationCode = (typeof PERSONAL_VIOLATION_CODES)[number];
@@ -66,6 +75,13 @@ export interface Eater {
   readonly avoidTags: readonly string[];
   /** Recipe ids this person never eats. */
   readonly blocked: readonly string[];
+  /** Food ids this person never eats, even when the category is tolerated (ADR-035): hard. */
+  readonly excludedFoodIds: readonly string[];
+  /**
+   * Most dishes a week containing one of this person's `smallOk` sensitivities (ADR-035): hard.
+   * `null` until 028 configures it, meaning `SMALL_OK_WEEKLY_CAP_DEFAULT` (fail closed).
+   */
+  readonly smallOkWeeklyCap: number | null;
 }
 
 export interface FixedMeal {

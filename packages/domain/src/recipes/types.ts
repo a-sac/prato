@@ -37,6 +37,9 @@ export const RECIPE_TAGS = [
 ] as const;
 export type RecipeTag = (typeof RECIPE_TAGS)[number];
 
+/** The tag lunch-box cells require (030). */
+export const PACKABLE_TAG = 'packable' satisfies RecipeTag;
+
 /** Tags derived from `protein` (reserved: never stored). */
 export const DERIVED_PROTEIN_TAGS = [
   'fish',

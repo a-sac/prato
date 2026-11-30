@@ -119,6 +119,54 @@ describe('eligible (AC6)', () => {
     });
   });
 
+  it('always-excluded foods are hard, per eater (ADR-035)', () => {
+    const inp = input({
+      days: days(['m-a', 'm-b'], () => ({ lunch: { diners: ['m-a'], out: ['m-b'] } })),
+      eaters: [eater('m-a'), eater('m-b', { excludedFoodIds: ['f-cheese'] })],
+    });
+    const cheesy = recipe('r-001', {
+      ingredients: [
+        { key: 'a', foodId: 'f-rice', grams: 400 },
+        { key: 'b', foodId: 'f-cheese', grams: 40 },
+      ],
+    });
+    expect(check(inp, cheesy, '2027-01-04:dinner:shared:all')).toEqual({
+      ok: false,
+      reason: 'notForEveryone',
+    });
+    // m-b does not eat this lunch: their excluded food does not restrict m-a's own meal.
+    expect(check(inp, cheesy, '2027-01-04:lunch:individual:m-a').ok).toBe(true);
+    expect(check(inp, recipe('r-002'), '2027-01-04:dinner:shared:all').ok).toBe(true);
+  });
+
+  it('a lactose sensitivity matches milk dishes; a milk allergy does not match lactose-only', () => {
+    const withSens = (id: 'lactose' | 'milk') =>
+      input({ eaters: [eater('m-a'), eater('m-b', { sensitivities: [{ id, level: 'strict' }] })] });
+    const milk = recipe('r-001', { contains: ['milk'] });
+    const lactoseOnly = recipe('r-002', { contains: ['lactose'] });
+    expect(check(withSens('lactose'), milk, LUNCH)).toEqual({
+      ok: false,
+      reason: 'notForEveryone',
+    });
+    expect(check(withSens('lactose'), lactoseOnly, LUNCH).ok).toBe(false);
+    expect(check(withSens('milk'), lactoseOnly, LUNCH).ok).toBe(true);
+    expect(check(withSens('milk'), milk, LUNCH).ok).toBe(false);
+  });
+
+  it('memoises per-recipe work on the prepared eater', () => {
+    const inp = input();
+    const prepared = prepareEaters(inp);
+    const r = recipe('r-001');
+    const a = check(inp, r, LUNCH);
+    const cell = cellOf(inp, LUNCH);
+    const b = eligible(r, cell, prepared, inp.household);
+    const c = eligible(r, cell, prepared, inp.household);
+    expect(b).toEqual(a);
+    expect(c).toEqual(b);
+    expect(prepared[0]?.memo.get(r)?.portions).toBeDefined();
+    expect(prepared[0]?.memo.get(r)?.hit).toBeNull();
+  });
+
   it('E1/E2: eligible iff every hard constraint holds', () => {
     fc.assert(
       fc.property(plannerInputArb, (inp) => {
@@ -135,7 +183,13 @@ describe('eligible (AC6)', () => {
               people.every(
                 (e) =>
                   !e.blocked.includes(r.id) &&
-                  !e.sensitivities.some((s) => s.level !== 'smallOk' && r.contains.includes(s.id)),
+                  !e.excludedFoodIds.some((f) => r.ingredients.some((i) => i.foodId === f)) &&
+                  !e.sensitivities.some(
+                    (s) =>
+                      s.level !== 'smallOk' &&
+                      (r.contains.includes(s.id) ||
+                        (s.id === 'lactose' && r.contains.includes('milk'))),
+                  ),
               ) &&
               people.every((e) => {
                 if (!e.rules) return true;

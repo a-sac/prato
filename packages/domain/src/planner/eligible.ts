@@ -2,16 +2,19 @@ import type { HouseholdContext, Meal, PersonId } from '../context/types';
 import { daysBetween, type IsoDate } from '../dates';
 import type { ExchangeCategory } from '../foods/types';
 import { DAY_TYPES, type DayType } from '../plan-rules/types';
-import type { PlannerRecipe } from '../recipes/types';
+import { PACKABLE_TAG, type PlannerRecipe } from '../recipes/types';
 import type { Sensitivity } from '../sensitivities';
 import { fitRecipe, type Fit } from './fit';
 import {
   planBuckets,
   portionIndex,
   portionsWith,
+  recipeProfile,
   slotNeeds,
   type Bucket,
   type PortionIndex,
+  type RecipePortions,
+  type RecipeProfile,
   type SlotNeeds,
 } from './needs';
 import type { Eater, MealCell } from './types';
@@ -23,9 +26,65 @@ export interface PreparedEater {
   readonly buckets: readonly Bucket[];
   readonly index: PortionIndex | null;
   readonly needs: Readonly<Record<DayType, Readonly<Record<Meal, SlotNeeds | null>>>> | null;
-  /** `allergy` and `strict` sensitivities: hard exclusions. `smallOk` is soft (030a). */
+  /**
+   * `allergy` and `strict` sensitivities as recipe `contains` values that hit them (see
+   * `matchedBy`): hard exclusions. `smallOk` is soft per dish (030a), capped per week.
+   */
   readonly hard: ReadonlySet<Sensitivity>;
+  /** `smallOk` sensitivities, as recipe `contains` values that hit them. */
+  readonly smallOk: ReadonlySet<Sensitivity>;
   readonly blocked: ReadonlySet<string>;
+  readonly excludedFoods: ReadonlySet<string>;
+  /** Per-recipe memo of portions, fits and the hard hit (inputs are immutable). */
+  readonly memo: WeakMap<PlannerRecipe, Memo>;
+  /** Per-recipe ingredient profiles, one map shared by every eater of a `prepareEaters` call. */
+  readonly profiles: WeakMap<PlannerRecipe, RecipeProfile>;
+  /** Day type per date, filled on first use. */
+  readonly dayTypeOf: Map<IsoDate, DayType>;
+}
+
+interface Memo {
+  portions?: RecipePortions;
+  hit?: HardHit | null;
+  /** Fit per slot needs (shared by every date with the same day type and meal). */
+  fits?: Map<SlotNeeds, Fit>;
+}
+
+export type HardHit = 'sensitivity' | 'blocked' | 'excluded';
+
+/**
+ * Recipe `contains` values that hit a sensitivity. The EU `milk` allergen implies lactose (there is
+ * no lactose-free recipe tag), so a lactose sensitivity also matches recipes containing `milk`.
+ * A milk allergy does not match a lactose-only mark.
+ */
+export function matchedBy(s: Sensitivity): readonly Sensitivity[] {
+  return s === 'lactose' ? ['lactose', 'milk'] : [s];
+}
+
+const matchSet = (ids: readonly Sensitivity[]): ReadonlySet<Sensitivity> =>
+  new Set(ids.flatMap(matchedBy));
+
+const profileOf = (p: PreparedEater, recipe: PlannerRecipe): RecipeProfile => {
+  let r = p.profiles.get(recipe);
+  if (!r) {
+    r = recipeProfile(recipe);
+    p.profiles.set(recipe, r);
+  }
+  return r;
+};
+
+const memoOf = (p: PreparedEater, recipe: PlannerRecipe): Memo => {
+  let m = p.memo.get(recipe);
+  if (!m) {
+    m = {};
+    p.memo.set(recipe, m);
+  }
+  return m;
+};
+
+/** The recipe has one of the eater's `smallOk` sensitivities (counted against their weekly cap). */
+export function smallOkHit(p: PreparedEater, recipe: PlannerRecipe): boolean {
+  return recipe.contains.some((c) => p.smallOk.has(c));
 }
 
 export function prepareEaters(input: {
@@ -33,6 +92,7 @@ export function prepareEaters(input: {
   readonly eaters: readonly Eater[];
   readonly categoryOfFood: Readonly<Record<string, ExchangeCategory>>;
 }): readonly PreparedEater[] {
+  const profiles = new WeakMap<PlannerRecipe, RecipeProfile>();
   return input.eaters.map((eater) => {
     const rules = eater.rules;
     const buckets = rules ? planBuckets(rules, input.categoryOfFood) : [];
@@ -53,8 +113,13 @@ export function prepareEaters(input: {
       buckets,
       index: rules ? portionIndex(rules, buckets, input.categoryOfFood) : null,
       needs,
-      hard: new Set(eater.sensitivities.filter((s) => s.level !== 'smallOk').map((s) => s.id)),
+      hard: matchSet(eater.sensitivities.filter((s) => s.level !== 'smallOk').map((s) => s.id)),
+      smallOk: matchSet(eater.sensitivities.filter((s) => s.level === 'smallOk').map((s) => s.id)),
       blocked: new Set(eater.blocked),
+      excludedFoods: new Set(eater.excludedFoodIds),
+      memo: new WeakMap(),
+      profiles,
+      dayTypeOf: new Map(),
     };
   });
 }
@@ -62,7 +127,11 @@ export function prepareEaters(input: {
 /** The eater's slot needs for a meal on a date, or `null` (no plan, or no such slot that day). */
 export function needsFor(p: PreparedEater, date: IsoDate, meal: Meal): SlotNeeds | null {
   if (!p.needs) return null;
-  const dayType = p.eater.dayTypes[daysBetween(p.start, date)] ?? 'rest';
+  let dayType = p.dayTypeOf.get(date);
+  if (dayType === undefined) {
+    dayType = p.eater.dayTypes[daysBetween(p.start, date)] ?? 'rest';
+    p.dayTypeOf.set(date, dayType);
+  }
   return p.needs[dayType][meal];
 }
 
@@ -75,14 +144,30 @@ export function fitFor(
 ): Fit | null {
   const needs = needsFor(p, date, meal);
   if (!needs || !p.index) return null;
-  return fitRecipe(portionsWith(p.index, recipe), needs);
+  const m = memoOf(p, recipe);
+  m.fits ??= new Map();
+  let fit = m.fits.get(needs);
+  if (!fit) {
+    m.portions ??= portionsWith(p.index, recipe, profileOf(p, recipe));
+    fit = fitRecipe(m.portions, needs);
+    m.fits.set(needs, fit);
+  }
+  return fit;
 }
 
-/** A hard sensitivity or block of this eater excludes the recipe. */
-export function hardHit(p: PreparedEater, recipe: PlannerRecipe): 'sensitivity' | 'blocked' | null {
-  if (recipe.contains.some((c) => p.hard.has(c))) return 'sensitivity';
-  if (p.blocked.has(recipe.id)) return 'blocked';
-  return null;
+/** A hard sensitivity, a block or an always-excluded food of this eater excludes the recipe. */
+export function hardHit(p: PreparedEater, recipe: PlannerRecipe): HardHit | null {
+  const m = memoOf(p, recipe);
+  if (m.hit !== undefined) return m.hit;
+  let hit: HardHit | null = null;
+  if (recipe.contains.some((c) => p.hard.has(c))) hit = 'sensitivity';
+  else if (p.blocked.has(recipe.id)) hit = 'blocked';
+  else if (p.excludedFoods.size > 0) {
+    const { grams, ungrammed } = profileOf(p, recipe);
+    for (const id of p.excludedFoods) if (grams.has(id) || ungrammed.has(id)) hit = 'excluded';
+  }
+  m.hit = hit;
+  return hit;
 }
 
 export const INELIGIBLE_REASONS = [
@@ -106,9 +191,11 @@ export type Eligibility =
 
 /**
  * Hard constraints only, never relaxed: meal, equipment, total time, lunch-box packability, every
- * eater's allergies, strict intolerances and blocked dishes, and the plan's maximums at some portion
- * scale. `smallOk` sensitivities and `avoidTags` never exclude (030a ranks them down). A home cell
- * with no cooking time is `noCookTime` and never filled.
+ * eater's allergies, strict intolerances, blocked dishes and always-excluded foods, and the plan's
+ * maximums at some portion scale. A single `smallOk` dish and `avoidTags` never exclude (030a ranks
+ * them down; the weekly `smallOk` cap is judged over the week by `checkWeek`). A home cell with no
+ * cooking time is `noCookTime` and never filled. Per-recipe work is memoised on `PreparedEater`, so
+ * reuse one `prepareEaters` result across cells.
  */
 export function eligible(
   recipe: PlannerRecipe,
@@ -118,14 +205,15 @@ export function eligible(
 ): Eligibility {
   if (cell.kind !== 'lunchbox' && cell.minutes === 0) return { ok: false, reason: 'noCookTime' };
   if (!recipe.meals.includes(cell.meal)) return { ok: false, reason: 'meal' };
-  if (!recipe.equipment.every((e) => household.equipment.includes(e)))
-    return { ok: false, reason: 'equipment' };
+  for (const e of recipe.equipment)
+    if (!household.equipment.includes(e)) return { ok: false, reason: 'equipment' };
   if (recipe.totalMinutes > cell.minutes) return { ok: false, reason: 'tooLong' };
-  if (cell.packable && !recipe.tags.includes('packable'))
+  if (cell.packable && !recipe.tags.includes(PACKABLE_TAG))
     return { ok: false, reason: 'notPackable' };
   const mine: PreparedEater[] = [];
   for (const id of cell.eaters) {
-    const p = eaters.find((e) => e.eater.memberId === id);
+    let p: PreparedEater | undefined;
+    for (const e of eaters) if (e.eater.memberId === id) p = e;
     // Fail closed: an eater the planner knows nothing about can never be cleared.
     if (!p || hardHit(p, recipe)) return { ok: false, reason: 'notForEveryone' };
     mine.push(p);

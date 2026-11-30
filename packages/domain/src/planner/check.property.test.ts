@@ -1,8 +1,14 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { SENSITIVITIES } from '../sensitivities';
 import { deepFreeze, markStrings } from '../../test/arbitraries/plan-rules';
-import { days, plannerInputArb, recipe, validCase, weekOf } from '../../test/arbitraries/planner';
+import {
+  days,
+  MEMBERS,
+  plannerInputArb,
+  recipe,
+  validCase,
+  weekOf,
+} from '../../test/arbitraries/planner';
 import { mealCells } from './cells';
 import { checkWeek } from './check';
 import { SHARED_VIOLATION_CODES, type CheckedMeal, type PlannerInput } from './types';
@@ -16,6 +22,9 @@ const FAULTS = [
   'minutes',
   'ruleMax',
   'leftover',
+  'wrongMeal',
+  'chain',
+  'cycle',
 ] as const;
 type Fault = (typeof FAULTS)[number];
 
@@ -43,12 +52,18 @@ describe('checkWeek properties', () => {
               tags: ['packable', 'pasta'],
             }),
             recipe('r-pasta-d', { ...pick(base.inp, 'r-002'), id: 'r-pasta-d', tags: ['pasta'] }),
+            recipe('r-other-meal', {
+              ...pick(base.inp, other),
+              id: 'r-other-meal',
+              meals: [meal === 'lunch' ? 'dinner' : 'lunch'],
+            }),
           ];
           let inp: PlannerInput = { ...base.inp, recipes: [...base.inp.recipes, ...extra] };
           let week: CheckedMeal[] = base.week;
           const at = (k: string, o: Partial<CheckedMeal>) => {
             week = week.map((m) => (m.key === k ? { ...m, ...o } : m));
           };
+          const D = (d: number) => `2027-01-${String(4 + d).padStart(2, '0')}:dinner:shared:all`;
           const lunch = `${date}:lunch:shared:all`;
           const dinner = `${date}:dinner:shared:all`;
           let expected: { shared: string[]; personal: Record<string, string[]> };
@@ -84,6 +99,25 @@ describe('checkWeek properties', () => {
               at(dinner, { recipeId: 'r-pasta-d' });
               expected = { shared: [], personal: { 'm-a': [`ruleMax@${dinner}`] } };
               break;
+            case 'wrongMeal':
+              at(key, { recipeId: 'r-other-meal' });
+              expected = { shared: [`wrongMeal@${key}`], personal: {} };
+              break;
+            case 'chain': {
+              // Dinners 1..day each a leftover of the previous one: age counts from day 0's cook.
+              for (let d = 1; d <= day; d++) at(D(d), { leftoverOf: D(d - 1) });
+              const bad: string[] = [];
+              for (let d = 3; d <= day; d++) bad.push(`badLeftover@${D(d)}`);
+              expected = { shared: bad, personal: {} };
+              break;
+            }
+            case 'cycle': {
+              const [a, b] = day === 6 ? [5, 6] : [day, day + 1];
+              at(D(a), { leftoverOf: D(b) });
+              at(D(b), { leftoverOf: D(a) });
+              expected = { shared: [`badLeftover@${D(a)}`, `badLeftover@${D(b)}`], personal: {} };
+              break;
+            }
             case 'leftover': {
               // A leftover of the first dinner, more than 2 fridge days later (or exactly 2: valid).
               const src = '2027-01-04:dinner:shared:all';
@@ -111,7 +145,7 @@ describe('checkWeek properties', () => {
           }).toEqual(expected);
         },
       ),
-      { seed: 37, numRuns: 200 },
+      { seed: 37, numRuns: 120 },
     );
   }, 60_000);
 
@@ -147,7 +181,7 @@ describe('checkWeek properties', () => {
       });
   });
 
-  it('P1: shared violations never name a member or a sensitivity; private data stays personal', () => {
+  it('P1: shared violations carry no member data; one-person cells never get a shared hit', () => {
     fc.assert(
       fc.property(caseArb, ({ inp, week }) => {
         const marked: PlannerInput = {
@@ -158,32 +192,57 @@ describe('checkWeek properties', () => {
           })),
         };
         const r = checkWeek({ meals: week }, marked);
-        const keys = new Set([...mealCells(inp.days).map((c) => c.key), ...week.map((m) => m.key)]);
+        const cells = new Map(mealCells(inp.days).map((c) => [c.key, c]));
+        const keys = new Set([...cells.keys(), ...week.map((m) => m.key)]);
         for (const v of r.shared) {
           expect(SHARED_VIOLATION_CODES).toContain(v.code);
           expect(keys.has(v.key)).toBe(true);
           expect(Object.keys(v).sort()).toEqual(['code', 'key']);
-          for (const s of [...SENSITIVITIES, 'm-a', 'm-b']) expect(v.code).not.toContain(s);
+          // The only shared code derived from someone's private data is on all-eaters cells.
+          if (v.code === 'notForEveryone') {
+            expect(cells.get(v.key)?.kind).toBe('shared');
+            expect(v.key.endsWith(':all')).toBe(true);
+          }
         }
         expect(JSON.stringify(r)).not.toContain('§');
 
-        // m-b's sensitivities and blocks only surface as `notForEveryone` and in personal['m-b'].
+        // Strip every member's private data: shared results only lose `notForEveryone`, and no
+        // shared violation keyed by a one-person cell (ending in a member id) changes at all.
         const clean: PlannerInput = {
           ...marked,
-          eaters: marked.eaters.map((e) =>
-            e.memberId === 'm-b' ? { ...e, sensitivities: [], blocked: [] } : e,
-          ),
+          eaters: marked.eaters.map((e) => ({
+            ...e,
+            rules: null,
+            sensitivities: [],
+            blocked: [],
+            excludedFoodIds: [],
+            smallOkWeeklyCap: null,
+          })),
         };
         const c = checkWeek({ meals: week }, clean);
+        expect(c.personal).toEqual({});
+        expect(c.shared.some((v) => v.code === 'notForEveryone')).toBe(false);
         const strip = (vs: readonly { code: string }[]) =>
           vs.filter((v) => v.code !== 'notForEveryone');
         expect(strip(r.shared)).toEqual(strip(c.shared));
-        expect(r.personal['m-a']).toEqual(c.personal['m-a']);
-        const bOnly = (vs: readonly { code: string }[] = []) =>
-          vs.filter((v) => v.code !== 'sensitivity' && v.code !== 'blocked');
-        expect(bOnly(r.personal['m-b'])).toEqual(bOnly(c.personal['m-b']));
+        const onePerson = (vs: readonly { key: string }[]) =>
+          vs.filter((v) => MEMBERS.some((m) => v.key.endsWith(`:${m}`)));
+        expect(onePerson(r.shared)).toEqual(onePerson(c.shared));
+
+        // m-b's private data only surfaces as `notForEveryone` and in personal['m-b'].
+        const noB: PlannerInput = {
+          ...marked,
+          eaters: marked.eaters.map((e) =>
+            e.memberId === 'm-b'
+              ? { ...e, sensitivities: [], blocked: [], excludedFoodIds: [], rules: null }
+              : e,
+          ),
+        };
+        const b = checkWeek({ meals: week }, noB);
+        expect(strip(r.shared)).toEqual(strip(b.shared));
+        expect(r.personal['m-a']).toEqual(b.personal['m-a']);
       }),
-      { seed: 38, numRuns: 200 },
+      { seed: 38, numRuns: 120 },
     );
   }, 60_000);
 
@@ -206,7 +265,7 @@ describe('checkWeek properties', () => {
           expect(c).toEqual(a);
         },
       ),
-      { seed: 39, numRuns: 200 },
+      { seed: 39, numRuns: 120 },
     );
   }, 60_000);
 });

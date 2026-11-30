@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { days, recipe, validCase } from '../../test/arbitraries/planner';
-import { checkWeek } from './check';
+import { days, eater, PLAN, recipe, validCase } from '../../test/arbitraries/planner';
+import { checkWeek, isWeekValid } from './check';
 import type { CheckedMeal } from './types';
 
 const L0 = '2027-01-04:lunch:shared:all';
@@ -38,12 +38,137 @@ describe('checkWeek (AC7)', () => {
     ]);
   });
 
-  it('flags an eater the planner does not know without judging them', () => {
+  it('flags an eater the planner does not know, failing closed', () => {
     const { inp, week } = validCase();
     expect(checkWeek({ meals: set(week, L0, { eaters: ['m-a', 'm-b', 'm-x'] }) }, inp)).toEqual({
-      shared: [{ code: 'wrongEaters', key: L0 }],
+      shared: [
+        { code: 'wrongEaters', key: L0 },
+        { code: 'unknownEater', key: L0 },
+      ],
       personal: {},
     });
+    // An input missing a diner's constraints never clears that diner's meals (N1).
+    const { inp: full, week: all } = validCase();
+    const r = checkWeek({ meals: all }, { ...full, eaters: full.eaters.slice(0, 1) });
+    expect(r.shared).toHaveLength(14);
+    expect(r.shared.every((v) => v.code === 'unknownEater')).toBe(true);
+    expect(isWeekValid(r)).toBe(false);
+  });
+
+  it('B1: a hit on a one-person cell stays personal, with no shared trace', () => {
+    const { inp, week } = validCase({
+      days: days(['m-a', 'm-b'], (i) =>
+        i === 0 ? { lunch: { diners: ['m-b'], lunchboxes: ['m-a'], cook: 'm-b' } } : {},
+      ),
+      recipes: [
+        recipe('r-001', { contains: ['milk'] }),
+        recipe('r-002', {
+          servings: 1,
+          ingredients: [
+            { key: 'a', foodId: 'f-fish', grams: 120 },
+            { key: 'b', foodId: 'f-veg', grams: 150 },
+          ],
+        }),
+      ],
+      eaters: [
+        eater('m-a', { rules: PLAN, sensitivities: [{ id: 'milk', level: 'allergy' }] }),
+        eater('m-b', { sensitivities: [{ id: 'milk', level: 'allergy' }] }),
+      ],
+    });
+    const ind = '2027-01-04:lunch:individual:m-b';
+    const box = '2027-01-04:lunch:lunchbox:m-a';
+    const r = checkWeek({ meals: week }, inp);
+    expect(r.shared.map((v) => v.key)).not.toContain(ind);
+    expect(r.shared.map((v) => v.key)).not.toContain(box);
+    expect(r.shared.every((v) => v.key.endsWith(':all'))).toBe(true);
+    expect(r.personal['m-b']).toContainEqual({ code: 'sensitivity', key: ind });
+    expect(r.personal['m-a']).toContainEqual({ code: 'sensitivity', key: box });
+    expect(r.personal['m-a']).not.toContainEqual({ code: 'sensitivity', key: ind });
+  });
+
+  it('flags a dish served at a meal it is not for (wrongMeal)', () => {
+    const { inp, week } = validCase({
+      recipes: [
+        recipe('r-001', { equipment: ['oven'] }),
+        recipe('r-002', {
+          meals: ['lunch'],
+          servings: 1,
+          ingredients: [
+            { key: 'a', foodId: 'f-fish', grams: 120 },
+            { key: 'b', foodId: 'f-veg', grams: 150 },
+          ],
+        }),
+      ],
+    });
+    const r = checkWeek({ meals: week }, inp);
+    expect(r.shared).toHaveLength(7);
+    expect(r.shared).toContainEqual({ code: 'wrongMeal', key: D0 });
+  });
+
+  it('measures leftover chains from the first cook and rejects loops (S3)', () => {
+    const { inp, week } = validCase();
+    const D = (d: number) => `2027-01-${String(4 + d).padStart(2, '0')}:dinner:shared:all`;
+    // D0 cooked; D1 ← D0; D2 ← D1 (2 days from D0: ok); D3 ← D2 (3 days > fridgeDays 2).
+    let chain = week;
+    for (let d = 1; d <= 3; d++) chain = set(chain, D(d), { leftoverOf: D(d - 1) });
+    expect(checkWeek({ meals: chain }, inp).shared).toEqual([{ code: 'badLeftover', key: D(3) }]);
+    // A loop has no fresh cook: every member of it is rejected.
+    const loop = set(set(week, D(1), { leftoverOf: D(2) }), D(2), { leftoverOf: D(1) });
+    expect(checkWeek({ meals: loop }, inp).shared).toEqual([
+      { code: 'badLeftover', key: D(1) },
+      { code: 'badLeftover', key: D(2) },
+    ]);
+  });
+
+  it('excluded foods are personal and hard (ADR-035)', () => {
+    const { inp, week } = validCase({
+      eaters: [eater('m-a', { rules: PLAN }), eater('m-b', { excludedFoodIds: ['f-veg'] })],
+    });
+    const r = checkWeek({ meals: week }, inp);
+    expect(r.shared).toHaveLength(7);
+    expect(r.shared.every((v) => v.code === 'notForEveryone')).toBe(true);
+    expect(r.personal['m-b']).toHaveLength(7);
+    expect(r.personal['m-b']?.[0]).toEqual({ code: 'excluded', key: D0 });
+  });
+
+  it('caps smallOk dishes per week: default 2 until configured, lactose counts milk', () => {
+    const milkDinner = recipe('r-002', {
+      contains: ['milk'],
+      servings: 1,
+      ingredients: [
+        { key: 'a', foodId: 'f-fish', grams: 120 },
+        { key: 'b', foodId: 'f-veg', grams: 150 },
+      ],
+    });
+    const run = (cap: number | null) => {
+      const { inp, week } = validCase({
+        recipes: [recipe('r-001', { equipment: ['oven'] }), milkDinner],
+        eaters: [
+          eater('m-a', { rules: PLAN }),
+          eater('m-b', {
+            sensitivities: [{ id: 'lactose', level: 'smallOk' }],
+            smallOkWeeklyCap: cap,
+          }),
+        ],
+      });
+      return checkWeek({ meals: week }, inp);
+    };
+    const def = run(null);
+    expect(def.shared).toEqual([]);
+    expect(def.personal['m-b']).toEqual([
+      { code: 'smallOkCap', key: '2027-01-06:dinner:shared:all' },
+    ]);
+    expect(run(7)).toEqual(empty);
+    expect(run(0).personal['m-b']).toEqual([{ code: 'smallOkCap', key: D0 }]);
+  });
+
+  it('isWeekValid is true iff nothing is reported for anyone', () => {
+    expect(isWeekValid(empty)).toBe(true);
+    expect(isWeekValid({ shared: [], personal: { 'm-b': [] } })).toBe(true);
+    expect(isWeekValid({ shared: [{ code: 'tooLong', key: L0 }], personal: {} })).toBe(false);
+    expect(isWeekValid({ shared: [], personal: { 'm-b': [{ code: 'excess', key: L0 }] } })).toBe(
+      false,
+    );
   });
 
   it('flags someone who is out eating', () => {
