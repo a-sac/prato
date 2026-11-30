@@ -1,5 +1,5 @@
 /**
- * Migration safety gate (spec 010, ADR-019). Migrations are expand-only and append-only:
+ * Migration safety gate (spec 010, ADR-023). Migrations are expand-only and append-only:
  * - `lintMigrationSql` rejects statements that could drop, rewrite or break existing data;
  * - `checkAppendOnly` rejects edits to committed migrations and out-of-order additions.
  * Statements must also be one of a small set of expand-only forms (see `EXPAND_ONLY`); anything
@@ -363,7 +363,7 @@ function main(argv: string[]): number {
     }
   }
   if (lines.length) {
-    console.error('check-migrations: migrations must be expand-only and append-only (ADR-019)');
+    console.error('check-migrations: migrations must be expand-only and append-only (ADR-023)');
     for (const l of lines) console.error(l);
     return 1;
   }

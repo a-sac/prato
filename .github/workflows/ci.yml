@@ -26,7 +26,7 @@ jobs:
       - run: pnpm test:coverage
       - run: pnpm build
   db-migrations:
-    # Expand-only, append-only, no drift (spec 010, ADR-019). No secrets, no database URL.
+    # Expand-only, append-only, no drift (spec 010, ADR-023). No secrets, no database URL.
     name: db migrations
     runs-on: ubuntu-latest
     timeout-minutes: 10

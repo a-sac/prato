@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { check, foreignKey, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 
 // Every table: uuid id, timestamptz created_at/updated_at. Every table must be classified in
-// scope.ts (TABLE_SCOPE); scope.test.ts enforces it. Migrations are expand-only (ADR-019).
+// scope.ts (TABLE_SCOPE); scope.test.ts enforces it. Migrations are expand-only (ADR-023).
 
 const id = () => uuid('id').primaryKey().defaultRandom();
 const timestamps = () => ({
