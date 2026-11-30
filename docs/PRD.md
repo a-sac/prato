@@ -5,6 +5,12 @@
 ## 0. North star (owner, 2026-11-30)
 Make **cooking and grocery shopping as easy as possible**, and help the household make the **best decision at every moment**. That covers planning the week, the daily adaptations, and unexpected events (eating out, a changed workout, leftovers, someone away). Over time, Prato uses what it learns from the daily log and other data to help each person **reach their goals**, always within their dietitian's plan.
 
+**Priorities, in order:**
+1. **Primary job:** meals, nutrition and groceries (planning, cooking, shopping, adapting, logging), for the whole household.
+2. **Secondary job:** each person's health and workout goals (estimates, plan fit, training-aware meals, later performance insights).
+
+The secondary job builds on the primary one and never complicates it.
+
 Every spec is checked against this:
 - **Effort:** does it remove a decision or a step?
 - **Real life:** does it handle the unexpected?
