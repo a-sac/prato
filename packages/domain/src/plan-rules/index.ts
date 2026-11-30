@@ -8,3 +8,4 @@ export {
   type PlanWarningCode,
   type ValidationResult,
 } from './validate';
+export * from './tolerance';
