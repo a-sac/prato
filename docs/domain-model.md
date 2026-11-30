@@ -33,11 +33,11 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 | `person` | household | `household_id` → household (RESTRICT), `role` owner\|partner, `display_name` (1–60 after trim); unique `(household_id, role)`, so ≤ 2 people |
 | `nutrition_profile` | person | `person_id` → person (CASCADE), unique, so 0..1 per person |
 | `deploy_target` | system | `host_sha256` PK (64 lowercase hex), `vercel_env` production\|preview; the deploy guard (010a): one DB host belongs to one Vercel environment. No plaintext host, no person or household data |
-| `auth_user` | system | Better Auth identity (011, ADR-039): unique lowercased `email`, `name` (1–60 after trim). Read only by Better Auth |
-| `auth_session` | user | `user_id` → auth_user (CASCADE), unique `token`, `expires_at` (30-day sliding) |
-| `auth_account` | user | `user_id` → auth_user (CASCADE), `provider_id` `credential`, scrypt `password` hash |
-| `auth_verification` | system | unused until email flows |
-| `auth_rate_limit` | system | per-IP counters (`key`, `count`, `last_request` epoch ms) |
+| `auth_user` | system | Better Auth identity (011, ADR-039): `email` text NOT NULL with a unique constraint, `name` text NOT NULL. Lowercasing the email and the 1–60 name length are enforced by the app (Better Auth hooks, spec 011), not by DB CHECK constraints. Read only by Better Auth |
+| `auth_session` | user | `user_id` → auth_user (CASCADE, indexed), unique `token`, `expires_at` timestamptz NOT NULL (the 30-day sliding window is Better Auth configuration, not a DB rule) |
+| `auth_account` | user | `user_id` → auth_user (CASCADE, indexed), `provider_id` text NOT NULL (`credential` for email+password, app-level), nullable `password` (scrypt hash written by Better Auth); no DB CHECK on either |
+| `auth_verification` | system | unused until email flows; `identifier` indexed |
+| `auth_rate_limit` | system | per-IP counters (unique `key`, `count`, `last_request` epoch ms bigint) |
 
 - `root`: only `household`, the tenant boundary.
 - `household`: `household_id uuid NOT NULL` → household.
