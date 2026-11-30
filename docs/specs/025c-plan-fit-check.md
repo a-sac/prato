@@ -107,7 +107,7 @@ Assumptions: 020's `PlanRulesContent`, `Target`, `DayType`, `SlotKind` and `dail
   - A switch, "Avisar quando o plano parecer não encaixar", turns the card on or off.
   - The empty state reads "Nada a rever. O plano parece encaixar nas estimativas atuais."
 - **Rules**: there are loading, error and offline states; the screen works at 360 px and axe is clean. A catalog test checks that no `planFit.*` string contains the deny-list words (`deves`, `tens de`, `falhaste`, `mau`, `má`, `culpa`, `come mais`, `aumenta`, `corta`), matched case-insensitively on word boundaries.
-- **E2E**: a synthetic owner with a divergent fixture sees the card, opens the summary, copies it and snoozes, after which the card is hidden. In a second context, the partner never sees a card or a route result.
+- **E2E**: a synthetic owner with a divergent fixture sees the card, opens the summary, copies it and snoozes, after which the card is hidden. In a second context, the partner sees no card or route result: plan-fit data is visible to the other member only if the subject shares that category (ADR-033); private by default, through 012b's projection.
 
 ## Test plan
 - **Property tests** (fast-check, seeded, ≥ 200 runs; timelines of ≤ 20 observations over ≤ 200 days, with mixed versions and `null`s):
