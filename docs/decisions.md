@@ -344,3 +344,16 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - Ciqual protein uses the Jones factor (Ciqual's reference value), paired with its matching "N x Jones, avec fibres" energy so that protein and energy are consistent.
   - Output is deterministic and timestamp-free, with sha256-pinned raw files and a fail-closed import. Each committed row keeps its source name for review. Only `fetch` touches the network.
 - **Alternatives**: SheetJS `xlsx` from npm (unmaintained there, CVEs fixed only in CDN builds); `exceljs` (large, no release since 2023); a hand-written OOXML reader on `fflate` (more owned parsing code); Ciqual XML plus a reader for INSA (two parsers); mapping censored values to null (loses foods).
+
+## ADR-037: Owner approval of spec 022 (plan import); transparent estimates, plan files, AI starter plan later
+- **Date**: 2026-11-30 · **Status**: accepted (owner, issue #35)
+- **Decision**: 022a and 022b are approved.
+  - Claude may send targets the plan doesn't print, but only explicitly marked `estimated` (`reviewed: false`). Printed values win.
+  - Authority order: dietitian > derived (025a) > estimated.
+  - The UI must make estimated macro targets discoverable (023 and the targets detail view).
+  - No plan files are stored in v1. Later, per-person versioned plan files with the newest used by default.
+  - The partner can import her own plan.
+- **Later (owner direction)**: an AI-generated starter plan for someone without a dietitian plan.
+  - It needs its own critical spec and safety review.
+  - It must be labelled as AI-generated, not reviewed by a professional, and not medical advice.
+  - It must use conservative guardrails and be stored as `estimated`.
