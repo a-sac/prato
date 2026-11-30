@@ -7,7 +7,9 @@ export {
   validateCatalog,
   validateFoodTable,
   validateNutrients,
+  validateSourceTable,
   type CatalogErrorCode,
+  type SourceTableErrorCode,
   type FoodErrorCode,
   type FoodWarningCode,
 } from './validate';

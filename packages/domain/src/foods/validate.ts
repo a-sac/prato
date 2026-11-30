@@ -1,4 +1,5 @@
 import { FOOD_BOUNDS as B } from './bounds';
+import { isPlainText } from '../text';
 import { normaliseName } from './normalise';
 import {
   EXCHANGE_CATEGORIES,
@@ -8,6 +9,7 @@ import {
   type FoodIssue,
   type FoodTable,
   type FoodValidationResult,
+  type ImportedSourceTable,
   type NutrientKey,
   type Nutrients,
 } from './types';
@@ -33,6 +35,8 @@ export const CATALOG_ERROR_CODES = [
   'missingDensity',
   'unknownKey',
   'badType',
+  'badText',
+  'badRef',
 ] as const;
 export type CatalogErrorCode = (typeof CATALOG_ERROR_CODES)[number];
 
@@ -144,6 +148,10 @@ export function validateCatalog(
       errors.push({ code: 'blank', path });
       return;
     }
+    if (!isPlainText(text)) {
+      errors.push({ code: 'badText', path });
+      return;
+    }
     if (text.length > B.nameMaxLength) errors.push({ code: 'tooLong', path });
     const key = normaliseName(text);
     const owner = owners.get(key);
@@ -196,8 +204,59 @@ export function validateCatalog(
         if (!sources.includes(src)) errors.push({ code: 'unknownKey', path: rp });
         else if (typeof code !== 'string') errors.push({ code: 'badType', path: rp });
         else if (code.trim() === '') errors.push({ code: 'blank', path: rp });
+        else if (!B.codePattern.test(code)) errors.push({ code: 'badRef', path: rp });
       }
     }
   });
   return { ok: errors.length === 0, errors, warnings: [] };
+}
+
+export type SourceTableErrorCode =
+  | FoodErrorCode
+  | 'blank'
+  | 'badRef'
+  | 'duplicateCode'
+  | 'unsorted'
+  | 'badText'
+  | 'tooLong'
+  | 'badCensored';
+
+/** Deterministic order: header fields, then per row (code, name, censored, nutrients). */
+export function validateSourceTable(
+  t: ImportedSourceTable,
+): FoodValidationResult<SourceTableErrorCode, FoodWarningCode> {
+  const errors: FoodIssue<SourceTableErrorCode>[] = [];
+  const warnings: FoodIssue<FoodWarningCode>[] = [];
+  for (const field of ['version', 'licence', 'attribution'] as const) {
+    if (t[field].trim() === '') errors.push({ code: 'blank', path: field });
+  }
+  const seen = new Set<string>();
+  let prev: string | undefined;
+  t.rows.forEach((row, i) => {
+    const p = `rows[${String(i)}]`;
+    if (!B.codePattern.test(row.code)) errors.push({ code: 'badRef', path: `${p}.code` });
+    if (seen.has(row.code)) errors.push({ code: 'duplicateCode', path: `${p}.code` });
+    else if (prev !== undefined && row.code < prev) {
+      errors.push({ code: 'unsorted', path: `${p}.code` });
+    }
+    seen.add(row.code);
+    prev = row.code;
+    if (!isPlainText(row.name)) errors.push({ code: 'badText', path: `${p}.name` });
+    else if (row.name.length > B.sourceNameMaxLength) {
+      errors.push({ code: 'tooLong', path: `${p}.name` });
+    }
+    for (const k of NUTRIENT_KEYS) {
+      const c = row.censored?.[k];
+      if (c === undefined) continue;
+      const bad =
+        row.nutrients[k] !== 0 ||
+        (c !== 'trace' &&
+          !(typeof c.lt === 'number' && Number.isFinite(c.lt) && c.lt > 0 && c.lt <= maxOf(k)));
+      if (bad) errors.push({ code: 'badCensored', path: `${p}.censored.${k}` });
+    }
+    const r = validateNutrients(row.nutrients, `${p}.nutrients`);
+    errors.push(...r.errors);
+    warnings.push(...r.warnings);
+  });
+  return { ok: errors.length === 0, errors, warnings };
 }

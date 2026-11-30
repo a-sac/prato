@@ -83,3 +83,25 @@ export interface FoodValidationResult<C extends string = string, W extends strin
 export interface FoodTable {
   readonly foods: readonly { readonly nutrients: Nutrients }[];
 }
+
+/** Left-censored source value: `trace`, or "below `lt`". The value itself is then 0. */
+export type CensoredValue = 'trace' | { readonly lt: number };
+
+export interface ImportedRow {
+  readonly code: string;
+  /** Source-language name, kept for review only. Never shown in the UI. */
+  readonly name: string;
+  readonly nutrients: Nutrients;
+  /** Only where the value is exactly 0. */
+  readonly censored?: Readonly<Partial<Record<NutrientKey, CensoredValue>>>;
+  /** Set when the source states values per 100 ml and they were converted with this density. */
+  readonly fromMlDensity?: number;
+}
+
+/** Structurally a `SourceTable`, so `buildFoods` takes it unchanged. */
+export interface ImportedSourceTable extends SourceTable {
+  /** The source header each nutrient was read from. */
+  readonly columns: Readonly<Record<NutrientKey, string>>;
+  readonly file: { readonly name: string; readonly sha256: string };
+  readonly rows: readonly ImportedRow[];
+}
