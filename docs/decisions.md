@@ -268,3 +268,12 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - Other people's versions are read only for `id`/`personId`, kept as the same objects, never in `changed`, and never change the outcome of an op that does not name them (property P6b).
 - **Why**: safety 2 (only an explicit activation makes a plan active), safety 11 and CLAUDE.md rule 2 (stored text cannot spoof digests or break storage), and one rule instead of two copies.
 - **Alternatives**: reuse `badShape` for unsafe plan text (misleads a model that sent a correct shape); strip or normalise in the validator (silently changes the dietitian's text); reject LF in notes too (the original 020a default, overturned by the loop decision because PDF notes are multi-line).
+
+## ADR-028: Food import: xlsx reader, value mapping and committed Ciqual subset
+- **Date**: 2026-11-30 · **Status**: accepted (spec 021a).
+- **Decision**:
+  - Parse with `read-excel-file` 9.3.20, pinned exactly, as a devDependency of `@prato/app` (MIT; 4 runtime deps, all MIT). `scripts/foods/xlsx.ts` is its only importer.
+  - Unknown values are `null`, never 0. Left-censored values (`traces`, `<x`) take their lower bound, 0, and keep a `censored` flag. FAO/INFOODS practice treats trace as 0 in intake calculations, and the effect is bounded by the limit of quantification (typically 0.5 g/100 g or less). Mapping them to null would drop about 13% of Ciqual foods, because required nutrients would be missing.
+  - Ciqual protein uses the Jones factor (Ciqual's reference value), paired with its matching "N x Jones, avec fibres" energy so that protein and energy are consistent.
+  - Output is deterministic and timestamp-free, with sha256-pinned raw files and a fail-closed import. Each committed row keeps its source name for review. Only `fetch` touches the network.
+- **Alternatives**: SheetJS `xlsx` from npm (unmaintained there, CVEs fixed only in CDN builds); `exceljs` (large, no release since 2023); a hand-written OOXML reader on `fflate` (more owned parsing code); Ciqual XML plus a reader for INSA (two parsers); mapping censored values to null (loses foods).

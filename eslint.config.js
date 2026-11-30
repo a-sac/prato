@@ -16,6 +16,7 @@ export default tseslint.config(
       '**/build/**',
       '**/coverage/**',
       'data/**',
+      '.cache/**',
       '.claude/**',
       '.vercel/**',
       '**/dev-dist/**',
