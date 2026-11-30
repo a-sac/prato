@@ -446,3 +446,13 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - It doesn't plan another starter or dessert while the batch lasts.
   - Recipes (026) need a component role (starter / main / side / dessert / snack) and a typical batch yield. Leftover age rules (030 `checkWeek`) apply to components too.
 - **Why**: this matches how the household cooks (one soup pot or dessert batch for several days); it cuts cooking time and waste.
+
+## ADR-045: Capture leftovers after meals and adapt upcoming meals to use them
+- **Date**: 2026-11-30 · **Status**: accepted (owner)
+- **Decision**: after a cooked meal is logged (050), Prato asks one optional question, **"Sobrou alguma coisa?"**, answered in one tap (nada / um pouco / uma porção / mais), optionally naming the component. Leftovers are tracked with fridge days and count as pantry (045).
+- **Adaptation**: change suggestions (038) then propose adapting upcoming meals to use leftovers before they expire.
+  - Example: next lunch has rice and there is leftover pasta; both are in the same plan exchange group, so suggest swapping.
+  - Another option is turning the leftover into a lunch box.
+  - Suggestions show compliance and grocery diffs, need the person's accept, and never auto-change the week.
+  - They respect the edit rule (own and shared cells only).
+- **Why**: real-life kitchens produce leftovers; using them reduces waste and shopping.
