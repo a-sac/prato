@@ -15,3 +15,4 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 | 2026-11-30 | 020 PlanRules model, validation, tolerance | in-review | – | 1 | – (versions split to 020a) |
 | 2026-11-30 | 020a PlanRules versioning + plain-text rule | in-review | (branch feat/020a-plan-rules-versioning) | 1 | – |
 | 2026-11-30 | 021 food catalog model, validation, mapping | in-review | – | 1 | – |
+| 2026-11-30 | 026 recipe model (pure domain, allergen map) | in-review | (branch feat/026-recipe-model) | 1 | – |
