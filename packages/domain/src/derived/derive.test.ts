@@ -75,14 +75,8 @@ describe('deriveTargets on the synthetic fixture', () => {
       { source: 'ciqual', version: '2025' },
       { source: 'insa-tca', version: '6.0' },
     ]);
-    expect(d.warnings).toEqual([
-      { code: 'slotWithoutExchanges', path: 'slots[2]' },
-      {
-        code: 'derivedOutsideBounds',
-        path: 'days.rest.daily.kcal',
-        params: { min: 655, max: 670 },
-      },
-    ]);
+    // The daily is an undercount (slot 2 is skipped), so no low-kcal warning.
+    expect(d.warnings).toEqual([{ code: 'slotWithoutExchanges', path: 'slots[2]' }]);
   });
 
   it('never writes foodIds back into the plan (AC3)', () => {
@@ -170,6 +164,26 @@ describe('deriveTargets examples', () => {
         params: { min: 1195, max: 1195 },
       },
     ]);
+  });
+
+  it('a skipped slot never triggers a low daily warning, but the max still applies', () => {
+    const withNotesSlot = (grams: number, portions = 1): [PlanRulesContent, Food[]] => {
+      const [plan, foods] = singleSlot(grams, portions);
+      return [
+        { ...plan, slots: [...plan.slots, { kind: 'dinner', dayTypes: ['rest'], exchanges: [] }] },
+        foods,
+      ];
+    };
+    const daily = (d: DerivedTargets) =>
+      d.warnings.filter((w) => w.path.startsWith('days.rest.daily'));
+    const low = ok(...withNotesSlot(50));
+    expect(low.days.rest.daily.kcal).toEqual({ lo: 200, mid: 200, hi: 200, partial: true });
+    expect(daily(low)).toEqual([]);
+    expect(daily(ok(...withNotesSlot(1000, 20)))).toContainEqual({
+      code: 'derivedOutsideBounds',
+      path: 'days.rest.daily.kcal',
+      params: { min: 80000, max: 80000 },
+    });
   });
 
   it('warns for a slot outside PLAN_BOUNDS.slot and keeps the value unclamped (AC9)', () => {

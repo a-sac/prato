@@ -31,13 +31,15 @@ function boundsWarnings(
   path: string,
   bounds: Bounds,
   minKcal: number,
+  undercount = false,
 ): Issue<DerivedWarningCode>[] {
   return MACRO_KEYS.flatMap((k) => {
     const v = macros[k];
     const b = bounds[k];
     if (v === null || b === undefined) return [];
     const t = toDerivedTarget(v, k);
-    const lo = k === 'kcal' ? Math.max(b.min, minKcal) : b.min;
+    // A known undercount (a skipped slot) only checks the max: a low reading would imply a deficit.
+    const lo = undercount ? -Infinity : k === 'kcal' ? Math.max(b.min, minKcal) : b.min;
     if (t.min >= lo && t.max <= b.max) return [];
     return [
       { code: 'derivedOutsideBounds', path: `${path}.${k}`, params: { min: t.min, max: t.max } },
@@ -126,6 +128,7 @@ export function deriveTargets(
         `days.${d.dayType}.daily`,
         PLAN_BOUNDS.daily,
         PLAN_BOUNDS.lowDailyKcal,
+        d.slots.some((s) => slotMacros[s.slotIndex] === null),
       ),
     );
   }
