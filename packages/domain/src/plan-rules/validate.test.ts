@@ -12,7 +12,7 @@ import { PLAN_ISSUE_CODES, validatePlanRules, type PlanIssueCode } from './valid
 
 const runs = { numRuns: 200, seed: 2020 };
 const clone = (c: PlanRulesContent): Doc => copy(c) as unknown as Doc;
-const check = (c: Doc) => validatePlanRules(c as unknown as PlanRulesContent);
+const check = (c: Doc) => validatePlanRules(c);
 
 const t = (min: number, max: number, source = 'dietitian') => ({
   min,
@@ -244,6 +244,66 @@ const faults: Fault[] = [
     'rules[0].subject.id',
   ],
   [
+    'too many dayTypes',
+    (c) => set(c, 'slots[0].dayTypes', ['rest', 'training', 'rest']),
+    'tooMany',
+    'slots[0].dayTypes',
+  ],
+  // malformed containers (model JSON cast through unknown): badShape at the path, no throw
+  ['slots not an array', (c) => set(c, 'slots', {}), 'badShape', 'slots'],
+  ['missing rules', (c) => del(c, 'rules'), 'badShape', 'rules'],
+  ['missing daily', (c) => del(c, 'daily'), 'badShape', 'daily'],
+  ['missing daily.rest', (c) => del(c, 'daily.rest'), 'badShape', 'daily.rest'],
+  [
+    'daily.training not an object',
+    (c) => set(c, 'daily.training', 5),
+    'badShape',
+    'daily.training',
+  ],
+  ['target not an object', (c) => set(c, 'daily.rest.kcal', null), 'badShape', 'daily.rest.kcal'],
+  [
+    'slot targets not an object',
+    (c) => set(c, 'slots[0].targets', []),
+    'badShape',
+    'slots[0].targets',
+  ],
+  ['tolerance not an object', (c) => set(c, 'tolerance', 0.1), 'badShape', 'tolerance'],
+  [
+    'missing equivalents',
+    (c) => del(c, 'groups[2].equivalents'),
+    'badShape',
+    'groups[2].equivalents',
+  ],
+  [
+    'equivalent not an object',
+    (c) => set(c, 'groups[0].equivalents[1]', null),
+    'badShape',
+    'groups[0].equivalents[1]',
+  ],
+  ['slot not an object', (c) => set(c, 'slots[3]', null), 'badShape', 'slots[3]'],
+  ['missing dayTypes', (c) => del(c, 'slots[0].dayTypes'), 'badShape', 'slots[0].dayTypes'],
+  ['missing exchanges', (c) => del(c, 'slots[0].exchanges'), 'badShape', 'slots[0].exchanges'],
+  [
+    'exchange not an object',
+    (c) => set(c, 'slots[1].exchanges[0]', 1),
+    'badShape',
+    'slots[1].exchanges[0]',
+  ],
+  [
+    'groupId not a string',
+    (c) => set(c, 'slots[1].exchanges[0].groupId', 5),
+    'unknownGroup',
+    'slots[1].exchanges[0].groupId',
+  ],
+  [
+    'subject id not a string',
+    (c) => del(c, 'rules[0].subject.id'),
+    'unknownGroup',
+    'rules[0].subject.id',
+  ],
+  ['rule not an object', (c) => set(c, 'rules[1]', []), 'badShape', 'rules[1]'],
+  ['count rule without subject', (c) => del(c, 'rules[0].subject'), 'badShape', 'rules[0].subject'],
+  [
     'estimate point',
     (c) => set(c, 'daily.training.kcal', t(2400, 2400, 'estimated')),
     'estimateNotRange',
@@ -311,6 +371,48 @@ describe('validatePlanRules', () => {
       }),
       runs,
     );
+  });
+
+  it('is total over unknown: non-object content is badShape at the root, never a throw', () => {
+    for (const v of [undefined, null, 0, 'plan', [], [SYNTHETIC_PLAN]])
+      expect(validatePlanRules(v)).toEqual({
+        ok: false,
+        errors: [{ code: 'badShape', path: '' }],
+        warnings: [],
+      });
+    expect(validatePlanRules({})).toEqual({
+      ok: false,
+      errors: ['groups', 'slots', 'daily', 'rules'].map((path) => ({ code: 'badShape', path })),
+      warnings: [],
+    });
+    expect(() =>
+      validatePlanRules({ slots: [{ kind: 'lunch' }], rules: [{ kind: 'count' }] }),
+    ).not.toThrow();
+  });
+
+  it('a malformed groups container is badShape; only dangling references follow', () => {
+    for (const edit of [(c: Doc) => del(c, 'groups'), (c: Doc) => set(c, 'groups[2]', 'x')]) {
+      const r = check(edit(clone(SYNTHETIC_PLAN)));
+      expect(r.errors[0]?.code).toBe('badShape');
+      expect(new Set(r.errors.slice(1).map((e) => e.code))).toEqual(new Set(['unknownGroup']));
+    }
+  });
+
+  it('caps dayTypes so a huge list yields a bounded issue list (ADR-024)', () => {
+    const c = clone(SYNTHETIC_PLAN);
+    set(
+      c,
+      'slots[0].dayTypes',
+      many(5000, () => 'holiday'),
+    );
+    const r = check(c);
+    expect(r.errors).toContainEqual({
+      code: 'tooMany',
+      path: 'slots[0].dayTypes',
+      params: { max: 2 },
+    });
+    // tooMany, one badShape per kept entry, and their slotClash: bounded, whatever the length
+    expect(r.errors).toHaveLength(4);
   });
 
   it('accepts decimal multiples of 0.25 (epsilon)', () => {

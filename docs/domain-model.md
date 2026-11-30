@@ -25,13 +25,13 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 
 ## PlanRules (private, per person)
 
-`packages/domain/src/plan-rules/` holds the dietitian's plan as pure data (ADR-023). Plan rules are diet data: never shared with the other member.
+`packages/domain/src/plan-rules/` holds the dietitian's plan as pure data (ADR-024). Plan rules are diet data: never shared with the other member.
 
 - **Content**: exchange `groups` (slug id, name, equivalents of food + grams), `slots` (kind, `dayTypes` training and/or rest, exchanges of `portions` in 0.25 steps, optional macro targets), `daily` targets for `rest` and optionally `training` (falls back to rest), `rules` (`count` per day/week of a group or tag, or a free `note`), optional `tolerance.pct` and notes. Each target has `min`/`max`, a `source` (dietitian, derived, estimated; an estimate must be a range) and a `reviewStatus`.
 - **Validation**: `validatePlanRules` returns `{ ok, errors, warnings }`. Limits come from `PLAN_BOUNDS`; warnings (`lowDailyEnergy`, `macroEnergyMismatch`) never block. Issues carry a code, a path and numeric params, never plan text.
 - **Tolerance**: `effectiveTolerance` is the plan's `pct` or 0.10. `toleranceBand` widens a target to `[max(0, min·(1−pct)), max·(1+pct)]`; `exchangeBand` does the same for portions. Count-rule minimums are hard floors and are never widened (`countRuleBand`).
 - **Day type**: `dailyTargetsFor(content, dayType)` and `slotsFor(content, dayType)` (canonical `SLOT_ORDER`).
-- **Versions** (020a): `PlanRulesVersion` carries `personId`, a per-person `version` number, `basedOn` and a status lifecycle `draft → active → superseded`. Prato only saves drafts (one open draft per person); only an explicit activation makes a version active and supersedes the previous one; content of non-draft versions never changes.
+- **Versions** (planned in 020a, not yet built): `PlanRulesVersion` will carry `personId`, a per-person `version` number, `basedOn` and a status lifecycle `draft → active → superseded`. Prato will only save drafts (one open draft per person); only an explicit activation will make a version active and supersede the previous one; content of non-draft versions will never change.
 
 ## HouseholdContext (shared) and PersonContext (private)
 

@@ -35,7 +35,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 ## M2 — Plan rules, food data & recipes
 | id | title | deps | critical | status | notes |
 |---|---|---|---|---|---|
-| 020 | Domain: PlanRules model (slots, exchange groups/equivalents, daily targets, rules, tolerance), validation | 001 | yes | in-review | pure + property tests; version lifecycle split to 020a by the spec's size rule (ADR-023) |
+| 020 | Domain: PlanRules model (slots, exchange groups/equivalents, daily targets, rules, tolerance), validation | 001 | yes | in-review | pure + property tests; version lifecycle split to 020a by the spec's size rule (ADR-024); AC9–AC11 + version privacy are met only when 020a merges, so 020 is not done until then |
 | 020a | Domain: PlanRules version lifecycle: `saveDraft` (one open draft per person), `activateDraft` (the only path to `active`), `activeVersion`; privacy scoping by `personId`; P6 lifecycle property test | 020 | yes | in-review | split from 020 (approved in ADR-022); spec 020 AC9–AC11 + privacy; branch `feat/020a-plan-rules-versions` |
 | 021 | Food catalog: domain model, bounds/consistency validation, per-100 g normalisation, single-source `buildFoods`, exchange categories + `matchEquivalents`; committed `content/foods/catalog.json` (no nutrient values) | 020 | no | specced | split from the original 021 (see spec); licences decided in ADR-015 |
 | 021a | Food import scripts: xlsx reader (ADR for the dependency), INSA TCA + Ciqual adapters → validated `SourceTable` JSON; commit the Ciqual 2025 subset for the catalog (Etalab 2.0, attributed); INSA output only to gitignored `.cache/` | 021 | no | todo | split from 021; ADR-015; never read `data/` |

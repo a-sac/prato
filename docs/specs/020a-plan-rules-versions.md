@@ -10,7 +10,7 @@ blocked_on: ""
 # 020a — Domain: PlanRules version lifecycle
 
 ## Goal
-Split from spec 020 by its size rule (ADR-023); owner-approved with 020 (ADR-022). Add the pure version lifecycle on top of 020's model and validator: Prato saves only drafts, and only an explicit activation turns a draft into the active plan (safety 2).
+Split from spec 020 by its size rule (ADR-024); owner-approved with 020 (ADR-022). Add the pure version lifecycle on top of 020's model and validator: Prato saves only drafts, and only an explicit activation turns a draft into the active plan (safety 2).
 
 ## Acceptance criteria
 Exactly spec 020's **AC9 (drafts only)**, **AC10 (explicit activation)**, **AC11 (immutability)** and the **privacy** criterion for versions (`saveDraft`/`activateDraft`/`activeVersion` take the acting `personId`, consider only that person's versions, and return `personMismatch` with no changes for another person's `draftId`). See `docs/specs/020-plan-rules-model.md`.

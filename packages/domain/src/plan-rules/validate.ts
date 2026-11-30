@@ -1,17 +1,6 @@
 import type { Issue } from '../result';
 import { PLAN_BOUNDS as B } from './bounds';
-import {
-  DAY_TYPES,
-  MACRO_KEYS,
-  SLOT_ORDER,
-  type CountRule,
-  type ExchangeGroup,
-  type MacroTargets,
-  type PlanRulesContent,
-  type Rule,
-  type Slot,
-  type Target,
-} from './types';
+import { DAY_TYPES, MACRO_KEYS, SLOT_ORDER } from './types';
 
 export const PLAN_ISSUE_CODES = [
   'outOfBounds',
@@ -47,20 +36,35 @@ interface Range {
   readonly min: number;
   readonly max: number;
 }
+type Obj = Readonly<Record<string, unknown>>;
 const SOURCES: readonly string[] = ['dietitian', 'derived', 'estimated'];
 const REVIEW: readonly string[] = ['pending', 'confirmedByDietitian'];
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /**
- * Bounds-checks every number, string and reference in a plan. Reports all issues in document
- * order. Issues carry only codes, paths and numeric params, never plan text.
+ * Bounds-checks every number, string and reference in a plan. Total over `unknown`: a missing or
+ * mistyped container is reported as `badShape` at its path and not descended into, so malformed
+ * model-provided JSON yields issues, never an exception. Reports all issues in document order.
+ * Issues carry only codes, paths and numeric params, never plan text.
  */
-export function validatePlanRules(content: PlanRulesContent): ValidationResult {
+export function validatePlanRules(content: unknown): ValidationResult {
   const errors: Issue<PlanIssueCode>[] = [];
   const warnings: Issue<PlanWarningCode>[] = [];
   const err = (code: PlanIssueCode, path: string, params?: Record<string, number>) => {
     errors.push(params ? { code, path, params } : { code, path });
   };
 
+  const obj = (v: unknown, p: string): Obj | undefined => {
+    if (isObj(v)) return v;
+    err('badShape', p);
+    return undefined;
+  };
+  const arr = (v: unknown, p: string): readonly unknown[] | undefined => {
+    if (Array.isArray(v)) return v as unknown[];
+    err('badShape', p);
+    return undefined;
+  };
   const num = (v: unknown, p: string, r: Range, exclusiveMin = false): number | undefined => {
     if (typeof v !== 'number') err('badShape', p);
     else if (!Number.isFinite(v)) err('notFinite', p);
@@ -94,8 +98,21 @@ export function validatePlanRules(content: PlanRulesContent): ValidationResult {
     if (list.length > max) err('tooMany', p, { max });
     return list.slice(0, max);
   };
+  /** An array container, capped; `badShape` (and nothing to iterate) when not an array. */
+  const list = (v: unknown, p: string, max: number): readonly unknown[] => {
+    const a = arr(v, p);
+    return a ? cap(a, p, max) : [];
+  };
+  /** Records `id` in `ids`; reports `duplicateId` if it was already there. */
+  const unique = (id: unknown, p: string, ids: Set<string>) => {
+    if (typeof id !== 'string') return;
+    if (ids.has(id)) err('duplicateId', p);
+    ids.add(id);
+  };
 
-  const target = (t: Target, p: string, r: Range) => {
+  const target = (v: unknown, p: string, r: Range) => {
+    const t = obj(v, p);
+    if (!t) return;
     const lo = num(t.min, `${p}.min`, r);
     const hi = num(t.max, `${p}.max`, r);
     oneOf(t.source, `${p}.source`, SOURCES);
@@ -108,32 +125,39 @@ export function validatePlanRules(content: PlanRulesContent): ValidationResult {
   };
 
   const targets = (
-    m: MacroTargets,
+    v: unknown,
     p: string,
     bounds: Record<(typeof MACRO_KEYS)[number], Range>,
-  ) => {
+  ): Obj | undefined => {
+    const m = obj(v, p);
+    if (!m) return undefined;
     for (const k of MACRO_KEYS) {
-      const t = m[k];
-      if (t) target(t, `${p}.${k}`, bounds[k]);
+      if (m[k] !== undefined) target(m[k], `${p}.${k}`, bounds[k]);
     }
-    const mid = (t: Target | undefined) =>
-      t && Number.isFinite(t.min) && Number.isFinite(t.max) ? (t.min + t.max) / 2 : undefined;
+    const mid = (t: unknown) =>
+      isObj(t) && fin(t.min) && fin(t.max) ? (t.min + t.max) / 2 : undefined;
     const [kcal, pr, cb, fat] = [m.kcal, m.proteinG, m.carbsG, m.fatG].map(mid);
-    if (kcal === undefined || pr === undefined || cb === undefined || fat === undefined) return;
+    if (kcal === undefined || pr === undefined || cb === undefined || fat === undefined) return m;
     const atwater = 4 * pr + 4 * cb + 9 * fat + 2 * (mid(m.fibreG) ?? 0);
     if (Math.abs(atwater - kcal) / kcal > B.macroEnergyMismatch)
       warnings.push({ code: 'macroEnergyMismatch', path: p });
+    return m;
   };
 
-  const group = (g: ExchangeGroup, p: string, ids: Set<string>) => {
+  const group = (v: unknown, p: string, ids: Set<string>) => {
+    const g = obj(v, p);
+    if (!g) return;
     slug(g.id, `${p}.id`);
-    if (ids.has(g.id)) err('duplicateId', `${p}.id`);
-    ids.add(g.id);
+    unique(g.id, `${p}.id`, ids);
     text(g.name, `${p}.name`, B.text.name, true);
-    if (g.equivalents.length === 0) err('emptyGroup', `${p}.equivalents`);
+    const eqs = arr(g.equivalents, `${p}.equivalents`);
+    if (!eqs) return;
+    if (eqs.length === 0) err('emptyGroup', `${p}.equivalents`);
     const foods = new Set<string>();
-    cap(g.equivalents, `${p}.equivalents`, B.maxEquivalents).forEach((e, j) => {
+    cap(eqs, `${p}.equivalents`, B.maxEquivalents).forEach((ev, j) => {
       const q = `${p}.equivalents[${String(j)}]`;
+      const e = obj(ev, q);
+      if (!e) return;
       text(e.food, `${q}.food`, B.text.name, true);
       const key = typeof e.food === 'string' ? e.food.trim().toLowerCase() : '';
       if (key !== '' && foods.has(key)) err('duplicateFood', `${q}.food`);
@@ -144,37 +168,49 @@ export function validatePlanRules(content: PlanRulesContent): ValidationResult {
     });
   };
 
-  const slot = (s: Slot, p: string, known: Set<string>, taken: Set<string>) => {
+  const slot = (v: unknown, p: string, known: Set<string>, taken: Set<string>) => {
+    const s = obj(v, p);
+    if (!s) return;
     oneOf(s.kind, `${p}.kind`, SLOT_ORDER);
-    if (s.dayTypes.length === 0) err('emptyDayTypes', `${p}.dayTypes`);
-    let clash = false;
-    for (const [j, d] of s.dayTypes.entries()) {
-      oneOf(d, `${p}.dayTypes[${String(j)}]`, DAY_TYPES);
-      const key = `${s.kind}:${d}`;
-      if (taken.has(key)) clash = true;
-      taken.add(key);
+    const days = arr(s.dayTypes, `${p}.dayTypes`);
+    if (days) {
+      if (days.length === 0) err('emptyDayTypes', `${p}.dayTypes`);
+      let clash = false;
+      for (const [j, d] of cap(days, `${p}.dayTypes`, DAY_TYPES.length).entries()) {
+        oneOf(d, `${p}.dayTypes[${String(j)}]`, DAY_TYPES);
+        const key = `${String(s.kind)}:${String(d)}`;
+        if (taken.has(key)) clash = true;
+        taken.add(key);
+      }
+      if (clash) err('slotClash', p);
     }
-    if (clash) err('slotClash', p);
     const used = new Set<string>();
-    cap(s.exchanges, `${p}.exchanges`, B.maxExchanges).forEach((x, j) => {
+    list(s.exchanges, `${p}.exchanges`, B.maxExchanges).forEach((xv, j) => {
       const q = `${p}.exchanges[${String(j)}]`;
-      if (!known.has(x.groupId)) err('unknownGroup', `${q}.groupId`);
-      else if (used.has(x.groupId)) err('duplicateId', `${q}.groupId`);
-      used.add(x.groupId);
+      const x = obj(xv, q);
+      if (!x) return;
+      const id = typeof x.groupId === 'string' ? x.groupId : undefined;
+      if (id === undefined || !known.has(id)) err('unknownGroup', `${q}.groupId`);
+      else if (used.has(id)) err('duplicateId', `${q}.groupId`);
+      if (id !== undefined) used.add(id);
       stepped(num(x.portions, `${q}.portions`, B.portions, true), `${q}.portions`, B.portions.step);
     });
-    if (s.targets) targets(s.targets, `${p}.targets`, B.slot);
+    if (s.targets !== undefined) targets(s.targets, `${p}.targets`, B.slot);
     optText(s.notes, `${p}.notes`, B.text.notes);
   };
 
-  const countRule = (r: CountRule, p: string, known: Set<string>) => {
-    oneOf(r.subject.type, `${p}.subject.type`, ['group', 'tag']);
-    if (r.subject.type === 'group') {
-      if (!known.has(r.subject.id)) err('unknownGroup', `${p}.subject.id`);
-    } else slug(r.subject.id, `${p}.subject.id`);
+  const countRule = (r: Obj, p: string, known: Set<string>) => {
+    const sub = obj(r.subject, `${p}.subject`);
+    if (sub) {
+      oneOf(sub.type, `${p}.subject.type`, ['group', 'tag']);
+      if (sub.type === 'group') {
+        if (typeof sub.id !== 'string' || !known.has(sub.id))
+          err('unknownGroup', `${p}.subject.id`);
+      } else slug(sub.id, `${p}.subject.id`);
+    }
     oneOf(r.per, `${p}.per`, ['day', 'week']);
     const bounds = r.per === 'day' ? B.count.day : B.count.week;
-    const bound = (v: number | undefined, k: 'min' | 'max') =>
+    const bound = (v: unknown, k: 'min' | 'max') =>
       v === undefined ? undefined : stepped(num(v, `${p}.${k}`, bounds), `${p}.${k}`, 1);
     const lo = bound(r.min, 'min');
     const hi = bound(r.max, 'max');
@@ -182,43 +218,52 @@ export function validatePlanRules(content: PlanRulesContent): ValidationResult {
     else if (lo !== undefined && hi !== undefined && lo > hi) err('minAboveMax', p);
   };
 
-  const rule = (r: Rule, p: string, ids: Set<string>, known: Set<string>) => {
+  const rule = (v: unknown, p: string, ids: Set<string>, known: Set<string>) => {
+    const r = obj(v, p);
+    if (!r) return;
     oneOf(r.kind, `${p}.kind`, ['count', 'note']);
     slug(r.id, `${p}.id`);
-    if (ids.has(r.id)) err('duplicateId', `${p}.id`);
-    ids.add(r.id);
+    unique(r.id, `${p}.id`, ids);
     text(r.text, `${p}.text`, B.text.rule, true);
     if (r.kind === 'count') countRule(r, p, known);
   };
 
-  if (content.tolerance) num(content.tolerance.pct, 'tolerance.pct', B.tolerancePct);
-  optText(content.notes, 'notes', B.text.notes);
+  const c = obj(content, '');
+  if (!c) return { ok: false, errors, warnings };
+
+  if (c.tolerance !== undefined) {
+    const tol = obj(c.tolerance, 'tolerance');
+    if (tol) num(tol.pct, 'tolerance.pct', B.tolerancePct);
+  }
+  optText(c.notes, 'notes', B.text.notes);
 
   const groupIds = new Set<string>();
-  cap(content.groups, 'groups', B.maxGroups).forEach((g, i) => {
+  list(c.groups, 'groups', B.maxGroups).forEach((g, i) => {
     group(g, `groups[${String(i)}]`, groupIds);
   });
 
   const taken = new Set<string>();
-  cap(content.slots, 'slots', B.maxSlots).forEach((s, i) => {
+  list(c.slots, 'slots', B.maxSlots).forEach((s, i) => {
     slot(s, `slots[${String(i)}]`, groupIds, taken);
   });
 
-  for (const d of ['rest', 'training'] as const) {
-    const m = content.daily[d];
-    if (!m) continue;
-    targets(m, `daily.${d}`, B.daily);
-    const k = m.kcal;
-    if (k && Number.isFinite(k.min) && k.min >= B.daily.kcal.min && k.min < B.lowDailyKcal)
-      warnings.push({
-        code: 'lowDailyEnergy',
-        path: `daily.${d}.kcal`,
-        params: { min: B.lowDailyKcal },
-      });
+  const daily = obj(c.daily, 'daily');
+  if (daily) {
+    for (const d of ['rest', 'training'] as const) {
+      if (d === 'training' && daily[d] === undefined) continue;
+      const m = targets(daily[d], `daily.${d}`, B.daily);
+      const k = m?.kcal;
+      if (isObj(k) && fin(k.min) && k.min >= B.daily.kcal.min && k.min < B.lowDailyKcal)
+        warnings.push({
+          code: 'lowDailyEnergy',
+          path: `daily.${d}.kcal`,
+          params: { min: B.lowDailyKcal },
+        });
+    }
   }
 
   const ruleIds = new Set<string>();
-  cap(content.rules, 'rules', B.maxRules).forEach((r, i) => {
+  list(c.rules, 'rules', B.maxRules).forEach((r, i) => {
     rule(r, `rules[${String(i)}]`, ruleIds, groupIds);
   });
 
