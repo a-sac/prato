@@ -269,7 +269,7 @@ describe('generateWeek properties (030a)', () => {
     expect(d.meals.map(order)).toEqual([...d.meals.map(order)].sort());
   }, 60_000);
 
-  it('a fixed meal refused only by m-b private data shows m-a nothing but notAllowedForOthers', () => {
+  it('a fixed meal refused only by m-b private data shows m-a nothing but othersCell', () => {
     fc.assert(
       fc.property(
         fc.record({
@@ -303,7 +303,7 @@ describe('generateWeek properties (030a)', () => {
           if (r.ok || r.error !== 'fixedViolates') throw new Error('expected a fixed refusal');
           expect(r.issues).toEqual([]);
           const mA = fixedRefusalFor(r, 'm-a');
-          expect(mA).toEqual([{ code: 'notAllowedForOthers', path: '' }]);
+          expect(mA).toEqual([{ code: 'othersCell', path: '' }]);
           const leaked = JSON.stringify(mA);
           expect(leaked).not.toContain('fixed[');
           expect(leaked).not.toContain('m-b');

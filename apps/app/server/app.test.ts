@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createApp, DB_PROBE_DOWN_TTL_MS, DB_PROBE_TTL_MS } from './app.js';
+import { createTestAuthApp, ORIGIN, sessionCookie, USER_A } from './auth/test/harness.ts';
 import { createTestDb } from './db/test/pglite.ts';
 
 describe('createApp', () => {
@@ -125,26 +126,49 @@ describe('createApp', () => {
     }
   });
 
-  it('unknown /api paths return a JSON 404', async () => {
-    const res = await createApp({ commit: 'x', db: null, auth: null }).request('/api/nope');
-    expect(res.status).toBe(404);
-    expect(res.headers.get('content-type')).toContain('application/json');
-    expect(await res.json()).toEqual({ error: 'not_found' });
+  it('unknown /api paths are deny-by-default: 503 unconfigured, 401 anonymous, 404 signed in', async () => {
+    const unconfigured = await createApp({ commit: 'x', db: null, auth: null }).request(
+      '/api/nope',
+    );
+    expect(unconfigured.status).toBe(503);
+    expect(await unconfigured.json()).toEqual({ error: 'auth_unconfigured' });
+
+    const t = await createTestDb();
+    try {
+      const h = createTestAuthApp(t.db);
+      const anonymous = await h.app.request(`${ORIGIN}/api/nope`);
+      expect(anonymous.status).toBe(401);
+      expect(await anonymous.json()).toEqual({ error: 'unauthenticated' });
+
+      const cookie = sessionCookie(await h.signUp(USER_A)) ?? '';
+      const res = await h.app.request(`${ORIGIN}/api/nope`, { headers: { cookie } });
+      expect(res.status).toBe(404);
+      expect(res.headers.get('content-type')).toContain('application/json');
+      expect(await res.json()).toEqual({ error: 'not_found' });
+    } finally {
+      await t.close();
+    }
   });
 
   it('thrown errors return a generic JSON 500 with no leak', async () => {
-    const app = createApp({ commit: 'x', db: null, auth: null });
-    app.get('/boom', () => {
-      throw new Error('secret detail');
-    });
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const res = await app.request('/api/boom');
-    expect(spy).toHaveBeenCalledOnce();
-    spy.mockRestore();
-    expect(res.status).toBe(500);
-    const text = await res.text();
-    expect(JSON.parse(text)).toEqual({ error: 'internal' });
-    expect(text).not.toContain('secret');
-    expect(text).not.toContain('at ');
+    const t = await createTestDb();
+    try {
+      const h = createTestAuthApp(t.db);
+      h.app.get('/boom', () => {
+        throw new Error('secret detail');
+      });
+      const cookie = sessionCookie(await h.signUp(USER_A)) ?? '';
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const res = await h.app.request(`${ORIGIN}/api/boom`, { headers: { cookie } });
+      expect(spy).toHaveBeenCalledOnce();
+      spy.mockRestore();
+      expect(res.status).toBe(500);
+      const text = await res.text();
+      expect(JSON.parse(text)).toEqual({ error: 'internal' });
+      expect(text).not.toContain('secret');
+      expect(text).not.toContain('at ');
+    } finally {
+      await t.close();
+    }
   });
 });

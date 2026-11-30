@@ -105,3 +105,7 @@ Owner-approved (issue #27, ADR-031). The design was settled in `docs/specs/011b-
 - **Dev reloads**: editing a server file reloads `server/dev.ts`, which builds a new DB (2–3 s plus two scrypt hashes) and drops sessions. If Vite tries to bundle PGlite, add it to `ssr.external`.
 - **Start-up time**: PGlite boot, migrations and two sign-ups must fit Playwright's `webServer` timeout (60 s default). If CI gets close, raise the timeout; do not swap in the fast hasher.
 - **Emulator fidelity**: only the listener changes. 003 AC2's route contract still describes what Vercel serves, and the preview job remains the cross-check against the real function.
+
+
+## Note from 011a (2026-11-30)
+- `e2e/headers.spec.ts` AC7 accepts 401 or 503 for an anonymous unknown `/api` path, because the plain e2e server has no auth configured (011a fails closed with 503). Once the synthetic harness configures auth, tighten it to exactly 401.

@@ -15,6 +15,7 @@ import {
 const RUNS = { seed: 7, numRuns: 200 };
 const SIGN_UP = '/sign-up/email';
 const SIGN_IN = '/sign-in/email';
+const noGate = () => Promise.resolve();
 
 describe('AUTH_PATHS (AC8)', () => {
   it('is exactly the four routes 011 exposes', () => {
@@ -63,7 +64,7 @@ describe('AUTH_PATHS (AC8)', () => {
 
   it('property: mountAuth answers JSON 404 for anything outside AUTH_PATHS', async () => {
     const handler = vi.fn(() => Promise.resolve(new Response('null')));
-    const app = new Hono().basePath('/api').route('/auth', mountAuth({ handler }));
+    const app = new Hono().basePath('/api').route('/auth', mountAuth({ handler, gate: noGate }));
     const method = fc.constantFrom('GET', 'POST', 'PUT', 'DELETE', 'PATCH');
     const seg = fc.stringMatching(/^[a-z-]{0,12}$/);
     await fc.assert(
@@ -249,6 +250,7 @@ describe('mountAuth (AC2)', () => {
     const app = new Hono().basePath('/api').route(
       '/auth',
       mountAuth({
+        gate: noGate,
         handler: () =>
           Promise.resolve(new Response('{"message":"secret detail"}', { status: 500 })),
       }),
@@ -258,5 +260,35 @@ describe('mountAuth (AC2)', () => {
     spy.mockRestore();
     expect(res.status).toBe(500);
     expect(await res.text()).toBe('{"error":"internal"}');
+  });
+
+  it('runs the allowlist gate before the handler, and a gate failure is a code-only 500', async () => {
+    const order: string[] = [];
+    const handler = vi.fn(() => {
+      order.push('handler');
+      return Promise.resolve(new Response('null'));
+    });
+    const gate = vi.fn(() => {
+      order.push('gate');
+      return Promise.resolve();
+    });
+    const app = new Hono().basePath('/api').route('/auth', mountAuth({ handler, gate }));
+    expect((await app.request('/api/auth/get-session')).status).toBe(200);
+    expect(order).toEqual(['gate', 'handler']);
+    expect((await app.request('/api/auth/nope')).status).toBe(404);
+    expect(gate).toHaveBeenCalledTimes(1);
+
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const failing = new Hono()
+      .basePath('/api')
+      .route(
+        '/auth',
+        mountAuth({ handler, gate: () => Promise.reject(new Error('db down a@example.com')) }),
+      );
+    const res = await failing.request('/api/auth/get-session');
+    expect(spy.mock.calls).toEqual([['auth_internal']]);
+    spy.mockRestore();
+    expect(res.status).toBe(500);
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 });

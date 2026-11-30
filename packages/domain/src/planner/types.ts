@@ -32,6 +32,10 @@ export type DietWhy = (typeof DIET_WHY)[number];
 export const RELAX_CODES = ['variety', 'novelty', 'knownRatio'] as const;
 export type RelaxCode = (typeof RELAX_CODES)[number];
 
+/** Codes a viewer may see for a fixed-meal refusal; `othersCell` hides another member's data. */
+export const FIXED_REFUSAL_CODES = ['fixedViolates', 'othersCell'] as const;
+export type FixedRefusalCode = (typeof FIXED_REFUSAL_CODES)[number];
+
 export const UNFILLED_CODES = ['noEligibleRecipe', 'noCookTime'] as const;
 export type UnfilledCode = (typeof UNFILLED_CODES)[number];
 

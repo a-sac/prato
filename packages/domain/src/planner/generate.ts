@@ -13,6 +13,7 @@ import type { Fit } from './fit';
 import {
   SHARED_WHY,
   type DietWhy,
+  type FixedRefusalCode,
   type MealCell,
   type PlannedMeal,
   type PlannerInput,
@@ -89,13 +90,10 @@ export interface FixedRefusal {
 
 export type GenerateResult = Result<WeekPlanDraft, 'invalid', PlannerIssueCode> | FixedRefusal;
 
-/** Codes a viewer may see for a fixed-meal refusal. */
-export type FixedRefusalCode = 'fixedViolates' | 'notAllowedForOthers';
-
 /**
  * A viewer's projection of a `FixedRefusal` (ADR-042): the shared paths plus the viewer's own
  * personal paths. When that is empty and only another member's personal data blocks the call, the
- * viewer gets one path-less `notAllowedForOthers` (no index, cell or member data).
+ * viewer gets one path-less `othersCell` (no index, cell or member data).
  */
 export function fixedRefusalFor(
   r: FixedRefusal,
@@ -106,7 +104,7 @@ export function fixedRefusalFor(
   const shown: Issue<FixedRefusalCode>[] = [...r.issues, ...own];
   if (shown.length > 0) return shown;
   const others = Object.entries(r.personal).some(([id, xs]) => id !== viewer && xs.length > 0);
-  return others ? [{ code: 'notAllowedForOthers', path: '' }] : [];
+  return others ? [{ code: 'othersCell', path: '' }] : [];
 }
 
 /**
