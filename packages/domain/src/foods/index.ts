@@ -12,4 +12,11 @@ export {
   type FoodWarningCode,
 } from './validate';
 export { buildFoods, type BuildResult } from './build';
-export { matchEquivalents, type Coverage, type GroupLike, type MatchResult } from './mapping';
+export {
+  buildNameIndex,
+  matchEquivalents,
+  uniqueHit,
+  type Coverage,
+  type GroupLike,
+  type MatchResult,
+} from './mapping';
