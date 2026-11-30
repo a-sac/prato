@@ -42,7 +42,8 @@ pnpm workspaces · Vite + React + TS SPA (TanStack Router/Query, Tailwind v4, sh
 Agents act **only** on `a-sac/prato` and only through branches, PRs, issues, labels and CI runs. Never change repo settings, branch protection, secrets, the account or any other repo. Anything like that is a `/blocker` for the owner. The guard hook enforces this.
 
 ## Model routing and escalation
-- Planning, specs, security/privacy review: Opus, high effort.
+- Specs and security/privacy review for `critical` items: Fable (dedicated allowance), high effort (ADR-025).
+- Other planning, specs, security/privacy review: Opus, high effort.
 - Implementation, tests, fixes: Sonnet, medium effort. Escalate to Opus when the spec is tagged `critical` (auth/OAuth, MCP auth, migrations, privacy boundaries, nutrition math) or after 2 failed attempts.
 - Exploration, triage, docs tidy, changelog: Haiku, low effort.
 

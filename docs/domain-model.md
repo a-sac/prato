@@ -39,6 +39,16 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 - `person`: `person_id uuid NOT NULL` → person `ON DELETE CASCADE`; read only through `scopedDb` (012).
 - `system`: neither column; listed in the commented `SYSTEM_TABLES` allowlist (today only `deploy_target`).
 
+## PlanRules (private, per person)
+
+`packages/domain/src/plan-rules/` holds the dietitian's plan as pure data (ADR-026). Plan rules are diet data: never shared with the other member.
+
+- **Content**: exchange `groups` (slug id, name, equivalents of food + grams), `slots` (kind, `dayTypes` training and/or rest, exchanges of `portions` in 0.25 steps, optional macro targets), `daily` targets for `rest` and optionally `training` (falls back to rest), `rules` (`count` per day/week of a group or tag, or a free `note`), optional `tolerance.pct` and notes. Each target has `min`/`max`, a `source` (dietitian, derived, estimated; an estimate must be a range) and a `reviewStatus`.
+- **Validation**: `validatePlanRules` returns `{ ok, errors, warnings }`. Limits come from `PLAN_BOUNDS`; warnings (`lowDailyEnergy`, `macroEnergyMismatch`) never block. Every string must be plain text (`isPlainText` in `src/text.ts`, shared with 029a labels; `badText` otherwise; LF allowed only in `notes`), so `ok: true` content is safe to store as-is and to show inline, except that `notes` are the only multi-line fields: every renderer (digest, MCP brief/full, UI) must collapse LF with `toDigestLine` or render notes as a separate block, never raw inside a one-line digest entry. Issues carry a code, a path and numeric params, never plan text.
+- **Tolerance**: `effectiveTolerance` is the plan's `pct` or 0.10. `toleranceBand` widens a target to `[max(0, min·(1−pct)), max·(1+pct)]`; `exchangeBand` does the same for portions. Count-rule minimums are hard floors and are never widened (`countRuleBand`).
+- **Day type**: `dailyTargetsFor(content, dayType)` and `slotsFor(content, dayType)` (canonical `SLOT_ORDER`).
+- **Versions** (020a, ADR-027): `PlanRulesVersion` carries `personId`, a per-person `version` number, `basedOn` and a status lifecycle `draft → active → superseded`. `saveDraft` only saves drafts (one open draft per person, re-saves overwrite it); `activateDraft` is the only path to `active`, revalidates the draft, supersedes the previous active and returns `changed` in safe write order; `activeVersion` is `null` on zero or several actives. Content and the identity/date fields of non-draft versions never change. Malformed own history fails closed (`corruptHistory`); other people's versions never influence an op, and naming one is `personMismatch`.
+
 ## HouseholdContext (shared) and PersonContext (private)
 
 `packages/domain/src/context/` resolves, per date and meal (lunch, dinner), who eats at home, who takes a lunch box, who cooks and with how many minutes (`resolveWeek`), and what changed between two resolutions (`diffWeeks`). See ADR-016.

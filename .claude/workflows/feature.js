@@ -27,7 +27,8 @@ const MAX_FIX_ROUNDS = 2
 const M = {
   impl: CRITICAL ? 'opus' : 'sonnet',
   check: 'haiku',
-  secReview: CRITICAL || !PRO ? 'opus' : 'sonnet',
+  // ADR-025: Fable (dedicated allowance) reviews security/privacy on critical specs.
+  secReview: CRITICAL ? 'fable' : !PRO ? 'opus' : 'sonnet',
   review: 'sonnet',
   verify: 'sonnet',
   fix: CRITICAL ? 'opus' : 'sonnet',
