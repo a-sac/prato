@@ -10,7 +10,7 @@ blocked_on: ""
 # 031 — Per-person servings, personal components and private compliance
 
 ## Goal
-Shared meals are one dish with different portions (ADR-020: one person usually eats less). This item turns each `PlannedMeal` into one serving per eater:
+Shared meals are one dish with different portions (ADR-020: portions differ per person). This item turns each `PlannedMeal` into one serving per eater:
 - a scale of the recipe;
 - for a person with a plan, personal components (e.g. "+ 60 g arroz" only for them) that close the gaps 030 reports, using foods from that person's own plan equivalents.
 

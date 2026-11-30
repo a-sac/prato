@@ -199,7 +199,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - **Personal meal names are shared by default** (`share_personal_meals DEFAULT true`); each person can switch it off. Portions on shared meals stay shared by default. Diet details (exchanges, macros, targets, compliance, scores, logs, measurements, supplements, athlete data, plan rules) remain never shareable.
   - **Why**: the household wants to understand each other's meals easily; meals are not secret. Hiding is an option, not the default.
 - **Owner product notes** (apply to all later specs):
-  - **Portions differ per person** (e.g. the partner usually eats less); shared meals show each person's portion.
+  - **Portions differ per person**; shared meals show each person's portion.
   - **The shopping list covers both personal and shared meals** of both members (already 040–042).
   - **What's already at home must reduce the list**, e.g. enough oats for the week means no oats on the list. New item **045 Pantry lite**: mark what we have, the list subtracts it, and either person's Claude can record it from a photo or a sentence via MCP. Pantry predictions stay in v1.5.
   - **Flexible by design** (reinforces ADR-001/ADR-009): buttons make the common cases one tap; anything unusual can be adapted through Claude chat, and Claude may ask clarifying questions when building the list or planning, for either person.
@@ -215,7 +215,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Owner product notes** (apply to later specs):
   - **Plan fit → dietitian, never auto-edit.** If the plan no longer fits (e.g. the training routine now needs more energy than the plan gives), Prato or Claude suggests contacting the dietitian for a new plan, with a short summary to share. New item **025c**. It never edits PlanRules and never prescribes (safety rules).
   - **Buy in real pack sizes.** The list turns "600 g of rice needed" into "1 × 1 kg pack"; the leftover counts as pantry (045). This is part of 040, with real prices and pack sizes in 061.
-  - **Training changes week to week** (a Thursday session dropped for work, or moved to another time). Individual meals adapt fully (day type, timing around training); shared meals ideally change only time or portions, since replacing them is hard. New item **039**, a v1-lite of the athlete module; the full module stays v1.5.
+  - **Training changes week to week** (a session dropped or moved to another time). Individual meals adapt fully (day type, timing around training); shared meals ideally change only time or portions, since replacing them is hard. New item **039**, a v1-lite of the athlete module; the full module stays v1.5.
   - **Lunch and dinner can be individual** (e.g. eating at work). This already comes from 029 attendance, where a person out or with a lunch box makes that meal individual for the others.
 
 ## ADR-023: Drizzle + PGlite, expand-only migrations, Neon apply strategy and the table scope registry
@@ -345,7 +345,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Decision**: 030, 030a and 030b are approved with all defaults: relax variety first, then the new-dish cap, then the 70% known ratio, never safety; packable ≤ 20 min lunch boxes until 032; plan maximums hard and minimums ranked; unmapped groups marked "não verificado"; total time must fit; at most 2 new recipes a week until 028.
 - **Owner notes**:
   - Lunch boxes should normally come from the previous dinner cooked in a larger amount (032).
-  - Intolerances with a tolerance level allow small amounts (toppings, smaller portions), up to a weekly frequency cap, with a per-person list of always-excluded products such as regular milk, liquid yoghurts and lots of cheese. The cap and the excluded products are hard rules. Configured in 028 and enforced in 030a/030b and 031. See the "Owner decisions" section in the 030 spec.
+  - Intolerances with a tolerance level allow small amounts (toppings, smaller portions), up to a weekly frequency cap, with a per-person list of always-excluded products configured per person. The cap and the excluded products are hard rules. Configured in 028 and enforced in 030a/030b and 031. See the "Owner decisions" section in the 030 spec.
 
 ## ADR-036: Owner approval of spec 031 (per-person servings); portions are rough guidance
 - **Date**: 2026-11-30 · **Status**: accepted (owner, issue #35)

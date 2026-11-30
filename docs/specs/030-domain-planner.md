@@ -86,8 +86,8 @@ Per-person portions/components and compliance display (031), batch cooking and l
 - **Q1, Q4, Q5, Q6:** defaults.
 - **Q2 (lunch boxes):** the default applies until 032. The owner's intended pattern is that on a lunch-box day the planner sizes the *previous day's dinner* up (cook a bit more) and uses the leftovers for the lunch box whenever the dinner recipe is packable. Expose a hook in 030a's cells so 032 can do this.
 - **Q3 (intolerances with a tolerance level):** "small amounts OK" is a ranking penalty, not an exclusion, with three refinements the domain must support:
-  - **Amount:** small quantities, such as a cheese topping on pasta or a smaller portion of a dish like lasagne, are tolerable. Large amounts are not.
+  - **Amount:** small quantities, such as a small topping or a smaller portion of a shared dish, are tolerable. Large amounts are not.
   - **Frequency cap:** tolerable small-amount dishes are capped per week, for example at most 2 per week per person, configurable in 028. This is a hard limit, not just a penalty.
-  - **Excluded products:** a per-person list of specific products that are always excluded even though the category is tolerated, for example regular milk, liquid yoghurts and large amounts of cheese. These are hard exclusions, like allergies.
-  - The partner's personal component or a smaller serving (031) is the preferred way to keep a shared dish while respecting her limits.
+  - **Excluded products:** a per-person list of specific products that are always excluded even though the category is tolerated, for example specific dairy products. These are hard exclusions, like allergies.
+  - A personal component or a smaller serving for that person (031) is the preferred way to keep a shared dish while respecting their limits.
 - **030b, people without a plan (owner, ADR-041):** personal slots (breakfast, snacks) are also planned for a person **without** a diet plan, from **their own preferences** (028) and the household repertoire, at their usual portion (031b). No diet targets and no compliance are computed for them. Their breakfasts can be completely different from the other member's. These meals feed the shopping list like any other.
