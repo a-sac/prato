@@ -357,3 +357,17 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - It needs its own critical spec and safety review.
   - It must be labelled as AI-generated, not reviewed by a professional, and not medical advice.
   - It must use conservative guardrails and be stored as `estimated`.
+
+## ADR-038: Derived targets — ranges over equivalents, unknown never 0, computed on read
+- **Date**: 2026-11-30 · **Status**: accepted (spec 025a; owner defaults Q1–Q4, issue #35)
+- **Decision**:
+  - One exchange portion is summarised per macro as min/mean/max over the equivalents that resolve to a food. When a specific food is chosen (planner, logging), its exact values are used instead.
+  - Totals add `lo`, `mid` and `hi` separately.
+  - An unresolved prescribed portion makes that macro unknown (`null`) for the slot and the day. There is no partial lower bound, because an understated total could read as a deficit. A slot with no exchanges is skipped and marked `partial`. A day with no contributing slot is unknown, not 0.
+  - Training days with no training slots fall back to rest.
+  - Sums are unrounded. Rounding is half-up, once, at the output (kcal 5, g 1), after removing float noise below 1e-9 of a step. Bounds warnings (`derivedOutsideBounds`) compare the rounded target against `PLAN_BOUNDS` and never block or clamp.
+  - Derived targets are a separate read model next to the plan's own targets. The plan's value wins (`plan ?? derived`). They are never stored and never edit PlanRules. `reviewStatus` is always `pending`.
+  - Energy is the source's `energyKcal`, and each food comes from a single source (ADR-015).
+- **Owner note**: if computing on read becomes a performance or cost problem, storing derived targets is acceptable, keyed by plan version and recomputed only when a new plan version is activated (or the food catalog version changes).
+- **Why**: safety 2 (the plan is the authority), 3 (no implied deficits) and 5 (show uncertainty), plus CLAUDE.md rules 1 and 2.
+- **Alternatives**: mean only, with no range (hides uncertainty); a "typical" food per group (arbitrary); partial sums as lower bounds (can understate energy); persisting derived targets in the plan (stale when the food table changes; safety 2); outward rounding (noise such as "12–13 g" for a point value).
