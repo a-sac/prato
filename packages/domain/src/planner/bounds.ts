@@ -1,4 +1,5 @@
 import { QUICK_MAX_MINUTES } from '../context/bounds';
+import type { PersonalSlot } from './types';
 
 /**
  * Every planner limit in one place (a net for server-built and model-provided input). Changing a
@@ -71,3 +72,16 @@ export const PLANNER_QUOTAS = {
   /** Affinity from which a pick is explained as a favourite. */
   favouriteAffinity: 0.5,
 } as const;
+
+/**
+ * 030b personal slots (ADR-051). A recipe for a personal slot must be quick (no cook-time cell
+ * covers it). A food or recipe is used at most `maxUses` times a week per person in personal slots
+ * before variety relaxes. Item portions in a patched meal use 020's `PLAN_BOUNDS.portions`.
+ */
+export const PERSONAL_LIMITS = {
+  maxMinutes: QUICK_MAX_MINUTES,
+  maxUses: 2,
+} as const;
+
+/** Personal slots of a person without a plan until 028 configures them (ADR-041, ADR-051). */
+export const NO_PLAN_SLOTS_DEFAULT: readonly PersonalSlot[] = ['breakfast', 'afternoonSnack'];

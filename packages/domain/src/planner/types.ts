@@ -1,7 +1,7 @@
 import type { DayContext, HouseholdContext, Meal, PersonId } from '../context/types';
 import type { IsoDate } from '../dates';
 import type { ExchangeCategory } from '../foods/types';
-import type { DayType, PlanRulesContent } from '../plan-rules/types';
+import type { DayType, PlanRulesContent, SlotKind } from '../plan-rules/types';
 import type { PlannerRecipe } from '../recipes/types';
 import type { Sensitivity, SensitivityLevel } from '../sensitivities';
 
@@ -59,6 +59,10 @@ export const PERSONAL_VIOLATION_CODES = [
   'excluded',
   'ruleMax',
   'smallOkCap',
+  /** `checkPersonal` (030b): a personal meal key that is not one of the person's slots, or a duplicate. */
+  'badSlot',
+  /** `checkPersonal` (030b): an unknown recipe or equivalent, a scale off the grid or bad portions. */
+  'badItem',
 ] as const;
 export const VIOLATION_CODES = [...SHARED_VIOLATION_CODES, ...PERSONAL_VIOLATION_CODES] as const;
 export type SharedViolationCode = (typeof SHARED_VIOLATION_CODES)[number];
@@ -66,6 +70,17 @@ export type PersonalViolationCode = (typeof PERSONAL_VIOLATION_CODES)[number];
 export type ViolationCode = (typeof VIOLATION_CODES)[number];
 
 export type CellKind = 'shared' | 'individual' | 'lunchbox';
+
+/** Slots planned per person (030b): every plan slot except the shared lunch and dinner. */
+export const PERSONAL_SLOTS = [
+  'breakfast',
+  'midMorning',
+  'afternoonSnack',
+  'supper',
+  'preWorkout',
+  'postWorkout',
+] as const satisfies readonly SlotKind[];
+export type PersonalSlot = (typeof PERSONAL_SLOTS)[number];
 
 export interface Eater {
   readonly memberId: PersonId;
@@ -86,6 +101,12 @@ export interface Eater {
    * `null` until 028 configures it, meaning `SMALL_OK_WEEKLY_CAP_DEFAULT` (fail closed).
    */
   readonly smallOkWeeklyCap: number | null;
+  /**
+   * Personal slots planned for a person **without** a plan (ADR-041), from the household repertoire
+   * at their usual portion. `null` until 028 configures it, meaning `NO_PLAN_SLOTS_DEFAULT`. Ignored
+   * when `rules` is set: the plan's own slots decide.
+   */
+  readonly personalSlots: readonly PersonalSlot[] | null;
 }
 
 export interface FixedMeal {
@@ -107,6 +128,11 @@ export interface PlannerInput {
   readonly eaters: readonly Eater[];
   readonly recipes: readonly PlannerRecipe[];
   readonly categoryOfFood: Readonly<Record<string, ExchangeCategory>>;
+  /**
+   * 026's allergen map for the foods of the eaters' plan equivalents (030b). A food missing here
+   * is treated as containing every sensitivity (fail closed), like an unconfirmed recipe.
+   */
+  readonly containsOfFood: Readonly<Record<string, readonly Sensitivity[]>>;
   readonly seed: number;
   /** `maxNew` defaults to 2 until 028. */
   readonly novelty: { readonly maxNew: number };
@@ -161,6 +187,45 @@ export interface Serving {
   readonly why: readonly DietWhy[];
 }
 
+/** One plan equivalent in a personal meal: `portions` exchanges of `group.equivalents[equivalent]`. */
+export interface PersonalItem {
+  readonly groupId: string;
+  /** Index into the group's equivalents (the plan's own text stays in the plan). */
+  readonly equivalent: number;
+  /** The equivalent's food, `null` when the plan has not mapped it (then the meal is unverified). */
+  readonly foodId: string | null;
+  readonly portions: number;
+  readonly grams: number;
+}
+
+/**
+ * A personal slot (breakfast, snacks, pre/post-workout) for one person on one date (030b). Private:
+ * only ever under `personal[memberId].meals`. Either a known recipe tagged for the slot at `scale`
+ * servings, or the slot's own plan equivalents (`items`, one per exchange). Without a plan it is a
+ * recipe at the person's usual portion (`scale` 1, `fit: null`, no targets).
+ */
+export interface PersonalMeal {
+  /** `${date}:${slot}:${memberId}`. */
+  readonly key: string;
+  readonly date: IsoDate;
+  readonly slot: PersonalSlot;
+  readonly recipeId: string | null;
+  readonly scale: number;
+  readonly items: readonly PersonalItem[];
+  /** Shortfalls below the slot's band (031 fills them from the plan's equivalents). */
+  readonly gaps: readonly Gap[];
+  /** `null` for a person without a plan: no targets, no compliance. */
+  readonly fit: Exclude<ServingFit, 'noSlot'> | null;
+  readonly why: readonly (DietWhy | SharedWhy)[];
+  readonly unfilled?: 'noEligibleRecipe';
+}
+
+/** The parts of a personal meal `checkPersonal` judges (the server validates the shape first). */
+export type CheckedPersonalMeal = Pick<
+  PersonalMeal,
+  'key' | 'date' | 'slot' | 'recipeId' | 'scale' | 'items'
+>;
+
 export interface WeekPlanDraft {
   readonly start: IsoDate;
   readonly seed: number;
@@ -175,7 +240,13 @@ export interface WeekPlanDraft {
   readonly personal: Readonly<
     Record<
       PersonId,
-      { readonly servings: readonly Serving[]; readonly ruleShort: readonly string[] }
+      {
+        readonly servings: readonly Serving[];
+        /** Count rules (tag or group) with a `min` not reached this week or on some day. */
+        readonly ruleShort: readonly string[];
+        /** Personal slots (030b), in date then slot order. */
+        readonly meals: readonly PersonalMeal[];
+      }
     >
   >;
 }

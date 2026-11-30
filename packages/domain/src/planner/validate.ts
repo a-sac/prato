@@ -8,6 +8,7 @@ import type { Issue } from '../result';
 import { SENSITIVITIES, SENSITIVITY_LEVELS } from '../sensitivities';
 import { PLANNER_BOUNDS as B } from './bounds';
 import { cellKey } from './cells';
+import { PERSONAL_SLOTS } from './types';
 
 export const PLANNER_ISSUE_CODES = [
   'badShape',
@@ -218,6 +219,7 @@ export function validatePlannerInput(input: unknown): PlannerValidation {
     strings(o.excludedFoodIds, `${p}.excludedFoodIds`, B.maxExcludedFoods);
     if (o.smallOkWeeklyCap !== null)
       num(o.smallOkWeeklyCap, `${p}.smallOkWeeklyCap`, B.smallOkWeeklyCap, true);
+    if (o.personalSlots !== null) setOf(o.personalSlots, `${p}.personalSlots`, PERSONAL_SLOTS);
   });
 
   // recipes
@@ -256,6 +258,16 @@ export function validatePlannerInput(input: unknown): PlannerValidation {
   const cats = obj(root.categoryOfFood, 'categoryOfFood');
   if (cats)
     for (const k of Object.keys(cats)) oneOf(cats[k], 'categoryOfFood', EXCHANGE_CATEGORIES);
+
+  // containsOfFood: 026's allergen lists; paths never carry a food id.
+  const allergens = obj(root.containsOfFood, 'containsOfFood');
+  if (allergens)
+    for (const k of Object.keys(allergens)) {
+      const list: unknown = allergens[k];
+      const known = (x: unknown) => (SENSITIVITIES as readonly unknown[]).includes(x);
+      if (!Array.isArray(list) || !list.every(known)) err('badShape', 'containsOfFood');
+      else if (new Set(list).size !== list.length) err('duplicateId', 'containsOfFood');
+    }
 
   num(root.seed, 'seed', B.seed, true);
   const novelty = obj(root.novelty, 'novelty');
