@@ -8,3 +8,7 @@
 | INSA TCA (PortFIR) | Preferred source. Values are never committed. They are imported locally or at build time (021b) and shown with the INSA attribution and version. | Use with visible attribution; redistribution is not granted. |
 | USDA FoodData Central | Fills gaps only. | CC0, credit requested. |
 | Open Food Facts (ODbL) | Not used for generic foods. | Share-alike; kept out of this table. |
+
+## Allergens
+
+`allergens.json` maps every catalog id to the EU 1169/2011 Annex II allergens (plus `lactose`) the food normally contains. It is Prato's own curation, MIT-licensed. When in doubt a food is tagged; an empty list means reviewed, none. Recipes derive their allergens from it on every read.
