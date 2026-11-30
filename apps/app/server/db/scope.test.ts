@@ -1,8 +1,17 @@
 import { is } from 'drizzle-orm';
 import { getTableConfig, PgTable, type PgColumn } from 'drizzle-orm/pg-core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as schema from './schema.ts';
-import { SYSTEM_TABLES, TABLE_SCOPE } from './scope.ts';
+import {
+  PERSON_TABLES,
+  type PersonTableName,
+  type ScopedTableName,
+  SHARED_EXCLUDED,
+  SHARED_TABLES,
+  type SharedTableName,
+  SYSTEM_TABLES,
+  TABLE_SCOPE,
+} from './scope.ts';
 
 const exported = Object.values(schema);
 const tables = exported.map((t) => getTableConfig(t));
@@ -98,5 +107,38 @@ describe('TABLE_SCOPE registry', () => {
       expect(column(cfg, 'household_id')).toBeUndefined();
       expect(column(cfg, 'user_id')).toBeUndefined();
     }
+  });
+});
+
+describe('scoped table lists (012 AC6)', () => {
+  const entries = Object.entries(TABLE_SCOPE);
+
+  it('PERSON_TABLES is every person entry', () => {
+    expect([...PERSON_TABLES].sort()).toEqual(
+      entries
+        .filter(([, s]) => s === 'person')
+        .map(([t]) => t)
+        .sort(),
+    );
+  });
+
+  it('SHARED_TABLES is every household entry minus SHARED_EXCLUDED', () => {
+    const household = entries.filter(([, s]) => s === 'household').map(([t]) => t);
+    expect([...SHARED_TABLES].sort()).toEqual(
+      household.filter((t) => !(SHARED_EXCLUDED as readonly string[]).includes(t)).sort(),
+    );
+    for (const t of SHARED_EXCLUDED) expect(TABLE_SCOPE[t]).toBe('household');
+  });
+
+  it('person is excluded from shared access', () => {
+    expect(SHARED_EXCLUDED).toContain('person');
+    expect(SHARED_TABLES).not.toContain('person');
+  });
+
+  it('derives literal unions from the registry', () => {
+    expectTypeOf<PersonTableName>().toEqualTypeOf<'nutrition_profile'>();
+    expectTypeOf<SharedTableName>().toEqualTypeOf<never>();
+    expectTypeOf<ScopedTableName>().toEqualTypeOf<PersonTableName>();
+    expectTypeOf(TABLE_SCOPE.household).toEqualTypeOf<'root'>();
   });
 });
