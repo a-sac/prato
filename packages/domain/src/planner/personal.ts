@@ -1,7 +1,7 @@
 import type { Meal, PersonId } from '../context/types';
 import type { IsoDate } from '../dates';
 import { PLAN_BOUNDS } from '../plan-rules/bounds';
-import { slotsFor } from '../plan-rules/tolerance';
+import { effectiveTolerance, exchangeBand, slotsFor } from '../plan-rules/tolerance';
 import {
   SLOT_ORDER,
   type CountRule,
@@ -567,13 +567,32 @@ function hashId(s: string): number {
 }
 
 /**
+ * Items of a group no bucket covers (free-text or `other` equivalents) above the slot's own band
+ * for that group: the bucket check cannot see them, so they are judged per group.
+ */
+function unbucketedExcess(x: Person, sp: SlotPlan, items: readonly PersonalItem[]): boolean {
+  if (!x.rules || !sp.def) return false;
+  const pct = effectiveTolerance(x.rules);
+  const sum = (list: readonly { groupId: string; portions: number }[], g: string) =>
+    list.filter((i) => i.groupId === g).reduce((n, i) => n + i.portions, 0);
+  return items.some(
+    (i) =>
+      x.bucketOfGroup.get(i.groupId) === undefined &&
+      sum(items, i.groupId) >
+        exchangeBand(sum(sp.def?.exchanges ?? [], i.groupId), pct).hi + FIT_EPSILON,
+  );
+}
+
+/**
  * The gate for one person's personal meals (030b, CLAUDE.md rule 2), e.g. a patch Claude sends.
  * Assumes `validatePlannerInput(input).ok` and a well-formed list (the server validates its shape).
  * Every violation belongs to `memberId` only (personal codes, never shared). Checks: each key is one
  * of the person's slots on that date (`badSlot`, also for duplicates and unknown members); a recipe
- * exists and is tagged for the slot, the scale is on `PORTION_SCALE`, items name a plan group's
- * equivalent with its food and finite portions in (0, 20] (020's bound) (`badItem`; no items without a plan);
- * no hard sensitivity, blocked recipe or excluded food; no bucket above the plan's band (`excess`);
+ * exists and is tagged for the slot, the scale is on `PORTION_SCALE`, items (at most one per slot
+ * exchange) name an equivalent of a group the slot prescribes, with its food, finite portions in
+ * (0, 20] (020's bound) and grams equal to portions times the equivalent's grams (`badItem`; no
+ * items without a plan); no hard sensitivity, blocked recipe or excluded food; no bucket, and no
+ * unbucketed group, above the plan's band (`excess`);
  * count-rule `max` and the weekly `smallOk` cap, counted with the lunches and dinners of `week` the
  * person eats (`ruleMax`, `smallOkCap`). Gaps and missing slots are not violations.
  */
@@ -615,14 +634,19 @@ export function checkPersonal(
       (m.recipeId !== null && !recipe?.tags.includes(PERSONAL_SLOT_TAG[sp.slot])) ||
       !(PORTION_SCALE as readonly number[]).includes(m.scale) ||
       (!x.rules && m.items.length > 0) ||
+      m.items.length > (sp.def?.exchanges.length ?? 0) ||
       m.items.some((i) => {
+        if (!Number.isInteger(i.equivalent) || i.equivalent < 0) return true;
+        if (!sp.def?.exchanges.some((ex) => ex.groupId === i.groupId)) return true;
         const e = groups.get(i.groupId)?.equivalents[i.equivalent];
         return (
           !e ||
           (e.foodId ?? null) !== i.foodId ||
           !Number.isFinite(i.portions) ||
           i.portions <= 0 ||
-          i.portions > PLAN_BOUNDS.portions.max
+          i.portions > PLAN_BOUNDS.portions.max ||
+          !Number.isFinite(i.grams) ||
+          Math.abs(i.grams - i.portions * e.grams) > FIT_EPSILON
         );
       });
     if (badItem) {
@@ -636,7 +660,8 @@ export function checkPersonal(
     if (sp.needs) {
       const r = recipe ? portionsOf(x, recipe) : null;
       const base = r ? r.portions.map((v) => v * m.scale) : undefined;
-      if (exceeds(itemPortions(x, m.items, base), sp.needs, 1)) add('excess', m.key);
+      if (exceeds(itemPortions(x, m.items, base), sp.needs, 1) || unbucketedExcess(x, sp, m.items))
+        add('excess', m.key);
     }
     const so = m.items.some((i) => foodSmallOk(x, i.foodId ?? undefined));
     judged.push({ m, dish: dishOf(x, m.date, recipe, m.scale, m.items, so) });

@@ -575,6 +575,71 @@ describe('checkPersonal (030b gate for personal meals)', () => {
     expect(codes(inp, d, bad({ foodId: 'f-other' }))).toEqual(['badItem']);
     expect(codes(inp, d, bad({ portions: 0 }))).toEqual(['badItem']);
     expect(codes(inp, d, bad({ portions: Number.NaN }))).toEqual(['badItem']);
+    // The equivalent is an integer index, never a property name or a fraction.
+    expect(codes(inp, d, bad({ equivalent: 'length', foodId: null }))).toEqual(['badItem']);
+    expect(codes(inp, d, bad({ equivalent: -1 }))).toEqual(['badItem']);
+    expect(codes(inp, d, bad({ equivalent: 0.5 }))).toEqual(['badItem']);
+  });
+
+  it('flags items whose grams are not portions times the equivalent’s grams', () => {
+    const { inp, d, ms } = base();
+    const i = firstItems(ms);
+    const items = ms[i]?.items ?? [];
+    const it0 = items[0];
+    if (!it0) throw new Error('no item');
+    const bad = (grams: number) => swap(ms, i, { items: [{ ...it0, grams }, ...items.slice(1)] });
+    expect(codes(inp, d, bad(it0.grams))).toEqual([]);
+    for (const g of [1e9, 5, it0.grams + 1, Number.NaN, Number.POSITIVE_INFINITY, -it0.grams])
+      expect(codes(inp, d, bad(g))).toEqual(['badItem']);
+  });
+
+  it('flags items of groups the slot does not prescribe, and more items than exchanges', () => {
+    const { inp, d, ms } = base();
+    const s = ms.findIndex((m) => m.slot === 'afternoonSnack' && m.items.length === 1);
+    const cereal = ms[firstItems(ms)]?.items.find((x) => x.groupId === 'cereais');
+    const fruit = ms[s]?.items[0];
+    if (!cereal || !fruit) throw new Error('no items');
+    expect(codes(inp, d, swap(ms, s, { items: [cereal] }))).toEqual(['badItem']);
+    expect(codes(inp, d, swap(ms, s, { items: [fruit, fruit] }))).toEqual(['badItem']);
+  });
+
+  it('judges groups no bucket covers against the slot’s own band (plan maximums)', () => {
+    const plan: PlanRulesContent = {
+      ...PLAN_P,
+      groups: [
+        ...PLAN_P.groups,
+        {
+          id: 'extras',
+          name: 'Extras',
+          equivalents: [{ food: 'Doce', grams: 20, foodId: 'f-sweet' }],
+        },
+      ],
+      slots: PLAN_P.slots.map((sl) =>
+        sl.kind === 'afternoonSnack'
+          ? { ...sl, exchanges: [...sl.exchanges, { groupId: 'extras', portions: 1 }] }
+          : sl,
+      ),
+    };
+    const inp = input({
+      categoryOfFood: { ...CATS, 'f-sweet': 'other' },
+      containsOfFood: { ...CONTAINS, 'f-sweet': [] },
+      eaters: [eater('m-a', { rules: plan }), eater('m-b')],
+    });
+    const d = draft(inp);
+    const ms = mealsOf(d, 'm-a') as readonly CheckedPersonalMeal[];
+    const s = ms.findIndex((m) => m.slot === 'afternoonSnack');
+    const fruit = ms[s]?.items.find((x) => x.groupId === 'fruta');
+    if (!fruit) throw new Error('no fruit');
+    const sweet = (portions: number) => ({
+      groupId: 'extras',
+      equivalent: 0,
+      foodId: 'f-sweet',
+      portions,
+      grams: portions * 20,
+    });
+    expect(codes(inp, d, swap(ms, s, { items: [fruit, sweet(1)] }))).toEqual([]);
+    expect(codes(inp, d, swap(ms, s, { items: [fruit, sweet(20)] }))).toEqual(['excess']);
+    expect(codes(inp, d, swap(ms, s, { items: [sweet(1), sweet(1)] }))).toEqual(['excess']);
   });
 
   it('flags excess, sensitivities, excluded foods, blocked recipes and caps per member', () => {
@@ -585,7 +650,11 @@ describe('checkPersonal (030b gate for personal meals)', () => {
       codes(
         inp,
         d,
-        swap(ms, i, { items: items.map((x, j) => (j === 0 ? { ...x, portions: 3 } : x)) }),
+        swap(ms, i, {
+          items: items.map((x, j) =>
+            j === 0 ? { ...x, portions: 3, grams: (x.grams / x.portions) * 3 } : x,
+          ),
+        }),
       ),
     ).toEqual(['excess']);
     const allergic = {
