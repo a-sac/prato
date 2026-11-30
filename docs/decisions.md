@@ -208,3 +208,12 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 ## ADR-021: Owner approval of spec 013 (MCP + OAuth, incl. 013a–c)
 - **Date**: 2026-11-30 · **Status**: accepted (owner, issue #12)
 - **Decision**: approved with all defaults: CIMD first, with restricted DCR fallback (claude.ai callback or loopback only, max 50 clients); loopback redirects allowed in production with a consent-screen warning; 1 h access tokens with 30-day sliding refresh and strict rotation; real claude.ai verification on production after the M1 develop → main merge (previews stay behind Deployment Protection).
+
+## ADR-022: Owner approval of spec 020 (PlanRules) and plan adaptability
+- **Date**: 2026-11-30 · **Status**: accepted (owner, issue #7)
+- **Decision**: spec 020 approved with all defaults: ±10% default tolerance capped at ±25% with minimum rules never relaxed; under 800 kcal/day is an error and 800–1200 a warning; two day types (training, rest); one open draft per person, overwritten by a re-import.
+- **Owner product notes** (apply to later specs):
+  - **Plan fit → dietitian, never auto-edit.** If the plan no longer fits (e.g. the training routine now needs more energy than the plan gives), Prato or Claude suggests contacting the dietitian for a new plan, with a short summary to share. New item **025c**. It never edits PlanRules and never prescribes (safety rules).
+  - **Buy in real pack sizes.** The list turns "600 g of rice needed" into "1 × 1 kg pack"; the leftover counts as pantry (045). This is part of 040, with real prices and pack sizes in 061.
+  - **Training changes week to week** (a Thursday session dropped for work, or moved to another time). Individual meals adapt fully (day type, timing around training); shared meals ideally change only time or portions, since replacing them is hard. New item **039**, a v1-lite of the athlete module; the full module stays v1.5.
+  - **Lunch and dinner can be individual** (e.g. eating at work). This already comes from 029 attendance, where a person out or with a lunch box makes that meal individual for the others.

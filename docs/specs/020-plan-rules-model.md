@@ -48,7 +48,7 @@ Every later feature (import 022, review 023, derived targets 025a, planner 030, 
   - `versions.ts`: `activeVersion(history, personId)`, `saveDraft(history, personId, { id, content, source, at })`, `activateDraft(history, personId, { draftId, effectiveFrom, at })`. Both mutators return `Result<{ history; changed }, VersionError>`. `changed` lists the versions the caller must persist (010/022 do the IO). Ids and timestamps are injected, with no clock and no randomness. Malformed history (more than one active or draft per person, duplicate numbers) returns `corruptHistory`.
   - `index.ts`, plus `src/result.ts`: `Result<T, E> = { ok: true; value: T } | { ok: false; error: E; issues?: Issue[] }`. The planner (030) reuses it.
   - Re-export from `src/index.ts`.
-- **Decisions** (land as ADR-011 in this PR, as 001 did with ADR-010):
+- **Decisions** (land as the next free ADR number in this PR; ADR-017 already defines the shared `Issue`/`Result` types this spec must import):
   - Hand-written validator, no new dependency. Any boundary schema parsing (e.g. zod) belongs to 022.
   - Tolerance is one symmetric relative band. It applies to numeric targets and exchange portions only. Rule minimums are hard floors.
   - Out-of-bounds numbers are errors; implausible-but-possible values are warnings.
@@ -59,7 +59,7 @@ Every later feature (import 022, review 023, derived targets 025a, planner 030, 
 - **Files**:
   - Source: `packages/domain/src/plan-rules/{types,bounds,validate,tolerance,versions,index}.ts`, `src/result.ts`, `src/index.ts`.
   - Tests: `src/plan-rules/{validate,tolerance,versions}.test.ts`, `packages/domain/test/arbitraries/plan-rules.ts` (fast-check arbitraries plus one hand-written synthetic plan).
-  - Docs: `docs/decisions.md` (ADR-011), `docs/domain-model.md` (status lifecycle and tolerance semantics), `docs/backlog.md`, `docs/progress.md`.
+  - Docs: `docs/decisions.md` (next free ADR number), `docs/domain-model.md` (status lifecycle and tolerance semantics), `docs/backlog.md`, `docs/progress.md`.
   - Estimate: about 330 lines of source and 270 lines of tests.
 
 ## Test plan

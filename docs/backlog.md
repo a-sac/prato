@@ -35,7 +35,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 ## M2 — Plan rules, food data & recipes
 | id | title | deps | critical | status | notes |
 |---|---|---|---|---|---|
-| 020 | Domain: PlanRules model (slots, exchange groups/equivalents, daily targets, rules, tolerance), versioning, validation | 001 | yes | awaiting-approval (#7) | pure + property tests |
+| 020 | Domain: PlanRules model (slots, exchange groups/equivalents, daily targets, rules, tolerance), versioning, validation | 001 | yes | approved | pure + property tests |
 | 021 | Food catalog: domain model, bounds/consistency validation, per-100 g normalisation, single-source `buildFoods`, exchange categories + `matchEquivalents`; committed `content/foods/catalog.json` (no nutrient values) | 020 | no | specced | split from the original 021 (see spec); licences decided in ADR-015 |
 | 021a | Food import scripts: xlsx reader (ADR for the dependency), INSA TCA + Ciqual adapters → validated `SourceTable` JSON; commit the Ciqual 2025 subset for the catalog (Etalab 2.0, attributed); INSA output only to gitignored `.cache/` | 021 | no | todo | split from 021; ADR-015; never read `data/` |
 | 021b | INSA TCA in production: Vercel build-time fetch of the official xlsx → validated, server-bundle only (never SPA/precache), fail-closed build; "Eu → Fontes" attribution screen pt-PT (source + version); 44px, 360px, axe | 021a, 002a | no | todo | split from 021; ADR-015; drop the fetch and commit the subset if INSA grants written permission |
@@ -45,6 +45,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 025 | Supplements (prescribed flag) + logging | 020 | no | todo | |
 | 025a | Derived targets: compute per-slot + daily macros from prescribed foods/portions (food composition), with `source` labels | 020, 021a | yes | todo | no screenshots needed |
 | 025b | Measurements (owner, private) + estimated targets (BMR × activity, protein g/kg, training vs rest day) as ranges, `estimated` label, dietitian-review status; shown next to derived targets | 025a, 012 | yes | todo | inputs from `data/seed/onboarding.md` via seed script; safety 3b |
+| 025c | Plan-fit check ("Rever o plano com a nutricionista?"): the domain compares the active plan with derived/estimated targets (025b), the training routine and logged patterns (051) and, when they diverge beyond bounds (e.g. plan energy well below estimated needs for the current training load), shows a neutral card suggesting a dietitian review with a short shareable summary; Claude can raise the same via MCP. Never edits PlanRules, never prescribes | 025b | yes | todo | owner request 2026-11-30 (ADR-022); safety: proposes, never auto-edits; full dietitian report stays v1.5 |
 | 026 | Recipe model + repertoire CRUD (ingredients, steps, Bimby variant, equipment, effort, tags) + exchange mapping per serving | 021 | no | todo | |
 | 027 | Recipe bank: ~150 PT-friendly recipes generated + reviewed (sources, steps, Bimby variants), JSON in `content/recipes`, schema-validated | 026 | no | todo | batch in 3 PRs of ~50 |
 | 028 | Onboarding flow per `docs/reference-patterns.md`: live sample-week strip, allergies vs preferences, cooking rhythm (batch days, fridge/freezer), taste deck (Pass/Like/Love → repertoire), staples, novelty level, budget rule; repertoire seeded from the owner's dish list | 026, 029c | no | todo | dish list from `data/seed/onboarding.md` (read-only) |
@@ -65,11 +66,12 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 036 | Guests per meal | 031 | no | todo | |
 | 037 | "Ajustar" sheet on every meal (zero-token): "outra coisa" (3 ranked alternatives that fit the slot, both people's constraints and what's already on the list/bought), swap with another meal (e.g. tonight's dinner ↔ tomorrow's lunch, leftovers follow), move, quick meal, eaten out/delivery; every change shows compliance + grocery diff and is undoable | 032, 040 | no | todo | ADR-009; domain `adjust.*` with property tests |
 | 038 | Change suggestions: when context changes (attendance, busy day, guests, later training time) the domain lists affected meals + proposed fixes as cards (aceitar / ignorar); "Pedir ao Claude" hand-off opens Claude with a short prepared prompt for anything free-form | 037, 029b | no | todo | ADR-009; free-form chat stays in the user's Claude via MCP |
+| 039 | Week-specific training days and times (v1-lite of the athlete module): per day set treino/descanso and an approximate training time; changing it re-flows that person's individual meals (targets via 020 day types, timing around training) and only adjusts time/portions of shared meals; lunch or dinner becomes individual when someone eats out/at work (029 attendance) | 037, 029b | no | todo | owner request 2026-11-30 (ADR-022); full athlete module stays v1.5 |
 
 ## M4 — Shopping
 | id | title | deps | critical | status | notes |
 |---|---|---|---|---|---|
-| 040 | Domain: grocery aggregation (units, conversions, pack rounding), aisles, staples exclusion | 030 | no | todo | property tests |
+| 040 | Domain: grocery aggregation (units, conversions, pack rounding), aisles, staples exclusion | 030 | no | todo | property tests; buy in real pack sizes (600 g needed → 1 × 1 kg pack), leftover goes to pantry (045) — ADR-022 |
 | 041 | Product catalog incl. non-food, quick-add with autocomplete, recurring items | 040 | no | todo | |
 | 042 | Compras screen: by aisle, origin badges, live check-off (polling), offline queue | 041 | no | todo | ADR-007 |
 | 043 | `shopping` MCP tool (get, add, regenerate, estimate stub) + prompt "lista de compras" | 042 | no | todo | |
