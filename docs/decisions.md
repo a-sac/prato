@@ -395,3 +395,13 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - Logs can be edited up to 7 days back.
 - **Owner note**: supplements not in the dietitian's plan get a neutral "pode valer a pena confirmar com a nutricionista" note, and are listed as neutral questions in the 025c summary. Prato never judges appropriateness or gives dosing advice.
 - **Refinement**: Prato may warn that a supplement *type* generally needs professional review, using a curated, sourced category list (iron, high-dose vitamins and minerals, stimulants and pre-workouts, fat burners and weight-loss products, pro-hormones and hormone boosters, herbals with interaction concerns). It also flags conflicts with the person's known intolerances and allergies. It never judges the individual case and never advises stopping, starting or dosing.
+
+## ADR-041: Week proposal and approval, preferences for everyone, faster shopping list
+- **Date**: 2026-11-30 · **Status**: accepted (owner)
+- **Decision**:
+  1. **Personal slots for people without a plan.** Breakfast and snacks are suggested from that person's own preferences at their usual portion, with no targets (030b). They are shopped for like any other meal.
+  2. **Onboarding for each person** on first sign-in (028), covering preferences, usual breakfasts, dislikes, intolerances and routine. Shared meal preferences can be edited by either member; individual preferences only by their owner; both are editable later in Eu. The owner's answers may be pre-filled by the owner (via their own Claude or an in-app import), never by agents reading `data/`.
+  3. **The week starts as a "proposta"** (033). Both review the shared meals, each reviews their own individual meals, then they approve. The shopping list is generated after both approve, or when either member chooses "Fazer lista mesmo assim". The week stays editable afterwards and the list follows it.
+  4. **Shopping list UX** (041/042/045): multi-select "já temos em casa" and delete; very fast add from a catalog that includes household items, sorted by purchase frequency.
+  5. **Seasonal suggestions** (new item 047), e.g. "porque não experimentar melancia esta semana?" in summer, from a sourced Portuguese seasonal-produce calendar.
+- **Why**: both people choose what they eat; shopping is quick; nobody is blocked on shopping day.
