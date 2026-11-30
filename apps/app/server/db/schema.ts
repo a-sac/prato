@@ -61,3 +61,21 @@ export const nutritionProfile = pgTable(
     unique('nutrition_profile_person_id_key').on(t.personId),
   ],
 );
+
+/**
+ * Deploy guard (spec 010a, `system` scope): which Vercel environment owns this database host. The
+ * primary key ties one host hash to exactly one environment. Stores no plaintext host and no person
+ * or household data; written only by `scripts/db-migrate.ts`.
+ */
+export const deployTarget = pgTable(
+  'deploy_target',
+  {
+    hostSha256: text('host_sha256').primaryKey(),
+    vercelEnv: text('vercel_env', { enum: ['production', 'preview'] }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('deploy_target_host_sha256_check', sql`${t.hostSha256} ~ '^[0-9a-f]{64}$'`),
+    check('deploy_target_vercel_env_check', sql`${t.vercelEnv} IN ('production', 'preview')`),
+  ],
+);

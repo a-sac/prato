@@ -38,7 +38,8 @@ describe('core schema defaults', () => {
     expect(h?.updatedAt).toBeInstanceOf(Date);
     const cols = await t.query<{ column_name: string; data_type: string }>(
       `select column_name, data_type from information_schema.columns
-       where table_schema = 'public' and column_name in ('id', 'created_at', 'updated_at')`,
+       where table_schema = 'public' and column_name in ('id', 'created_at', 'updated_at')
+         and table_name <> 'deploy_target'`,
     );
     expect(cols).toHaveLength(9);
     for (const c of cols) {
