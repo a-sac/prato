@@ -466,9 +466,14 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Why**: no extra API cost, it works hands-free, and it fits ADR-001 (app-first; free-form goes through the user's Claude).
 
 ## ADR-047: In-app quick voice log (v1), health journal (v1.5), AI voice parsing (v2)
-- **Date**: 2026-11-30 · **Status**: proposed (owner idea; placement pending confirmation)
+- **Date**: 2026-11-30 · **Status**: accepted (owner)
 - **Decision (proposed)**:
   - v1: a "Registo rápido" field with iOS dictation and a deterministic pt-PT phrase parser (chips to confirm, no AI API).
   - v1.5: a private health journal (symptoms; medication recorded only, never advised; sleep from Apple Watch via an iOS Shortcut, or dictated). It is private by default, with new sharing categories off by default, and needs its own critical spec and safety review.
   - v2: optional in-app AI parsing of free speech via the optional in-app API.
+- **Unified daily log ("Registo")**: one place to track everything that helps Prato guide the person:
+  - v1: meals and leftovers (050), supplements (025), water (048), workouts done (039a).
+  - v1.5: detailed workouts and Apple Watch, sleep, symptoms, medication.
+  - v3+: patterns.
+  - Everything is private by default under ADR-033 categories.
 - **Why**: tracking and voice are part of real life; keeping v1 lean and medical-adjacent features behind a dedicated safety review.
