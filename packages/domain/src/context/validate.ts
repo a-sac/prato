@@ -144,9 +144,12 @@ export function checkId(v: unknown, p: string, issues: Issues): string | undefin
   return undefined;
 }
 
-/** Control chars, bidi marks/overrides/isolates: they break digest lines or spoof text. */
-// eslint-disable-next-line no-control-regex -- rejecting control characters is the point
-const UNSAFE_LABEL_RE = /[\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
+/**
+ * Labels are plain text: control (Cc), format (Cf: bidi marks, zero-width incl. ZWJ, BOM, tags)
+ * and line/paragraph separator (Zl, Zp) characters are rejected. They break digest lines or spoof text.
+ * ZWJ emoji sequences are therefore rejected too (accepted trade-off).
+ */
+const UNSAFE_LABEL_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u{E0000}-\u{E007F}]/u;
 const LONE_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 export function checkLabel(v: unknown, p: string, issues: Issues): void {
@@ -186,7 +189,10 @@ function list(
     add(issues, 'badShape', p);
     return;
   }
-  if (cap !== undefined && v.length > cap) add(issues, 'tooMany', p, { max: cap });
+  if (cap !== undefined && v.length > cap) {
+    add(issues, 'tooMany', p, { max: cap });
+    return; // over-cap lists are not validated item by item
+  }
   v.forEach((item, i) => {
     fn(item, join(p, i), i);
   });
@@ -422,6 +428,16 @@ function seenOnce<K>(set: Set<K>, key: K, issues: Issues, code: ContextIssueCode
   set.add(key);
 }
 
+/** Hard cap on reported issues; the last one is `tooMany` at the root when truncated. */
+export const MAX_ISSUES = 100;
+function result(issues: Issues): { ok: boolean; errors: ContextIssue[] } {
+  if (issues.length > MAX_ISSUES) {
+    issues.length = MAX_ISSUES - 1;
+    add(issues, 'tooMany', '', { max: MAX_ISSUES });
+  }
+  return { ok: issues.length === 0, errors: issues };
+}
+
 export function validateHouseholdContext(
   doc: unknown,
   memberIds: readonly string[],
@@ -548,7 +564,7 @@ export function validateHouseholdContext(
       },
     });
   }
-  return { ok: issues.length === 0, errors: issues };
+  return result(issues);
 }
 
 export function validatePersonContext(doc: unknown): { ok: boolean; errors: ContextIssue[] } {
@@ -580,5 +596,5 @@ export function validatePersonContext(doc: unknown): { ok: boolean; errors: Cont
       },
     });
   }
-  return { ok: issues.length === 0, errors: issues };
+  return result(issues);
 }
