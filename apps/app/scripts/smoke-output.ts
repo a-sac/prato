@@ -79,6 +79,8 @@ need(
   '/api/health got Cache-Control',
 );
 
+// The build smoke never contacts a database, even on Vercel where DATABASE_URL is set (010a AC8).
+delete process.env.DATABASE_URL;
 const mod = (await import(entry)) as { default: RequestListener };
 const server = createServer(mod.default);
 await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -92,7 +94,8 @@ try {
     (res.headers.get('content-type') ?? '').includes('application/json') &&
     body.status === 'ok' &&
     body.domain === 'ok' &&
-    typeof body.commit === 'string';
+    typeof body.commit === 'string' &&
+    body.db === 'unconfigured';
   if (!ok) throw new Error(`smoke failed: ${String(res.status)} ${JSON.stringify(body)}`);
   console.log('smoke ok: /api/health', JSON.stringify(body));
 } catch (err) {

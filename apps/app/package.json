@@ -11,7 +11,8 @@
     "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
     "db:check": "drizzle-kit check && node scripts/check-migrations.ts",
-    "build": "pnpm typecheck && vite build && node scripts/vercel-output.ts && node scripts/smoke-output.ts"
+    "db:migrate": "node scripts/db-migrate.ts",
+    "build": "pnpm typecheck && vite build && node scripts/vercel-output.ts && node scripts/smoke-output.ts && node scripts/db-migrate.ts"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^5.3.0",
