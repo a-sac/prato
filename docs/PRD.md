@@ -2,6 +2,14 @@
 
 > Public document. Describes the product generically ("the owner", "the partner"). Personal details (the actual dietitian plan, health data, names) live only in the private `data/` folder.
 
+## 0. North star (owner, 2026-11-30)
+Make **cooking and grocery shopping as easy as possible**, and help the household make the **best decision at every moment**. That covers planning the week, the daily adaptations, and unexpected events (eating out, a changed workout, leftovers, someone away). Over time, Prato uses what it learns from the daily log and other data to help each person **reach their goals**, always within their dietitian's plan.
+
+Every spec is checked against this:
+- **Effort:** does it remove a decision or a step?
+- **Real life:** does it handle the unexpected?
+- **Goals:** does it move a person closer to their goals, safely and transparently?
+
 ## 1. Problem
 The owner follows a dietitian's meal plan (portion/exchange lists, example menus, rules), updated after each appointment. They live with a partner and share lunch and dinner. Following the plan *realistically* is hard:
 - Weekly planning from scratch takes effort, and generic planners suggest food they never cook.
