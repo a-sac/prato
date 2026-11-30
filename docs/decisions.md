@@ -312,19 +312,6 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Why**: only the two household members may ever hold an account; 012 and 013 need a trustworthy session; the public surface must not reveal which emails are allowlisted or registered.
 - **Alternatives**: in-memory rate limits (reset per serverless instance); Better Auth's default `disabledPaths` instead of an allowlist (new plugin routes would be open by default); email verification (needs a paid or extra email provider); `BETTER_AUTH_URL` env (one more secret to keep in sync with Vercel's own URLs).
 
-## ADR-042: Session context, origin guard and person link
-- **Date**: 2026-11-30 · **Status**: accepted (spec 011a, owner-approved critical spec)
-- **Decision**:
-  - App routes get the caller only from `requireSession` (`server/http/session.ts`) as `c.var.user = { id, email, name }`. A user no longer in `ALLOWED_EMAILS` has all their sessions revoked on their next request (`internalAdapter.deleteUserSessions`, the 1.7.29 name for the spec's `deleteSessions(userId)`) and gets the session cookies expired; only `session_revoked_not_allowlisted` is logged.
-  - Every unsafe `/api/*` request, including `/api/auth/*`, needs a trusted exact `Origin` (and `Sec-Fetch-Site: same-origin` when it is sent): `originGuard` in `server/http/origin.ts`, mounted first. Exemptions are the exact `ORIGIN_EXEMPT` list (empty), which only a spec can extend.
-  - `originGuard` is the only CSRF gate: 011's POST-only `crossSite()` check in `mountAuth` is removed, so exempt paths are not re-checked by a second, different rule. Better Auth's own origin check still runs behind it. `app.onError` logs `internalLogLine(err)` only (code, never the message) and answers `no-store`.
-  - Deny by default: `requireSession` is mounted on `/api/*` after `/api/health` and the auth mount, so every later route (and every unknown path) is protected; `route-coverage.test.ts` walks `app.routes` and fails if any non-public route answers without a session or accepts a foreign `Origin`.
-  - `person.user_id` is nullable, unique and `ON DELETE RESTRICT`. A user belongs to at most one household, and households stay the tenant boundary (ADR-018).
-  - This narrows ADR-023's lint: a single-clause `UNIQUE`/`FOREIGN KEY` on columns added earlier in the same file as plain nullable columns of a built-in type (no default, `NOT NULL`, generated, identity, inline constraint or `IF NOT EXISTS`) is expand-only.
-  - No new dependency.
-- **Why**: identity from one place, CSRF defence that does not depend on SameSite alone, an immediate cut-off for removed members, and a link that 012 can trust without data loss on an accidental user delete.
-- **Alternatives**: CSRF tokens (unneeded for a same-origin SPA with an `Origin` check); `ON DELETE CASCADE` (an auth-row delete would silently erase health data) or `SET NULL` (orphaned person rows that occupy a household role); reject-only re-check (stale sessions remain usable on `get-session`); mounting `requireSession` per route group (a forgotten mount would leave a route open).
-
 ## ADR-033: Diet data is private by default and shareable by its owner, per category
 - **Date**: 2026-11-30 · **Status**: accepted (owner, issue #27); supersedes ADR-020's rule that diet details are never shareable
 - **Decision**: each person may share their own diet data with the other household member through six independent switches in Eu → Casa → "O que partilho". All are **off by default**:
@@ -449,3 +436,16 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Owner note**: if computing on read becomes a performance or cost problem, storing derived targets is acceptable, keyed by plan version and recomputed only when a new plan version is activated (or the food catalog version changes).
 - **Why**: safety 2 (the plan is the authority), 3 (no implied deficits) and 5 (show uncertainty), plus CLAUDE.md rules 1 and 2.
 - **Alternatives**: mean only, with no range (hides uncertainty); a "typical" food per group (arbitrary); partial sums as lower bounds (can understate energy); persisting derived targets in the plan (stale when the food table changes; safety 2); outward rounding (noise such as "12–13 g" for a point value).
+
+## ADR-044: Session context, origin guard and person link
+- **Date**: 2026-11-30 · **Status**: accepted (spec 011a, owner-approved critical spec)
+- **Decision**:
+  - App routes get the caller only from `requireSession` (`server/http/session.ts`) as `c.var.user = { id, email, name }`. A user no longer in `ALLOWED_EMAILS` has all their sessions revoked on their next request (`internalAdapter.deleteUserSessions`, the 1.7.29 name for the spec's `deleteSessions(userId)`) and gets the session cookies expired; only `session_revoked_not_allowlisted` is logged. The same cut-off (`revokeIfNotAllowlisted`) also runs in `mountAuth` ahead of Better Auth for every `/api/auth/*` request that carries a cookie (a non-refreshing session read), so `get-session`, and later 013's OAuth authorize, never serve or slide a removed member's session.
+  - Every unsafe `/api/*` request, including `/api/auth/*`, needs a trusted exact `Origin` (and `Sec-Fetch-Site: same-origin` when it is sent): `originGuard` in `server/http/origin.ts`, mounted first. Exemptions are the exact `ORIGIN_EXEMPT` list (empty), which only a spec can extend.
+  - `originGuard` is the only CSRF gate: 011's POST-only `crossSite()` check in `mountAuth` is removed, so exempt paths are not re-checked by a second, different rule. Better Auth's own origin check still runs behind it. `app.onError` logs `internalLogLine(err)` only (code, never the message) and answers `no-store`.
+  - Deny by default: `requireSession` is mounted on `/api/*` after `/api/health` and the auth mount, so every later route (and every unknown path) is protected; `route-coverage.test.ts` walks `app.routes` and fails if any non-public route answers without a session or accepts a foreign `Origin`.
+  - `person.user_id` is nullable, unique and `ON DELETE RESTRICT`. A user belongs to at most one household, and households stay the tenant boundary (ADR-018).
+  - This narrows ADR-023's lint: a single-clause `UNIQUE`/`FOREIGN KEY` on columns added earlier in the same file as plain nullable columns of a built-in type (no default, `NOT NULL`, generated, identity, inline constraint or `IF NOT EXISTS`) is expand-only.
+  - No new dependency.
+- **Why**: identity from one place, CSRF defence that does not depend on SameSite alone, an immediate cut-off for removed members, and a link that 012 can trust without data loss on an accidental user delete.
+- **Alternatives**: CSRF tokens (unneeded for a same-origin SPA with an `Origin` check); `ON DELETE CASCADE` (an auth-row delete would silently erase health data) or `SET NULL` (orphaned person rows that occupy a household role); reject-only re-check (stale sessions remain usable on `get-session`); mounting `requireSession` per route group (a forgotten mount would leave a route open).

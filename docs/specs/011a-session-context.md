@@ -73,7 +73,7 @@ Fixtures: 011's harness (`createTestAuthApp`, `https://prato.example`, allowlist
 - **Files** (~520 lines; generated SQL and snapshot excluded):
   - `server/http/{origin,session}.ts`, `server/routes/me.ts`, `server/db/{me,schema}.ts`, `server/db/test/fixtures.ts`, `server/app.ts`, `scripts/check-migrations.ts`, `server/db/migrations/**`.
   - Tests: `server/http/origin.test.ts`, `server/http/session.contract.test.ts`, `server/http/route-coverage.test.ts`, `server/routes/me.privacy.test.ts`, `server/db/schema.test.ts`, `scripts/check-migrations.test.ts`, `server/app.test.ts`.
-  - Docs: `decisions.md` (the ADR below), `domain-model.md` (`person.user_id`), `backlog.md`, `progress.md`.
+  - Docs: `decisions.md` (the ADR below, ADR-044), `domain-model.md` (`person.user_id`), `backlog.md`, `progress.md`.
 
 ### Proposed ADR — Session context, origin guard and person link
 - **Decision**:
