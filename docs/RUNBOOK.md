@@ -26,3 +26,10 @@ Change `plan: max` to `plan: pro` in `docs/progress.md`. The workflow then uses 
 - Locally: `pnpm test:e2e` (builds, serves `.vercel/output` on 127.0.0.1:4173, runs Playwright). First time: `pnpm --filter @prato/app exec playwright install chromium webkit`.
 - Against a deployment: set `E2E_BASE_URL` (and `E2E_EXPECT_COMMIT`), plus `VERCEL_AUTOMATION_BYPASS_SECRET` if Deployment Protection is on, then `pnpm --filter @prato/app test:e2e`.
 - Owner steps: make `e2e · playwright + axe` a required check; turn CodeQL default setup off; optionally store a Vercel "Protection Bypass for Automation" secret as the Actions secret `VERCEL_AUTOMATION_BYPASS_SECRET` (without it, the preview job only logs a notice).
+
+## Refreshing food sources
+Offline tooling in `apps/app/scripts/foods/` (spec 021a). Run from `apps/app`; nothing here runs in CI.
+1. `pnpm foods fetch ciqual`: downloads the official xlsx to `.cache/foods/raw/` only if its sha256 matches the pin in `sources.ts`. A mismatch exits 1 and writes nothing. A new upstream file needs a PR that changes the pin and the version.
+2. `pnpm foods find ciqual <text>`: lists up to 20 `code | name` candidates when curating `refs` in `content/foods/catalog.json`.
+3. `pnpm foods import ciqual --review`: validates the referenced rows and writes `content/foods/sources/ciqual-2025.json` (deterministic, one row per line). `--review` prints `id | catalog name | source name | kcal P C F` for a human check of every mapping.
+4. Commit the JSON and open a PR. `pnpm foods import insa-tca` writes only to the gitignored `.cache/foods/`; never commit INSA values (ADR-015).
