@@ -95,7 +95,8 @@ try {
     body.status === 'ok' &&
     body.domain === 'ok' &&
     typeof body.commit === 'string' &&
-    body.db === 'unconfigured';
+    body.db === 'unconfigured' &&
+    body.auth === 'unconfigured';
   if (!ok) throw new Error(`smoke failed: ${String(res.status)} ${JSON.stringify(body)}`);
   console.log('smoke ok: /api/health', JSON.stringify(body));
 } catch (err) {

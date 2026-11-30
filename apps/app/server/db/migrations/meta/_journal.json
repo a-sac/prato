@@ -15,6 +15,13 @@
       "when": 1796038342490,
       "tag": "0001_deploy_target",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796049940058,
+      "tag": "0002_auth",
+      "breakpoints": true
     }
   ]
 }
