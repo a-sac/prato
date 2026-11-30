@@ -90,7 +90,7 @@ export const ESM_REQUIRE_BANNER =
 /**
  * Strings that must never appear in the production function bundle (spec 011c, AC7). PGlite is
  * matched by its package specifier: a bare `pglite` already occurs in pnpm store paths (peer-dep
- * suffixes such as `@electric-sql+pglite@…`) and in kysely's engine-less PGlite dialect (ADR-049).
+ * suffixes such as `@electric-sql+pglite@…`) and in kysely's engine-less PGlite dialect (ADR-050).
  */
 export const LEAK_MARKERS: readonly string[] = ['@electric-sql/pglite', SYNTHETIC_MARKER];
 

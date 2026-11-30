@@ -41,3 +41,33 @@ export const FIT_EPSILON = 1e-9;
 
 /** Weekly cap on `smallOk` dishes per person while 028 has not configured one (ADR-035). */
 export const SMALL_OK_WEEKLY_CAP_DEFAULT = 2;
+
+/**
+ * 030a score weights (ADR-042). A higher score is a better pick; ties go to the smaller recipe id.
+ * `jitter` scales one seeded draw per (cell, candidate), so seeds vary near-equal picks only.
+ */
+export const PLANNER_WEIGHTS = {
+  fit: 3,
+  known: 1,
+  affinity: 1,
+  notRecent: 0.5,
+  sameProteinPrev: 0.5,
+  soft: 1,
+  rulePressure: 1,
+  effortEase: 0.5,
+  jitter: 0.3,
+} as const;
+
+/** 030a quotas and variety limits. Variety and novelty are relaxable, in `RELAX_CODES` order. */
+export const PLANNER_QUOTAS = {
+  /** Share of fillable cells that should be known dishes. */
+  knownShare: 0.7,
+  /** Fresh cooks of one recipe per week. */
+  maxFreshCooks: 2,
+  /** Two fresh cooks of one recipe are at least this many calendar days apart. */
+  minRepeatGapDays: 3,
+  /** A recipe eaten this many days before a cell (or fewer) is recent. */
+  recentDays: 7,
+  /** Affinity from which a pick is explained as a favourite. */
+  favouriteAffinity: 0.5,
+} as const;

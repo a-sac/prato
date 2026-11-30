@@ -1,0 +1,505 @@
+import { QUICK_MAX_MINUTES } from '../context/bounds';
+import type { PersonId } from '../context/types';
+import { daysBetween, type IsoDate } from '../dates';
+import type { CountRule } from '../plan-rules/types';
+import { nextFloat, seedRng } from '../random';
+import type { PlannerRecipe } from '../recipes/types';
+import type { Issue, Result } from '../result';
+import { PLANNER_QUOTAS as Q, PLANNER_WEIGHTS as W, SMALL_OK_WEEKLY_CAP_DEFAULT } from './bounds';
+import { mealCells } from './cells';
+import { checkWeek } from './check';
+import { eligible, fitFor, prepareEaters, smallOkHit, type PreparedEater } from './eligible';
+import type { Fit } from './fit';
+import {
+  SHARED_WHY,
+  type DietWhy,
+  type FixedRefusalCode,
+  type MealCell,
+  type PlannedMeal,
+  type PlannerInput,
+  type RelaxCode,
+  type Serving,
+  type SharedWhy,
+  type WeekPlanDraft,
+} from './types';
+import { validatePlannerInput, type PlannerIssueCode } from './validate';
+
+/** A recipe on a cell, fixed or picked. */
+interface Placed {
+  readonly cell: MealCell;
+  /** Position in `mealCells` order (chronological). */
+  readonly idx: number;
+  readonly recipe: PlannerRecipe;
+  readonly leftoverOf: string | null;
+  readonly fixed: boolean;
+}
+
+interface Option {
+  readonly recipe: PlannerRecipe;
+  readonly fits: Readonly<Record<PersonId, Fit | null>>;
+}
+
+type CountRuleWith<K extends 'min' | 'max'> = CountRule & Readonly<Record<K, number>>;
+
+const tagRules = <K extends 'min' | 'max'>(p: PreparedEater, k: K): CountRuleWith<K>[] =>
+  (p.eater.rules?.rules ?? []).filter(
+    (r): r is CountRuleWith<K> =>
+      r.kind === 'count' && r.subject.type === 'tag' && r[k] !== undefined,
+  );
+
+const noCookTime = (c: MealCell): boolean => c.kind !== 'lunchbox' && c.minutes === 0;
+
+const byId = (a: PlannerRecipe, b: PlannerRecipe): number =>
+  a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+
+/** Proteins that may repeat on a day (no dish centred on one animal protein). */
+const FREE_PROTEINS: ReadonlySet<string> = new Set(['none', 'legumes']);
+
+/**
+ * Relaxation rungs tried per cell, in order. Each rung is first tried with the
+ * lower ones still enforced, so reaching `knownRatio` does not also spend
+ * `variety` and `novelty` when they are not needed.
+ */
+const LADDER = [
+  { variety: false, novelty: false, knownRatio: false },
+  { variety: true, novelty: false, knownRatio: false },
+  { variety: true, novelty: true, knownRatio: false },
+  { variety: false, novelty: false, knownRatio: true },
+  { variety: true, novelty: false, knownRatio: true },
+  { variety: true, novelty: true, knownRatio: true },
+] as const;
+
+/** The chronologically previous meal slot: same-day lunch for a dinner, last dinner for a lunch. */
+const isPrevSlot = (prev: MealCell, cell: MealCell): boolean =>
+  cell.meal === 'dinner'
+    ? prev.date === cell.date && prev.meal === 'lunch'
+    : prev.meal === 'dinner' && daysBetween(prev.date, cell.date) === 1;
+
+/**
+ * `generateWeek` refusal when fixed meals break `checkWeek` rules (030a, ADR-049). **Server-only**:
+ * never return it as is. It keeps `checkWeek`'s audience split (ADR-042): `issues` holds the
+ * `fixedViolates` paths of shared hits only; `personal[memberId]` holds the paths of that member's
+ * personal hits (absent when none). Project it per viewer with `fixedRefusalFor`.
+ */
+export interface FixedRefusal {
+  readonly ok: false;
+  readonly error: 'fixedViolates';
+  readonly issues: readonly Issue<'fixedViolates'>[];
+  readonly personal: Readonly<Record<PersonId, readonly Issue<'fixedViolates'>[]>>;
+}
+
+export type GenerateResult = Result<WeekPlanDraft, 'invalid', PlannerIssueCode> | FixedRefusal;
+
+/**
+ * A viewer's projection of a `FixedRefusal` (ADR-042): the shared paths plus the viewer's own
+ * personal paths. When that is empty and only another member's personal data blocks the call, the
+ * viewer gets one path-less `othersCell` (no index, cell or member data).
+ */
+export function fixedRefusalFor(
+  r: FixedRefusal,
+  viewer: PersonId,
+): readonly Issue<FixedRefusalCode>[] {
+  const seen = new Set(r.issues.map((x) => x.path));
+  const own = (r.personal[viewer] ?? []).filter((x) => !seen.has(x.path));
+  const shown: Issue<FixedRefusalCode>[] = [...r.issues, ...own];
+  if (shown.length > 0) return shown;
+  const others = Object.entries(r.personal).some(([id, xs]) => id !== viewer && xs.length > 0);
+  return others ? [{ code: 'othersCell', path: '' }] : [];
+}
+
+/**
+ * Generates a week deterministically (030a, ADR-042): validation, fixed meals (each must pass
+ * `checkWeek` for its cell, else a server-only `FixedRefusal`), static eligibility per (cell, recipe), then a
+ * greedy pass over the open cells, most constrained first. Each cell takes the best-scoring
+ * candidate under the hard constraints (never relaxed: `eligible`, tag `max` rules, the weekly
+ * `smallOk` cap) plus variety, novelty and the known ratio; when no candidate is left, those three
+ * relax in `RELAX_CODES` order, and a cell with none at all stays `noEligibleRecipe`. Relaxation is
+ * then reported from the picks alone (so explanations never depend on anyone's private data beyond
+ * the pick), and diet details go to `personal` only.
+ */
+export function generateWeek(input: PlannerInput): GenerateResult {
+  const v = validatePlannerInput(input);
+  if (!v.ok) return { ok: false, error: 'invalid', issues: v.errors };
+
+  const cells = mealCells(input.days);
+  const fixedByKey = new Map(input.fixed.map((f) => [f.key, f]));
+  const probe = checkWeek(
+    {
+      meals: cells.map((c) => {
+        const f = fixedByKey.get(c.key);
+        return { ...c, recipeId: f?.recipeId ?? null, leftoverOf: f?.leftoverOf ?? null };
+      }),
+    },
+    input,
+  );
+  const fixedPaths = (keys: Set<string>): Issue<'fixedViolates'>[] =>
+    input.fixed.flatMap((f, i) =>
+      keys.has(f.key) ? [{ code: 'fixedViolates' as const, path: `fixed[${String(i)}]` }] : [],
+    );
+  const sharedIssues = fixedPaths(new Set(probe.shared.map((x) => x.key)));
+  const personalIssues: Record<PersonId, Issue<'fixedViolates'>[]> = {};
+  for (const [id, xs] of Object.entries(probe.personal)) {
+    const hits = fixedPaths(new Set(xs.map((x) => x.key)));
+    if (hits.length > 0) personalIssues[id] = hits;
+  }
+  if (sharedIssues.length > 0 || Object.keys(personalIssues).length > 0)
+    return { ok: false, error: 'fixedViolates', issues: sharedIssues, personal: personalIssues };
+
+  const prepared = prepareEaters(input);
+  const preparedById = new Map(prepared.map((p) => [p.eater.memberId, p]));
+  const recipes = [...input.recipes].sort(byId);
+  const recipeById = new Map(recipes.map((r) => [r.id, r]));
+  const recentDates = new Map<string, IsoDate[]>();
+  for (const r of input.recent)
+    recentDates.set(r.recipeId, [...(recentDates.get(r.recipeId) ?? []), r.date]);
+  const isRecent = (id: string, date: IsoDate) =>
+    (recentDates.get(id) ?? []).some((d) => {
+      const n = daysBetween(d, date);
+      return n >= 0 && n <= Q.recentDays;
+    });
+
+  const placed: Placed[] = [];
+  const cellIdx = new Map(cells.map((c, i) => [c.key, i]));
+  for (const c of cells) {
+    const f = fixedByKey.get(c.key);
+    const r = f ? recipeById.get(f.recipeId) : undefined;
+    if (f && r)
+      placed.push({
+        cell: c,
+        idx: cellIdx.get(c.key) ?? 0,
+        recipe: r,
+        leftoverOf: f.leftoverOf ?? null,
+        fixed: true,
+      });
+  }
+
+  const fillable = cells.filter((c) => !noCookTime(c));
+  const targetKnown = Math.ceil(Q.knownShare * fillable.length);
+  const options = new Map<MealCell, Option[]>();
+  for (const c of fillable) {
+    if (fixedByKey.has(c.key)) continue;
+    const opts: Option[] = [];
+    for (const r of recipes) {
+      const e = eligible(r, c, prepared, input.household);
+      if (e.ok) opts.push({ recipe: r, fits: e.fits });
+    }
+    options.set(c, opts);
+  }
+  const order = [...options.entries()]
+    .sort(([a, x], [b, y]) => x.length - y.length || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .map(([c]) => c);
+
+  const eatersOf = (c: MealCell) =>
+    c.eaters.flatMap((id) => {
+      const p = preparedById.get(id);
+      return p ? [p] : [];
+    });
+  const eats = (p: PreparedEater, c: MealCell) => c.eaters.includes(p.eater.memberId);
+  const inPeriod = (rule: CountRule, a: MealCell, b: MealCell) =>
+    rule.per === 'week' || a.date === b.date;
+
+  /** Hard, never relaxed: tag `max` rules and the weekly `smallOk` cap of every eater. */
+  const hardOk = (r: PlannerRecipe, c: MealCell): boolean => {
+    for (const p of eatersOf(c)) {
+      for (const rule of tagRules(p, 'max')) {
+        if (!r.tags.includes(rule.subject.id)) continue;
+        let n = 1;
+        for (const x of placed)
+          if (
+            eats(p, x.cell) &&
+            inPeriod(rule, x.cell, c) &&
+            x.recipe.tags.includes(rule.subject.id)
+          )
+            n += 1;
+        if (n > rule.max) return false;
+      }
+      if (p.smallOk.size > 0 && smallOkHit(p, r)) {
+        const cap = p.eater.smallOkWeeklyCap ?? SMALL_OK_WEEKLY_CAP_DEFAULT;
+        let n = 1;
+        for (const x of placed) if (eats(p, x.cell) && smallOkHit(p, x.recipe)) n += 1;
+        if (n > cap) return false;
+      }
+    }
+    return true;
+  };
+
+  const varietyOk = (r: PlannerRecipe, c: MealCell): boolean => {
+    let cooks = 0;
+    for (const x of placed) {
+      if (x.leftoverOf === null && x.recipe.id === r.id) {
+        cooks += 1;
+        if (Math.abs(daysBetween(x.cell.date, c.date)) < Q.minRepeatGapDays) return false;
+      }
+      if (x.cell.date === c.date && !FREE_PROTEINS.has(r.protein) && x.recipe.protein === r.protein)
+        return false;
+    }
+    return cooks < Q.maxFreshCooks;
+  };
+
+  const knownCount = () => placed.filter((x) => x.recipe.known).length;
+  const newIds = () => new Set(placed.filter((x) => !x.recipe.known).map((x) => x.recipe.id));
+
+  let rng = seedRng(input.seed);
+  for (let i = 0; i < order.length; i += 1) {
+    const cell = order[i];
+    if (!cell) continue;
+    const opts = options.get(cell) ?? [];
+    const jitter = opts.map(() => {
+      const [x, next] = nextFloat(rng);
+      rng = next;
+      return x;
+    });
+    const knownOnly = knownCount() + (order.length - i - 1) < targetKnown;
+    const seenNew = newIds();
+    const noveltyFull = seenNew.size >= input.novelty.maxNew;
+    const later = order.slice(i);
+    const mine = eatersOf(cell);
+
+    const score = (o: Option, j: number): number => {
+      const r = o.recipe;
+      const fits = Object.values(o.fits).filter((f): f is Fit & { ok: true } => f?.ok === true);
+      const fit = fits.length === 0 ? 1 : fits.reduce((s, f) => s + f.score, 0) / fits.length;
+      const soft = mine.some(
+        (p) => smallOkHit(p, r) || r.tags.some((t) => p.eater.avoidTags.includes(t)),
+      );
+      const sameProtein =
+        r.protein !== 'none' &&
+        placed.some((x) => isPrevSlot(x.cell, cell) && x.recipe.protein === r.protein);
+      let pressure = 0;
+      for (const p of mine) {
+        for (const rule of tagRules(p, 'min')) {
+          if (!r.tags.includes(rule.subject.id)) continue;
+          let n = 0;
+          for (const x of placed)
+            if (
+              eats(p, x.cell) &&
+              inPeriod(rule, x.cell, cell) &&
+              x.recipe.tags.includes(rule.subject.id)
+            )
+              n += 1;
+          const left = later.filter((c) => eats(p, c) && inPeriod(rule, c, cell)).length;
+          pressure = Math.max(pressure, Math.min(1, Math.max(0, rule.min - n) / Math.max(1, left)));
+        }
+      }
+      return (
+        W.fit * fit +
+        W.known * (r.known ? 1 : 0) +
+        W.affinity * (input.affinity[r.id] ?? 0) +
+        W.notRecent * (isRecent(r.id, cell.date) ? 0 : 1) -
+        W.sameProteinPrev * (sameProtein ? 1 : 0) -
+        W.soft * (soft ? 1 : 0) +
+        W.rulePressure * pressure +
+        W.effortEase * (1 - r.totalMinutes / cell.minutes) +
+        W.jitter * (jitter[j] ?? 0)
+      );
+    };
+
+    let best: { o: Option; s: number } | undefined;
+    for (const drop of LADDER) {
+      if (best) break;
+      opts.forEach((o, j) => {
+        const r = o.recipe;
+        if (!drop.knownRatio && knownOnly && !r.known) return;
+        if (!drop.novelty && noveltyFull && !r.known && !seenNew.has(r.id)) return;
+        if (!drop.variety && !varietyOk(r, cell)) return;
+        if (!hardOk(r, cell)) return;
+        const s = score(o, j);
+        if (!best || s > best.s) best = { o, s };
+      });
+    }
+    if (best)
+      placed.push({
+        cell,
+        idx: cellIdx.get(cell.key) ?? 0,
+        recipe: best.o.recipe,
+        leftoverOf: null,
+        fixed: false,
+      });
+  }
+
+  return { ok: true, value: draftOf(input, cells, placed, prepared, isRecent) };
+}
+
+/** Builds the draft from the picks alone: why codes, relaxation and personal servings. */
+function draftOf(
+  input: PlannerInput,
+  cells: readonly MealCell[],
+  placedIn: readonly Placed[],
+  prepared: readonly PreparedEater[],
+  isRecent: (id: string, date: IsoDate) => boolean,
+): WeekPlanDraft {
+  const placed = [...placedIn].sort((a, b) => a.idx - b.idx);
+  const byKey = new Map(placed.map((x) => [x.cell.key, x]));
+  const flags = relaxFlags(placed, input.novelty.maxNew);
+
+  const filled = placed.length;
+  const known = placed.filter((x) => x.recipe.known).length;
+  const newDistinct = new Set(placed.filter((x) => !x.recipe.known).map((x) => x.recipe.id)).size;
+  const relaxed: RelaxCode[] = [];
+  if ([...flags.values()].some((f) => f.includes('relaxedVariety'))) relaxed.push('variety');
+  if (
+    newDistinct > input.novelty.maxNew ||
+    [...flags.values()].some((f) => f.includes('relaxedNovelty'))
+  )
+    relaxed.push('novelty');
+  if (known < Math.ceil(Q.knownShare * filled)) relaxed.push('knownRatio');
+
+  const meals: PlannedMeal[] = cells.map((c) => {
+    const x = byKey.get(c.key);
+    const base = {
+      key: c.key,
+      date: c.date,
+      meal: c.meal,
+      kind: c.kind,
+      eaters: c.eaters,
+      cook: c.cook,
+      minutes: c.minutes,
+      cooksFor: [c.key],
+    };
+    if (!x)
+      return {
+        ...base,
+        recipeId: null,
+        leftoverOf: null,
+        why: [],
+        unfilled: noCookTime(c) ? 'noCookTime' : 'noEligibleRecipe',
+      };
+    const why: SharedWhy[] = x.fixed
+      ? [x.leftoverOf === null ? 'fixed' : 'leftover']
+      : sharedWhy(x, placed, flags.get(c.key) ?? [], input, isRecent);
+    return { ...base, recipeId: x.recipe.id, leftoverOf: x.leftoverOf, why };
+  });
+
+  const personal = Object.fromEntries(
+    prepared.map((p) => {
+      if (!p.eater.rules) return [p.eater.memberId, { servings: [], ruleShort: [] }];
+      const minTags = new Set(tagRules(p, 'min').map((r) => r.subject.id));
+      const servings: Serving[] = placed
+        .filter((x) => x.cell.eaters.includes(p.eater.memberId))
+        .map((x) => servingOf(x, fitFor(p, x.recipe, x.cell.date, x.cell.meal), minTags));
+      return [p.eater.memberId, { servings, ruleShort: ruleShort(p, placed, input) }];
+    }),
+  );
+
+  return {
+    start: input.start,
+    seed: input.seed,
+    meals,
+    relaxed,
+    stats: { cells: cells.length, filled, known, newDistinct },
+    personal,
+  };
+}
+
+/**
+ * Which picked (never fixed) meals break variety or novelty, judged on the final picks in
+ * chronological order: the later of two conflicting meals (or the picked one, next to a fixed one),
+ * the fresh cooks beyond the weekly repeat limit, and every meal of a new recipe beyond `maxNew`
+ * distinct ones (fixed new recipes count first).
+ */
+function relaxFlags(placed: readonly Placed[], maxNew: number): Map<string, SharedWhy[]> {
+  const flags = new Map<string, SharedWhy[]>();
+  const flag = (x: Placed, w: SharedWhy) => {
+    if (x.fixed) return;
+    const list = flags.get(x.cell.key) ?? [];
+    if (!list.includes(w)) list.push(w);
+    flags.set(x.cell.key, list);
+  };
+  placed.forEach((m, i) => {
+    for (let j = 0; j < i; j += 1) {
+      const o = placed[j];
+      if (!o) continue;
+      const repeat =
+        m.leftoverOf === null &&
+        o.leftoverOf === null &&
+        m.recipe.id === o.recipe.id &&
+        Math.abs(daysBetween(o.cell.date, m.cell.date)) < Q.minRepeatGapDays;
+      const protein =
+        m.cell.date === o.cell.date &&
+        !FREE_PROTEINS.has(m.recipe.protein) &&
+        m.recipe.protein === o.recipe.protein;
+      if (repeat || protein) flag(m.fixed ? o : m, 'relaxedVariety');
+    }
+  });
+  const cooks = new Map<string, Placed[]>();
+  for (const x of placed)
+    if (x.leftoverOf === null) cooks.set(x.recipe.id, [...(cooks.get(x.recipe.id) ?? []), x]);
+  for (const list of cooks.values()) {
+    let extra = list.length - Q.maxFreshCooks;
+    for (const x of [...list].reverse()) {
+      if (extra <= 0) break;
+      if (!x.fixed) {
+        flag(x, 'relaxedVariety');
+        extra -= 1;
+      }
+    }
+  }
+  const allowed = new Set<string>();
+  for (const x of placed) if (x.fixed && !x.recipe.known) allowed.add(x.recipe.id);
+  for (const x of placed) {
+    if (x.recipe.known || allowed.has(x.recipe.id)) continue;
+    if (allowed.size < maxNew) allowed.add(x.recipe.id);
+    else flag(x, 'relaxedNovelty');
+  }
+  return flags;
+}
+
+/** Relaxation codes first, then the strongest positive shared reasons; at most three. */
+function sharedWhy(
+  x: Placed,
+  placed: readonly Placed[],
+  relax: readonly SharedWhy[],
+  input: PlannerInput,
+  isRecent: (id: string, date: IsoDate) => boolean,
+): SharedWhy[] {
+  const r = x.recipe;
+  const affinity = input.affinity[r.id] ?? 0;
+  const prev = placed.filter((o) => isPrevSlot(o.cell, x.cell));
+  const terms: [SharedWhy, number][] = [
+    [r.known ? 'known' : 'new', W.known],
+    ['favourite', affinity >= Q.favouriteAffinity ? W.affinity * affinity : 0],
+    [
+      r.totalMinutes <= QUICK_MAX_MINUTES ? 'quick' : 'fitsTime',
+      W.effortEase * (1 - r.totalMinutes / x.cell.minutes),
+    ],
+    ['notRecent', isRecent(r.id, x.cell.date) ? 0 : W.notRecent],
+    [
+      'variety',
+      prev.length > 0 && prev.every((o) => o.recipe.protein !== r.protein) ? W.sameProteinPrev : 0,
+    ],
+    ['packable', x.cell.kind === 'lunchbox' ? W.known : 0],
+  ];
+  const positive = terms
+    .filter(([, s]) => s > 0)
+    .sort(([a, s], [b, t]) => t - s || SHARED_WHY.indexOf(a) - SHARED_WHY.indexOf(b))
+    .map(([w]) => w);
+  return [...relax, ...positive].slice(0, 3);
+}
+
+/** The 031 seam for one eater on one meal: private, never shown to the other member. */
+function servingOf(x: Placed, fit: Fit | null, minTags: ReadonlySet<string>): Serving {
+  const progress: DietWhy[] = x.recipe.tags.some((t) => minTags.has(t)) ? ['ruleProgress'] : [];
+  if (!fit?.ok)
+    return { key: x.cell.key, scale: 1, gaps: [], fit: 'noSlot', why: ['noSlot', ...progress] };
+  const kind = fit.unverified ? 'unverified' : fit.gaps.length > 0 ? 'gaps' : 'within';
+  const why: DietWhy =
+    kind === 'unverified' ? 'unverified' : kind === 'gaps' ? 'components' : 'fitsSlot';
+  return { key: x.cell.key, scale: fit.scale, gaps: fit.gaps, fit: kind, why: [why, ...progress] };
+}
+
+/** Tag `min` rules this eater does not reach this week (a `min` may be infeasible when eating out). */
+function ruleShort(p: PreparedEater, placed: readonly Placed[], input: PlannerInput): string[] {
+  const mine = placed.filter((x) => x.cell.eaters.includes(p.eater.memberId));
+  return tagRules(p, 'min')
+    .filter((rule) => {
+      const periods: readonly (IsoDate | null)[] =
+        rule.per === 'week' ? [null] : input.days.map((d) => d.date);
+      return periods.some(
+        (d) =>
+          mine.filter(
+            (x) => (d === null || x.cell.date === d) && x.recipe.tags.includes(rule.subject.id),
+          ).length < rule.min,
+      );
+    })
+    .map((rule) => rule.id);
+}
