@@ -12,6 +12,7 @@ export default defineConfig({
   resolve: { alias },
   test: {
     passWithNoTests: true,
+    maxWorkers: 4,
     projects: [
       {
         resolve: { alias },
@@ -28,8 +29,8 @@ export default defineConfig({
           name: 'node',
           environment: 'node',
           // PGlite (server/db) boots a wasm Postgres per worker; allow for a cold start under load.
-          testTimeout: 30_000,
-          hookTimeout: 30_000,
+          testTimeout: 90_000,
+          hookTimeout: 90_000,
           include: ['server/**/*.test.ts', 'scripts/**/*.test.ts'],
         },
       },
