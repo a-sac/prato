@@ -217,7 +217,31 @@ const EXPAND_ONLY: readonly RegExp[] = [
   /^\s*COMMENT\s+ON\b/i,
 ];
 
+/** Drops parenthesised text, leaving only depth-0 tokens. */
+function topLevel(s: string): string {
+  let depth = 0;
+  let out = '';
+  for (const ch of s) {
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    else if (depth === 0) out += ch;
+  }
+  return out;
+}
+
+/**
+ * `CREATE TABLE … AS <query>` runs arbitrary SQL (function calls, copies of person data). A
+ * depth-0 `AS` is only legal there; `GENERATED … AS (…)` and `CAST(… AS …)` sit inside parentheses.
+ */
+function isCreateTableAs(s: Statement): boolean {
+  return (
+    /\bAS\s*\(?\s*(?:SELECT|WITH|VALUES|TABLE|EXECUTE)\b/i.test(s.masked) ||
+    /\bAS\b/i.test(topLevel(s.masked))
+  );
+}
+
 function isExpandOnly(s: Statement): boolean {
+  if (CREATE_TABLE.test(s.masked) && isCreateTableAs(s)) return false;
   if (EXPAND_ONLY.some((re) => re.test(s.masked))) return true;
   // ALTER TABLE is allowed only when every action is an ADD (COLUMN or CONSTRAINT).
   const m = ALTER_TABLE_REST.exec(s.masked);
