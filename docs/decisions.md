@@ -312,11 +312,12 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Why**: only the two household members may ever hold an account; 012 and 013 need a trustworthy session; the public surface must not reveal which emails are allowlisted or registered.
 - **Alternatives**: in-memory rate limits (reset per serverless instance); Better Auth's default `disabledPaths` instead of an allowlist (new plugin routes would be open by default); email verification (needs a paid or extra email provider); `BETTER_AUTH_URL` env (one more secret to keep in sync with Vercel's own URLs).
 
-## ADR-041: Session context, origin guard and person link
+## ADR-042: Session context, origin guard and person link
 - **Date**: 2026-11-30 · **Status**: accepted (spec 011a, owner-approved critical spec)
 - **Decision**:
   - App routes get the caller only from `requireSession` (`server/http/session.ts`) as `c.var.user = { id, email, name }`. A user no longer in `ALLOWED_EMAILS` has all their sessions revoked on their next request (`internalAdapter.deleteUserSessions`, the 1.7.29 name for the spec's `deleteSessions(userId)`) and gets the session cookies expired; only `session_revoked_not_allowlisted` is logged.
   - Every unsafe `/api/*` request, including `/api/auth/*`, needs a trusted exact `Origin` (and `Sec-Fetch-Site: same-origin` when it is sent): `originGuard` in `server/http/origin.ts`, mounted first. Exemptions are the exact `ORIGIN_EXEMPT` list (empty), which only a spec can extend.
+  - `originGuard` is the only CSRF gate: 011's POST-only `crossSite()` check in `mountAuth` is removed, so exempt paths are not re-checked by a second, different rule. Better Auth's own origin check still runs behind it. `app.onError` logs `internalLogLine(err)` only (code, never the message) and answers `no-store`.
   - Deny by default: `requireSession` is mounted on `/api/*` after `/api/health` and the auth mount, so every later route (and every unknown path) is protected; `route-coverage.test.ts` walks `app.routes` and fails if any non-public route answers without a session or accepts a foreign `Origin`.
   - `person.user_id` is nullable, unique and `ON DELETE RESTRICT`. A user belongs to at most one household, and households stay the tenant boundary (ADR-018).
   - This narrows ADR-023's lint: a single-clause `UNIQUE`/`FOREIGN KEY` on columns added earlier in the same file as plain nullable columns of a built-in type (no default, `NOT NULL`, generated, identity, inline constraint or `IF NOT EXISTS`) is expand-only.
