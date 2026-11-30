@@ -357,3 +357,15 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - It needs its own critical spec and safety review.
   - It must be labelled as AI-generated, not reviewed by a professional, and not medical advice.
   - It must use conservative guardrails and be stored as `estimated`.
+
+## ADR-038: Owner approval of spec 025b (estimates, incl. 025b1/025b3); goals, InBody import, recency
+- **Date**: 2026-11-30 · **Status**: accepted (owner, issue #35)
+- **Decision**: 025b, 025b1 and 025b3 are approved.
+  - Estimates stay maintenance-only.
+  - The person may state a goal, and 025c checks the plan against it qualitatively and suggests the dietitian when it doesn't fit. No goal-adjusted numbers are shown.
+  - Sex is a required equation input. Only the person marks an estimate as dietitian-reviewed.
+  - Body-composition readings are usable for up to 90 days, treated as stale after a weight change above 3 kg, and widen the range after 30 days.
+  - Protein for people who don't train is 0.83–1.2 g/kg.
+  - Measurement history keeps one entry per day until deleted.
+  - New critical item 025b4 imports the InBody CSV export.
+- **General owner rule**: estimates are acceptable anywhere in Prato when they are well tagged and visible, with label, method and uncertainty discoverable.
