@@ -1,12 +1,13 @@
+import comments from '@eslint-community/eslint-plugin-eslint-comments/configs';
 import { ESLint, type Linter } from 'eslint';
 import tseslint from 'typescript-eslint';
 import { describe, expect, it } from 'vitest';
 
 const root = new URL('../../../..', import.meta.url).pathname;
 // Loaded by URL: a sibling `.d.ts` would push the lint's default project past its file cap.
-const { dbBoundary } = (await import(
+const { dbBoundary, dbBoundaryNoDisable } = (await import(
   new URL('../../../../eslint/db-boundary.js', import.meta.url).href
-)) as { dbBoundary: Linter.Config };
+)) as { dbBoundary: Linter.Config; dbBoundaryNoDisable: Linter.Config };
 const eslint = new ESLint({
   cwd: root,
   overrideConfigFile: true,
@@ -15,9 +16,19 @@ const eslint = new ESLint({
     dbBoundary,
   ],
 });
+const eslintWithComments = new ESLint({
+  cwd: root,
+  overrideConfigFile: true,
+  overrideConfig: [
+    { files: ['**/*.ts'], languageOptions: { parser: tseslint.parser } },
+    comments.recommended,
+    dbBoundary,
+    dbBoundaryNoDisable,
+  ],
+});
 
-async function errors(code: string, file: string): Promise<string[]> {
-  const [res] = await eslint.lintText(code, { filePath: `${root}/apps/app/server/${file}` });
+async function errors(code: string, file: string, linter = eslint): Promise<string[]> {
+  const [res] = await linter.lintText(code, { filePath: `${root}/apps/app/server/${file}` });
   return (res?.messages ?? []).filter((m) => m.severity === 2).map((m) => m.message);
 }
 
@@ -80,6 +91,29 @@ describe('db import boundary (012 AC7)', () => {
       expect(await errors(code, file)).toHaveLength(1);
     });
 
+    it.each([
+      'resolveScope',
+      'createScopedDb',
+      'scopedDb',
+      'scopeResolver',
+      'createHousehold',
+      'onboardingFor',
+      'readMe',
+    ])('bans deriving the Db type from %s', async (fn) => {
+      const named = `import { ${fn} } from '../db/scoped.ts';\nexport type D = Parameters<typeof ${fn}>[0];\n`;
+      expect(await errors(named, file)).toHaveLength(1);
+      const ns = `import * as s from '../db/scoped.ts';\nexport type D = Parameters<typeof s.${fn}>[0];\n`;
+      expect(await errors(ns, file)).toHaveLength(1);
+    });
+
+    it.each(['no-restricted-imports', 'no-restricted-syntax'])(
+      'cannot be silenced with a %s disable comment',
+      async (rule) => {
+        const code = `// eslint-disable-next-line ${rule} -- need raw db\nimport x from '../db/schema.ts';\nexport default x;\n`;
+        expect(await errors(code, file, eslintWithComments)).not.toEqual([]);
+      },
+    );
+
     it.each(ALLOWED)('allows %s', async (spec) => {
       expect(await errors(`import x from '${spec}';\nexport default x;\n`, file)).toEqual([]);
       expect(await errors(`export const x = await import('${spec}');\n`, file)).toEqual([]);
@@ -91,10 +125,34 @@ describe('db import boundary (012 AC7)', () => {
     expect(await errors(`import x from '${spec}';\nexport default x;\n`, 'db/x.ts')).toEqual([]);
   });
 
-  it.each(['auth/x.ts', 'routes/x.test.ts', 'mcp/__tests__/x.ts', 'http/test/x.ts'])(
-    'does not apply to %s',
+  it.each([
+    'auth/x.ts',
+    'routes/x.test.ts',
+    'mcp/__tests__/x.ts',
+    'http/test/x.ts',
+    // Composition roots: they build the Db and bind the capabilities (ADR-051).
+    'app.ts',
+    'dev.ts',
+    'vercel.ts',
+    'synthetic.ts',
+  ])('does not apply to %s', async (file) => {
+    expect(await errors(`import x from 'drizzle-orm';\nexport default x;\n`, file)).toEqual([]);
+    expect(await errors(`import x from './db/test/pglite.ts';\nexport default x;\n`, file)).toEqual(
+      [],
+    );
+  });
+
+  it.each(['other.ts', 'synthetic-extra.ts'])(
+    'still applies to %s at the server root',
     async (file) => {
-      expect(await errors(`import x from 'drizzle-orm';\nexport default x;\n`, file)).toEqual([]);
+      expect(
+        await errors(`import x from './db/test/pglite.ts';\nexport default x;\n`, file),
+      ).toHaveLength(1);
     },
   );
+
+  it('allows the disable comment for other rules in the trusted zone', async () => {
+    const code = `// eslint-disable-next-line no-restricted-syntax -- trusted zone\nexport const x = 1;\n`;
+    expect(await errors(code, 'db/x.ts', eslintWithComments)).toEqual([]);
+  });
 });

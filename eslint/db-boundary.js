@@ -1,5 +1,5 @@
 const RULE =
-  'DB boundary (spec 012, ADR-050): route and MCP code get data only through the scoped capability (c.var.sdb / c.var.onboarding), never Db, tables or drivers.';
+  'DB boundary (spec 012, ADR-051): route and MCP code get data only through the scoped capability (c.var.sdb / c.var.onboarding), never Db, tables or drivers.';
 
 const banned = [
   { regex: '^drizzle-orm(/.*)?$', what: 'drizzle-orm' },
@@ -12,6 +12,10 @@ const banned = [
   { regex: '^pg(/.*)?$', what: 'pg' },
   { regex: '^@vercel/functions(/.*)?$', what: '@vercel/functions' },
 ];
+
+/** Trusted-zone functions whose first parameter is the raw `Db`. */
+const DB_TAKERS =
+  '/^(resolveScope|createScopedDb|scopedDb|scopeResolver|createHousehold|onboardingFor|readMe)$/';
 
 /** esquery regex literals cannot contain `/`, so it is written as `\x2F` in selectors. */
 const selectorRegex = (regex) => `/${regex.replaceAll('/', '\\x2F')}/`;
@@ -43,11 +47,18 @@ const bannedSyntax = [
       message: `${RULE} Importing ${what} is forbidden here.`,
     },
   ]),
+  // Naming the raw handle through a function that takes it (`Parameters<typeof resolveScope>[0]`)
+  // would let boundary code hold `Db` without importing its type.
+  ...['TSTypeQuery[exprName.name=%]', 'TSTypeQuery[exprName.right.name=%]'].map((s) => ({
+    selector: s.replace('%', DB_TAKERS),
+    message: `${RULE} Deriving types from functions that take Db is forbidden here.`,
+  })),
 ];
 
 /**
  * Applies to `apps/app/server/**` except the trusted zone (`server/db`, `server/auth`), tests, and
- * the composition roots that build the Db and bind capabilities (`app.ts`, `dev.ts`, `vercel.ts`).
+ * the composition roots that build the Db and bind capabilities (`app.ts`, `dev.ts`, `vercel.ts`,
+ * and 011c's `synthetic.ts`, kept out of the production bundle by smoke-output).
  */
 export const dbBoundary = {
   files: ['apps/app/server/**/*.ts'],
@@ -57,6 +68,7 @@ export const dbBoundary = {
     'apps/app/server/app.ts',
     'apps/app/server/dev.ts',
     'apps/app/server/vercel.ts',
+    'apps/app/server/synthetic.ts',
     'apps/app/server/**/*.test.ts',
     'apps/app/server/**/test/**',
     'apps/app/server/**/__tests__/**',
@@ -72,5 +84,22 @@ export const dbBoundary = {
       },
     ],
     'no-restricted-syntax': ['error', ...bannedSyntax],
+  },
+};
+
+/** The boundary rules cannot be switched off with an eslint-disable comment in the boundary zone. */
+export const dbBoundaryNoDisable = {
+  files: dbBoundary.files,
+  ignores: dbBoundary.ignores,
+  rules: {
+    '@eslint-community/eslint-comments/no-restricted-disable': [
+      'error',
+      '@typescript-eslint/no-explicit-any',
+      '@typescript-eslint/ban-ts-comment',
+      'no-explicit-any',
+      'ban-ts-comment',
+      'no-restricted-imports',
+      'no-restricted-syntax',
+    ],
   },
 };
