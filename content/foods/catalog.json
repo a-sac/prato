@@ -702,10 +702,7 @@
     "aliases": [],
     "category": "fruit",
     "basis": "g",
-    "refs": { "ciqual": "13614" },
-    "refNotes": {
-      "ciqual": { "match": "approx", "note": "Pomelo (Citrus maxima) como proxy da toranja" }
-    }
+    "refs": { "ciqual": "13040" }
   },
   {
     "id": "nectarina",
