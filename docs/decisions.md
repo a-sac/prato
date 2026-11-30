@@ -314,3 +314,12 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - Everything not shared stays private, and scoping still goes through `scopedDb` + `visibleFacets`.
 - **Why**: the data belongs to its person (CLAUDE.md rule 4), so sharing is that person's explicit, granular, revocable choice. A leak is still any exposure the owner did not choose.
 - **Consequences**: 012b's facet model gains per-category diet facets with defaults off. Specs that said "never visible to the partner" (025b, 025c, 031 and others) now mean "visible only if the subject shares that category". 044 audits both the off and on states.
+
+## ADR-034: Owner approval of specs 012b (revised for ADR-033) and 012d
+- **Date**: 2026-11-30 · **Status**: accepted (owner, issue #27)
+- **Decision**: 012b and 012d are approved with defaults:
+  - Eight sharing settings per person: meal names and portions default on; plan, goals, logs, supplements, training and measurements (off / trend / full) default off.
+  - Plan-fit status counts as `goals`.
+  - Supplement intake ticks stay private in v1.
+  - Sharing settings can be changed in the app only, never via MCP.
+  - The read-only peer capability is split into 012d.
