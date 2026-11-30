@@ -185,7 +185,7 @@ const E = (i: number, over: Record<string, unknown> = {}): CatalogEntry =>
   ) as CatalogEntry;
 
 describe('validateCatalog', () => {
-  const faults: [string, CatalogEntry[], string, string][] = [
+  const faults: [string, unknown[], string, string][] = [
     ['bad slug', [E(1, { id: 'Bad Id' })], 'badSlug', 'entries[0].id'],
     ['long slug', [E(1, { id: 'a'.repeat(41) })], 'badSlug', 'entries[0].id'],
     ['duplicate id', [E(1), E(2, { id: 'f-1' })], 'duplicateId', 'entries[1].id'],
@@ -211,6 +211,16 @@ describe('validateCatalog', () => {
     ['density NaN', [E(1, { densityGPerMl: NaN })], 'outOfBounds', 'entries[0].densityGPerMl'],
     ['ml without density', [E(1, { basis: 'ml' })], 'missingDensity', 'entries[0].densityGPerMl'],
     ['nutrients key', [E(1, { nutrients: {} })], 'unknownKey', 'entries[0].nutrients'],
+    ['unknown basis', [E(1, { basis: 'kg' })], 'badType', 'entries[0].basis'],
+    ['unknown ref source', [E(1, { refs: { foo: 'x' } })], 'unknownKey', 'entries[0].refs.foo'],
+    ['blank ref code', [E(1, { refs: { 'insa-tca': '' } })], 'blank', 'entries[0].refs.insa-tca'],
+    ['non-string ref', [E(1, { refs: { ciqual: 5 } })], 'badType', 'entries[0].refs.ciqual'],
+    ['refs missing', [E(1, { refs: undefined })], 'badType', 'entries[0].refs'],
+    ['aliases missing', [E(1, { aliases: undefined })], 'badType', 'entries[0].aliases'],
+    ['alias not a string', [E(1, { aliases: [3] })], 'badType', 'entries[0].aliases[0]'],
+    ['name not a string', [E(1, { name: 7 })], 'badType', 'entries[0].name'],
+    ['id not a string', [E(1, { id: null })], 'badType', 'entries[0].id'],
+    ['entry not an object', [null], 'badType', 'entries[0]'],
   ];
   it.each(faults)('%s', (_n, entries, code, path) => {
     const r = validateCatalog(entries);

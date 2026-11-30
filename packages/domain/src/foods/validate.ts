@@ -2,9 +2,9 @@ import { FOOD_BOUNDS as B } from './bounds';
 import { normaliseName } from './normalise';
 import {
   EXCHANGE_CATEGORIES,
+  FOOD_SOURCE_IDS,
   NUTRIENT_KEYS,
   REQUIRED_NUTRIENTS,
-  type CatalogEntry,
   type FoodIssue,
   type FoodTable,
   type FoodValidationResult,
@@ -32,6 +32,7 @@ export const CATALOG_ERROR_CODES = [
   'outOfBounds',
   'missingDensity',
   'unknownKey',
+  'badType',
 ] as const;
 export type CatalogErrorCode = (typeof CATALOG_ERROR_CODES)[number];
 
@@ -130,12 +131,13 @@ const ALLOWED_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 export function validateCatalog(
-  entries: readonly CatalogEntry[],
+  entries: readonly unknown[],
 ): FoodValidationResult<CatalogErrorCode, never> {
   const errors: FoodIssue<CatalogErrorCode>[] = [];
   const ids = new Set<string>();
   const owners = new Map<string, number>();
   const categories: readonly string[] = EXCHANGE_CATEGORIES;
+  const sources: readonly string[] = FOOD_SOURCE_IDS;
 
   const checkText = (text: string, path: string, entryIndex: number): void => {
     if (text.trim() === '') {
@@ -149,27 +151,52 @@ export function validateCatalog(
     else if (owner !== entryIndex) errors.push({ code: 'aliasClash', path });
   };
 
-  entries.forEach((entry, i) => {
+  entries.forEach((raw, i) => {
     const p = `entries[${String(i)}]`;
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      errors.push({ code: 'badType', path: p });
+      return;
+    }
+    const entry = raw as Record<string, unknown>;
     for (const key of Object.keys(entry)) {
       if (!ALLOWED_KEYS.has(key)) errors.push({ code: 'unknownKey', path: `${p}.${key}` });
     }
-    if (!B.idPattern.test(entry.id)) errors.push({ code: 'badSlug', path: `${p}.id` });
-    else if (ids.has(entry.id)) errors.push({ code: 'duplicateId', path: `${p}.id` });
-    ids.add(entry.id);
-    checkText(entry.name, `${p}.name`, i);
-    entry.aliases.forEach((a, j) => {
-      checkText(a, `${p}.aliases[${String(j)}]`, i);
-    });
-    if (!categories.includes(entry.category)) {
+    const { id, name, aliases, category, basis, densityGPerMl: d, refs } = entry;
+    if (typeof id !== 'string') errors.push({ code: 'badType', path: `${p}.id` });
+    else {
+      if (!B.idPattern.test(id)) errors.push({ code: 'badSlug', path: `${p}.id` });
+      else if (ids.has(id)) errors.push({ code: 'duplicateId', path: `${p}.id` });
+      ids.add(id);
+    }
+    if (typeof name !== 'string') errors.push({ code: 'badType', path: `${p}.name` });
+    else checkText(name, `${p}.name`, i);
+    if (!Array.isArray(aliases)) errors.push({ code: 'badType', path: `${p}.aliases` });
+    else {
+      aliases.forEach((a: unknown, j) => {
+        const ap = `${p}.aliases[${String(j)}]`;
+        if (typeof a !== 'string') errors.push({ code: 'badType', path: ap });
+        else checkText(a, ap, i);
+      });
+    }
+    if (typeof category !== 'string' || !categories.includes(category)) {
       errors.push({ code: 'unknownCategory', path: `${p}.category` });
     }
-    const d = entry.densityGPerMl;
-    if (d !== undefined && !(d >= B.densityMin && d <= B.densityMax)) {
+    if (basis !== 'g' && basis !== 'ml') errors.push({ code: 'badType', path: `${p}.basis` });
+    if (d !== undefined && !(typeof d === 'number' && d >= B.densityMin && d <= B.densityMax)) {
       errors.push({ code: 'outOfBounds', path: `${p}.densityGPerMl` });
     }
-    if (entry.basis === 'ml' && d === undefined) {
+    if (basis === 'ml' && d === undefined) {
       errors.push({ code: 'missingDensity', path: `${p}.densityGPerMl` });
+    }
+    if (typeof refs !== 'object' || refs === null || Array.isArray(refs)) {
+      errors.push({ code: 'badType', path: `${p}.refs` });
+    } else {
+      for (const [src, code] of Object.entries(refs)) {
+        const rp = `${p}.refs.${src}`;
+        if (!sources.includes(src)) errors.push({ code: 'unknownKey', path: rp });
+        else if (typeof code !== 'string') errors.push({ code: 'badType', path: rp });
+        else if (code.trim() === '') errors.push({ code: 'blank', path: rp });
+      }
     }
   });
   return { ok: errors.length === 0, errors, warnings: [] };
