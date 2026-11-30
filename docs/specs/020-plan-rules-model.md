@@ -21,10 +21,10 @@ Every later feature (import 022, review 023, derived targets 025a, planner 030, 
 - [ ] AC6 Warnings never block. Given daily kcal in [800, 1200) → warning `lowDailyEnergy`; Given a target set where the Atwater energy of the macro midpoints (4·P + 4·C + 9·F + 2·fibre) differs from the kcal midpoint by > 15% → warning `macroEnergyMismatch`. Then `ok` stays `true` when there are no errors.
 - [ ] AC7 Tolerance. Given a target `{min, max}` and `pct`, When `toleranceBand(target, pct)` runs, Then it returns `{ lo: max(0, min·(1−pct)), hi: max·(1+pct) }`, and `effectiveTolerance(content)` returns `content.tolerance.pct` or the default 0.10 when absent. `count` rule minimums are hard floors: no helper widens them by the tolerance (safety 3, "no suggestion below the plan's minimums").
 - [ ] AC8 Day type. Given content without `daily.training`, When `dailyTargetsFor(content, 'training')` runs, Then it returns `daily.rest`. `slotsFor(content, dayType)` returns only the slots whose `dayTypes` include it, in canonical slot order.
-- [ ] AC9 Drafts only. Given a person's version history, When `saveDraft(history, personId, input)` runs with valid content, Then it creates a draft (`version = max + 1`, `basedOn = active?.version ?? null`), or, if that person already has a draft, replaces that draft's content/source/`updatedAt` and keeps its id and number. Content with any error is rejected with `{ ok: false, error: 'invalid', issues }`, and nothing changes. `saveDraft` never changes an `active` or `superseded` version.
-- [ ] AC10 Explicit activation. Given a valid draft, When `activateDraft(history, personId, { draftId, effectiveFrom, at })` runs, Then the draft becomes `active` with `activatedAt = at` and `effectiveFrom` set, the previous active becomes `superseded`, and the content of both is unchanged. It fails with `notFound`, `notDraft`, `invalid` (revalidated), `badDate` (not a real `YYYY-MM-DD` date) or `effectiveFromBeforeActive` (earlier than the current active's `effectiveFrom`). `activateDraft` is the only exported function that produces `status: 'active'`.
-- [ ] AC11 Immutability. No exported function mutates its input (deep-frozen inputs never throw). There is no update path for non-draft versions. Editing an active plan means `saveDraft` with `basedOn` = that version (PRD scenario 2).
-- [ ] Privacy: every version carries `personId`. `saveDraft`/`activateDraft`/`activeVersion` take the acting `personId`, consider only that person's versions, and return `personMismatch` with no changes if `draftId` belongs to another person. Validation issues carry only `code`, `path` and numeric `params`, never plan text (names, foods, notes), so error messages and logs cannot leak plan content.
+- [ ] AC9 **Moved to 020a** (`docs/specs/020a-plan-rules-versions.md`, ADR-026); not met by 020 alone. Drafts only. Given a person's version history, When `saveDraft(history, personId, input)` runs with valid content, Then it creates a draft (`version = max + 1`, `basedOn = active?.version ?? null`), or, if that person already has a draft, replaces that draft's content/source/`updatedAt` and keeps its id and number. Content with any error is rejected with `{ ok: false, error: 'invalid', issues }`, and nothing changes. `saveDraft` never changes an `active` or `superseded` version.
+- [ ] AC10 **Moved to 020a** (`docs/specs/020a-plan-rules-versions.md`, ADR-026); not met by 020 alone. Explicit activation. Given a valid draft, When `activateDraft(history, personId, { draftId, effectiveFrom, at })` runs, Then the draft becomes `active` with `activatedAt = at` and `effectiveFrom` set, the previous active becomes `superseded`, and the content of both is unchanged. It fails with `notFound`, `notDraft`, `invalid` (revalidated), `badDate` (not a real `YYYY-MM-DD` date) or `effectiveFromBeforeActive` (earlier than the current active's `effectiveFrom`). `activateDraft` is the only exported function that produces `status: 'active'`.
+- [ ] AC11 **Moved to 020a** (`docs/specs/020a-plan-rules-versions.md`, ADR-026); not met by 020 alone. Immutability. No exported function mutates its input (deep-frozen inputs never throw). There is no update path for non-draft versions. Editing an active plan means `saveDraft` with `basedOn` = that version (PRD scenario 2).
+- [ ] Privacy (versions half **moved to 020a**, see `docs/specs/020a-plan-rules-versions.md`): every version carries `personId`. `saveDraft`/`activateDraft`/`activeVersion` take the acting `personId`, consider only that person's versions, and return `personMismatch` with no changes if `draftId` belongs to another person. Validation issues carry only `code`, `path` and numeric `params`, never plan text (names, foods, notes), so error messages and logs cannot leak plan content.
 - [ ] pt-PT copy / a11y: N/A in this item. The domain emits stable English issue codes; 023 maps them to pt-PT in `apps/app/src/i18n/pt-PT.ts`. No UI.
 - [ ] Token budget (if MCP): N/A (no MCP change). The structural caps in AC3 bound the size of what 022's brief `plan_rules.get` digest has to summarise.
 
@@ -45,7 +45,7 @@ Every later feature (import 022, review 023, derived targets 025a, planner 030, 
   - `bounds.ts`: `PLAN_BOUNDS` (one exported const holding every numeric/string/count limit used above, so tests and 023 read the same values) and `DEFAULT_TOLERANCE_PCT = 0.10`. Count rules are integers: 0–20 per day, 0–70 per week. Slot kcal is 0–2500.
   - `validate.ts`: `validatePlanRules(content): ValidationResult = { ok; errors: Issue[]; warnings: Issue[] }`, with `Issue { code: IssueCode; path: string; params?: Record<string, number> }`. It reports all issues (it does not stop at the first) in a deterministic order.
   - `tolerance.ts`: `effectiveTolerance`, `toleranceBand`, `exchangeBand(portions, pct)`, `withinBand(value, band)`, `dailyTargetsFor`, `slotsFor`.
-  - `versions.ts`: `activeVersion(history, personId)`, `saveDraft(history, personId, { id, content, source, at })`, `activateDraft(history, personId, { draftId, effectiveFrom, at })`. Both mutators return `Result<{ history; changed }, VersionError>`. `changed` lists the versions the caller must persist (010/022 do the IO). Ids and timestamps are injected, with no clock and no randomness. Malformed history (more than one active or draft per person, duplicate numbers) returns `corruptHistory`.
+  - `versions.ts`: moved to 020a (see `docs/specs/020a-plan-rules-versions.md`).
   - `index.ts`, plus `src/result.ts`: `Result<T, E> = { ok: true; value: T } | { ok: false; error: E; issues?: Issue[] }`. The planner (030) reuses it.
   - Re-export from `src/index.ts`.
 - **Decisions** (land as the next free ADR number in this PR; ADR-017 already defines the shared `Issue`/`Result` types this spec must import):
@@ -57,8 +57,8 @@ Every later feature (import 022, review 023, derived targets 025a, planner 030, 
   - Every stored version is valid.
 - **API / MCP**: none (022). **DB**: none (010/022 map `PlanRulesVersion` to tables). **UI**: none (023).
 - **Files**:
-  - Source: `packages/domain/src/plan-rules/{types,bounds,validate,tolerance,versions,index}.ts`, `src/result.ts`, `src/index.ts`.
-  - Tests: `src/plan-rules/{validate,tolerance,versions}.test.ts`, `packages/domain/test/arbitraries/plan-rules.ts` (fast-check arbitraries plus one hand-written synthetic plan).
+  - Source: `packages/domain/src/plan-rules/{types,bounds,validate,tolerance,index}.ts` (`versions.ts` moved to 020a), `src/result.ts`, `src/index.ts`.
+  - Tests: `src/plan-rules/{validate,tolerance}.test.ts` (`versions.test.ts` moved to 020a), `packages/domain/test/arbitraries/plan-rules.ts` (fast-check arbitraries plus one hand-written synthetic plan).
   - Docs: `docs/decisions.md` (next free ADR number), `docs/domain-model.md` (status lifecycle and tolerance semantics), `docs/backlog.md`, `docs/progress.md`.
   - Estimate: about 330 lines of source and 270 lines of tests.
 
@@ -69,15 +69,9 @@ Every later feature (import 022, review 023, derived targets 025a, planner 030, 
   - P3 purity and determinism: deep-frozen input never throws. Two runs give deep-equal results. The input is unchanged afterwards.
   - P4 no content leak: every string field gets a `"§"` marker prefix; `JSON.stringify(result)` contains no `"§"`, for valid and invalid plans alike.
   - P5 tolerance: the band contains `[min, max]`; `lo ≥ 0`; `pct = 0` gives `[min, max]` exactly; `lo` does not increase and `hi` does not decrease as `pct` grows; `withinBand` is true for every value in `[min, max]`.
-  - P6 lifecycle (`fc.commands` or reducing an op array over two synthetic person ids, with random save/activate/cross-person ops). After every step:
-    - ≤ 1 active and ≤ 1 draft per person.
-    - Version numbers are unique and increase per person.
-    - Statuses only move draft → active → superseded.
-    - Non-draft content is byte-identical to its snapshot.
-    - Successive actives have non-decreasing `effectiveFrom`.
-    - Any op with another person's `draftId` returns `personMismatch` and leaves the history deep-equal.
+  - P6 lifecycle: moved to 020a.
   - P7 day type: training falls back to rest; `slotsFor` is a subsequence of `SLOT_ORDER` filtered by `dayTypes`.
-- **Example tests**: the synthetic fixture validates clean. Separate examples cover `lowDailyEnergy`, `macroEnergyMismatch` (boundary at exactly 15%), `estimateNotRange`, `badDate` (`2026-02-30`), `effectiveFromBeforeActive`, `corruptHistory`, and re-saving a draft (keeps its id and number).
+- **Example tests**: the synthetic fixture validates clean. Separate examples cover `lowDailyEnergy`, `macroEnergyMismatch` (boundary at exactly 15%), `estimateNotRange`, and malformed containers (`badShape`, never a throw). The version examples (`badDate`, `effectiveFromBeforeActive`, `corruptHistory`, re-saving a draft) moved to 020a.
 - **Contract tests**: none (no API/MCP). 022 adds the "MCP cannot activate" contract test.
 - **E2E**: none (no UI). Domain coverage stays ≥ 90% (target 100% for `plan-rules/`).
 

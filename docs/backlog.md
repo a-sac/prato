@@ -37,7 +37,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 ## M2 — Plan rules, food data & recipes
 | id | title | deps | critical | status | notes |
 |---|---|---|---|---|---|
-| 020 | Domain: PlanRules model (slots, exchange groups/equivalents, daily targets, rules, tolerance), versioning, validation | 001 | yes | approved | pure + property tests |
+| 020 | Domain: PlanRules model (slots, exchange groups/equivalents, daily targets, rules, tolerance), validation | 001 | yes | in-review | pure + property tests; version lifecycle split to 020a by the spec's size rule (ADR-025); AC9–AC11 + version privacy are met only when 020a merges, so 020 is not done until then |
 | 020a | PlanRules versioning (`saveDraft`, `activateDraft`, immutability; AC9–AC11 and the versions half of Privacy, property test P6) + reject control/format/bidi/NUL characters in plan free text (plain-text rule as in 029a) | 020 | yes | approved | owner-approved with 020 (#7, ADR-022); split out of PR 28 per the spec's size rule |
 | 021 | Food catalog: domain model, bounds/consistency validation, per-100 g normalisation, single-source `buildFoods`, exchange categories + `matchEquivalents`; committed `content/foods/catalog.json` (no nutrient values) | 020 | no | specced | split from the original 021 (see spec); licences decided in ADR-015 |
 | 021a | Food import scripts: xlsx reader (ADR for the dependency), INSA TCA + Ciqual adapters → validated `SourceTable` JSON; commit the Ciqual 2025 subset for the catalog (Etalab 2.0, attributed); INSA output only to gitignored `.cache/` | 021 | no | todo | split from 021; ADR-015; never read `data/` |

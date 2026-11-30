@@ -38,6 +38,16 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 - `person`: `person_id uuid NOT NULL` → person `ON DELETE CASCADE`; read only through `scopedDb` (012).
 - `system`: neither column; listed in the commented `SYSTEM_TABLES` allowlist (empty until 010a's `deploy_target`).
 
+## PlanRules (private, per person)
+
+`packages/domain/src/plan-rules/` holds the dietitian's plan as pure data (ADR-026). Plan rules are diet data: never shared with the other member.
+
+- **Content**: exchange `groups` (slug id, name, equivalents of food + grams), `slots` (kind, `dayTypes` training and/or rest, exchanges of `portions` in 0.25 steps, optional macro targets), `daily` targets for `rest` and optionally `training` (falls back to rest), `rules` (`count` per day/week of a group or tag, or a free `note`), optional `tolerance.pct` and notes. Each target has `min`/`max`, a `source` (dietitian, derived, estimated; an estimate must be a range) and a `reviewStatus`.
+- **Validation**: `validatePlanRules` returns `{ ok, errors, warnings }`. Limits come from `PLAN_BOUNDS`; warnings (`lowDailyEnergy`, `macroEnergyMismatch`) never block. Issues carry a code, a path and numeric params, never plan text.
+- **Tolerance**: `effectiveTolerance` is the plan's `pct` or 0.10. `toleranceBand` widens a target to `[max(0, min·(1−pct)), max·(1+pct)]`; `exchangeBand` does the same for portions. Count-rule minimums are hard floors and are never widened (`countRuleBand`).
+- **Day type**: `dailyTargetsFor(content, dayType)` and `slotsFor(content, dayType)` (canonical `SLOT_ORDER`).
+- **Versions** (planned in 020a, not yet built): `PlanRulesVersion` will carry `personId`, a per-person `version` number, `basedOn` and a status lifecycle `draft → active → superseded`. Prato will only save drafts (one open draft per person); only an explicit activation will make a version active and supersede the previous one; content of non-draft versions will never change.
+
 ## HouseholdContext (shared) and PersonContext (private)
 
 `packages/domain/src/context/` resolves, per date and meal (lunch, dinner), who eats at home, who takes a lunch box, who cooks and with how many minutes (`resolveWeek`), and what changed between two resolutions (`diffWeeks`). See ADR-016.
