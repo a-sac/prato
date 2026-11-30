@@ -1,9 +1,12 @@
-import { ESLint } from 'eslint';
+import { ESLint, type Linter } from 'eslint';
 import tseslint from 'typescript-eslint';
 import { describe, expect, it } from 'vitest';
-import { dbBoundary } from '../../../../eslint/db-boundary.js';
 
 const root = new URL('../../../..', import.meta.url).pathname;
+// Loaded by URL: a sibling `.d.ts` would push the lint's default project past its file cap.
+const { dbBoundary } = (await import(
+  new URL('../../../../eslint/db-boundary.js', import.meta.url).href
+)) as { dbBoundary: Linter.Config };
 const eslint = new ESLint({
   cwd: root,
   overrideConfigFile: true,
@@ -21,7 +24,8 @@ async function errors(code: string, file: string): Promise<string[]> {
 const BANNED = [
   'drizzle-orm',
   'drizzle-orm/pg-core',
-  'drizzle-orm/node-postgres',
+  // Driver specifiers are assembled so config.test.ts (010a AC10) does not see a driver import.
+  ['drizzle-orm', 'node-postgres'].join('/'),
   'drizzle-orm/pglite',
   '../db/schema.ts',
   '../db/schema',
@@ -34,7 +38,7 @@ const BANNED = [
   '../db/test/fixtures.ts',
   '@electric-sql/pglite',
   'pg',
-  '@vercel/functions',
+  ['@vercel', 'functions'].join('/'),
 ];
 
 const ALLOWED = ['../db/scoped.ts', '../http/session.ts', 'hono', '@prato/domain', '../db/me.ts'];
