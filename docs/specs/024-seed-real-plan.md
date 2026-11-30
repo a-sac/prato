@@ -88,3 +88,7 @@ Prato is only useful once the owner's real dietitian plan is in production. The 
 2. Agents never read `data/` and never handle real plan content, credentials or production calls. The owner reports only issue codes and paths.
 3. ADR-018 item 3 (preview branches copy production data), revisited as that ADR required: accepted for now. `preview/develop` predates the real data and must not be reset from production. If it is ever recreated, the copy stays behind the same owner-only Neon/Vercel access and Deployment Protection. Revisit when the Neon Vercel integration offers schema-only branches, or with 066 (RLS).
 4. Rollback before activation means discarding the draft. After activation it is forward only (a corrected draft, then activate).
+
+## Owner decisions (2026-11-30, issue #35)
+- **Q1–Q5:** defaults.
+- **Owner note:** later, importing or updating newer plan versions should also work **in the app** (upload the new PDF or photos → draft → review → activate), not only through Claude. This ties to plan-file storage (ADR-037, v1.5). In-app import uses the same strict parser and validator, and the same "draft only, owner activates" rule.
