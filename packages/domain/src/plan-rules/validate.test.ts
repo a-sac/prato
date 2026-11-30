@@ -462,7 +462,7 @@ describe('validatePlanRules', () => {
     }
   });
 
-  it('caps dayTypes so a huge list yields a bounded issue list (ADR-025)', () => {
+  it('caps dayTypes so a huge list yields a bounded issue list (ADR-026)', () => {
     const c = clone(SYNTHETIC_PLAN);
     set(
       c,

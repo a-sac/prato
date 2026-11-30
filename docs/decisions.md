@@ -237,7 +237,13 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Why**: Neon's current guidance is `pg` + `@vercel/functions` on Vercel (Fluid compute reuses warm TCP connections) and the serverless driver for platforms like Netlify and Workers, whose WebSocket `Pool` must be created and closed within one request handler, which a module-level pool would violate (neon.com/docs/connect/choose-connection, neon.com/docs/guides/vercel-connection-methods). `attachDatabasePool` releases idle clients before suspension (vercel.com/docs/functions/functions-api-reference/vercel-functions-package). Interactive transactions (011 Better Auth, 012 household create) work with both; `Db` stays driver-agnostic, so this is a one-file swap if benchmarks ever favour HTTP.
 - **Alternatives**: `@neondatabase/serverless` Pool over WebSocket (ADR-023's original choice; per-request pool lifecycle per Neon docs); Neon HTTP driver (no interactive transactions).
 
-## ADR-025: PlanRules model, validation, tolerance and version lifecycle
+## ADR-025: Fable for critical planning and critical security/privacy review
+- **Date**: 2026-11-30 · **Status**: accepted (owner)
+- **Decision**: the plan includes a dedicated Fable allowance. Fable writes the specs for `critical` items and runs the security/privacy reviewer in the feature workflow when the spec is critical (`.claude/workflows/feature.js`, `M.secReview`). Everything else keeps the existing routing: Opus for other planning and reviews, and for critical implementation and fixes; Sonnet for non-critical implementation; Haiku for triage and docs.
+- **Why**: Fable is the most capable model, and its separate allowance spares the Opus/Sonnet usage that implementation needs. Critical specs and reviews are where an error costs most.
+- **Alternatives**: Fable for implementation too (uses up its allowance on volume work); no Fable (leaves the allowance idle).
+
+## ADR-026: PlanRules model, validation, tolerance and version lifecycle
 - **Date**: 2026-11-30 · **Status**: accepted (spec 020, owner-approved in ADR-022).
 - **Decision**:
   - The PlanRules model lives in `packages/domain/src/plan-rules/` with a hand-written validator and no new dependency. Any boundary schema parsing (e.g. zod) belongs to 022.
