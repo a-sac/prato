@@ -319,7 +319,7 @@ describe('guardedMigrate (AC6) on PGlite', () => {
       const first = pgliteConn(pg);
       expect(await guardedMigrate(first.conn, { target: 'preview', hostSha256: hashA })).toEqual({
         code: 'ok',
-        applied: 2,
+        applied: 3,
       });
       expect(first.calls[0]).toBe(GUARD_SQL.lock);
       expect(first.calls.at(-1)).toBe(GUARD_SQL.unlock);
@@ -354,7 +354,7 @@ describe('guardedMigrate (AC6) on PGlite', () => {
       const hashA = sha('ep-branch.example');
       expect(
         await guardedMigrate(pgliteConn(pg).conn, { target: 'production', hostSha256: hashP }),
-      ).toEqual({ code: 'ok', applied: 2 });
+      ).toEqual({ code: 'ok', applied: 3 });
       expect(
         await guardedMigrate(pgliteConn(pg).conn, { target: 'preview', hostSha256: hashA }),
       ).toEqual({ code: 'ok', applied: 0 });

@@ -12,6 +12,7 @@
     "db:generate": "drizzle-kit generate",
     "db:check": "drizzle-kit check && node scripts/check-migrations.ts",
     "db:migrate": "node scripts/db-migrate.ts",
+    "auth:schema": "auth generate --config server/auth/cli.ts --output server/db/auth-schema.ts -y && perl -pi -e 's/timestamp\\(\"(\\w+)\"\\)/timestamp(\"$1\", { withTimezone: true })/g' server/db/auth-schema.ts && prettier --write server/db/auth-schema.ts",
     "build": "pnpm typecheck && vite build && node scripts/vercel-output.ts && node scripts/smoke-output.ts && node scripts/db-migrate.ts"
   },
   "dependencies": {

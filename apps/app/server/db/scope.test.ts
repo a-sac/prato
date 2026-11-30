@@ -35,6 +35,11 @@ describe('TABLE_SCOPE registry', () => {
       person: 'household',
       nutrition_profile: 'person',
       deploy_target: 'system',
+      auth_user: 'system',
+      auth_session: 'user',
+      auth_account: 'user',
+      auth_verification: 'system',
+      auth_rate_limit: 'system',
     });
   });
 
@@ -64,6 +69,25 @@ describe('TABLE_SCOPE registry', () => {
     },
   );
 
+  it.each(tables.filter((t) => TABLE_SCOPE[t.name as keyof typeof TABLE_SCOPE] === 'user'))(
+    'user-scoped $name has user_id uuid NOT NULL → auth_user.id ON DELETE CASCADE',
+    (cfg) => {
+      const col = column(cfg, 'user_id');
+      expect(col?.getSQLType()).toBe('uuid');
+      expect(col?.notNull).toBe(true);
+      expect(fkTo(cfg, 'user_id', 'auth_user')?.onDelete).toBe('cascade');
+    },
+  );
+
+  it('user scope covers exactly the auth session and account tables', () => {
+    expect(
+      Object.entries(TABLE_SCOPE)
+        .filter(([, s]) => s === 'user')
+        .map(([t]) => t)
+        .sort(),
+    ).toEqual(['auth_account', 'auth_session']);
+  });
+
   it('system tables carry neither scope column and are allowlisted', () => {
     const system = tables.filter(
       (t) => TABLE_SCOPE[t.name as keyof typeof TABLE_SCOPE] === 'system',
@@ -72,6 +96,7 @@ describe('TABLE_SCOPE registry', () => {
     for (const cfg of system) {
       expect(column(cfg, 'person_id')).toBeUndefined();
       expect(column(cfg, 'household_id')).toBeUndefined();
+      expect(column(cfg, 'user_id')).toBeUndefined();
     }
   });
 });
