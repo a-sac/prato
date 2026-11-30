@@ -3,7 +3,26 @@ import { describe, expect, it } from 'vitest';
 import { validatePlanRules } from '../plan-rules/validate';
 import { deepFreeze } from '../../test/arbitraries/plan-rules';
 import { eater, input, PLAN, plannerInputArb, recipe } from '../../test/arbitraries/planner';
+import { SENSITIVITIES } from '../sensitivities';
 import { PLANNER_ISSUE_CODES, validatePlannerInput } from './validate';
+
+type Path = readonly (string | number)[];
+/** Every path into a JSON value (containers and leaves), root first. */
+function pathsOf(v: unknown, at: Path = []): Path[] {
+  const out: Path[] = [at];
+  if (Array.isArray(v)) v.forEach((x, i) => out.push(...pathsOf(x, [...at, i])));
+  else if (typeof v === 'object' && v !== null)
+    for (const [k, x] of Object.entries(v)) out.push(...pathsOf(x, [...at, k]));
+  return out;
+}
+/** Mutates `v` (a fresh clone) at `path`, which must be non-empty. */
+function setAt(v: unknown, path: Path, x: unknown): unknown {
+  let cur = v as Record<string | number, unknown>;
+  for (const k of path.slice(0, -1)) cur = cur[k] as Record<string | number, unknown>;
+  const last = path[path.length - 1];
+  if (last !== undefined) cur[last] = x;
+  return v;
+}
 
 const EA = eater('m-a', { rules: PLAN });
 const EB = eater('m-b');
@@ -35,6 +54,50 @@ describe('validatePlannerInput (AC1)', () => {
     );
     expect(codes(null)).toEqual(['badShape@']);
     expect(codes({})).toContain('badDate@start');
+  });
+
+  it('never throws when any one path of a valid input is replaced by junk', () => {
+    const junk = fc.constantFrom<unknown>(
+      null,
+      undefined,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      -1,
+      1.5,
+      'junk',
+      true,
+      [],
+      [null],
+      { a: { b: [1] } },
+    );
+    fc.assert(
+      fc.property(plannerInputArb, fc.nat(), junk, (valid, n, j) => {
+        const v = JSON.parse(JSON.stringify(valid)) as unknown;
+        const paths = pathsOf(v);
+        const path = paths[n % paths.length] ?? [];
+        const mutated = path.length === 0 ? j : setAt(v, path, j);
+        const r = validatePlannerInput(mutated);
+        expect(r.ok).toBe(r.errors.length === 0);
+        for (const e of r.errors) expect(PLANNER_ISSUE_CODES).toContain(e.code);
+      }),
+      { seed: 40, numRuns: 400 },
+    );
+  }, 60_000);
+
+  it('validates excluded foods and the smallOk weekly cap', () => {
+    expect(codes(input({ eaters: [EA, { ...EB, excludedFoodIds: ['f-a', 3] as never }] }))).toEqual(
+      ['badShape@eaters[1].excludedFoodIds[1]'],
+    );
+    expect(codes(input({ eaters: [EA, { ...EB, smallOkWeeklyCap: 2 }] }))).toEqual([]);
+    expect(codes(input({ eaters: [EA, { ...EB, smallOkWeeklyCap: 22 }] }))).toEqual([
+      'outOfBounds@eaters[1].smallOkWeeklyCap',
+    ]);
+    expect(codes(input({ eaters: [EA, { ...EB, smallOkWeeklyCap: 1.5 }] }))).toEqual([
+      'badStep@eaters[1].smallOkWeeklyCap',
+    ]);
+    expect(codes(input({ eaters: [EA, { ...EB, smallOkWeeklyCap: undefined as never }] }))).toEqual(
+      ['badShape@eaters[1].smallOkWeeklyCap'],
+    );
   });
 
   it('reports bounds, steps and finiteness with numeric params only', () => {
@@ -81,6 +144,22 @@ describe('validatePlannerInput (AC1)', () => {
     expect(codes(input({ recent }))).toEqual(['tooMany@recent']);
     const fixed = Array.from({ length: 22 }, () => ({ key: 'x', recipeId: 'r-001' }));
     expect(codes(input({ fixed }))).toEqual(['tooMany@fixed']);
+    expect(codes(input({ eaters: [EA, EB, eater('m-c')] }))).toEqual(['tooMany@eaters']);
+    const sens = [...SENSITIVITIES, 'milk'].map((id) => ({ id, level: 'strict' }));
+    expect(codes(input({ eaters: [EA, { ...EB, sensitivities: sens as never }] }))).toEqual([
+      'tooMany@eaters[1].sensitivities',
+    ]);
+    const blocked = Array.from({ length: 1001 }, (_, i) => `r-${String(i)}`);
+    expect(codes(input({ eaters: [EA, { ...EB, blocked }] }))).toEqual([
+      'tooMany@eaters[1].blocked',
+    ]);
+    expect(codes(input({ eaters: [EA, { ...EB, avoidTags: tags }] }))).toEqual([
+      'tooMany@eaters[1].avoidTags',
+    ]);
+    const excluded = Array.from({ length: 201 }, (_, i) => `f-${String(i)}`);
+    expect(codes(input({ eaters: [EA, { ...EB, excludedFoodIds: excluded }] }))).toEqual([
+      'tooMany@eaters[1].excludedFoodIds',
+    ]);
   });
 
   it('reports duplicates, unknown members, bad dates and invalid rules', () => {
@@ -89,6 +168,19 @@ describe('validatePlannerInput (AC1)', () => {
       'duplicateId@recipes[1].id',
     ]);
     expect(codes(input({ start: '2027-01-05' }))).toEqual(['badDate@start']);
+    // N7: a bad start is the root error; fixed cells are not each reported as `badCell`.
+    const key = '2027-01-04:lunch:shared:all';
+    expect(
+      codes(
+        input({
+          start: '2027-01-05',
+          fixed: [
+            { key, recipeId: 'r-001' },
+            { key: '2027-01-05:lunch:shared:all', recipeId: 'r-001', leftoverOf: key },
+          ],
+        }),
+      ),
+    ).toEqual(['badDate@start']);
     expect(codes(input({ start: '2027-02-30' }))).toEqual(['badDate@start']);
     expect(codes(input({ eaters: [EA] }))).toEqual(
       expect.arrayContaining(['unknownMember@days[0].meals.lunch.diners[1]']),
@@ -146,6 +238,53 @@ describe('validatePlannerInput (AC1)', () => {
       'badShape@eaters[0].sensitivities[0].level',
       'badShape@categoryOfFood',
     ]);
+  });
+
+  it('reports duplicates and non-object entries in every list', () => {
+    const base = input();
+    const ds = base.days.map((d, i) =>
+      i === 0 ? { ...d, meals: { ...d.meals, lunch: { ...d.meals.lunch, out: ['m-a'] } } } : d,
+    );
+    expect(
+      codes({
+        ...base,
+        days: ds,
+        household: { ...base.household, equipment: ['oven', 'oven'] },
+        recent: [7],
+        fixed: [7, { key: 3, recipeId: 'r-001' }],
+      }),
+    ).toEqual([
+      'duplicateId@days[0].meals.lunch.out[0]',
+      'duplicateId@household.equipment[1]',
+      'badShape@recent[0]',
+      'badShape@fixed[0]',
+      'badShape@fixed[1].key',
+    ]);
+    expect(
+      codes({
+        ...base,
+        eaters: [
+          {
+            ...EA,
+            sensitivities: [
+              { id: 'milk', level: 'strict' },
+              { id: 'milk', level: 'strict' },
+              { id: 'x', level: 'strict' },
+            ],
+          },
+          { ...EB, memberId: 'm-a' },
+        ],
+      }),
+    ).toEqual(
+      expect.arrayContaining([
+        'duplicateId@eaters[0].sensitivities[1].id',
+        'badShape@eaters[0].sensitivities[2].id',
+        'duplicateId@eaters[1].memberId',
+      ]),
+    );
+    expect(codes({ ...base, eaters: [EA, 7] })).toEqual(
+      expect.arrayContaining(['badShape@eaters[1]']),
+    );
   });
 
   it('reports mistyped ids, lunch boxes at dinner and unknown cooks', () => {
