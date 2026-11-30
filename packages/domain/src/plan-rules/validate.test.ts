@@ -4,8 +4,10 @@ import {
   SYNTHETIC_PLAN,
   deepFreeze,
   markStrings,
+  unsafeCodePointArb,
   validPlanArb,
 } from '../../test/arbitraries/plan-rules';
+import { isPlainText } from '../text';
 import { at, copy, del, push, set, type Doc } from '../../test/paths';
 import type { PlanRulesContent } from './types';
 import { PLAN_ISSUE_CODES, validatePlanRules, type PlanIssueCode } from './validate';
@@ -222,7 +224,7 @@ const faults: Fault[] = [
     'tooLong',
     'slots[0].notes',
   ],
-  ['blank name', (c) => set(c, 'groups[1].name', '  \t'), 'blank', 'groups[1].name'],
+  ['blank name', (c) => set(c, 'groups[1].name', '   '), 'blank', 'groups[1].name'],
   [
     'blank food',
     (c) => set(c, 'groups[1].equivalents[0].food', ''),
@@ -583,6 +585,136 @@ describe('validatePlanRules', () => {
       }),
       runs,
     );
+  });
+});
+
+/** Every free-text path class of AC8, on the synthetic plan; `lines` marks multi-line fields. */
+const TEXT_PATHS: readonly [path: string, lines: boolean][] = [
+  ['groups[0].name', false],
+  ['groups[0].equivalents[0].food', false],
+  ['groups[0].equivalents[0].measure', false],
+  ['groups[0].equivalents[1].foodId', false],
+  ['slots[0].notes', true],
+  ['rules[0].text', false],
+  ['rules[1].text', false],
+  ['notes', true],
+  ['daily.training.kcal.method', false],
+  ['slots[1].targets.kcal.method', false],
+];
+
+/** Every string leaf of a document, with its path and the key that holds it. */
+function stringLeaves(v: unknown, path = '', key = ''): [path: string, key: string, s: string][] {
+  if (typeof v === 'string') return [[path, key, v]];
+  if (Array.isArray(v)) return v.flatMap((x, i) => stringLeaves(x, `${path}[${String(i)}]`, key));
+  if (v && typeof v === 'object')
+    return Object.entries(v).flatMap(([k, x]) => stringLeaves(x, path ? `${path}.${k}` : k, k));
+  return [];
+}
+
+const insert = (s: string, u: string, where: number) => {
+  const i = Math.min(where, s.length);
+  return `${s.slice(0, i)}${u}${s.slice(i)}`;
+};
+
+describe('plain text (AC8-AC9)', () => {
+  it('T1: an unsafe code point in any free-text field is exactly one badText there', () => {
+    const arb = fc.tuple(
+      fc.constantFrom(...TEXT_PATHS),
+      unsafeCodePointArb,
+      fc.constantFrom(0, 3, 99),
+    );
+    fc.assert(
+      fc.property(arb, ([[path, lines], u, where]) => {
+        fc.pre(!(lines && u === '\n'));
+        const c = clone(SYNTHETIC_PLAN);
+        set(c, path, insert('§Texto', u, where));
+        const r = check(c);
+        expect(r.ok).toBe(false);
+        expect(r.errors).toEqual([{ code: 'badText', path }]);
+        expect(JSON.stringify(r)).not.toContain('§');
+      }),
+      runs,
+    );
+  });
+
+  it('T2: an unsafe code point in any string leaf of a valid plan is never ok', () => {
+    const arb = validPlanArb.chain((p) =>
+      fc.tuple(fc.constant(p), fc.constantFrom(...stringLeaves(p)), unsafeCodePointArb, fc.nat()),
+    );
+    fc.assert(
+      fc.property(arb, ([p, [path, key, s], u, where]) => {
+        fc.pre(!(key === 'notes' && u === '\n'));
+        const c = clone(p);
+        set(c, path, insert(s, u, where % (s.length + 1)));
+        expect(check(c).ok).toBe(false);
+      }),
+      runs,
+    );
+  });
+
+  it('T3: accents, ordinals, fractions, NBSP, emoji and LF in notes stay valid', () => {
+    const pool = ['ação', 'Pão de centeio', '½ chávena', '1.ª colher', 'sem\u00A0glúten', '🍽️'];
+    const TEXT = new Set(['name', 'measure', 'text', 'method', 'foodId']);
+    const arb = fc.tuple(validPlanArb, fc.constantFrom(...pool));
+    fc.assert(
+      fc.property(arb, ([base, word]) => {
+        const go = (v: unknown, key: string): unknown => {
+          if (typeof v === 'string') {
+            if (TEXT.has(key)) return word;
+            if (key === 'food') return `${word} ${v}`;
+            if (key === 'notes') return `${word}\n${word}\n`;
+            return v;
+          }
+          if (Array.isArray(v)) return v.map((x) => go(x, key));
+          if (v && typeof v === 'object')
+            return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, go(x, k)]));
+          return v;
+        };
+        const c = go(base, '') as Doc;
+        const r = check(c);
+        expect(r.errors).toEqual([]);
+        // AC9 closure: every string of ok content is plain text (LF only in notes).
+        for (const [, key, s] of stringLeaves(c))
+          expect(isPlainText(s, { lineBreaks: key === 'notes' })).toBe(true);
+      }),
+      runs,
+    );
+  });
+
+  it('AC9: every string of any ok content is plain text', () => {
+    fc.assert(
+      fc.property(validPlanArb, (c) => {
+        expect(check(c as unknown as Doc).ok).toBe(true);
+        for (const [, key, s] of stringLeaves(c))
+          expect(isPlainText(s, { lineBreaks: key === 'notes' })).toBe(true);
+      }),
+      runs,
+    );
+  });
+
+  it('badText comes before blank and tooLong; blank stays for spaces', () => {
+    const one = (path: string, v: string) => check(set(clone(SYNTHETIC_PLAN), path, v)).errors;
+    expect(one('groups[0].name', '\t')).toEqual([{ code: 'badText', path: 'groups[0].name' }]);
+    expect(one('groups[0].name', `${'a'.repeat(80)}\n`)).toEqual([
+      { code: 'badText', path: 'groups[0].name' },
+    ]);
+    expect(one('groups[0].name', '   ')).toEqual([{ code: 'blank', path: 'groups[0].name' }]);
+  });
+
+  it('a zero-width space no longer bypasses duplicateFood: it is badText', () => {
+    const c = clone(SYNTHETIC_PLAN);
+    set(c, 'groups[0].equivalents[0].food', 'Arroz');
+    set(c, 'groups[0].equivalents[1].food', 'Arro\u200Bz');
+    expect(check(c).errors).toEqual([{ code: 'badText', path: 'groups[0].equivalents[1].food' }]);
+  });
+
+  it('notes may hold LF line breaks; CR, CRLF and LF elsewhere are badText', () => {
+    const one = (path: string, v: string) => check(set(clone(SYNTHETIC_PLAN), path, v)).errors;
+    expect(one('notes', 'Linha 1\nLinha 2')).toEqual([]);
+    expect(one('slots[0].notes', 'Linha 1\nLinha 2')).toEqual([]);
+    expect(one('notes', 'Linha 1\r\nLinha 2')).toEqual([{ code: 'badText', path: 'notes' }]);
+    expect(one('slots[0].notes', 'a\rb')).toEqual([{ code: 'badText', path: 'slots[0].notes' }]);
+    expect(one('rules[1].text', 'a\nb')).toEqual([{ code: 'badText', path: 'rules[1].text' }]);
   });
 });
 

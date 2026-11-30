@@ -9,3 +9,13 @@ export {
   type ValidationResult,
 } from './validate';
 export * from './tolerance';
+export {
+  VERSION_ERRORS,
+  activateDraft,
+  activeVersion,
+  saveDraft,
+  type VersionChange,
+  type VersionError,
+  type VersionHistory,
+  type VersionResult,
+} from './versions';
