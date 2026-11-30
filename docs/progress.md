@@ -21,3 +21,4 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 | 2026-11-30 | 011 auth server (Better Auth, allowlist, sessions, rate limits) | in-review | (branch feat/011-auth-server) | 1 | – |
 | 2026-11-30 | 021a food import scripts + Ciqual subset | in-review | (branch feat/021a-food-import) | 1 | – (INSA refs deferred to 021b) |
 | 2026-11-30 | 030 domain planner core (validation, needs, fit, cells, eligibility, checkWeek) | in-review | (branch feat/030-domain-planner) | 1 | – |
+| 2026-11-30 | 030a generateWeek (seeded greedy search, quotas, relaxation, explanations) | in-review | (branch feat/030a-generate-week) | 1 | – |
