@@ -1,20 +1,60 @@
 import { nextFloat, seedRng } from '@prato/domain';
 import { Hono } from 'hono';
+import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './db/health.ts';
+import type { Db } from './db/types.ts';
 
 export interface AppOptions {
   commit: string;
+  /** `null` when no database is configured (local dev, CI, the build smoke). */
+  db: Db | null;
+  /** Pool for the health probe (deployed API); without it the probe runs through `db`. */
+  pool?: ProbePool;
+  /** Clock for the probe cache; defaults to `Date.now`. */
+  now?: () => number;
 }
 
-export function createApp({ commit }: AppOptions) {
-  const app = new Hono().basePath('/api');
+const DB_PROBE_TIMEOUT_MS = 3000;
+/**
+ * `/api/health` is public: the probe is single-flight and its result is reused for this long, so
+ * anonymous traffic causes at most one DB round-trip per window and cannot drain the shared pool.
+ */
+export const DB_PROBE_TTL_MS = 30_000;
+/** A `down` result (possibly a one-off 3 s timeout) is reused only this long, so a blip does not stick. */
+export const DB_PROBE_DOWN_TTL_MS = 5_000;
 
-  app.get('/health', (c) => {
+export function createApp({ commit, db, pool, now = Date.now }: AppOptions) {
+  const app = new Hono().basePath('/api');
+  let cached: { at: number; ttl: number; probe: Promise<DbProbe> } | null = null;
+
+  function probeCached(d: Db): Promise<DbProbe> {
+    const t = now();
+    if (!cached || t - cached.at >= cached.ttl) {
+      const entry = {
+        at: t,
+        ttl: DB_PROBE_TTL_MS,
+        probe: probeDb(
+          d,
+          { expectedWhen: LATEST_MIGRATION_WHEN, timeoutMs: DB_PROBE_TIMEOUT_MS },
+          pool,
+        ),
+      };
+      void entry.probe.then((r) => {
+        if (r === 'down') entry.ttl = DB_PROBE_DOWN_TTL_MS;
+      });
+      cached = entry;
+    }
+    return cached.probe;
+  }
+
+  app.get('/health', async (c) => {
     const [value] = nextFloat(seedRng(1));
+    const dbStatus = db ? await probeCached(db) : 'unconfigured';
     c.header('cache-control', 'no-store');
     return c.json({
       status: 'ok',
       domain: value >= 0 && value < 1 ? 'ok' : 'fail',
       commit,
+      db: dbStatus,
     });
   });
 

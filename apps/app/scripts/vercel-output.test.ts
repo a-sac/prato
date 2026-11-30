@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildConfig, buildCsp, funcConfig, headersFor, securityHeaders } from './vercel-output.ts';
+import {
+  buildConfig,
+  buildCsp,
+  ESM_REQUIRE_BANNER,
+  funcConfig,
+  headersFor,
+  securityHeaders,
+} from './vercel-output.ts';
 
 const root = (p: string) => new URL(`../../../${p}`, import.meta.url);
 
@@ -12,7 +19,13 @@ describe('vercel output', () => {
       launcherType: 'Nodejs',
       shouldAddHelpers: false,
       supportsResponseStreaming: true,
+      regions: ['fra1'],
     });
+  });
+
+  it('the ESM bundle gets a real require for CommonJS dependencies', () => {
+    expect(ESM_REQUIRE_BANNER).toMatch(/from 'node:module'/);
+    expect(ESM_REQUIRE_BANNER).toMatch(/const require = \w+\(import\.meta\.url\);$/);
   });
 
   it('routes: api first, then filesystem, SPA fallback last', () => {

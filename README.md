@@ -18,7 +18,8 @@ Drizzle schema in `apps/app/server/db/schema.ts`; migrations in `server/db/migra
 
 - `pnpm db:generate`: generate a migration from schema changes (`--name <slug>` via `pnpm --filter @prato/app db:generate --name <slug>`).
 - `pnpm db:check`: `drizzle-kit check` plus the expand-only/append-only gate (`--base <ref>`, default `origin/develop`).
-- Tests run on in-memory PGlite (`server/db/test/pglite.ts`); no database URL or credentials are used locally or in CI.
+- `pnpm db:migrate`: the guarded migrate step (spec 010a). It prints `db:migrate skip` everywhere except Vercel builds of `develop` (preview) and `main` (production), where it is the last build step and applies committed migrations over the direct Neon URL.
+- Tests run on in-memory PGlite (`server/db/test/pglite.ts`); no database URL or credentials are used locally or in CI. Locally `/api/health` reports `db: "unconfigured"`.
 
 > Personal data (the dietitian plan, health data, receipts) never lives in this repo. `data/` is gitignored and fixtures are synthetic.
 

@@ -32,11 +32,12 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 | `household` | root | `name` (≤ 80, nullable) |
 | `person` | household | `household_id` → household (RESTRICT), `role` owner\|partner, `display_name` (1–60 after trim); unique `(household_id, role)`, so ≤ 2 people |
 | `nutrition_profile` | person | `person_id` → person (CASCADE), unique, so 0..1 per person |
+| `deploy_target` | system | `host_sha256` PK (64 lowercase hex), `vercel_env` production\|preview; the deploy guard (010a): one DB host belongs to one Vercel environment. No plaintext host, no person or household data |
 
 - `root`: only `household`, the tenant boundary.
 - `household`: `household_id uuid NOT NULL` → household.
 - `person`: `person_id uuid NOT NULL` → person `ON DELETE CASCADE`; read only through `scopedDb` (012).
-- `system`: neither column; listed in the commented `SYSTEM_TABLES` allowlist (empty until 010a's `deploy_target`).
+- `system`: neither column; listed in the commented `SYSTEM_TABLES` allowlist (today only `deploy_target`).
 
 ## PlanRules (private, per person)
 
