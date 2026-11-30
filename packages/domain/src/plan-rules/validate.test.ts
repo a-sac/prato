@@ -390,6 +390,70 @@ describe('validatePlanRules', () => {
     ).not.toThrow();
   });
 
+  it('never coerces unvalidated values: objects without a callable toString are badShape', () => {
+    const poison = JSON.parse('{"toString":1}') as unknown;
+    const c = clone(SYNTHETIC_PLAN);
+    set(c, 'slots[0].kind', poison);
+    set(c, 'slots[1].dayTypes', [poison]);
+    expect(() => check(c)).not.toThrow();
+    expect(check(c).errors.map((e) => `${e.code}@${e.path}`)).toEqual([
+      'badShape@slots[0].kind',
+      'badShape@slots[1].dayTypes[0]',
+    ]);
+  });
+
+  it('P5: total over arbitrary JSON and values: never throws', () => {
+    const anyPlan = fc.oneof(
+      fc.jsonValue(),
+      fc.anything(),
+      fc.record({
+        groups: fc.anything(),
+        slots: fc.array(
+          fc.record(
+            { kind: fc.anything(), dayTypes: fc.array(fc.anything()) },
+            { requiredKeys: [] },
+          ),
+        ),
+        daily: fc.anything(),
+        rules: fc.array(fc.anything()),
+      }),
+    );
+    fc.assert(
+      fc.property(anyPlan, (v) => {
+        expect(() => validatePlanRules(v)).not.toThrow();
+      }),
+      runs,
+    );
+  });
+
+  it('rejects unknown keys at the root and in nested objects, without echoing them', () => {
+    const c = clone(SYNTHETIC_PLAN);
+    set(c, 'instructions', 'x'.repeat(10_000));
+    set(c, 'slots[0].x', { y: 1 });
+    set(c, 'groups[0].equivalents[0].kcal', 120);
+    set(c, 'daily.rest.kcal.note', 'n');
+    set(c, 'daily.rest.sugarG', 1);
+    set(c, 'rules[0].extra', true);
+    const r = check(c);
+    expect(r.ok).toBe(false);
+    expect(r.errors.map((e) => `${e.code}@${e.path}`)).toEqual([
+      'unknownKey@',
+      'unknownKey@groups[0].equivalents[0]',
+      'unknownKey@slots[0]',
+      'unknownKey@daily.rest',
+      'unknownKey@daily.rest.kcal',
+      'unknownKey@rules[0]',
+    ]);
+    expect(JSON.stringify(r)).not.toMatch(/instructions|sugarG|extra/);
+  });
+
+  it('a note rule may not carry count-rule keys', () => {
+    const c = clone(SYNTHETIC_PLAN);
+    const i = (c.rules as Doc[]).findIndex((x) => x.kind === 'note');
+    set(c, `rules[${String(i)}].per`, 'day');
+    expect(check(c).errors).toEqual([{ code: 'unknownKey', path: `rules[${String(i)}]` }]);
+  });
+
   it('a malformed groups container is badShape; only dangling references follow', () => {
     for (const edit of [(c: Doc) => del(c, 'groups'), (c: Doc) => set(c, 'groups[2]', 'x')]) {
       const r = check(edit(clone(SYNTHETIC_PLAN)));
@@ -398,7 +462,7 @@ describe('validatePlanRules', () => {
     }
   });
 
-  it('caps dayTypes so a huge list yields a bounded issue list (ADR-024)', () => {
+  it('caps dayTypes so a huge list yields a bounded issue list (ADR-025)', () => {
     const c = clone(SYNTHETIC_PLAN);
     set(
       c,

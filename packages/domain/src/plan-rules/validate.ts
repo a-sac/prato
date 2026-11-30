@@ -20,6 +20,7 @@ export const PLAN_ISSUE_CODES = [
   'blank',
   'badSlug',
   'estimateNotRange',
+  'unknownKey',
 ] as const;
 export type PlanIssueCode = (typeof PLAN_ISSUE_CODES)[number];
 
@@ -39,14 +40,26 @@ interface Range {
 type Obj = Readonly<Record<string, unknown>>;
 const SOURCES: readonly string[] = ['dietitian', 'derived', 'estimated'];
 const REVIEW: readonly string[] = ['pending', 'confirmedByDietitian'];
+/** Allowed keys per object kind, mirroring `types.ts`; anything else is `unknownKey`. */
+const ROOT_KEYS: readonly string[] = ['groups', 'slots', 'daily', 'rules', 'tolerance', 'notes'];
+const GROUP_KEYS: readonly string[] = ['id', 'name', 'equivalents'];
+const EQUIVALENT_KEYS: readonly string[] = ['food', 'grams', 'measure', 'foodId'];
+const SLOT_KEYS: readonly string[] = ['kind', 'dayTypes', 'exchanges', 'targets', 'notes'];
+const EXCHANGE_KEYS: readonly string[] = ['groupId', 'portions'];
+const TARGET_KEYS: readonly string[] = ['min', 'max', 'source', 'reviewStatus', 'method'];
+const SUBJECT_KEYS: readonly string[] = ['type', 'id'];
+const NOTE_RULE_KEYS: readonly string[] = ['kind', 'id', 'text'];
+const COUNT_RULE_KEYS: readonly string[] = [...NOTE_RULE_KEYS, 'subject', 'per', 'min', 'max'];
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /**
  * Bounds-checks every number, string and reference in a plan. Total over `unknown`: a missing or
  * mistyped container is reported as `badShape` at its path and not descended into, so malformed
- * model-provided JSON yields issues, never an exception. Reports all issues in document order.
- * Issues carry only codes, paths and numeric params, never plan text.
+ * model-provided JSON yields issues, never an exception. Every object is also checked against its
+ * allowed key set: extra properties are one `unknownKey` error at that object's path (the key names
+ * are not echoed), so `ok: true` means the input holds only known, bounded fields. Reports all
+ * issues in document order. Issues carry only codes, paths and numeric params, never plan text.
  */
 export function validatePlanRules(content: unknown): ValidationResult {
   const errors: Issue<PlanIssueCode>[] = [];
@@ -55,10 +68,17 @@ export function validatePlanRules(content: unknown): ValidationResult {
     errors.push(params ? { code, path, params } : { code, path });
   };
 
-  const obj = (v: unknown, p: string): Obj | undefined => {
-    if (isObj(v)) return v;
-    err('badShape', p);
-    return undefined;
+  const obj = (v: unknown, p: string, allowed?: readonly string[]): Obj | undefined => {
+    if (!isObj(v)) {
+      err('badShape', p);
+      return undefined;
+    }
+    if (allowed) onlyKeys(v, p, allowed);
+    return v;
+  };
+  /** One `unknownKey` at `p` if `o` has any property outside `allowed`. */
+  const onlyKeys = (o: Obj, p: string, allowed: readonly string[]) => {
+    if (Object.keys(o).some((k) => !allowed.includes(k))) err('unknownKey', p);
   };
   const arr = (v: unknown, p: string): readonly unknown[] | undefined => {
     if (Array.isArray(v)) return v as unknown[];
@@ -111,7 +131,7 @@ export function validatePlanRules(content: unknown): ValidationResult {
   };
 
   const target = (v: unknown, p: string, r: Range) => {
-    const t = obj(v, p);
+    const t = obj(v, p, TARGET_KEYS);
     if (!t) return;
     const lo = num(t.min, `${p}.min`, r);
     const hi = num(t.max, `${p}.max`, r);
@@ -129,7 +149,7 @@ export function validatePlanRules(content: unknown): ValidationResult {
     p: string,
     bounds: Record<(typeof MACRO_KEYS)[number], Range>,
   ): Obj | undefined => {
-    const m = obj(v, p);
+    const m = obj(v, p, MACRO_KEYS);
     if (!m) return undefined;
     for (const k of MACRO_KEYS) {
       if (m[k] !== undefined) target(m[k], `${p}.${k}`, bounds[k]);
@@ -145,7 +165,7 @@ export function validatePlanRules(content: unknown): ValidationResult {
   };
 
   const group = (v: unknown, p: string, ids: Set<string>) => {
-    const g = obj(v, p);
+    const g = obj(v, p, GROUP_KEYS);
     if (!g) return;
     slug(g.id, `${p}.id`);
     unique(g.id, `${p}.id`, ids);
@@ -156,7 +176,7 @@ export function validatePlanRules(content: unknown): ValidationResult {
     const foods = new Set<string>();
     cap(eqs, `${p}.equivalents`, B.maxEquivalents).forEach((ev, j) => {
       const q = `${p}.equivalents[${String(j)}]`;
-      const e = obj(ev, q);
+      const e = obj(ev, q, EQUIVALENT_KEYS);
       if (!e) return;
       text(e.food, `${q}.food`, B.text.name, true);
       const key = typeof e.food === 'string' ? e.food.trim().toLowerCase() : '';
@@ -169,7 +189,7 @@ export function validatePlanRules(content: unknown): ValidationResult {
   };
 
   const slot = (v: unknown, p: string, known: Set<string>, taken: Set<string>) => {
-    const s = obj(v, p);
+    const s = obj(v, p, SLOT_KEYS);
     if (!s) return;
     oneOf(s.kind, `${p}.kind`, SLOT_ORDER);
     const days = arr(s.dayTypes, `${p}.dayTypes`);
@@ -178,7 +198,9 @@ export function validatePlanRules(content: unknown): ValidationResult {
       let clash = false;
       for (const [j, d] of cap(days, `${p}.dayTypes`, DAY_TYPES.length).entries()) {
         oneOf(d, `${p}.dayTypes[${String(j)}]`, DAY_TYPES);
-        const key = `${String(s.kind)}:${String(d)}`;
+        // Only known strings form a key: coercing an arbitrary object (e.g. `{ toString: 1 }`) throws.
+        if (typeof s.kind !== 'string' || typeof d !== 'string') continue;
+        const key = `${s.kind}:${d}`;
         if (taken.has(key)) clash = true;
         taken.add(key);
       }
@@ -187,7 +209,7 @@ export function validatePlanRules(content: unknown): ValidationResult {
     const used = new Set<string>();
     list(s.exchanges, `${p}.exchanges`, B.maxExchanges).forEach((xv, j) => {
       const q = `${p}.exchanges[${String(j)}]`;
-      const x = obj(xv, q);
+      const x = obj(xv, q, EXCHANGE_KEYS);
       if (!x) return;
       const id = typeof x.groupId === 'string' ? x.groupId : undefined;
       if (id === undefined || !known.has(id)) err('unknownGroup', `${q}.groupId`);
@@ -200,7 +222,7 @@ export function validatePlanRules(content: unknown): ValidationResult {
   };
 
   const countRule = (r: Obj, p: string, known: Set<string>) => {
-    const sub = obj(r.subject, `${p}.subject`);
+    const sub = obj(r.subject, `${p}.subject`, SUBJECT_KEYS);
     if (sub) {
       oneOf(sub.type, `${p}.subject.type`, ['group', 'tag']);
       if (sub.type === 'group') {
@@ -221,6 +243,7 @@ export function validatePlanRules(content: unknown): ValidationResult {
   const rule = (v: unknown, p: string, ids: Set<string>, known: Set<string>) => {
     const r = obj(v, p);
     if (!r) return;
+    onlyKeys(r, p, r.kind === 'note' ? NOTE_RULE_KEYS : COUNT_RULE_KEYS);
     oneOf(r.kind, `${p}.kind`, ['count', 'note']);
     slug(r.id, `${p}.id`);
     unique(r.id, `${p}.id`, ids);
@@ -228,11 +251,11 @@ export function validatePlanRules(content: unknown): ValidationResult {
     if (r.kind === 'count') countRule(r, p, known);
   };
 
-  const c = obj(content, '');
+  const c = obj(content, '', ROOT_KEYS);
   if (!c) return { ok: false, errors, warnings };
 
   if (c.tolerance !== undefined) {
-    const tol = obj(c.tolerance, 'tolerance');
+    const tol = obj(c.tolerance, 'tolerance', ['pct']);
     if (tol) num(tol.pct, 'tolerance.pct', B.tolerancePct);
   }
   optText(c.notes, 'notes', B.text.notes);
@@ -247,7 +270,7 @@ export function validatePlanRules(content: unknown): ValidationResult {
     slot(s, `slots[${String(i)}]`, groupIds, taken);
   });
 
-  const daily = obj(c.daily, 'daily');
+  const daily = obj(c.daily, 'daily', ['rest', 'training']);
   if (daily) {
     for (const d of ['rest', 'training'] as const) {
       if (d === 'training' && daily[d] === undefined) continue;
