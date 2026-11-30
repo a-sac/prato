@@ -54,6 +54,20 @@ const byId = (a: PlannerRecipe, b: PlannerRecipe): number =>
 /** Proteins that may repeat on a day (no dish centred on one animal protein). */
 const FREE_PROTEINS: ReadonlySet<string> = new Set(['none', 'legumes']);
 
+/**
+ * Relaxation rungs tried per cell, in order. Each rung is first tried with the
+ * lower ones still enforced, so reaching `knownRatio` does not also spend
+ * `variety` and `novelty` when they are not needed.
+ */
+const LADDER = [
+  { variety: false, novelty: false, knownRatio: false },
+  { variety: true, novelty: false, knownRatio: false },
+  { variety: true, novelty: true, knownRatio: false },
+  { variety: false, novelty: false, knownRatio: true },
+  { variety: true, novelty: false, knownRatio: true },
+  { variety: true, novelty: true, knownRatio: true },
+] as const;
+
 /** The chronologically previous meal slot: same-day lunch for a dinner, last dinner for a lunch. */
 const isPrevSlot = (prev: MealCell, cell: MealCell): boolean =>
   cell.meal === 'dinner'
@@ -283,12 +297,13 @@ export function generateWeek(input: PlannerInput): GenerateResult {
     };
 
     let best: { o: Option; s: number } | undefined;
-    for (let level = 0; level < 4 && !best; level += 1) {
+    for (const drop of LADDER) {
+      if (best) break;
       opts.forEach((o, j) => {
         const r = o.recipe;
-        if (level < 3 && knownOnly && !r.known) return;
-        if (level < 2 && noveltyFull && !r.known && !seenNew.has(r.id)) return;
-        if (level < 1 && !varietyOk(r, cell)) return;
+        if (!drop.knownRatio && knownOnly && !r.known) return;
+        if (!drop.novelty && noveltyFull && !r.known && !seenNew.has(r.id)) return;
+        if (!drop.variety && !varietyOk(r, cell)) return;
         if (!hardOk(r, cell)) return;
         const s = score(o, j);
         if (!best || s > best.s) best = { o, s };

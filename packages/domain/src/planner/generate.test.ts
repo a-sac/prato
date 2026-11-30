@@ -155,11 +155,25 @@ describe('generateWeek (030a)', () => {
     expect(d.stats.filled).toBe(13);
   });
 
-  it('relaxes the known ratio when the repertoire has no known dishes', () => {
-    const d = draft(input({ recipes: pool(20, () => ({ known: false })) }));
-    expect(d.relaxed).toContain('knownRatio');
+  it('relaxes only the known ratio when the repertoire has no known dishes', () => {
+    // Enough new dishes may be tried to cover the week without repeats.
+    const d = draft(input({ recipes: pool(20, () => ({ known: false })), novelty: { maxNew: 7 } }));
+    expect(d.relaxed).toEqual(['knownRatio']);
     expect(d.stats.filled).toBe(14);
     expect(d.stats.known).toBe(0);
+    expect(d.stats.newDistinct).toBeLessThanOrEqual(7);
+    expect(d.meals.some((m) => m.why.includes('relaxedVariety'))).toBe(false);
+    expect(d.meals.some((m) => m.why.includes('relaxedNovelty'))).toBe(false);
+  });
+
+  it('keeps the new-dish cap when the known ratio relaxes, spending variety first', () => {
+    // 14 cells cannot be filled by 2 new dishes without repeats, so variety (the
+    // lower rung) relaxes; novelty is never spent just because knownRatio was.
+    const d = draft(input({ recipes: pool(20, () => ({ known: false })) }));
+    expect(d.relaxed).toEqual(['variety', 'knownRatio']);
+    expect(d.stats.filled).toBe(14);
+    expect(d.stats.newDistinct).toBeLessThanOrEqual(2);
+    expect(d.meals.some((m) => m.why.includes('relaxedNovelty'))).toBe(false);
   });
 
   it('relaxes variety before leaving a cell empty, and novelty before the known ratio', () => {
@@ -167,8 +181,14 @@ describe('generateWeek (030a)', () => {
     expect(d.stats.filled).toBe(14);
     expect(d.relaxed).toEqual(['variety']);
     expect(d.meals.some((m) => m.why.includes('relaxedVariety'))).toBe(true);
-    const n = draft(input({ recipes: pool(5, () => ({ known: false })), novelty: { maxNew: 1 } }));
-    expect(n.relaxed).toContain('novelty');
+    const n = draft(
+      input({
+        days: mondayOnly(['m-a', 'm-b'], ['lunch']),
+        recipes: pool(5, () => ({ known: false })),
+        novelty: { maxNew: 0 },
+      }),
+    );
+    expect(n.relaxed).toEqual(['novelty', 'knownRatio']);
     expect(n.meals.some((m) => m.why.includes('relaxedNovelty'))).toBe(true);
     // Relaxation never lists codes outside the ladder, in ladder order.
     expect([...n.relaxed].sort((a, b) => RELAX_CODES.indexOf(a) - RELAX_CODES.indexOf(b))).toEqual(
