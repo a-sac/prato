@@ -104,7 +104,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 ## M5 — Logging & learning
 | id | title | deps | critical | status | notes |
 |---|---|---|---|---|---|
-| 050 | Meal logging (one-tap + swap/skip/eaten-out) + `log` MCP tool | 034 | no | todo | · default one-tap "comi mais ou menos o planeado"; optional menos/igual/mais (ADR-036) · **"Sobrou alguma coisa?"** after logging a cooked meal: one tap (nada / um pouco / uma porção / mais), optionally which component, saved as a leftover with fridge days (ADR-045) |
+| 050 | Meal logging (one-tap + swap/skip/eaten-out) + `log` MCP tool | 034 | no | todo | · default one-tap "comi mais ou menos o planeado"; optional menos/igual/mais (ADR-036) · **"Sobrou alguma coisa?"** after logging a cooked meal: one tap (nada / um pouco / uma porção / mais), optionally which component, saved as a leftover with fridge days (ADR-045) · **voice logging** (ADR-046): designed for the Claude mobile app's voice mode — the `log` MCP tool accepts one call describing a whole meal (as planned / swapped / skipped / eaten out, plus leftovers) so a spoken sentence becomes one structured log; Claude can confirm or ask about using leftovers. In the app: an optional "nota da refeição" field that works with iOS keyboard dictation (no in-app AI parsing, no API cost) |
 | 051 | Habit stats + anchors feeding the planner | 050 | yes | todo | |
 | 052 | Weekly retro + rating of shared meals ("gostei / não repetir") | 050 | no | todo | |
 | 053 | Web push + prep reminders (descongelar, marmita) with quiet hours | 032 | no | todo | iOS requires installed PWA |

@@ -456,3 +456,11 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - Suggestions show compliance and grocery diffs, need the person's accept, and never auto-change the week.
   - They respect the edit rule (own and shared cells only).
 - **Why**: real-life kitchens produce leftovers; using them reduces waste and shopping.
+
+## ADR-046: Voice logging through the user's own Claude, not in-app AI
+- **Date**: 2026-11-30 · **Status**: accepted (owner)
+- **Decision**: spoken meal logging happens through the Claude mobile app's voice mode, calling Prato's `log` MCP tool. Claude parses free speech; the server validates; responses stay brief, within the token budget.
+  - One `log` call can describe a whole meal: as planned / swapped / skipped / eaten out, plus leftovers (ADR-045).
+  - Claude can confirm or ask follow-ups.
+  - In the app there is an optional free-text "nota da refeição" field, usable with iOS keyboard dictation. There is no in-app speech or AI parsing.
+- **Why**: no extra API cost, it works hands-free, and it fits ADR-001 (app-first; free-form goes through the user's Claude).
