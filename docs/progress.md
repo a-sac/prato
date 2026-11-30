@@ -23,3 +23,4 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 | 2026-11-30 | 011a session context (requireSession, origin guard, person.user_id, /api/me) | in-review | (branch feat/011a-session-context) | 1 | – |
 | 2026-11-30 | 030 domain planner core (validation, needs, fit, cells, eligibility, checkWeek) | in-review | (branch feat/030-domain-planner) | 1 | – |
 | 2026-11-30 | 025a derived targets (pure) | in-review | (branch feat/025a-derived-targets) | 1 | – |
+| 2026-11-30 | 030a generateWeek (seeded greedy search, quotas, relaxation, explanations) | in-review | (branch feat/030a-generate-week) | 1 | – |
