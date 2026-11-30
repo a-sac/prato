@@ -2,7 +2,7 @@ import { nextFloat, seedRng } from '@prato/domain';
 import { Hono } from 'hono';
 import { createAuth, type CreateAuthOptions } from './auth/auth.ts';
 import type { AuthConfig } from './auth/config.ts';
-import { mountAuth } from './auth/http.ts';
+import { internalLogLine, mountAuth } from './auth/http.ts';
 import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './db/health.ts';
 import { type Me, readMe } from './db/me.ts';
 import type { Db } from './db/types.ts';
@@ -77,14 +77,7 @@ export function createApp({ commit, db, auth, authOptions, pool, now = Date.now 
     });
   });
 
-  app.route(
-    '/auth',
-    mountAuth(
-      authInstance && auth
-        ? { handler: authInstance.handler, trustedOrigins: auth.trustedOrigins }
-        : null,
-    ),
-  );
+  app.route('/auth', mountAuth(authInstance ? { handler: authInstance.handler } : null));
 
   app.use('*', requireSession(authInstance, authConfig));
   app.route(
@@ -97,7 +90,9 @@ export function createApp({ commit, db, auth, authOptions, pool, now = Date.now 
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));
   app.onError((err, c) => {
-    console.error(err);
+    // Code only: a query error's message carries the SQL and its bound params (ADR-040).
+    console.error(internalLogLine(err));
+    c.header('cache-control', 'no-store');
     return c.json({ error: 'internal' }, 500);
   });
 
