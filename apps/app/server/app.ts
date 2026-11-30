@@ -1,24 +1,41 @@
 import { nextFloat, seedRng } from '@prato/domain';
 import { Hono } from 'hono';
-import { LATEST_MIGRATION_WHEN, probeDb } from './db/health.ts';
+import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb } from './db/health.ts';
 import type { Db } from './db/types.ts';
 
 export interface AppOptions {
   commit: string;
   /** `null` when no database is configured (local dev, CI, the build smoke). */
   db: Db | null;
+  /** Clock for the probe cache; defaults to `Date.now`. */
+  now?: () => number;
 }
 
 const DB_PROBE_TIMEOUT_MS = 3000;
+/**
+ * `/api/health` is public: the probe is single-flight and its result is reused for this long, so
+ * anonymous traffic causes at most one DB round-trip per window and cannot drain the shared pool.
+ */
+export const DB_PROBE_TTL_MS = 30_000;
 
-export function createApp({ commit, db }: AppOptions) {
+export function createApp({ commit, db, now = Date.now }: AppOptions) {
   const app = new Hono().basePath('/api');
+  let cached: { at: number; probe: Promise<DbProbe> } | null = null;
+
+  function probeCached(d: Db): Promise<DbProbe> {
+    const t = now();
+    if (!cached || t - cached.at >= DB_PROBE_TTL_MS) {
+      cached = {
+        at: t,
+        probe: probeDb(d, { expectedWhen: LATEST_MIGRATION_WHEN, timeoutMs: DB_PROBE_TIMEOUT_MS }),
+      };
+    }
+    return cached.probe;
+  }
 
   app.get('/health', async (c) => {
     const [value] = nextFloat(seedRng(1));
-    const dbStatus = db
-      ? await probeDb(db, { expectedWhen: LATEST_MIGRATION_WHEN, timeoutMs: DB_PROBE_TIMEOUT_MS })
-      : 'unconfigured';
+    const dbStatus = db ? await probeCached(db) : 'unconfigured';
     c.header('cache-control', 'no-store');
     return c.json({
       status: 'ok',

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createApp } from './app.js';
+import { createApp, DB_PROBE_TTL_MS } from './app.js';
 import { createTestDb } from './db/test/pglite.ts';
 
 describe('createApp', () => {
@@ -35,6 +35,30 @@ describe('createApp', () => {
     const text = await res.text();
     expect(JSON.parse(text)).toEqual({ status: 'ok', domain: 'ok', commit: 'x', db: 'down' });
     expect(text).not.toMatch(/closed|error|PGlite|\d{5}/i);
+  });
+
+  it('GET /api/health probes the db at most once per TTL window, even under concurrency', async () => {
+    const t = await createTestDb();
+    try {
+      const execute = vi.spyOn(t.db, 'execute');
+      let clock = 1_000_000;
+      const app = createApp({ commit: 'x', db: t.db, now: () => clock });
+      const burst = await Promise.all(
+        Array.from({ length: 20 }, async () => app.request('/api/health')),
+      );
+      expect(execute).toHaveBeenCalledOnce();
+      for (const res of burst) expect(((await res.json()) as { db: string }).db).toBe('ok');
+
+      clock += DB_PROBE_TTL_MS - 1;
+      await app.request('/api/health');
+      expect(execute).toHaveBeenCalledOnce();
+
+      clock += 1;
+      await app.request('/api/health');
+      expect(execute).toHaveBeenCalledTimes(2);
+    } finally {
+      await t.close();
+    }
   });
 
   it('unknown /api paths return a JSON 404', async () => {
