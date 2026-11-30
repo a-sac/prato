@@ -369,3 +369,12 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - Measurement history keeps one entry per day until deleted.
   - New critical item 025b4 imports the InBody CSV export.
 - **General owner rule**: estimates are acceptable anywhere in Prato when they are well tagged and visible, with label, method and uncertainty discoverable.
+
+## ADR-039: Owner approval of 025f/025h (supplements storage and logging); nudge to check non-prescribed supplements
+- **Date**: 2026-11-30 · **Status**: accepted (owner, issue #35)
+- **Decision**: 025f and 025h are approved with defaults.
+  - Supplements are a separate per-person list, not part of PlanRules.
+  - Claude can't mark a supplement as prescribed, and can add one only after the user confirms in the chat (saved as não prescrito, quando necessário).
+  - Sources are dietitian, another health professional, or self.
+  - Logs can be edited up to 7 days back.
+- **Owner note**: supplements not in the dietitian's plan get a neutral "pode valer a pena confirmar com a nutricionista" note, and are listed as neutral questions in the 025c summary. Prato never judges appropriateness or gives dosing advice.

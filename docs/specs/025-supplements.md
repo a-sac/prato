@@ -81,3 +81,9 @@ DB, API, UI, MCP (025f–h); push reminders (053); dietitian report (v1.5) beyon
 3. Can Claude add a new supplement? **Default: yes**, only with `create: true` after the user confirms, as "não prescrito", "quando necessário".
 4. A third source "outro profissional de saúde" (e.g. a doctor's iron)? **Default: yes**, so it is not mislabelled "não prescrito".
 5. How far back can a log be edited? **Default: 7 days.**
+
+## Owner decisions (2026-11-30, issue #35, ADR-039)
+- **Q1–Q5:** defaults.
+- **Owner note: nudge to check non-prescribed supplements.** Any supplement whose source is "self" (não prescrito), or that the dietitian's active plan doesn't include, shows a neutral, non-judgemental note: "Não consta do plano da tua nutricionista. Pode valer a pena confirmar com ela." This appears in Eu → Suplementos (025g) and once when the supplement is added via Claude (025h).
+  - Prato never judges whether a supplement is appropriate, never says to stop or start one, and gives no dosing advice (not medical advice).
+  - The 025c shareable summary lists these supplements (names and timing only) under neutral questions for the dietitian, e.g. "Suplementos fora do plano: creatina (diária). Faz sentido manter?". The person can remove them from the summary before sharing.
