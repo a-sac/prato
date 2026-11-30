@@ -119,6 +119,36 @@ describe('matchIngredients', () => {
     });
     expect(matchIngredients(content, CATALOG, FOODS).content).toEqual(content);
   });
+  it('an unlinkable exact-name match still carries the food allergens, never removes any', () => {
+    const milk = FOODS.get('f-milk')?.contains ?? [];
+    expect(milk.length).toBeGreaterThan(0);
+    const mk = (over: object): RecipeContent =>
+      recipe({
+        ingredients: [
+          { key: 'a', name: 'Leite sintetico', qty: 5000, unit: 'ml', contains: ['soy'], ...over },
+          { key: 'b', name: 'Leite sintetico', qty: 1, unit: 'unit', contains: [] },
+          { key: 'c', name: 'Leite sintetico', qty: 1, unit: 'ml', contains: [] },
+        ],
+      });
+    const { content } = matchIngredients(mk({}), CATALOG, FOODS);
+    for (const ing of content.ingredients.slice(0, 2)) {
+      expect(ing.foodId).toBeUndefined();
+      for (const s of milk) expect(ing.contains).toContain(s);
+    }
+    expect(content.ingredients[0]?.contains).toContain('soy');
+    expect(recipeContains(content, FOODS)).toEqual(expect.arrayContaining([...milk, 'soy']));
+    expect(matchIngredients(content, CATALOG, FOODS).content).toEqual(content);
+  });
+  it('foodId ingredients contribute food allergens whatever the unit or grams', () => {
+    for (const unit of ['g', 'ml', 'unit'] as const) {
+      const r = recipe({
+        ingredients: [{ key: 'a', name: 'x', qty: 1, unit, foodId: 'f-milk' }],
+      });
+      expect(recipeContains(r, FOODS)).toEqual(
+        expect.arrayContaining([...(FOODS.get('f-milk')?.contains ?? [])]),
+      );
+    }
+  });
 });
 
 describe('servingSummary', () => {
@@ -173,7 +203,7 @@ describe('planner view', () => {
     expect(JSON.stringify(out)).not.toContain('bad');
     expect(ALLERGENS).toBeDefined();
   });
-  it('keeps the bank recipe when the household copy is invalid', () => {
+  it('an invalid household copy still hides its bank original (AC11) and is reported', () => {
     const out = recipePool(
       {
         household: [{ id: 'r-001', content: { bad: true }, bankId: 'b-001' }],
@@ -181,7 +211,7 @@ describe('planner view', () => {
       },
       FOODS,
     );
-    expect(out.recipes.map((x) => [x.id, x.known])).toEqual([['b-001', false]]);
+    expect(out.recipes).toEqual([]);
     expect(out.skipped).toBe(1);
   });
   it('recipeFoods leaves out a food missing from the map (fail closed)', () => {

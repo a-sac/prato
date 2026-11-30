@@ -1,5 +1,6 @@
 import { buildNameIndex, uniqueHit, type Coverage } from '../foods/mapping';
 import type { CatalogEntry } from '../foods/types';
+import { SENSITIVITIES } from '../sensitivities';
 import { RECIPE_BOUNDS as B } from './bounds';
 import { ingredientGrams } from './grams';
 import type { Ingredient, RecipeContent, RecipeFoods } from './types';
@@ -33,6 +34,14 @@ export function matchIngredients(
     if (ing.foodId === undefined) {
       const only = uniqueHit(index, ing.name);
       if (only !== undefined && stillValid(ing, only, foods)) out = { ...ing, foodId: only };
+      else if (only !== undefined) {
+        // Allergens follow the food identity, never the grams: an exact-name match that cannot be
+        // linked (unit/grams) still carries the food's allergens. Only ever adds.
+        const add = foods.get(only)?.contains ?? [];
+        const have = new Set(ing.contains ?? []);
+        if (add.some((s) => !have.has(s)))
+          out = { ...ing, contains: SENSITIVITIES.filter((s) => have.has(s) || add.includes(s)) };
+      }
     }
     if (out.foodId !== undefined && foods.has(out.foodId)) mapped += 1;
     else unmappedPaths.push(`ingredients[${String(i)}]`);
