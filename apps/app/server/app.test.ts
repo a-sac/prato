@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createApp, DB_PROBE_TTL_MS } from './app.js';
+import { createApp, DB_PROBE_DOWN_TTL_MS, DB_PROBE_TTL_MS } from './app.js';
 import { createTestDb } from './db/test/pglite.ts';
 
 describe('createApp', () => {
@@ -58,6 +58,30 @@ describe('createApp', () => {
       expect(execute).toHaveBeenCalledTimes(2);
     } finally {
       await t.close();
+    }
+  });
+
+  it('GET /api/health reuses a down result only for the shorter down TTL', async () => {
+    const t = await createTestDb();
+    await t.close();
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const execute = vi.spyOn(t.db, 'execute');
+      let clock = 1_000_000;
+      const app = createApp({ commit: 'x', db: t.db, now: () => clock });
+      const first = await app.request('/api/health');
+      expect(((await first.json()) as { db: string }).db).toBe('down');
+      expect(execute).toHaveBeenCalledOnce();
+
+      clock += DB_PROBE_DOWN_TTL_MS - 1;
+      await app.request('/api/health');
+      expect(execute).toHaveBeenCalledOnce();
+
+      clock += 1;
+      await app.request('/api/health');
+      expect(execute).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
     }
   });
 

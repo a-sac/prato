@@ -22,7 +22,7 @@ Split from 010 (see `docs/specs/010-db-core-schema.md`). The apply strategy and 
     - `db` is `drizzle({ client: pool, schema })` from `drizzle-orm/node-postgres`, typed as the existing `Db`;
     - `sslmode` is always rewritten to `verify-full`, so TLS is verified whatever the URL says.
 - [ ] AC2 App wiring.
-  - `createApp({ commit, db })` takes `db: Db | null`. 011 later adds `auth` to this options object.
+  - `createApp({ commit, db, now? })` takes `db: Db | null` and an optional clock `now` (defaults to `Date.now`, injected by tests for the probe cache). 011 later adds `auth` to this options object.
   - `server/vercel.ts` passes `createDbFromEnv(process.env)?.db ?? null`.
   - `server/dev.ts` passes `null`: dev machines have no DB credentials (Development env vars were removed on purpose).
 - [ ] AC3 Health. `GET /api/health` returns 200 `{ status: "ok", domain, commit, db }`, with exactly these keys and `cache-control: no-store`. `db` is one of:
@@ -32,6 +32,8 @@ Split from 010 (see `docs/specs/010-db-core-schema.md`). The apply strategy and 
   - `"down"`: any other error, or no answer within 3 s.
 
   `status` stays `"ok"` (liveness), and the body never holds an error message, host or SQLSTATE. A failure logs one fixed code (`db_probe_down`).
+
+  The endpoint is public, so the probe is single-flight and cached per instance (ADR-024): concurrent requests share one in-flight probe, and its result is reused for 30 s (`DB_PROBE_TTL_MS`), or 5 s when it is `"down"` (`DB_PROBE_DOWN_TTL_MS`). Right after a deploy or migration, `db` can therefore read a stale `"behind"` for up to 30 s, or a stale `"down"` for up to 5 s.
 - [ ] AC4 Guard table. An expand-only migration (`pnpm db:generate --name deploy_target`, CREATE TABLE only, lint-clean) adds `deploy_target`:
   - `host_sha256 text PRIMARY KEY CHECK (host_sha256 ~ '^[0-9a-f]{64}$')`;
   - `vercel_env text NOT NULL CHECK (vercel_env IN ('production','preview'))`;

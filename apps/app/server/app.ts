@@ -17,18 +17,25 @@ const DB_PROBE_TIMEOUT_MS = 3000;
  * anonymous traffic causes at most one DB round-trip per window and cannot drain the shared pool.
  */
 export const DB_PROBE_TTL_MS = 30_000;
+/** A `down` result (possibly a one-off 3 s timeout) is reused only this long, so a blip does not stick. */
+export const DB_PROBE_DOWN_TTL_MS = 5_000;
 
 export function createApp({ commit, db, now = Date.now }: AppOptions) {
   const app = new Hono().basePath('/api');
-  let cached: { at: number; probe: Promise<DbProbe> } | null = null;
+  let cached: { at: number; ttl: number; probe: Promise<DbProbe> } | null = null;
 
   function probeCached(d: Db): Promise<DbProbe> {
     const t = now();
-    if (!cached || t - cached.at >= DB_PROBE_TTL_MS) {
-      cached = {
+    if (!cached || t - cached.at >= cached.ttl) {
+      const entry = {
         at: t,
+        ttl: DB_PROBE_TTL_MS,
         probe: probeDb(d, { expectedWhen: LATEST_MIGRATION_WHEN, timeoutMs: DB_PROBE_TIMEOUT_MS }),
       };
+      void entry.probe.then((r) => {
+        if (r === 'down') entry.ttl = DB_PROBE_DOWN_TTL_MS;
+      });
+      cached = entry;
     }
     return cached.probe;
   }
