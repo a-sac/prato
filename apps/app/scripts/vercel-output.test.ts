@@ -1,8 +1,15 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { posix, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { SYNTHETIC_MARKER } from '../e2e/users.ts';
 import {
   buildConfig,
+  bundleLeaks,
   buildCsp,
+  LEAK_MARKERS,
   ESM_REQUIRE_BANNER,
   funcConfig,
   headersFor,
@@ -117,5 +124,124 @@ describe('vercel output', () => {
       git?: { deploymentEnabled?: unknown };
     };
     expect(vc.git?.deploymentEnabled).toStrictEqual({ '**': false, develop: true, main: true });
+  });
+});
+
+describe('never shipped (011c AC7)', () => {
+  const appDir = fileURLToPath(new URL('..', import.meta.url));
+  const inputs = async (entry: string): Promise<string[]> => {
+    const r = await build({
+      entryPoints: [`${appDir}${entry}`],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      write: false,
+      metafile: true,
+      logLevel: 'silent',
+      external: ['@electric-sql/pglite'],
+    });
+    return Object.keys(r.metafile.inputs);
+  };
+
+  it('bundleLeaks reports every marker present, in any case', () => {
+    expect(bundleLeaks('const x = 1;', LEAK_MARKERS)).toEqual([]);
+    expect(bundleLeaks('import "@electric-sql/PGlite"', LEAK_MARKERS)).toEqual([
+      '@electric-sql/pglite',
+    ]);
+    expect(bundleLeaks(`s="${SYNTHETIC_MARKER.toUpperCase()}"`, LEAK_MARKERS)).toEqual([
+      SYNTHETIC_MARKER,
+    ]);
+  });
+
+  it('property: bundleLeaks is empty iff no marker occurs; inserted markers are found', () => {
+    const markers = ['pglite', 'abc-marker'];
+    fc.assert(
+      fc.property(fc.string(), (s) => {
+        const clean = !markers.some((m) => s.toLowerCase().includes(m));
+        expect(bundleLeaks(s, markers).length === 0).toBe(clean);
+      }),
+      { seed: 7 },
+    );
+    fc.assert(
+      fc.property(
+        fc.string(),
+        fc.nat(),
+        fc.constantFrom(...markers),
+        fc.boolean(),
+        (s, at, m, upper) => {
+          const i = at % (s.length + 1);
+          const src = `${s.slice(0, i)}${upper ? m.toUpperCase() : m}${s.slice(i)}`;
+          expect(bundleLeaks(src, markers)).toContain(m);
+        },
+      ),
+      { seed: 8 },
+    );
+  });
+
+  it('the production function pulls in no synthetic, test, e2e or PGlite input', async () => {
+    const all = await inputs('server/vercel.ts');
+    expect(all.some((p) => p.endsWith('server/vercel.ts'))).toBe(true);
+    // Store paths carry peer suffixes like `@electric-sql+pglite@…`, and kysely ships an engine-less
+    // PGlite dialect: match the PGlite package and drizzle's PGlite driver, plus any app path.
+    const bad = all.filter(
+      (p) =>
+        /server\/synthetic\.ts|\/test\/|apps\/app\/e2e\/|^e2e\//.test(p) ||
+        /node_modules\/(@electric-sql\/pglite|drizzle-orm\/pglite)\//i.test(p) ||
+        (!p.includes('node_modules/') && /pglite/i.test(p)),
+    );
+    expect(bad).toEqual([]);
+  });
+
+  it('the leak markers do catch the synthetic bundle', async () => {
+    const r = await build({
+      entryPoints: [`${appDir}server/synthetic.ts`],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      write: false,
+      logLevel: 'silent',
+      external: ['@electric-sql/pglite'],
+    });
+    const source = r.outputFiles.map((f) => f.text).join('\n');
+    expect(bundleLeaks(source, LEAK_MARKERS)).toEqual([...LEAK_MARKERS]);
+  });
+
+  it('the synthetic API never bundles the fast test hasher', async () => {
+    const all = await inputs('server/synthetic.ts');
+    expect(all.some((p) => p.endsWith('server/synthetic.ts'))).toBe(true);
+    expect(all.filter((p) => p.includes('server/auth/test/'))).toEqual([]);
+  });
+
+  it('harness.ts is reachable only from *.test.ts files', () => {
+    const files = ['server', 'scripts', 'e2e', 'src'].flatMap((dir) =>
+      readdirSync(`${appDir}${dir}`, { recursive: true, encoding: 'utf8' })
+        .filter((f) => /\.tsx?$/.test(f))
+        .map((f) => `${dir}/${f.split(sep).join('/')}`),
+    );
+    const importers = (target: string): string[] => {
+      const base = target.replace(/\.ts$/, '');
+      return files.filter((f) => {
+        const src = readFileSync(`${appDir}${f}`, 'utf8');
+        return [...src.matchAll(/(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g)].some(
+          (m) => posix.join(posix.dirname(f), m[1] ?? '').replace(/\.[jt]s$/, '') === base,
+        );
+      });
+    };
+    // Test helpers under a `test/` directory may relay it, but only to tests.
+    const seen = new Set<string>();
+    const queue = ['server/auth/test/harness.ts'];
+    const offenders: string[] = [];
+    while (queue.length) {
+      const t = queue.pop() ?? '';
+      for (const f of importers(t)) {
+        if (seen.has(f)) continue;
+        seen.add(f);
+        if (f.endsWith('.test.ts')) continue;
+        if (/(^|\/)test\//.test(f)) queue.push(f);
+        else offenders.push(f);
+      }
+    }
+    expect(seen.size).toBeGreaterThan(0);
+    expect(offenders).toEqual([]);
   });
 });

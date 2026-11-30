@@ -30,7 +30,7 @@ export default defineConfig({
           // PGlite (server/db) boots a wasm Postgres per worker; allow for a cold start under load.
           testTimeout: 30_000,
           hookTimeout: 30_000,
-          include: ['server/**/*.test.ts', 'scripts/**/*.test.ts'],
+          include: ['server/**/*.test.ts', 'scripts/**/*.test.ts', 'e2e/**/*.test.ts'],
         },
       },
     ],

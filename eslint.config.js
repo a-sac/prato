@@ -21,6 +21,8 @@ export default tseslint.config(
       '.claude/**',
       '.vercel/**',
       '**/dev-dist/**',
+      '**/.e2e/**',
+      '**/e2e/.auth/**',
     ],
   },
   eslint.configs.recommended,

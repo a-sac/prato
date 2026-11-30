@@ -45,7 +45,7 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 - `user`: `user_id uuid NOT NULL` → auth_user `ON DELETE CASCADE`; one login's auth rows, read only by Better Auth and session code (011).
 - `system`: neither column; listed in the commented `SYSTEM_TABLES` allowlist (`deploy_target`, `auth_user`, `auth_verification`, `auth_rate_limit`).
 
-## Scoping (012, ADR-050)
+## Scoping (012, ADR-051)
 
 Route and MCP code reach data only through `ScopedDb` (`server/db/scoped.ts`); the db import-boundary lint (`eslint/db-boundary.js`) keeps `Db`, tables and drivers out of `server/routes`, `server/http` and `server/mcp`.
 

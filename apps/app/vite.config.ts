@@ -32,4 +32,7 @@ export default defineConfig({
     }),
   ],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+  // The dev auth origin is exactly http://localhost:5173 (server/dev.ts): fail fast rather than
+  // drift to another port, where every sign-in would be a silent 403.
+  server: { port: 5173, strictPort: true },
 });

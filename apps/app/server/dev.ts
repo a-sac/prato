@@ -1,5 +1,9 @@
-import { createApp } from './app.js';
+import { fileURLToPath } from 'node:url';
+import { createSyntheticApi } from './synthetic.ts';
 
-// Dev machines hold no database credentials (spec 010a): health reports `db: "unconfigured"`, and
-// auth needs a database, so `/api/auth/*` answers 503 `auth_unconfigured` locally (spec 011).
-export default createApp({ commit: 'dev', db: null, auth: null });
+// `pnpm dev` runs offline on the synthetic API (spec 011c, AC6): a fresh in-memory PGlite with the
+// synthetic users from `e2e/users.ts` (A and B registered). Reads no env; never deployed.
+export default await createSyntheticApi({
+  origin: 'http://localhost:5173',
+  migrationsFolder: fileURLToPath(new URL('./db/migrations', import.meta.url)),
+});
