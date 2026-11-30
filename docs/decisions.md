@@ -176,3 +176,14 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - Warnings are module-specific (020's `ValidationResult`) and do not go into `result.ts`.
 - **Why**: one result shape for the server and UI to map to errors; generics keep module code unions precise without a central registry.
 - **Alternatives**: a context-only `Result` (rejected: 020 and 030 would then reconcile two shapes); one global code union (rejected: couples unrelated modules).
+
+## ADR-018: Owner approval of specs 010/010a, and long-term product direction
+- **Date**: 2026-11-30 · **Status**: accepted (owner, issue #8)
+- **Decision**: specs 010 and 010a are approved with their defaults:
+  1. Only `develop` and `main` deploy on Vercel (`git.deploymentEnabled`); no per-PR previews.
+  2. Production migrations run in the Vercel production build, behind the `deploy_target` guard.
+  3. Neon preview branches may start as a copy of production data; revisit before 024 (first real data).
+  4. Function region `fra1`, next to Neon in Frankfurt.
+- **Owner notes for all future specs** (direction, not current scope):
+  - **Both members may have their own nutrition profile.** The partner may later want her own goals; `nutrition_profile` is already 0..1 per person. Don't tie diet features to the `owner` role or assume a single profile per household.
+  - **A multi-household product is a possible long-term direction** (possibly selling Prato to other people). Keep household as the tenant boundary and avoid hard-coding single-household or two-email assumptions where it costs nothing. Don't build for it now: public sign-up, >2 members per household, billing, terms/GDPR and Postgres RLS would each be a later, deliberate change with its own ADR.
