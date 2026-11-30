@@ -144,8 +144,17 @@ export function checkId(v: unknown, p: string, issues: Issues): string | undefin
   return undefined;
 }
 
+/** Control chars, bidi marks/overrides/isolates: they break digest lines or spoof text. */
+// eslint-disable-next-line no-control-regex -- rejecting control characters is the point
+const UNSAFE_LABEL_RE = /[\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
+const LONE_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
 export function checkLabel(v: unknown, p: string, issues: Issues): void {
   if (typeof v !== 'string') {
+    add(issues, 'badShape', p);
+    return;
+  }
+  if (UNSAFE_LABEL_RE.test(v) || LONE_SURROGATE_RE.test(v)) {
     add(issues, 'badShape', p);
     return;
   }

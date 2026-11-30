@@ -87,7 +87,14 @@ describe('applyHouseholdOps properties', () => {
         const once = applyHouseholdOps(d, [o], ctx);
         expect(once.ok).toBe(true);
         if (!once.ok) return;
-        expect(val(applyHouseholdOps(once.value, [o], ctx))).toEqual(once.value);
+        // A create-form put is not replayable (its generated id now exists); replay it with that id.
+        const again: HouseholdOp =
+          o.op === 'putMode' && o.mode.id === undefined
+            ? { ...o, mode: { ...o.mode, id: 'new-1' } }
+            : o.op === 'putEvent' && o.event.id === undefined
+              ? { ...o, event: { ...o.event, id: 'new-1' } }
+              : o;
+        expect(val(applyHouseholdOps(once.value, [again], ctx))).toEqual(once.value);
       }),
       runs,
     );
@@ -236,7 +243,11 @@ describe('applyPersonOps properties', () => {
           return;
         }
         expect(validatePersonContext(once.value).ok).toBe(true);
-        const twice = applyPersonOps(once.value, [o], pctx);
+        const again: PersonOp =
+          o.op === 'putPrivateMode' && o.mode.id === undefined
+            ? { ...o, mode: { ...o.mode, id: 'new-1' } }
+            : o;
+        const twice = applyPersonOps(once.value, [again], pctx);
         expect(twice.ok ? twice.value : null).toEqual(once.value);
       }),
       runs,
@@ -273,6 +284,36 @@ describe('ops examples', () => {
   const d0 = defaultHouseholdContext(IDS);
   const run = (ops: unknown[], d: unknown = d0) => applyHouseholdOps(d, ops as HouseholdOp[], ctx);
 
+  it('create-form ids that collide or are malformed are issues at ops[i].id', () => {
+    const ev = {
+      label: '§Yoga',
+      anchor: '2028-03-01',
+      every: 1,
+      meal: 'dinner',
+      members: ['m-a'],
+      effect: 'out',
+    };
+    const withEv = (id: string) => ({ ...d0, events: [{ ...ev, id }] });
+    const put = { op: 'putEvent', event: ev };
+    expect(run([put], withEv('new-1'))).toMatchObject({
+      ok: false,
+      issues: [{ code: 'duplicateId', path: 'ops[0].id' }],
+    });
+    const bad = applyHouseholdOps(d0, [put] as HouseholdOp[], { ...ctx, newId: () => 'a b' });
+    expect(bad).toMatchObject({ ok: false, issues: [{ code: 'badId', path: 'ops[0].id' }] });
+    const pm = {
+      op: 'putPrivateMode',
+      mode: { kind: 'sick', from: '2028-03-01', to: '2028-03-02' },
+    };
+    const doc = {
+      v: 1,
+      modes: [{ id: 'new-1', kind: 'sick', from: '2028-03-01', to: '2028-03-02' }],
+    };
+    expect(applyPersonOps(doc, [pm] as PersonOp[], pctx)).toMatchObject({
+      ok: false,
+      issues: [{ code: 'duplicateId', path: 'ops[0].id' }],
+    });
+  });
   it('rejects more than maxOps ops before applying any', () => {
     const op = {
       op: 'setAttendance',

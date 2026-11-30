@@ -310,6 +310,25 @@ function checkAllOps(
   return true;
 }
 
+/** Explicit ids are upserts; a generated id must be well formed and must not overwrite an entry. */
+function resolveId(
+  explicit: string | undefined,
+  existing: ReadonlyMap<string, unknown>,
+  newId: () => string,
+  i: number,
+  issues: Issues,
+): string | undefined {
+  if (explicit !== undefined) return explicit;
+  const id = newId();
+  const p = `ops[${String(i)}].id`;
+  if (!checkId(id, p, issues)) return undefined;
+  if (existing.has(id)) {
+    add(issues, 'duplicateId', p);
+    return undefined;
+  }
+  return id;
+}
+
 export function applyHouseholdOps(
   doc: unknown,
   ops: readonly HouseholdOp[],
@@ -340,7 +359,7 @@ export function applyHouseholdOps(
   const modes = new Map(d.modes.map((m) => [m.id, m]));
   const events = new Map(d.events.map((e) => [e.id, e]));
 
-  for (const o of norm) {
+  for (const [i, o] of norm.entries()) {
     switch (o.op) {
       case 'setEquipment':
         equipment = equipment.filter((e) => e !== o.item);
@@ -380,16 +399,16 @@ export function applyHouseholdOps(
         break;
       }
       case 'putMode': {
-        const id = o.mode.id ?? ctx.newId();
-        modes.set(id, { ...o.mode, id });
+        const id = resolveId(o.mode.id, modes, ctx.newId, i, issues);
+        if (id !== undefined) modes.set(id, { ...o.mode, id });
         break;
       }
       case 'removeMode':
         modes.delete(o.id);
         break;
       case 'putEvent': {
-        const id = o.event.id ?? ctx.newId();
-        events.set(id, { ...o.event, id });
+        const id = resolveId(o.event.id, events, ctx.newId, i, issues);
+        if (id !== undefined) events.set(id, { ...o.event, id });
         break;
       }
       case 'removeEvent':
@@ -397,6 +416,8 @@ export function applyHouseholdOps(
         break;
     }
   }
+
+  if (issues.length > 0) return invalid(issues);
 
   const next = canonical({
     ...d,
@@ -430,12 +451,13 @@ export function applyPersonOps(
   if (issues.length > 0) return invalid(issues);
 
   const modes = new Map((doc as PersonContext).modes.map((m) => [m.id, m]));
-  for (const o of ops) {
+  for (const [i, o] of ops.entries()) {
     if (o.op === 'putPrivateMode') {
-      const id = o.mode.id ?? ctx.newId();
-      modes.set(id, { ...o.mode, id });
+      const id = resolveId(o.mode.id, modes, ctx.newId, i, issues);
+      if (id !== undefined) modes.set(id, { ...o.mode, id });
     } else modes.delete(o.id);
   }
+  if (issues.length > 0) return invalid(issues);
   const next: PersonContext = { v: 1, modes: [...modes.values()].sort(byId) };
   const after = validatePersonContext(next);
   return after.ok ? { ok: true, value: next } : invalid(after.errors);

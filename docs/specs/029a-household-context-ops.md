@@ -28,7 +28,7 @@ blocked_on: ""
   - caps (`tooMany`, path = the list): 400 overrides, 200 busy, 30 events, 20 modes.
   - a mode with `kind` other than `holiday`/`away` (e.g. `sick`, `freeMeal`) → `badShape`: private modes can never be stored in the shared document.
 - [ ] AC4 Validate person. `validatePersonContext(doc)` applies the same rules to `{ v: 1, modes }`: `sick {id, from, to}` (order, ≤ 62 days) and `freeMeal {id, date, meal}`; unique ids; one `freeMeal` per (date, meal) (`duplicateEntry`); ≤ 60 modes; `holiday`/`away` here → `badShape`.
-- [ ] AC5 Apply household ops. `applyHouseholdOps(doc, ops, { memberIds, newId })` returns `Result<HouseholdContext, 'invalid', ContextIssueCode>`. Ops (discriminant `op`; payload rules as AC3; op issues have paths `ops[i].<field>`):
+- [ ] AC5 Apply household ops. A batch of more than `maxOps` (50) ops is rejected with `tooMany` at path `ops` before any payload check; the cap bounds `setAttendance` expansion (50 ops x 62 days x 2 meals). A create-form `putMode`/`putEvent`/`putPrivateMode` (no `id`) calls `newId()`: a malformed id is `badId` and an id already in use is `duplicateId`, both at `ops[i].id`; it never overwrites an entry. Event labels containing control, bidi or lone-surrogate characters are `badShape`. `applyHouseholdOps(doc, ops, { memberIds, newId })` returns `Result<HouseholdContext, 'invalid', ContextIssueCode>`. Ops (discriminant `op`; payload rules as AC3; op issues have paths `ops[i].<field>`):
   - `setEquipment {item, enabled}`; `setRhythm {rhythm}` (whole object); `setCooking {weekday, meal, capacity}`; `setPattern {memberId, weekday, meal, value}`;
   - `setAttendance {memberId, from, to?, meals, value | null}`: expands to one override per (date ∈ from..to, meal ∈ meals), replacing any existing one; `null` removes them. `meals` non-empty, distinct; range ≤ 62 days; `lunchbox` with `dinner` in `meals` → `lunchboxNotLunch`;
   - `setBusy {memberId, date, minutes | null}`: sets or removes the single busy entry for (member, date);
@@ -48,7 +48,7 @@ blocked_on: ""
 ## Design
 - **Domain (pure)**, `packages/domain/src/`:
   - `result.ts` (new, ~15 lines): `Issue`, `Result` (AC1). No helpers beyond what the ops need.
-  - `context/bounds.ts`: add `id: { max: 64 }` and `pruneAfterDays: 14` to `CONTEXT_BOUNDS`. Nothing else changes.
+  - `context/bounds.ts`: add `id: { max: 64 }`, `pruneAfterDays: 14` and `maxOps: 50` to `CONTEXT_BOUNDS`. Nothing else changes.
   - `context/validate.ts` (~150): `CONTEXT_ISSUE_CODES`, `ContextIssueCode`, `ContextIssue`, `validateHouseholdContext`, `validatePersonContext`. Small internal checkers (`checkMinutes`, `checkDate`, `checkRange`, `checkLabel`, `checkId`, `checkMember`) take `(value, path, issues)` and are reused by `ops.ts` for payloads, so op and document rules cannot drift.
   - `context/ops.ts` (~130): `HouseholdOp`, `PersonOp` unions (typed for 029b/035 callers, still checked at runtime because 029b passes parsed JSON), `applyHouseholdOps`, `applyPersonOps`, internal `canonical()`.
   - `context/maintain.ts` (~45): `pruneContext` (overloaded for both docs), `sanitizeHouseholdContext`.

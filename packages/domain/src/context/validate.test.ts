@@ -266,6 +266,38 @@ const mutators: [string, (d: Doc) => void, ContextIssueCode, string][] = [
     'events[0].label',
   ],
   [
+    'label NUL',
+    (d) => {
+      set(d, 'events.0.label', '§a\u0000b');
+    },
+    'badShape',
+    'events[0].label',
+  ],
+  [
+    'label newline',
+    (d) => {
+      set(d, 'events.0.label', '§a\nb');
+    },
+    'badShape',
+    'events[0].label',
+  ],
+  [
+    'label bidi override',
+    (d) => {
+      set(d, 'events.0.label', '§a\u202Eb');
+    },
+    'badShape',
+    'events[0].label',
+  ],
+  [
+    'label lone surrogate',
+    (d) => {
+      set(d, 'events.0.label', '§a\uD800b');
+    },
+    'badShape',
+    'events[0].label',
+  ],
+  [
     'label blank',
     (d) => {
       set(d, 'events.0.label', '');
