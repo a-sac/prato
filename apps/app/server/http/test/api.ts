@@ -18,15 +18,18 @@ import { eq } from 'drizzle-orm';
 export const USER_C = { email: 'c@example.com', name: 'Pessoa C', password: 'senha-sintetica-C3' };
 
 export interface ApiOpts {
-  cookie?: string;
+  cookie?: string | undefined;
   /** `null` omits the header; unsafe methods default to the trusted origin. */
   origin?: string | null;
   headers?: Record<string, string>;
   body?: unknown;
 }
 
+/** Anything that answers `app.request` (the app, or a hand-built Hono app in a test). */
+export type Requester = Pick<TestApp, 'request'>;
+
 export function api(
-  app: TestApp,
+  app: Requester,
   method: string,
   path: string,
   opts: ApiOpts = {},
