@@ -98,4 +98,11 @@ describe('vercel output', () => {
     expect(vc.installCommand).toBe(`npx --yes pnpm@${v} install --frozen-lockfile`);
     expect(vc.buildCommand).toBe(`npx --yes pnpm@${v} --filter @prato/app build`);
   });
+
+  it('only develop and main deploy, so feature branches never create Neon preview branches', () => {
+    const vc = JSON.parse(readFileSync(root('vercel.json'), 'utf8')) as {
+      git?: { deploymentEnabled?: unknown };
+    };
+    expect(vc.git?.deploymentEnabled).toStrictEqual({ '**': false, develop: true, main: true });
+  });
 });

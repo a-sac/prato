@@ -15,6 +15,8 @@
     "test:coverage": "pnpm -r test:coverage",
     "test:e2e": "pnpm build && pnpm --filter @prato/app test:e2e",
     "build": "pnpm -r --if-present build",
+    "db:generate": "pnpm --filter @prato/app db:generate",
+    "db:check": "pnpm --filter @prato/app db:check",
     "check": "pnpm lint && pnpm typecheck && pnpm test:coverage && pnpm build",
     "prepare": "lefthook install || echo 'WARNING: lefthook install failed; git hooks not installed' >&2"
   },

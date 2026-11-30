@@ -35,6 +35,7 @@ export default tseslint.config(
             'eslint/*.d.ts',
             'packages/*/vitest.config.ts',
             'apps/*/vitest.config.ts',
+            'apps/*/drizzle.config.ts',
             'apps/*/vite.config.ts',
             'apps/*/pwa-assets.config.ts',
             'apps/*/playwright.config.ts',
