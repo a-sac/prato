@@ -102,11 +102,10 @@ export function authOptions(
     },
     telemetry: { enabled: false },
     logger: { level: 'error', log: codeOnlyLog },
-    onAPIError: {
-      onError: (e: unknown) => {
-        if (!(e instanceof APIError) || e.statusCode >= 500) console.error('auth_internal');
-      },
-    },
+    // Rethrow unexpected errors to mountAuth, which logs a code only. Without `throw`, better-call
+    // prints the whole error (a DrizzleQueryError's message carries the query params: emails,
+    // session tokens, IPs). APIErrors still become responses inside better-call.
+    onAPIError: { throw: true },
     plugins: [],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {

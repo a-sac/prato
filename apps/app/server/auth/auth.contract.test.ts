@@ -1,7 +1,10 @@
+import { inspect } from 'node:util';
+import { DrizzleQueryError } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { authOptions, SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S } from './auth.ts';
+import { mountAuth } from './http.ts';
 import {
   authRequest,
   COOKIE_NAME,
@@ -426,5 +429,77 @@ describe('AC11 rate limiting', () => {
       expect((await h.getSession(undefined, { ip })).status).toBe(200);
     }
     expect((await h.getSession(undefined, { ip })).status).toBe(429);
+  });
+});
+
+describe('logging: database errors are logged as codes only', () => {
+  const LEAK_EMAIL = 'leak-probe@example.com';
+  const LEAK_TOKEN = 'synthetic-session-token-0123456789';
+
+  function spyAllLogs() {
+    return (['error', 'warn', 'log', 'info', 'debug'] as const).map((m) =>
+      vi.spyOn(console, m).mockImplementation(() => undefined),
+    );
+  }
+  function logged(spies: ReturnType<typeof spyAllLogs>): string {
+    return spies.map((s) => inspect(s.mock.calls, { depth: 10 })).join('\n');
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('a DrizzleQueryError during sign-in logs no params and answers 500 internal', async () => {
+    const cause = Object.assign(new Error('terminating connection'), { code: '57P01' });
+    const failing = {
+      hash: () => Promise.resolve('unused'),
+      verify: () =>
+        Promise.reject(
+          new DrizzleQueryError('insert into "auth_session" ...', [LEAK_EMAIL, LEAK_TOKEN], cause),
+        ),
+    };
+    const h = createTestAuthApp(t.db);
+    expect((await h.signUp(USER_A)).status).toBe(200);
+    const app = createApp({
+      commit: 'test',
+      db: t.db,
+      auth: TEST_AUTH_CONFIG,
+      authOptions: { password: failing },
+    });
+    const spies = spyAllLogs();
+    const res = await authRequest(app, 'POST', '/sign-in/email', {
+      email: USER_A.email,
+      password: USER_A.password,
+    });
+    expect(res.status).toBe(500);
+    expect(await res.text()).toBe('{"error":"internal"}');
+    const out = logged(spies);
+    expect(out).toContain('auth_internal:57P01');
+    expect(out).not.toContain(LEAK_EMAIL);
+    expect(out).not.toContain(LEAK_TOKEN);
+    expect(out).not.toContain(USER_A.email);
+  });
+
+  it('a rate-limiter DB failure logs no key or IP and never reaches app.onError', async () => {
+    const h = createTestAuthApp(t.db);
+    await t.query('drop table auth_rate_limit');
+    const ip = '203.0.113.77';
+    const spies = spyAllLogs();
+    const res = await h.signIn({ email: LEAK_EMAIL, password: USER_A.password }, { ip });
+    expect(res.status).toBe(500);
+    expect(await res.text()).toBe('{"error":"internal"}');
+    const out = logged(spies);
+    expect(out).toContain('auth_internal');
+    expect(out).not.toContain(ip);
+    expect(out).not.toContain(LEAK_EMAIL);
+  });
+
+  it('a non-DB thrown error logs plain auth_internal', async () => {
+    const spies = spyAllLogs();
+    const res = await mountAuth({
+      handler: () => Promise.reject(new Error(`boom ${LEAK_EMAIL}`)),
+    }).request('/api/auth/get-session');
+    expect(res.status).toBe(500);
+    expect(spies.map((s) => s.mock.calls)).toEqual([[['auth_internal']], [], [], [], []]);
   });
 });

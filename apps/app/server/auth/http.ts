@@ -158,6 +158,18 @@ async function errorCode(res: Response): Promise<string | undefined> {
   return undefined;
 }
 
+const SQLSTATE = /^[0-9A-Z]{5}$/;
+
+/** `auth_internal[:<SQLSTATE>]`: never the error message, which can carry query params. */
+export function internalLogLine(e: unknown): string {
+  const cause: unknown = e instanceof Error ? e.cause : undefined;
+  const code =
+    typeof cause === 'object' && cause !== null && 'code' in cause ? cause.code : undefined;
+  return typeof code === 'string' && SQLSTATE.test(code)
+    ? `auth_internal:${code}`
+    : 'auth_internal';
+}
+
 async function normalize(path: string, res: Response): Promise<Response> {
   if (res.status >= 500) {
     console.error('auth_internal');
@@ -194,7 +206,15 @@ export function mountAuth(auth: AuthHandler | null): Hono {
       : '';
     if (!isAuthPath(c.req.method, path)) return json({ error: 'not_found' }, 404);
     if (crossSite(c.req.raw, auth.trustedOrigins ?? [])) return json({ code: 'FORBIDDEN' }, 403);
-    return normalize(path, await auth.handler(c.req.raw));
+    let res: Response;
+    try {
+      res = await auth.handler(c.req.raw);
+    } catch (e) {
+      // Includes DB-backed rate-limiter failures, which run outside Better Auth's error hook.
+      console.error(internalLogLine(e));
+      return json({ error: 'internal' }, 500);
+    }
+    return normalize(path, res);
   });
   return app;
 }
