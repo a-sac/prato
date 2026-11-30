@@ -39,7 +39,7 @@ describe('app.onError (011a)', () => {
     expect(res.status).toBe(500);
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(await res.json()).toEqual({ error: 'internal' });
-    expect(spies.map((s) => s.mock.calls)).toEqual([[], [], [], [['auth_internal:57P01']], []]);
+    expect(spies.map((s) => s.mock.calls)).toEqual([[], [], [], [['internal:Error:57P01']], []]);
     const logged = JSON.stringify(spies.flatMap((s) => s.mock.calls));
     expect(logged).not.toContain(userId);
     expect(logged).not.toContain(USER_A.email);

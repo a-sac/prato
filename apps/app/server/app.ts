@@ -2,12 +2,15 @@ import { nextFloat, seedRng } from '@prato/domain';
 import { Hono } from 'hono';
 import { createAuth, type CreateAuthOptions } from './auth/auth.ts';
 import type { AuthConfig } from './auth/config.ts';
-import { internalLogLine, mountAuth } from './auth/http.ts';
+import { mountAuth } from './auth/http.ts';
 import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './db/health.ts';
 import { type Me, readMe } from './db/me.ts';
 import type { Db } from './db/types.ts';
+import { errorLogLine } from './http/errors.ts';
 import { originGuard } from './http/origin.ts';
+import { provideOnboarding, requireScope } from './http/scope.ts';
 import { authSessionGate, requireSession, type SessionEnv } from './http/session.ts';
+import { householdRoutes } from './routes/household.ts';
 import { meRoutes } from './routes/me.ts';
 
 export interface AppOptions {
@@ -94,11 +97,16 @@ export function createApp({ commit, db, auth, authOptions, pool, now = Date.now 
         db ? readMe(db, userId) : Promise.reject(new Error('db_unconfigured')),
     }),
   );
+  // Routes get capabilities (spec 012), never `db`: the scoped data access and onboarding.
+  app.route(
+    '/household',
+    householdRoutes({ requireScope: requireScope(db), onboarding: provideOnboarding(db) }),
+  );
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));
   app.onError((err, c) => {
-    // Code only: a query error's message carries the SQL and its bound params (ADR-040).
-    console.error(internalLogLine(err));
+    // Name and SQLSTATE only: a query error's message carries the SQL and its bound params (012 AC10).
+    console.error(errorLogLine(err));
     c.header('cache-control', 'no-store');
     return c.json({ error: 'internal' }, 500);
   });
