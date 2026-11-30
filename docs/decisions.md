@@ -165,3 +165,14 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - Cook choice: an available preferred cook wins even with fewer minutes than another diner. So adding a busy entry can raise a cell's `minutes` by switching the cook; it never raises a member's own available minutes.
 - **Why**: shared meals can't be planned without the logistics, and none of it is safety-10 data. The private split keeps health and diet signals from leaking through shared plans. The data is small, capped and always read whole, so a document is simpler than six tables.
 - **Alternatives**: relational tables per concept (more migrations and arbitraries for no current query need; can be added expand-only later); a household-visible neutral "indisponível" mode (rejected because it would derive shared output from a health signal).
+
+## ADR-017: Shared `Issue`/`Result` types in `packages/domain/src/result.ts`
+- **Date**: 2026-11-30 · **Status**: accepted (spec 029a; 020 adopts it when built)
+- **Context**: spec 020 defines `Issue { code; path; params? }` and `Result<T, E>`, and spec 029 assumed whichever of 020/029 landed first would create them. 029 shipped without needing them; 029a (context validation and ops) is the first user, and 020 is not built yet.
+- **Decision**:
+  - 029a creates `src/result.ts` with `Issue<C extends string = string>` and `Result<T, E = string, C extends string = string> = { ok: true; value: T } | { ok: false; error: E; issues?: readonly Issue<C>[] }`, all `readonly`. Each module keeps its own closed code union (`ContextIssueCode`, later `PlanIssueCode`), exported as a `const` tuple so the pt-PT catalog can check completeness.
+  - Issues carry only a code, a path and numeric params, never free text (labels, plan content), as in 020's P4.
+  - Codes shared between modules (`badDate`, `outOfBounds`, `badStep`, `notFinite`, `badShape`, `tooMany`, `tooLong`, `blank`) keep one meaning and the same param names (`min`, `max`, `step`).
+  - Warnings are module-specific (020's `ValidationResult`) and do not go into `result.ts`.
+- **Why**: one result shape for the server and UI to map to errors; generics keep module code unions precise without a central registry.
+- **Alternatives**: a context-only `Result` (rejected: 020 and 030 would then reconcile two shapes); one global code union (rejected: couples unrelated modules).
