@@ -104,12 +104,31 @@ describe('recipe properties', () => {
       cfg,
     );
   });
-  it('T1 an unsafe character in a text field gives exactly one badText', () => {
+  it('T1 an unsafe character in a text field gives exactly one badText and never leaks text', () => {
+    const paths: [string, (r: RecipeContent, t: string) => unknown][] = [
+      ['name', (r, t) => ({ ...r, name: t })],
+      ['steps[0]', (r, t) => ({ ...r, steps: [t, ...r.steps.slice(1)] })],
+      ['notes', (r, t) => ({ ...r, notes: t })],
+      ['source.label', (r, t) => ({ ...r, source: { label: t } })],
+      [
+        'ingredients[0].name',
+        (r, t) => ({
+          ...r,
+          ingredients: r.ingredients.map((i, k) => (k === 0 ? { ...i, name: t } : i)),
+        }),
+      ],
+    ];
     fc.assert(
-      fc.property(validRecipeArb, fc.constantFrom('​', '‮', '\u0000', '\ud800'), (r, ch) => {
-        const e = validateRecipe({ ...r, name: `a${ch}b` }, FOODS).errors;
-        expect(e).toEqual([{ code: 'badText', path: 'name' }]);
-      }),
+      fc.property(
+        validRecipeArb,
+        fc.constantFrom('\u200b', '\u202e', '\u0000', '\ud800'),
+        fc.constantFrom(...paths),
+        (r, ch, [path, edit]) => {
+          const res = validateRecipe(edit(r, `§${ch}b`), FOODS);
+          expect(res.errors).toEqual([{ code: 'badText', path }]);
+          expect(JSON.stringify(res)).not.toContain('§');
+        },
+      ),
       cfg,
     );
   });
@@ -143,7 +162,7 @@ describe('recipe properties', () => {
         expect(all).toEqual(SENSITIVITIES.filter((s) => union.has(s)));
         expect(recipeContains({ ingredients: [...r.ingredients].reverse() }, FOODS)).toEqual(all);
         const fewer = recipeContains({ ingredients: r.ingredients.slice(1) }, FOODS);
-        for (const s of fewer) expect(all).toContain(s);
+        for (const s of fewer ?? []) expect(all).toContain(s);
       }),
       cfg,
     );

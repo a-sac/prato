@@ -12,16 +12,22 @@ export const ALLERGEN_ISSUE_CODES = [
 ] as const;
 export type AllergenIssueCode = (typeof ALLERGEN_ISSUE_CODES)[number];
 
-/** Sorted union of the foods' and the ingredients' own allergens, in `SENSITIVITIES` order. */
+/**
+ * Sorted union of the foods' and the ingredients' own allergens, in `SENSITIVITIES` order.
+ * Fails closed: `undefined` (allergens unconfirmed) when any ingredient's `foodId` is not in
+ * `foods`, never a list that silently omits that food's allergens.
+ */
 export function recipeContains(
   content: Pick<RecipeContent, 'ingredients'>,
   foods: RecipeFoods,
-): Sensitivity[] {
+): Sensitivity[] | undefined {
   const found = new Set<string>();
   for (const ing of content.ingredients) {
     for (const s of ing.contains ?? []) found.add(s);
-    const food = ing.foodId === undefined ? undefined : foods.get(ing.foodId);
-    for (const s of food?.contains ?? []) found.add(s);
+    if (ing.foodId === undefined) continue;
+    const food = foods.get(ing.foodId);
+    if (food === undefined) return undefined;
+    for (const s of food.contains) found.add(s);
   }
   return SENSITIVITIES.filter((s) => found.has(s));
 }

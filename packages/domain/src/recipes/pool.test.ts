@@ -50,6 +50,15 @@ describe('allergens', () => {
     expect(recipeContains(recipe(), FOODS)).toEqual(['gluten', 'soy', 'milk', 'lactose']);
     expect(recipeContains({ ingredients: [] }, FOODS)).toEqual([]);
   });
+  it('fails closed when a foodId is not in the foods', () => {
+    const r = recipe({
+      ingredients: [{ key: 'a', name: 'Camarao', qty: 100, unit: 'g', foodId: 'f-gone' }],
+    });
+    expect(recipeContains(r, FOODS)).toBeUndefined();
+    expect(toPlannerRecipe({ id: 'x', content: r, known: true }, FOODS).contains).toEqual([
+      ...SENSITIVITIES,
+    ]);
+  });
   it('validates the map', () => {
     const cat = CATALOG;
     const full = Object.fromEntries(cat.map((c) => [c.id, []]));
@@ -185,5 +194,35 @@ describe('planner view', () => {
     expect(validateRecipe(r, f).errors).toEqual([
       { code: 'unknownFoodId', path: 'ingredients[0].foodId' },
     ]);
+  });
+});
+
+describe('privacy: no recipe text in derived output', () => {
+  const m = (t: string): string => `${t}§`;
+  const leaky = (): RecipeContent =>
+    recipe({
+      name: m('Nome'),
+      steps: [m('Passo')],
+      notes: m('Nota'),
+      source: { label: m('Fonte') },
+      ingredients: [
+        { key: 'a', name: m('Farinha'), qty: 200, unit: 'g', foodId: 'f-flour' },
+        { key: 'b', name: m('Molho'), qty: 50, unit: 'ml', contains: [] },
+      ],
+    });
+  it('matchIngredients, servingSummary, toPlannerRecipe and recipePool carry none', () => {
+    const c = leaky();
+    expect(JSON.stringify(matchIngredients(c, CATALOG, FOODS).coverage)).not.toContain('§');
+    expect(JSON.stringify(servingSummary(c, FOODS))).not.toContain('§');
+    expect(
+      JSON.stringify(toPlannerRecipe({ id: 'r', content: c, known: true }, FOODS)),
+    ).not.toContain('§');
+    const bad = { ...c, effort: 'nope' };
+    const pool = recipePool(
+      { household: [{ id: 'h', content: bad }], bank: [{ id: 'b', content: c }] },
+      FOODS,
+    );
+    expect(JSON.stringify(pool.skipped)).not.toContain('§');
+    expect(JSON.stringify(validateRecipe(bad, FOODS))).not.toContain('§');
   });
 });

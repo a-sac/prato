@@ -1,4 +1,5 @@
 import { recipeContains } from './allergens';
+import { SENSITIVITIES } from '../sensitivities';
 import { ingredientGrams } from './grams';
 import type { PlannerRecipe, RecipeContent, RecipeFoods, RecipeProtein } from './types';
 import { validateRecipe } from './validate';
@@ -29,7 +30,8 @@ export function toPlannerRecipe(
     totalMinutes: c.totalMinutes,
     activeMinutes: c.activeMinutes,
     equipment: c.equipment,
-    contains: recipeContains(c, foods),
+    // Unconfirmed allergens (unknown food) are treated as containing everything.
+    contains: recipeContains(c, foods) ?? [...SENSITIVITIES],
     tags: derived === undefined ? c.tags : [...c.tags, derived],
     protein: c.protein,
     servings: c.servings,

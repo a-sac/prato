@@ -46,6 +46,8 @@ describe('content/foods/allergens.json', () => {
     has('presunto', 'milk', 'soy');
     has('caldo-de-legumes', 'gluten', 'celery', 'milk', 'soy');
     has('cereais-de-pequeno-almoco', 'gluten', 'milk', 'nuts', 'soy');
+    has('papa-de-aveia', 'gluten', 'milk', 'lactose');
+    has('salsichas-de-frango', 'gluten', 'soy', 'milk', 'lactose');
     has('ketchup', 'celery');
     has('pao-de-forma', 'milk');
     has('ameixa-seca', 'sulphites');
