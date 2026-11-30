@@ -10,3 +10,4 @@ export * from './foods';
 export * from './sensitivities';
 export * from './recipes';
 export * from './supplements';
+export * from './planner';
