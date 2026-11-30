@@ -47,7 +47,7 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 
 ## PlanRules (private, per person)
 
-`packages/domain/src/plan-rules/` holds the dietitian's plan as pure data (ADR-026). Plan rules are diet data: never shared with the other member.
+`packages/domain/src/plan-rules/` holds the dietitian's plan as pure data (ADR-026). Plan rules are diet data: private by default and shared with the other member only if its owner switches on that category (ADR-033).
 
 - **Content**: exchange `groups` (slug id, name, equivalents of food + grams), `slots` (kind, `dayTypes` training and/or rest, exchanges of `portions` in 0.25 steps, optional macro targets), `daily` targets for `rest` and optionally `training` (falls back to rest), `rules` (`count` per day/week of a group or tag, or a free `note`), optional `tolerance.pct` and notes. Each target has `min`/`max`, a `source` (dietitian, derived, estimated; an estimate must be a range) and a `reviewStatus`.
 - **Validation**: `validatePlanRules` returns `{ ok, errors, warnings }`. Limits come from `PLAN_BOUNDS`; warnings (`lowDailyEnergy`, `macroEnergyMismatch`) never block. Every string must be plain text (`isPlainText` in `src/text.ts`, shared with 029a labels; `badText` otherwise; LF allowed only in `notes`), so `ok: true` content is safe to store as-is and to show inline, except that `notes` are the only multi-line fields: every renderer (digest, MCP brief/full, UI) must collapse LF with `toDigestLine` or render notes as a separate block, never raw inside a one-line digest entry. Issues carry a code, a path and numeric params, never plan text.

@@ -311,3 +311,38 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - Without a database (local dev, the build smoke) auth is `unconfigured`: `/api/auth/*` answers 503 and `/api/health` reports `auth: "unconfigured"`.
 - **Why**: only the two household members may ever hold an account; 012 and 013 need a trustworthy session; the public surface must not reveal which emails are allowlisted or registered.
 - **Alternatives**: in-memory rate limits (reset per serverless instance); Better Auth's default `disabledPaths` instead of an allowlist (new plugin routes would be open by default); email verification (needs a paid or extra email provider); `BETTER_AUTH_URL` env (one more secret to keep in sync with Vercel's own URLs).
+
+## ADR-033: Diet data is private by default and shareable by its owner, per category
+- **Date**: 2026-11-30 · **Status**: accepted (owner, issue #27); supersedes ADR-020's rule that diet details are never shareable
+- **Decision**: each person may share their own diet data with the other household member through six independent switches in Eu → Casa → "O que partilho". All are **off by default**:
+  1. **Plano alimentar**: plan structure (slots, portions, exchange groups, rules).
+  2. **Objetivos**: targets and estimated ranges.
+  3. **Registos e cumprimento**: logged meals vs plan, weekly adherence.
+  4. **Medidas**: off, **trend only** (direction of change, no values) or full values.
+  5. **Suplementos**: list and timing.
+  6. **Treino**: training days and times.
+- **Rules**:
+  - Shared data is read-only for the viewer.
+  - A person controls only their own switches.
+  - Revocation takes effect on the next request.
+  - The other member's Claude (MCP) follows exactly the same switches.
+  - The meal-name and portion switches from ADR-020 are unchanged (both default on).
+  - Everything not shared stays private, and scoping still goes through `scopedDb` + `visibleFacets`.
+- **Why**: the data belongs to its person (CLAUDE.md rule 4), so sharing is that person's explicit, granular, revocable choice. A leak is still any exposure the owner did not choose.
+- **Consequences**: 012b's facet model gains per-category diet facets with defaults off. Specs that said "never visible to the partner" (025b, 025c, 031 and others) now mean "visible only if the subject shares that category". 044 audits both the off and on states.
+
+## ADR-034: Owner approval of specs 012b (revised for ADR-033) and 012d
+- **Date**: 2026-11-30 · **Status**: accepted (owner, issue #27)
+- **Decision**: 012b and 012d are approved with defaults:
+  - Eight sharing settings per person: meal names and portions default on; plan, goals, logs, supplements, training and measurements (off / trend / full) default off.
+  - Plan-fit status counts as `goals`.
+  - Supplement intake ticks stay private in v1.
+  - Sharing settings can be changed in the app only, never via MCP.
+  - The read-only peer capability is split into 012d.
+
+## ADR-035: Owner approval of spec 030 (planner, incl. 030a/030b) and intolerance nuance
+- **Date**: 2026-11-30 · **Status**: accepted (owner, issue #35)
+- **Decision**: 030, 030a and 030b are approved with all defaults: relax variety first, then the new-dish cap, then the 70% known ratio, never safety; packable ≤ 20 min lunch boxes until 032; plan maximums hard and minimums ranked; unmapped groups marked "não verificado"; total time must fit; at most 2 new recipes a week until 028.
+- **Owner notes**:
+  - Lunch boxes should normally come from the previous dinner cooked in a larger amount (032).
+  - Intolerances with a tolerance level allow small amounts (toppings, smaller portions), up to a weekly frequency cap, with a per-person list of always-excluded products such as regular milk, liquid yoghurts and lots of cheese. The cap and the excluded products are hard rules. Configured in 028 and enforced in 030a/030b and 031. See the "Owner decisions" section in the 030 spec.

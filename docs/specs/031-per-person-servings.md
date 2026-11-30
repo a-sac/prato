@@ -14,7 +14,7 @@ Shared meals are one dish with different portions (ADR-020: one person usually e
 - a scale of the recipe;
 - for a person with a plan, personal components (e.g. "+ 60 g arroz" only for them) that close the gaps 030 reports, using foods from that person's own plan equivalents.
 
-A person without a plan gets a simple portion preference and never has diet data computed (ADR-018). Compliance is per person and private. Cooking quantities are the sum of servings: raw for 040's grocery aggregation, rounded for cook mode. Pure domain (CLAUDE.md rule 1); no DB, API, MCP or UI.
+A person without a plan gets a simple portion preference and never has diet data computed (ADR-018). Compliance is per person: visible to the other member only if the subject shares that category (ADR-033); private by default. Cooking quantities are the sum of servings: raw for 040's grocery aggregation, rounded for cook mode. Pure domain (CLAUDE.md rule 1); no DB, API, MCP or UI.
 
 **Assumptions** (from `docs/specs/030-domain-planner.md`; adapt names, keep behaviour):
 - A1, 030 output:
@@ -59,7 +59,7 @@ A person without a plan gets a simple portion preference and never has diet data
 - [ ] Privacy:
   - `HouseholdServing` has no diet fields at type level. `servingFacetMap(kind): FacetMap<HouseholdServing>` maps `mealKey` and `memberId` to `'household'`. It maps `scale` and `components` to `'portion'` for `shared` meals and to `'mealName'` for `individual`/`lunchbox` meals (012b facet meanings).
   - Consumers project with 012b's `projectForViewer`/`visibleFacets`.
-  - `PrivateServing` (portions, buckets, `dayType`, compliance) is `diet`. It is never stored in household rows and reaches only its subject.
+  - `PrivateServing` (portions, buckets, `dayType`, compliance) is diet data. It is never stored in household rows and is visible to the other member only if the subject shares that category (ADR-033); private by default, through 012b's projection and its per-category facets.
   - Each eater's result depends only on that eater's profile and the recipe.
   - Private modes (`sick`, `freeMeal`) are not inputs to any `HouseholdServing` (ADR-016).
 - [ ] pt-PT copy / a11y: N/A. The domain emits codes, and 033/034 map them: `within` "dentro do plano", `below` "abaixo do plano", `above` "acima do plano", `freeMeal` "refeição livre", and the units "g", "ml", "un.".
@@ -103,7 +103,7 @@ A person without a plan gets a simple portion preference and never has diet data
   - S7 independence: changing A's profile (rules, `dayType`, `avoid`, `serving`, `pref`) leaves B's `{ household, private }` deep-equal.
   - S8 private-mode invariance: varying `freeMeals` changes only `dayCompliance`. `HouseholdServing` has no such input.
   - S9 leak markers: plan strings (group ids, names, equivalent `food`, notes) are given a `"§"` prefix. No household part contains `"§"`, a bucket id or `dayType`, and its keys are exactly the `servingFacetMap` keys.
-  - S10 projection: with `visibleFacets(B, A, { portions: false, personalMeals: true })`, a shared serving projects to `{ mealKey, memberId }` and an individual one keeps `scale` and `components`; the reverse holds when the switches are swapped. `diet` is never visible to B.
+  - S10 projection: with `visibleFacets(B, A, { portions: false, personalMeals: true })`, a shared serving projects to `{ mealKey, memberId }` and an individual one keeps `scale` and `components`; the reverse holds when the switches are swapped. Diet facets are visible to the other member only if the subject shares that category (ADR-033); private by default (012b).
   - S11 purity: frozen inputs never throw, repeated runs are deep-equal, and `meal` is unchanged.
 - **Example tests** (synthetic only):
   - A shared rice-and-chicken dinner where one plan eater has a carbs gap gets a rice component, while the eater without a plan has `scale = 0.75`.
@@ -135,7 +135,7 @@ A person without a plan gets a simple portion preference and never has diet data
   - The scale of a person with a plan comes from 030's `fitRecipe` on the shared `PORTION_SCALE` grid.
   - 031 fills each bucket gap with at most 3 personal components from that person's own plan equivalents, preferring more of a food already in the dish. Amounts aim at the need, are rounded to kitchen steps and never end below `band.lo`.
   - A person without a plan uses a portion preference (0.5–2 on the same grid, default 1), and no diet data is computed for them.
-  - Output splits into a household-scoped `HouseholdServing` (scale and components; facet `portion` on shared meals and `mealName` on individual meals and lunch boxes) and a `PrivateServing` (`diet`, computed on read, never stored).
+  - Output splits into a household-scoped `HouseholdServing` (scale and components; facet `portion` on shared meals and `mealName` on individual meals and lunch boxes) and a `PrivateServing` (diet data, visible to the other member only if the subject shares that category (ADR-033); private by default per 012b; computed on read, never stored).
   - A fixed server capability computes another member's household part without exposing their plan.
   - Cook totals are the raw sum of servings. Rounding happens last: per meal for cook mode, per pack in 040.
   - Free meals affect only private compliance counts.

@@ -107,7 +107,7 @@ Assumption: 011a's `requireSession` sets `c.var.user = { id, email, name }`. If 
 - **No extra rate limit**: guessing a 256-bit token is infeasible, and the uniform error leaves no oracle.
 - **Domain** `household/{invite,roles}.ts`: `inviteStatus(invite, now)`, `HOUSEHOLD_MAX_MEMBERS = 2` and `can(role, action)`, with property tests (accepted and revoked dominate; expired iff `now ≥ expiresAt`).
 
-### Decided for 012b (visibility prefs + rename, critical)
+### Decided for 012b (visibility prefs + rename, critical) — superseded in part by ADR-033; see docs/specs/012b-visibility-prefs.md
 - **Columns**: `person.share_personal_meals boolean NOT NULL DEFAULT true` (owner decision, ADR-020: sharing is the default, hiding is the option) and `person.share_portions boolean NOT NULL DEFAULT true`. Both are `ADD COLUMN` with a default, so the lint passes.
   - These are sharing settings, not health data. They live on `person`, and `members()` gains `sharing`, so each member sees what the other shares.
 - **Domain** `household/visibility.ts`:
@@ -120,7 +120,7 @@ Assumption: 011a's `requireSession` sets `c.var.user = { id, email, name }`. If 
 - **Consumers**: 030, 031, 033, 040 and 042 must project household rows that are about a person through `visibleFacets`, including grocery origin badges for personal meals. 044 audits this.
 
 ### Decided for 012c (pt-PT screens, not critical)
-- Screens: `/casa/nova` "Criar casa" (optional name, hint for invitees); `/convite` "Aceitar convite" (a signed-out visitor goes to Entrar with `next=/convite`); Eu → Casa with the member list, the owner's invite form (link with "Copiar ligação" and "Partilhar" via Web Share, expiry, "Cancelar convite") and sharing switches under "O que a outra pessoa vê", with the fixed line "Os teus dados de saúde e registos nunca são partilhados." The `_app` guard sends users with `household: null` to `/casa/nova`.
+- Screens: `/casa/nova` "Criar casa" (optional name, hint for invitees); `/convite` "Aceitar convite" (a signed-out visitor goes to Entrar with `next=/convite`); Eu → Casa with the member list, the owner's invite form (link with "Copiar ligação" and "Partilhar" via Web Share, expiry, "Cancelar convite") and sharing switches under "O que a outra pessoa vê", with the fixed line "Só é partilhado o que ativares aqui. Podes desligar quando quiseres." The `_app` guard sends users with `household: null` to `/casa/nova`.
 - 44 px targets, 360 px, axe clean. e2e with two browser contexts: the owner invites, the partner accepts and has no invite controls; reusing the link shows the `INVITE_INVALID` copy.
 
 ## Test plan
