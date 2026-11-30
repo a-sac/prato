@@ -7,6 +7,7 @@ import type {
   PlanRulesContent,
   Rule,
   Slot,
+  PlanSource,
   Target,
 } from '../../src/plan-rules/types';
 
@@ -239,6 +240,72 @@ export const unsafeCodePointArb: fc.Arbitrary<string> = fc.oneof(
   range(0x2066, 0x2069),
   range(0xe0000, 0xe007f),
   fc.integer({ min: 0xd800, max: 0xdfff }).map((n) => String.fromCharCode(n)),
+);
+
+export const PERSON_A = 'p-a';
+export const PERSON_B = 'p-b';
+export type TestPerson = typeof PERSON_A | typeof PERSON_B;
+
+/** One step of the P6 lifecycle model. `pick` chooses among matching versions, if any. */
+export type VersionOp =
+  | {
+      readonly kind: 'save';
+      readonly person: TestPerson;
+      readonly content: PlanRulesContent;
+      readonly valid: boolean;
+      readonly id: 'fresh' | 'own' | 'other';
+      readonly pick: number;
+      readonly source: PlanSource;
+    }
+  | {
+      readonly kind: 'activate';
+      readonly person: TestPerson;
+      readonly target: 'ownDraft' | 'ownNonDraft' | 'other' | 'unknown';
+      readonly pick: number;
+      readonly date: string;
+    };
+
+/** Valid content, or valid content with exactly one fault (`valid: false`). */
+const faultyPlanArb: fc.Arbitrary<{ content: PlanRulesContent; valid: boolean }> = fc
+  .tuple(validPlanArb, fc.constantFrom('none', 'none', 'tolerance', 'nul', 'bidi'))
+  .map(([c, fault]) => {
+    if (fault === 'tolerance') return { content: { ...c, tolerance: { pct: 0.5 } }, valid: false };
+    if (fault === 'nul') return { content: { ...c, notes: 'a\u0000b' }, valid: false };
+    if (fault === 'bidi') {
+      const [g, ...rest] = c.groups;
+      if (!g) return { content: c, valid: true };
+      return { content: { ...c, groups: [{ ...g, name: '\u202Eabc' }, ...rest] }, valid: false };
+    }
+    return { content: c, valid: true };
+  });
+
+/** Dates for activation, including an impossible one. */
+export const ACTIVATION_DATES = [
+  '2026-01-01',
+  '2026-02-01',
+  '2026-02-28',
+  '2026-02-30',
+  '2026-03-01',
+  '2026-06-15',
+] as const;
+
+export const versionOpArb: fc.Arbitrary<VersionOp> = fc.oneof(
+  fc
+    .record({
+      person: fc.constantFrom(PERSON_A, PERSON_B),
+      plan: faultyPlanArb,
+      id: fc.constantFrom('fresh', 'fresh', 'own', 'other' as const),
+      pick: fc.nat(),
+      source: fc.constantFrom('pdf', 'images', 'manual', 'claude' as const),
+    })
+    .map(({ plan, ...r }) => ({ kind: 'save' as const, ...plan, ...r })),
+  fc.record({
+    kind: fc.constant('activate' as const),
+    person: fc.constantFrom(PERSON_A, PERSON_B),
+    target: fc.constantFrom('ownDraft', 'ownDraft', 'ownNonDraft', 'other', 'unknown' as const),
+    pick: fc.nat(),
+    date: fc.constantFrom(...ACTIVATION_DATES),
+  }),
 );
 
 export function deepFreeze<T>(v: T): T {
