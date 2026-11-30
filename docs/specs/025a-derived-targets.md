@@ -117,3 +117,7 @@ The dietitian's plan often lists portions ("2 porções de cereais ao almoço") 
   - Partial sums as lower bounds (rejected: they can understate energy).
   - Persisting derived targets in the plan (rejected: they go stale when the food table changes, and safety 2 rules it out).
   - Outward rounding (rejected: it adds noise such as "12–13 g" for a point value).
+
+## Owner decisions (2026-11-30, issue #35)
+- **Q1–Q4:** defaults. Derived targets are computed on read.
+- **Owner note:** if computing on read ever becomes a performance or cost problem, storing derived targets is acceptable. They must be recomputed only when a new plan version is activated (or when the food catalog version changes) and keyed by plan version, so they can never drift from the active plan.

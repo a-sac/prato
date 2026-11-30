@@ -1,5 +1,5 @@
 /**
- * Better Auth instance (spec 011, ADR-032): email + password, gated by the 1–2 email allowlist,
+ * Better Auth instance (spec 011, ADR-039): email + password, gated by the 1–2 email allowlist,
  * DB-backed rate limiting, 30-day sliding sessions without a cookie cache. 013 only appends
  * `plugins` and extends `AUTH_PATHS`.
  */

@@ -9,7 +9,7 @@ Entities marked (v1.5) or (v2) are planned in the schema now but not built yet.
   - **Slot** (pequeno-almoço, meio-manhã, almoço, lanche, jantar, ceia, pré/pós-treino): exchange targets per group
   - **Targets** (per slot + daily: kcal, protein, carbs, fat, fibre) each with `source: dietitian|derived|estimated`, `reviewStatus: pending|confirmed-by-dietitian`, method notes. **DailyTargets** may differ for training vs rest days, **Rule** (e.g. "peixe ≥ 3×/semana", "≥ 2 peças de fruta", "sem fritos"), **ExchangeGroup** → equivalents (food + grams)
 - **Supplement** (name, dose, timing, prescribed)
-- **Food** (a catalog entry in `content/foods/catalog.json`: id, pt-PT name and aliases, exchange category, density, source codes; no nutrient values committed. Built foods take all per-100 g nutrients from a single source, `insa-tca` > `ciqual` > `usda-fdc`, and carry `source {source, version, code}`; ADR-015) · **Product** (any shop item incl. non-food, barcode, aisle, default pack)
+- **Food** (a catalog entry in `content/foods/catalog.json`: id, pt-PT name and aliases, exchange category, density, source codes, optional per-source `refNotes` (`exact`|`approx` proxy marker); unqualified meat/fish means raw weight; no nutrient values in the catalog. Built foods take all per-100 g nutrients from a single source, `insa-tca` > `ciqual` > `usda-fdc`, and carry `source {source, version, code}`. A **SourceTable** (per source) may be an **ImportedSourceTable**: rows keep the source `name`, `censored` flags (trace or `<x`, value 0) and `fromMlDensity`, plus per-key source `columns` and the raw file's sha256 (ADR-032; ADR-015) · **Product** (any shop item incl. non-food, barcode, aisle, default pack)
 - **Recipe** (ingredients→Food+qty, servings, steps (+ Bimby variant), time, effort, equipment, tags, source repertoire|bank|claude|imported, exchanges/serving; pure model in `packages/domain/src/recipes/`, allergens derived from `content/foods/allergens.json`, see ADR-028)
 - **HouseholdContext**: Attendance(day, meal, person → home|out|lunchbox, guests), BusyDay, CookingCapacity(day → who, minutes), Equipment, Mode(holiday|sick|free-meal), RecurringEvent
 - **WeekPlan** → **PlannedMeal** (date, slot, shared|personal, recipe, `cooksFor[]`, `leftoverOf`, guests, notes, badges) → **MealServing** (person, portion scale, components[]) → Compliance (per person with rules)
@@ -33,7 +33,7 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 | `person` | household | `household_id` → household (RESTRICT), `role` owner\|partner, `display_name` (1–60 after trim); unique `(household_id, role)`, so ≤ 2 people |
 | `nutrition_profile` | person | `person_id` → person (CASCADE), unique, so 0..1 per person |
 | `deploy_target` | system | `host_sha256` PK (64 lowercase hex), `vercel_env` production\|preview; the deploy guard (010a): one DB host belongs to one Vercel environment. No plaintext host, no person or household data |
-| `auth_user` | system | Better Auth identity (011, ADR-032): unique lowercased `email`, `name` (1–60 after trim). Read only by Better Auth |
+| `auth_user` | system | Better Auth identity (011, ADR-039): unique lowercased `email`, `name` (1–60 after trim). Read only by Better Auth |
 | `auth_session` | user | `user_id` → auth_user (CASCADE), unique `token`, `expires_at` (30-day sliding) |
 | `auth_account` | user | `user_id` → auth_user (CASCADE), `provider_id` `credential`, scrypt `password` hash |
 | `auth_verification` | system | unused until email flows |

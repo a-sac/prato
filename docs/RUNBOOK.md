@@ -32,3 +32,10 @@ Change `plan: max` to `plan: pro` in `docs/progress.md`. The workflow then uses 
 - If either is missing or invalid, `/api/auth/*` answers 503 and the function log shows `auth_unconfigured:<secret|allowlist|origin>` once per instance. `/api/health` shows `auth: "ok"` when configured (and the database is reachable).
 - Sign-up is first come within the allowlist: both members should create their accounts as soon as the sign-up screen (011b) is on the develop preview, and again right after the first production deploy.
 - Removing an email from `ALLOWED_EMAILS` blocks new sign-ins at once; existing sessions end only with 011a's re-check.
+
+## Refreshing food sources
+Offline tooling in `apps/app/scripts/foods/` (spec 021a). Run from `apps/app`; nothing here runs in CI.
+1. `pnpm foods fetch ciqual`: downloads the official xlsx to `.cache/foods/raw/` only if its sha256 matches the pin in `sources.ts`. A mismatch exits 1 and writes nothing. A new upstream file needs a PR that changes the pin and the version.
+2. `pnpm foods find ciqual <text>`: lists up to 20 `code | name` candidates when curating `refs` in `content/foods/catalog.json`.
+3. `pnpm foods import ciqual --review`: validates the referenced rows and writes `content/foods/sources/ciqual-2025.json` (deterministic, one row per line). `--review` prints `id | catalog name | source name | kcal P C F` for a human check of every mapping.
+4. Commit the JSON and open a PR. `pnpm foods import insa-tca` writes only to the gitignored `.cache/foods/`; never commit INSA values (ADR-015).

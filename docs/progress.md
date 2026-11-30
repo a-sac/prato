@@ -19,3 +19,4 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 | 2026-11-30 | 026 recipe model (pure domain, allergen map) | in-review | (branch feat/026-recipe-model) | 1 | – |
 | 2026-11-30 | 025 supplements domain (pure) | in-review | (branch feat/025-supplements) | 1 | – |
 | 2026-11-30 | 011 auth server (Better Auth, allowlist, sessions, rate limits) | in-review | (branch feat/011-auth-server) | 1 | – |
+| 2026-11-30 | 021a food import scripts + Ciqual subset | in-review | (branch feat/021a-food-import) | 1 | – (INSA refs deferred to 021b) |
