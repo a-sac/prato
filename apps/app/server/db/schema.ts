@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { check, foreignKey, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { auth_user } from './auth-schema.ts';
 
 // Every table: uuid id, timestamptz created_at/updated_at. Every table must be classified in
 // scope.ts (TABLE_SCOPE); scope.test.ts enforces it. Migrations are expand-only (ADR-023).
@@ -30,6 +31,11 @@ export const person = pgTable(
     householdId: uuid('household_id').notNull(),
     role: text('role', { enum: ['owner', 'partner'] }).notNull(),
     displayName: text('display_name').notNull(),
+    /**
+     * Identity link (spec 011a): nullable, unique, ON DELETE RESTRICT. Never projected to clients
+     * other than through `readMe`; 066 defines explicit account deletion.
+     */
+    userId: uuid('user_id'),
     ...timestamps(),
   },
   (t) => [
@@ -38,6 +44,12 @@ export const person = pgTable(
       columns: [t.householdId],
       foreignColumns: [household.id],
     }).onDelete('restrict'),
+    foreignKey({
+      name: 'person_user_id_fkey',
+      columns: [t.userId],
+      foreignColumns: [auth_user.id],
+    }).onDelete('restrict'),
+    unique('person_user_id_key').on(t.userId),
     unique('person_household_role_key').on(t.householdId, t.role),
     check('person_role_check', sql`${t.role} IN ('owner', 'partner')`),
     check('person_display_name_check', sql`char_length(btrim(${t.displayName})) BETWEEN 1 AND 60`),

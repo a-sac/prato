@@ -30,7 +30,7 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 | table | scope | key columns |
 |---|---|---|
 | `household` | root | `name` (≤ 80, nullable) |
-| `person` | household | `household_id` → household (RESTRICT), `role` owner\|partner, `display_name` (1–60 after trim); unique `(household_id, role)`, so ≤ 2 people |
+| `person` | household | `household_id` → household (RESTRICT), `role` owner\|partner, `display_name` (1–60 after trim); unique `(household_id, role)`, so ≤ 2 people; `user_id` → auth_user (RESTRICT, nullable, unique `person_user_id_key`, 011a): the identity link, so a user has at most one person and one household. Never projected except through `readMe` |
 | `nutrition_profile` | person | `person_id` → person (CASCADE), unique, so 0..1 per person |
 | `deploy_target` | system | `host_sha256` PK (64 lowercase hex), `vercel_env` production\|preview; the deploy guard (010a): one DB host belongs to one Vercel environment. No plaintext host, no person or household data |
 | `auth_user` | system | Better Auth identity (011, ADR-040): `email` text NOT NULL with a unique constraint, `name` text NOT NULL. Lowercasing the email and the 1–60 name length are enforced by the app (Better Auth hooks, spec 011), not by DB CHECK constraints. Read only by Better Auth |

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
@@ -14,6 +15,12 @@ import {
 import { migrationsFolder } from './test/pglite.ts';
 
 const runs = { numRuns: 200, seed: 1010 };
+/** Every committed migration (the journal), so appending one does not break these tests. */
+const MIGRATION_COUNT = (
+  JSON.parse(readFileSync(`${migrationsFolder}/meta/_journal.json`, 'utf8')) as {
+    entries: unknown[];
+  }
+).entries.length;
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const direct = 'postgresql://user:pw@ep-a.eu-central-1.aws.neon.tech/app?sslmode=require';
 
@@ -319,7 +326,7 @@ describe('guardedMigrate (AC6) on PGlite', () => {
       const first = pgliteConn(pg);
       expect(await guardedMigrate(first.conn, { target: 'preview', hostSha256: hashA })).toEqual({
         code: 'ok',
-        applied: 3,
+        applied: MIGRATION_COUNT,
       });
       expect(first.calls[0]).toBe(GUARD_SQL.lock);
       expect(first.calls.at(-1)).toBe(GUARD_SQL.unlock);
@@ -354,7 +361,7 @@ describe('guardedMigrate (AC6) on PGlite', () => {
       const hashA = sha('ep-branch.example');
       expect(
         await guardedMigrate(pgliteConn(pg).conn, { target: 'production', hostSha256: hashP }),
-      ).toEqual({ code: 'ok', applied: 3 });
+      ).toEqual({ code: 'ok', applied: MIGRATION_COUNT });
       expect(
         await guardedMigrate(pgliteConn(pg).conn, { target: 'preview', hostSha256: hashA }),
       ).toEqual({ code: 'ok', applied: 0 });

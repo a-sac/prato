@@ -115,8 +115,8 @@ export function resolveAuthConfig(
 /** What `mountAuth` needs from a Better Auth instance. */
 export interface AuthHandler {
   handler: (req: Request) => Promise<Response>;
-  /** Exact origins allowed to POST; checked before Better Auth runs. */
-  trustedOrigins?: readonly string[];
+  /** Allowlist cut-off on the request's session, run before `handler` (`authSessionGate`). */
+  gate: (headers: Headers) => Promise<void>;
 }
 
 const NO_STORE = 'no-store';
@@ -126,24 +126,6 @@ function json(body: unknown, status: number, extra: Record<string, string> = {})
     status,
     headers: { 'content-type': 'application/json', 'cache-control': NO_STORE, ...extra },
   });
-}
-
-/**
- * CSRF gate for POSTs, ahead of Better Auth's own checks (which run after `hooks.before`): a
- * cross-site fetch or an untrusted `Origin`/`Referer` never reaches the allowlist or the DB.
- */
-function crossSite(req: Request, trusted: readonly string[]): boolean {
-  if (req.method !== 'POST') return false;
-  if (req.headers.get('sec-fetch-site') === 'cross-site') return true;
-  const origin = req.headers.get('origin');
-  if (origin !== null) return !trusted.includes(origin);
-  const referer = req.headers.get('referer');
-  if (referer === null) return false;
-  try {
-    return !trusted.includes(new URL(referer).origin);
-  } catch {
-    return true;
-  }
 }
 
 async function errorCode(res: Response): Promise<string | undefined> {
@@ -194,7 +176,9 @@ async function normalize(path: string, res: Response): Promise<Response> {
 
 /**
  * The `/api/auth/*` sub-app (mount with `app.route('/auth', mountAuth(auth))` under `/api`):
- * 503 gate, 404 gate, CSRF gate, then Better Auth with error normalization and `no-store`.
+ * 503 gate, 404 gate, the allowlist cut-off (ADR-048), then Better Auth with error normalization and `no-store`. CSRF is not
+ * checked here: `originGuard` (server/http/origin.ts) runs first on every `/api/*` request and
+ * is the only CSRF gate (ADR-048).
  */
 export function mountAuth(auth: AuthHandler | null): Hono {
   const app = new Hono();
@@ -205,9 +189,9 @@ export function mountAuth(auth: AuthHandler | null): Hono {
       ? pathname.slice(AUTH_BASE_PATH.length)
       : '';
     if (!isAuthPath(c.req.method, path)) return json({ error: 'not_found' }, 404);
-    if (crossSite(c.req.raw, auth.trustedOrigins ?? [])) return json({ code: 'FORBIDDEN' }, 403);
     let res: Response;
     try {
+      await auth.gate(c.req.raw.headers);
       res = await auth.handler(c.req.raw);
     } catch (e) {
       // Includes DB-backed rate-limiter failures, which run outside Better Auth's error hook.
