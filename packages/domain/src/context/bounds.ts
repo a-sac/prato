@@ -10,6 +10,8 @@ export const CONTEXT_BOUNDS = {
   maxEvents: 30,
   maxHouseholdModes: 20,
   maxPrivateModes: 60,
+  id: { max: 64 },
+  pruneAfterDays: 14,
   QUICK_MAX_MINUTES: 20,
 } as const;
 
