@@ -3,7 +3,7 @@ import type { RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { headersFor, type Route } from './vercel-output.ts';
+import { bundleLeaks, headersFor, LEAK_MARKERS, type Route } from './vercel-output.ts';
 
 const entry = fileURLToPath(
   new URL('../../../.vercel/output/functions/api.func/index.mjs', import.meta.url),
@@ -19,6 +19,9 @@ if (/<script(?![^>]*\ssrc=)[^>]*>/i.test(html) || /<style[\s>]/i.test(html)) {
 const need = (cond: boolean, msg: string): void => {
   if (!cond) throw new Error(`smoke failed: ${msg}`);
 };
+// The synthetic e2e/dev API (PGlite, public secret) must never ship (011c AC7).
+const leaks = bundleLeaks(readFileSync(entry, 'utf8'), LEAK_MARKERS);
+need(leaks.length === 0, `the API function bundles ${leaks.join(', ')}`);
 const staticDir = fileURLToPath(new URL('../../../.vercel/output/static/', import.meta.url));
 
 for (const re of [

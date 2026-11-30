@@ -23,9 +23,16 @@ Change `plan: max` to `plan: pro` in `docs/progress.md`. The workflow then uses 
 - `/workflows`: live view of running agent workflows
 
 ## Browser e2e
-- Locally: `pnpm test:e2e` (builds, serves `.vercel/output` on 127.0.0.1:4173, runs Playwright). First time: `pnpm --filter @prato/app exec playwright install chromium webkit`.
+- Locally: `pnpm test:e2e` (builds, serves `.vercel/output` on 127.0.0.1:4173 with the synthetic API, runs Playwright). First time: `pnpm --filter @prato/app exec playwright install chromium webkit`.
+- The synthetic API (spec 011c) is the real auth stack on a fresh in-memory database, started by `node scripts/serve-output.ts --port 4173 --api synthetic` (refused when `VERCEL` is set). A `setup` project signs the synthetic users A and B in and stores their sessions in `apps/app/e2e/.auth/` (gitignored). Each local test sends its own `x-forwarded-for`, so the real rate limits stay on.
 - Against a deployment: set `E2E_BASE_URL` (and `E2E_EXPECT_COMMIT`), plus `VERCEL_AUTOMATION_BYPASS_SECRET` if Deployment Protection is on, then `pnpm --filter @prato/app test:e2e`.
 - Owner steps: make `e2e · playwright + axe` a required check; turn CodeQL default setup off; optionally store a Vercel "Protection Bypass for Automation" secret as the Actions secret `VERCEL_AUTOMATION_BYPASS_SECRET` (without it, the preview job only logs a notice).
+
+## Local dev auth (spec 011c)
+- `pnpm dev` needs no network, `.env` or database: `/api` runs the synthetic API on an in-memory database at `http://localhost:5173`. Sign in as "Pessoa A" (`a@example.com`) or "Pessoa B" (`b@example.com`); their public test passwords live in `apps/app/e2e/users.ts`. `c@example.com` is allowlisted but has no account yet.
+- The dev auth origin is exactly `http://localhost:5173`: Vite uses `strictPort`, so if 5173 is busy `pnpm dev` exits instead of moving to 5174 (free the port). Open the app at `http://localhost:5173`, not `127.0.0.1` or a LAN address, or sign-in answers 403.
+- Editing a server file rebuilds the database and drops sessions. Without `x-forwarded-for` the browser shares one rate-limit bucket: after 5 sign-ins in a minute, restart the dev server.
+- Never run Vite with `--host`: the secret and passwords are public by design.
 
 ## Auth (spec 011)
 - Vercel env vars (Production and Preview): `BETTER_AUTH_SECRET` (≥ 32 random characters, e.g. `openssl rand -base64 48`; different per environment) and `ALLOWED_EMAILS` (the two household emails, comma-separated). Origins come from Vercel's system env; there is no `BETTER_AUTH_URL`.

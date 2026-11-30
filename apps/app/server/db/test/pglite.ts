@@ -16,24 +16,35 @@ export interface TestDb {
   query: <T>(sql: string) => Promise<T[]>;
 }
 
-// Booting PGlite costs ~2-3 s; cloning a migrated template costs ~0.4 s. One template per worker.
-let template: Promise<PGlite> | undefined;
+// Booting PGlite costs ~2-3 s; cloning a migrated template costs ~0.4 s. One template per worker
+// and migrations folder.
+const templates = new Map<string, Promise<PGlite>>();
 
-async function migratedTemplate(): Promise<PGlite> {
+async function migratedTemplate(folder: string): Promise<PGlite> {
   const client = new PGlite();
-  await migrate(drizzle({ client, schema }), { migrationsFolder });
+  await migrate(drizzle({ client, schema }), { migrationsFolder: folder });
   return client;
 }
 
+export interface TestDbOptions {
+  /** Absolute path of the migrations; a bundle must pass it because `import.meta.url` moves. */
+  migrationsFolder?: string;
+}
+
 /** A fresh in-memory Postgres with every committed migration applied by the drizzle migrator. */
-export async function createTestDb(): Promise<TestDb> {
-  template ??= migratedTemplate();
+export async function createTestDb(opts: TestDbOptions = {}): Promise<TestDb> {
+  const folder = opts.migrationsFolder ?? migrationsFolder;
+  let template = templates.get(folder);
+  if (!template) {
+    template = migratedTemplate(folder);
+    templates.set(folder, template);
+  }
   const client = (await (await template).clone()) as PGlite;
   const db = drizzle({ client, schema });
   return {
     db,
     close: () => client.close(),
-    migrate: () => migrate(db, { migrationsFolder }),
+    migrate: () => migrate(db, { migrationsFolder: folder }),
     query: async <T>(sql: string) => (await client.query<T>(sql)).rows,
   };
 }
