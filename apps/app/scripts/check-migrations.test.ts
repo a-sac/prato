@@ -1,4 +1,8 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { spawnSync, execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join as joinPath } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
@@ -42,6 +46,23 @@ describe('lintMigrationSql (AC5)', () => {
     ['ALTER TABLE "a" ADD COLUMN "b" text NOT NULL', 'notNullNoDefault'],
     ['ALTER TABLE a ADD b text NOT NULL', 'notNullNoDefault'],
     ['ALTER TABLE "a" ADD CONSTRAINT "a_b_check" CHECK ("b" > 0)', 'constraintOnExisting'],
+    ['CREATE UNIQUE INDEX "a_b_key" ON "a" ("b")', 'constraintOnExisting'],
+    // Procedural bodies are invisible to the rules, so anything outside the allowlist is rejected.
+    ['DO $$ BEGIN DROP TABLE "nutrition_profile"; END $$', 'unsupported'],
+    ["DO $x$ BEGIN UPDATE person SET role = 'x'; END $x$", 'unsupported'],
+    [`DO 'BEGIN EXECUTE ''TRUNCATE person''; END'`, 'unsupported'],
+    [
+      'CREATE OR REPLACE FUNCTION f() RETURNS void AS $$ DELETE FROM person $$ LANGUAGE sql',
+      'unsupported',
+    ],
+    ['CREATE PROCEDURE p() LANGUAGE sql AS $$ SELECT 1 $$', 'unsupported'],
+    ['CREATE TRIGGER t AFTER INSERT ON "a" FOR EACH ROW EXECUTE FUNCTION f()', 'unsupported'],
+    ['SELECT f()', 'unsupported'],
+    ['CALL p()', 'unsupported'],
+    [`EXECUTE 'x'`, 'unsupported'],
+    ['INSERT INTO "a" VALUES (1)', 'unsupported'],
+    ['ALTER TABLE "a" ADD COLUMN "b" text, ALTER COLUMN "c" SET DEFAULT 1', 'unsupported'],
+    ['CREATE SCHEMA "s" CREATE TABLE "t" ("id" uuid)', 'unsupported'],
   ])('flags %s as %s', (sql, code) => {
     expect(codes(`CREATE TABLE "other" ("id" uuid);\n${sql};`)).toEqual([code]);
   });
@@ -55,8 +76,24 @@ describe('lintMigrationSql (AC5)', () => {
     'CREATE INDEX "a_idx" ON "a" USING btree ("b")',
     `CREATE TABLE "a" ("s" text DEFAULT $$it's DROP$$)`,
     '/* outer /* DROP TABLE x; */ still a comment */ CREATE TABLE "a" ("id" uuid)',
+    'CREATE TABLE "a" ("id" uuid);\nCREATE UNIQUE INDEX "a_id_key" ON "a" USING btree ("id")',
+    `CREATE TYPE "mood" AS ENUM ('ok', 'drop')`,
+    `ALTER TYPE "mood" ADD VALUE 'meh'`,
+    'CREATE SCHEMA IF NOT EXISTS "s"',
+    `COMMENT ON TABLE "a" IS 'drop'`,
+    'ALTER TABLE "a" ADD COLUMN "b" text, ADD COLUMN "c" integer',
   ])('does not flag expand-only DDL: %s', (sql) => {
     expect(codes(sql)).toEqual([]);
+  });
+
+  it('flags each of the review probes (procedural bodies, function calls)', () => {
+    expect(codes('DO $$ BEGIN DROP TABLE "nutrition_profile"; END $$;')).toEqual(['unsupported']);
+    expect(
+      codes(
+        'CREATE FUNCTION f() RETURNS void AS $$ DELETE FROM person $$ LANGUAGE sql; SELECT f();',
+      ),
+    ).toEqual(['unsupported', 'unsupported']);
+    expect(codes(`DO 'BEGIN EXECUTE ''TRUNCATE person''; END';`)).toEqual(['unsupported']);
   });
 
   it('reports one issue per offending statement, with its index', () => {
@@ -145,7 +182,11 @@ const forbidden: Record<LintCode, string[]> = {
   setNotNull: ['ALTER TABLE "legacy" ALTER COLUMN "a" SET NOT NULL'],
   dataRewrite: ['UPDATE "legacy" SET "a" = 1', 'DELETE FROM "legacy"', 'TRUNCATE "legacy"'],
   notNullNoDefault: ['ALTER TABLE "legacy" ADD COLUMN "a" text NOT NULL'],
-  constraintOnExisting: ['ALTER TABLE "Legacy" ADD CONSTRAINT "c" CHECK ("a" > 0)'],
+  constraintOnExisting: [
+    'ALTER TABLE "Legacy" ADD CONSTRAINT "c" CHECK ("a" > 0)',
+    'CREATE UNIQUE INDEX "c" ON "Legacy" ("a")',
+  ],
+  unsupported: ['DO $$ BEGIN DROP TABLE "legacy"; END $$', 'SELECT f()'],
 };
 const forbiddenStmt = fc
   .constantFrom(...(Object.keys(forbidden) as LintCode[]))
@@ -189,6 +230,25 @@ describe('lintMigrationSql properties', () => {
           expect(lintMigrationSql(join(all))).toEqual([{ code, statement: at }]);
         },
       ),
+      RUNS,
+    );
+  });
+
+  it('L4: forbidden statements inside procedural bodies are unsupported', () => {
+    // Nesting a `$$` body inside another `$$` body would close it early, so wrap only plain SQL.
+    const nonProcedural = forbiddenStmt.filter(([code]) => code !== 'unsupported');
+    const wrap = fc.constantFrom(
+      (b: string) => `DO $$ BEGIN ${b}; END $$`,
+      (b: string) => `DO $body$ BEGIN ${b}; END $body$`,
+      (b: string) => `DO 'BEGIN EXECUTE ''${b.replaceAll("'", "''''")}''; END'`,
+      (b: string) => `CREATE OR REPLACE FUNCTION f() RETURNS void AS $$ ${b} $$ LANGUAGE sql`,
+    );
+    fc.assert(
+      fc.property(cleanDdl, nonProcedural, wrap, fc.nat(), (stmts, [, bad], w, pos) => {
+        const at = pos % (stmts.length + 1);
+        const all = [...stmts.slice(0, at), w(bad), ...stmts.slice(at)];
+        expect(lintMigrationSql(join(all))).toEqual([{ code: 'unsupported', statement: at }]);
+      }),
       RUNS,
     );
   });
@@ -363,5 +423,141 @@ describe('parseNameStatus', () => {
       { status: 'M', path: `${DIR}/meta/_journal.json` },
       { status: 'R087', path: `${DIR}/a.sql`, newPath: `${DIR}/b.sql` },
     ]);
+  });
+});
+
+// ---------- CLI (AC7) ----------
+
+const script = fileURLToPath(new URL('./check-migrations.ts', import.meta.url));
+const MIG = 'server/db/migrations';
+const BASE_SQL = 'CREATE TABLE "secret_table" ("id" uuid PRIMARY KEY);\n';
+
+describe('check-migrations CLI', () => {
+  let dir = '';
+  const gitIn = (...args: string[]) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@example.test',
+        '-c',
+        'commit.gpgsign=false',
+        ...args,
+      ],
+      { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+  const write = (path: string, text: string) => {
+    mkdirSync(joinPath(dir, path, '..'), { recursive: true });
+    writeFileSync(joinPath(dir, path), text);
+  };
+  const journal = (entries: JournalEntry[]) => JSON.stringify({ version: '7', entries });
+  const commit = (msg: string) => {
+    gitIn('add', '-A');
+    gitIn('commit', '-q', '--allow-empty', '-m', msg);
+  };
+  const run = () => {
+    const r = spawnSync(process.execPath, [script, '--base', 'base'], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    return { status: r.status, out: `${r.stdout}${r.stderr}` };
+  };
+  /** Base commit holds migration 0000 (with a journal unless `baseJournal` is given). */
+  const setup = (baseJournal: string | null = journal([entry(0, 1000)])) => {
+    dir = mkdtempSync(joinPath(tmpdir(), 'check-migrations-'));
+    gitIn('init', '-q');
+    write(`${MIG}/0000_m0.sql`, BASE_SQL);
+    write(`${MIG}/meta/0000_snapshot.json`, '{}');
+    if (baseJournal !== null) write(`${MIG}/meta/_journal.json`, baseJournal);
+    commit('base');
+    gitIn('tag', 'base');
+  };
+  const cleanup = () => {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  };
+
+  it('passes when a later migration is appended', () => {
+    try {
+      setup();
+      write(`${MIG}/0001_m1.sql`, 'ALTER TABLE "secret_table" ADD COLUMN "x" text;\n');
+      write(`${MIG}/meta/_journal.json`, journal([entry(0, 1000), entry(1, 2000)]));
+      commit('head');
+      const r = run();
+      expect(r.status).toBe(0);
+      expect(r.out).toMatch(/^check-migrations: ok \(2 files, base [0-9a-f]{7}\)\n$/);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('fails on an edited migration and prints only codes and file names', () => {
+    try {
+      setup();
+      write(`${MIG}/0000_m0.sql`, `${BASE_SQL}DROP TABLE "secret_table";\n`);
+      commit('head');
+      const r = run();
+      expect(r.status).toBe(1);
+      expect(r.out).toContain(`modified\t${MIG}/0000_m0.sql`);
+      expect(r.out).toContain(`drop\t${MIG}/0000_m0.sql`);
+      expect(r.out).not.toMatch(/secret_table|CREATE|DROP/);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('fails on an out-of-order migration', () => {
+    try {
+      setup();
+      write(`${MIG}/0001_late.sql`, 'CREATE TABLE "t" ("id" uuid);\n');
+      write(
+        `${MIG}/meta/_journal.json`,
+        journal([entry(0, 1000), { ...entry(1, 500), tag: '0001_late' }]),
+      );
+      commit('head');
+      const r = run();
+      expect(r.status).toBe(1);
+      expect(r.out).toContain('outOfOrder\t0001_late');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('treats a journal absent at the base as no base journal', () => {
+    try {
+      setup(null);
+      write(`${MIG}/meta/_journal.json`, journal([entry(0, 1000)]));
+      commit('head');
+      expect(run().status).toBe(0);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('fails closed on a malformed base journal', () => {
+    try {
+      setup('{ not json');
+      write(`${MIG}/meta/_journal.json`, journal([entry(0, 1000)]));
+      commit('head');
+      const r = run();
+      expect(r.status).toBe(2);
+      expect(r.out).toContain('check-migrations: could not read migration state');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('fails closed on an unknown base ref', () => {
+    try {
+      setup();
+      const r = spawnSync(process.execPath, [script, '--base', 'nope'], {
+        cwd: dir,
+        encoding: 'utf8',
+      });
+      expect(r.status).toBe(2);
+    } finally {
+      cleanup();
+    }
   });
 });

@@ -36,7 +36,8 @@ Every later item stores person or household data, so the first schema has to mak
   - `setNotNull`;
   - `dataRewrite` (`UPDATE`, `DELETE`, `TRUNCATE`);
   - `notNullNoDefault` (`ADD COLUMN … NOT NULL` without `DEFAULT`);
-  - `constraintOnExisting` (`ADD CONSTRAINT` on a table not created in the same file).
+  - `constraintOnExisting` (`ADD CONSTRAINT` or `CREATE UNIQUE INDEX` on a table not created in the same file);
+  - `unsupported` (any statement outside the expand-only forms: `CREATE TABLE`, `CREATE [UNIQUE] INDEX`, `ALTER TABLE … ADD …`, `CREATE TYPE`, `ALTER TYPE … ADD VALUE`, bare `CREATE SCHEMA`, `COMMENT ON`). This rejects `DO`, functions, procedures, triggers, `CALL`, `EXECUTE`, `SELECT` and DML, whose dollar-quoted or literal bodies the rules cannot see.
 
   The AC2 migration has zero issues. There is no allowlist: a future contract migration needs its own `critical` spec that changes this check.
 - [x] AC6 Append-only. Given the list of changed files against a base ref, When `checkAppendOnly(changes, baseMigrations, headMigrations)` runs, Then it reports:

@@ -2,7 +2,10 @@
  * Migration safety gate (spec 010, ADR-019). Migrations are expand-only and append-only:
  * - `lintMigrationSql` rejects statements that could drop, rewrite or break existing data;
  * - `checkAppendOnly` rejects edits to committed migrations and out-of-order additions.
- * There is no allowlist: a contract migration needs its own `critical` spec that changes this file.
+ * Statements must also be one of a small set of expand-only forms (see `EXPAND_ONLY`); anything
+ * else, including procedural bodies (`DO`, functions, triggers, `EXECUTE`) whose text this check
+ * cannot see, is `unsupported`. There is no exemption list: a contract migration needs its own
+ * `critical` spec that changes this file.
  *
  * CLI: `node scripts/check-migrations.ts [--base <ref>]` (run from apps/app). Prints codes and file
  * names only, never SQL.
@@ -18,7 +21,8 @@ export type LintCode =
   | 'setNotNull'
   | 'dataRewrite'
   | 'notNullNoDefault'
-  | 'constraintOnExisting';
+  | 'constraintOnExisting'
+  | 'unsupported';
 
 export interface LintIssue {
   code: LintCode;
@@ -151,6 +155,15 @@ const ADD_COLUMN =
   /\bADD\s+(?!\s)(?:COLUMN\s+(?!\s))?(?:IF\s+NOT\s+EXISTS\s+)?(?!(?:CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN|EXCLUDE)\b)/i;
 const ADD_CONSTRAINT = /\bADD\s+(?:CONSTRAINT|PRIMARY\s+KEY|UNIQUE|CHECK|FOREIGN\s+KEY|EXCLUDE)\b/i;
 
+const CREATE_UNIQUE_INDEX = new RegExp(
+  String.raw`^\s*CREATE\s+UNIQUE\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:(?:IF\s+NOT\s+EXISTS\s+)?${NAME_PART}\s+)?ON\s+(?:ONLY\s+)?${QUALIFIED}`,
+  'i',
+);
+const ALTER_TABLE_REST = new RegExp(
+  String.raw`^\s*ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${QUALIFIED}\s*\*?\s+([\s\S]*)$`,
+  'i',
+);
+
 /** Ordered: the first matching rule names the statement's issue. */
 const RULES: readonly [LintCode, (s: Statement, created: ReadonlySet<string>) => boolean][] = [
   ['drop', (s) => /\bDROP\b/i.test(s.masked)],
@@ -177,7 +190,39 @@ const RULES: readonly [LintCode, (s: Statement, created: ReadonlySet<string>) =>
       return !!m && ADD_CONSTRAINT.test(s.masked) && !created.has(tableName(m[1] ?? ''));
     },
   ],
+  [
+    // A unique index on an existing table fails at deploy time when duplicates exist.
+    'constraintOnExisting',
+    (s, created) => {
+      const m = CREATE_UNIQUE_INDEX.exec(s.raw);
+      return !!m && !created.has(tableName(m[1] ?? ''));
+    },
+  ],
 ];
+
+/**
+ * Allowlist of expand-only statement forms, matched on the masked text (literals and procedural
+ * bodies hidden). A statement that matches none of them is `unsupported`.
+ */
+const EXPAND_ONLY: readonly RegExp[] = [
+  /^\s*CREATE\s+(?:(?:GLOBAL|LOCAL)\s+)?(?:(?:TEMP|TEMPORARY|UNLOGGED)\s+)?TABLE\b/i,
+  /^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\b/i,
+  /^\s*CREATE\s+TYPE\b/i,
+  /^\s*ALTER\s+TYPE\b[\s\S]*\bADD\s+VALUE\b/i,
+  // Bare schema only: no embedded schema elements (CREATE SCHEMA s CREATE TRIGGER …).
+  new RegExp(
+    String.raw`^\s*CREATE\s+SCHEMA\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:${NAME_PART}\s*)?(?:AUTHORIZATION\s+${NAME_PART}\s*)?$`,
+    'i',
+  ),
+  /^\s*COMMENT\s+ON\b/i,
+];
+
+function isExpandOnly(s: Statement): boolean {
+  if (EXPAND_ONLY.some((re) => re.test(s.masked))) return true;
+  // ALTER TABLE is allowed only when every action is an ADD (COLUMN or CONSTRAINT).
+  const m = ALTER_TABLE_REST.exec(s.masked);
+  return !!m && clauses(m[2] ?? '').every((c) => /^\s*ADD\b/i.test(c));
+}
 
 /** Pure. Reports one issue per statement that is not expand-only. */
 export function lintMigrationSql(sql: string): LintIssue[] {
@@ -191,6 +236,7 @@ export function lintMigrationSql(sql: string): LintIssue[] {
   statements.forEach((s, statement) => {
     const hit = RULES.find(([, test]) => test(s, created));
     if (hit) issues.push({ code: hit[0], statement });
+    else if (!isExpandOnly(s)) issues.push({ code: 'unsupported', statement });
   });
   return issues;
 }
@@ -298,14 +344,11 @@ function main(argv: string[]): number {
   const changes = parseNameStatus(
     git(['diff', '--name-status', '--no-renames', mergeBase, 'HEAD', '--', MIGRATIONS]),
   );
-  let baseJournal: JournalEntry[] | null;
-  try {
-    baseJournal = parseJournal(git(['show', `${mergeBase}:./${MIGRATIONS}/${JOURNAL_FILE}`]));
-  } catch {
-    // Absent at the base (the first migration lands in the same change).
-    baseJournal = null;
-  }
   const headPath = `${MIGRATIONS}/${JOURNAL_FILE}`;
+  // Fail closed: only a journal that is absent at the base (the first migration lands in the same
+  // change) means "no base journal". A git error or a malformed journal throws.
+  const atBase = git(['ls-tree', '--name-only', mergeBase, '--', headPath]).trim();
+  const baseJournal = atBase ? parseJournal(git(['show', `${mergeBase}:./${headPath}`])) : null;
   const headJournal = existsSync(headPath) ? parseJournal(readFileSync(headPath, 'utf8')) : null;
 
   const lines: string[] = checkAppendOnly(changes, baseJournal, headJournal).map(
@@ -331,5 +374,11 @@ function main(argv: string[]): number {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  process.exitCode = main(process.argv.slice(2));
+  try {
+    process.exitCode = main(process.argv.slice(2));
+  } catch (err) {
+    const why = err instanceof Error ? (err.message.split('\n')[0] ?? '') : 'unknown error';
+    console.error(`check-migrations: could not read migration state (${why})`);
+    process.exitCode = 2;
+  }
 }
