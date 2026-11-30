@@ -9,7 +9,7 @@ Entities marked (v1.5) or (v2) are planned in the schema now but not built yet.
   - **Slot** (pequeno-almoço, meio-manhã, almoço, lanche, jantar, ceia, pré/pós-treino): exchange targets per group
   - **Targets** (per slot + daily: kcal, protein, carbs, fat, fibre) each with `source: dietitian|derived|estimated`, `reviewStatus: pending|confirmed-by-dietitian`, method notes. **DailyTargets** may differ for training vs rest days, **Rule** (e.g. "peixe ≥ 3×/semana", "≥ 2 peças de fruta", "sem fritos"), **ExchangeGroup** → equivalents (food + grams)
 - **Supplement** (name, dose, timing, prescribed)
-- **Food** (a catalog entry in `content/foods/catalog.json`: id, pt-PT name and aliases, exchange category, density, source codes; no nutrient values committed. Built foods take all per-100 g nutrients from a single source, `insa-tca` > `ciqual` > `usda-fdc`, and carry `source {source, version, code}`; ADR-015) · **Product** (any shop item incl. non-food, barcode, aisle, default pack)
+- **Food** (a catalog entry in `content/foods/catalog.json`: id, pt-PT name and aliases, exchange category, density, source codes, optional per-source `refNotes` (`exact`|`approx` proxy marker); unqualified meat/fish means raw weight; no nutrient values in the catalog. Built foods take all per-100 g nutrients from a single source, `insa-tca` > `ciqual` > `usda-fdc`, and carry `source {source, version, code}`. A **SourceTable** (per source) may be an **ImportedSourceTable**: rows keep the source `name`, `censored` flags (trace or `<x`, value 0) and `fromMlDensity`, plus per-key source `columns` and the raw file's sha256 (ADR-032; ADR-015) · **Product** (any shop item incl. non-food, barcode, aisle, default pack)
 - **Recipe** (ingredients→Food+qty, servings, steps (+ Bimby variant), time, effort, equipment, tags, source repertoire|bank|claude|imported, exchanges/serving; pure model in `packages/domain/src/recipes/`, allergens derived from `content/foods/allergens.json`, see ADR-028)
 - **HouseholdContext**: Attendance(day, meal, person → home|out|lunchbox, guests), BusyDay, CookingCapacity(day → who, minutes), Equipment, Mode(holiday|sick|free-meal), RecurringEvent
 - **WeekPlan** → **PlannedMeal** (date, slot, shared|personal, recipe, `cooksFor[]`, `leftoverOf`, guests, notes, badges) → **MealServing** (person, portion scale, components[]) → Compliance (per person with rules)
@@ -33,11 +33,17 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 | `person` | household | `household_id` → household (RESTRICT), `role` owner\|partner, `display_name` (1–60 after trim); unique `(household_id, role)`, so ≤ 2 people |
 | `nutrition_profile` | person | `person_id` → person (CASCADE), unique, so 0..1 per person |
 | `deploy_target` | system | `host_sha256` PK (64 lowercase hex), `vercel_env` production\|preview; the deploy guard (010a): one DB host belongs to one Vercel environment. No plaintext host, no person or household data |
+| `auth_user` | system | Better Auth identity (011, ADR-040): `email` text NOT NULL with a unique constraint, `name` text NOT NULL. Lowercasing the email and the 1–60 name length are enforced by the app (Better Auth hooks, spec 011), not by DB CHECK constraints. Read only by Better Auth |
+| `auth_session` | user | `user_id` → auth_user (CASCADE, indexed), unique `token`, `expires_at` timestamptz NOT NULL (the 30-day sliding window is Better Auth configuration, not a DB rule) |
+| `auth_account` | user | `user_id` → auth_user (CASCADE, indexed), `provider_id` text NOT NULL (`credential` for email+password, app-level), nullable `password` (scrypt hash written by Better Auth); no DB CHECK on either |
+| `auth_verification` | system | unused until email flows; `identifier` indexed |
+| `auth_rate_limit` | system | per-IP counters (unique `key`, `count`, `last_request` epoch ms bigint) |
 
 - `root`: only `household`, the tenant boundary.
 - `household`: `household_id uuid NOT NULL` → household.
 - `person`: `person_id uuid NOT NULL` → person `ON DELETE CASCADE`; read only through `scopedDb` (012).
-- `system`: neither column; listed in the commented `SYSTEM_TABLES` allowlist (today only `deploy_target`).
+- `user`: `user_id uuid NOT NULL` → auth_user `ON DELETE CASCADE`; one login's auth rows, read only by Better Auth and session code (011).
+- `system`: neither column; listed in the commented `SYSTEM_TABLES` allowlist (`deploy_target`, `auth_user`, `auth_verification`, `auth_rate_limit`).
 
 ## PlanRules (private, per person)
 
@@ -58,7 +64,7 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 - **Private** (`PersonContext`, own only): `sick` and `freeMeal`. They appear only in `ResolvedWeek.own`, never in `days`, so the shared result cannot depend on them.
 - Subjects are named `memberId`, never `personId`. Monday = 0. Attendance precedence: override, away, recurring `out` event, weekly pattern (a pattern lunch box becomes home on holiday).
 
-## Planner (030; ADR-036)
+## Planner (030; ADR-042)
 
 `packages/domain/src/planner/` turns a `PlannerInput` into checks today and into a `WeekPlanDraft` from 030a. The server builds the input from both members' constraints in a dedicated read that is never returned.
 

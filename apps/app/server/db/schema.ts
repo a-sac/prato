@@ -79,3 +79,13 @@ export const deployTarget = pgTable(
     check('deploy_target_vercel_env_check', sql`${t.vercelEnv} IN ('production', 'preview')`),
   ],
 );
+
+// Better Auth tables (spec 011), generated into auth-schema.ts by `pnpm auth:schema`. Only the
+// tables are re-exported; relations stay in auth-schema.ts.
+export {
+  auth_account,
+  auth_rate_limit,
+  auth_session,
+  auth_user,
+  auth_verification,
+} from './auth-schema.ts';

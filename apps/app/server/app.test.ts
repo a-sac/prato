@@ -4,21 +4,33 @@ import { createTestDb } from './db/test/pglite.ts';
 
 describe('createApp', () => {
   it('GET /api/health returns status, domain check, commit and db (unconfigured)', async () => {
-    const res = await createApp({ commit: 'abc1234', db: null }).request('/api/health');
+    const res = await createApp({ commit: 'abc1234', db: null, auth: null }).request('/api/health');
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('application/json');
     expect(res.headers.get('cache-control')).toBe('no-store');
     const body = (await res.json()) as Record<string, unknown>;
-    expect(Object.keys(body).sort()).toEqual(['commit', 'db', 'domain', 'status']);
-    expect(body).toEqual({ status: 'ok', domain: 'ok', commit: 'abc1234', db: 'unconfigured' });
+    expect(Object.keys(body).sort()).toEqual(['auth', 'commit', 'db', 'domain', 'status']);
+    expect(body).toEqual({
+      status: 'ok',
+      domain: 'ok',
+      commit: 'abc1234',
+      db: 'unconfigured',
+      auth: 'unconfigured',
+    });
   });
 
   it('GET /api/health reports db ok on a migrated database', async () => {
     const t = await createTestDb();
     try {
-      const res = await createApp({ commit: 'x', db: t.db }).request('/api/health');
+      const res = await createApp({ commit: 'x', db: t.db, auth: null }).request('/api/health');
       expect(res.headers.get('cache-control')).toBe('no-store');
-      expect(await res.json()).toEqual({ status: 'ok', domain: 'ok', commit: 'x', db: 'ok' });
+      expect(await res.json()).toEqual({
+        status: 'ok',
+        domain: 'ok',
+        commit: 'x',
+        db: 'ok',
+        auth: 'unconfigured',
+      });
     } finally {
       await t.close();
     }
@@ -28,12 +40,18 @@ describe('createApp', () => {
     const t = await createTestDb();
     await t.close();
     const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const res = await createApp({ commit: 'x', db: t.db }).request('/api/health');
+    const res = await createApp({ commit: 'x', db: t.db, auth: null }).request('/api/health');
     expect(spy.mock.calls).toEqual([['db_probe_down']]);
     spy.mockRestore();
     expect(res.status).toBe(200);
     const text = await res.text();
-    expect(JSON.parse(text)).toEqual({ status: 'ok', domain: 'ok', commit: 'x', db: 'down' });
+    expect(JSON.parse(text)).toEqual({
+      status: 'ok',
+      domain: 'ok',
+      commit: 'x',
+      db: 'down',
+      auth: 'unconfigured',
+    });
     expect(text).not.toMatch(/closed|error|PGlite|\d{5}/i);
   });
 
@@ -42,7 +60,7 @@ describe('createApp', () => {
     try {
       const execute = vi.spyOn(t.db, 'execute');
       let clock = 1_000_000;
-      const app = createApp({ commit: 'x', db: t.db, now: () => clock });
+      const app = createApp({ commit: 'x', db: t.db, auth: null, now: () => clock });
       const burst = await Promise.all(
         Array.from({ length: 20 }, async () => app.request('/api/health')),
       );
@@ -68,7 +86,7 @@ describe('createApp', () => {
     try {
       const execute = vi.spyOn(t.db, 'execute');
       let clock = 1_000_000;
-      const app = createApp({ commit: 'x', db: t.db, now: () => clock });
+      const app = createApp({ commit: 'x', db: t.db, auth: null, now: () => clock });
       const first = await app.request('/api/health');
       expect(((await first.json()) as { db: string }).db).toBe('down');
       expect(execute).toHaveBeenCalledOnce();
@@ -85,15 +103,37 @@ describe('createApp', () => {
     }
   });
 
+  it('GET /api/health reports auth ok when auth is configured', async () => {
+    const t = await createTestDb();
+    try {
+      const auth = {
+        secret: 'x'.repeat(32),
+        allowedEmails: ['a@example.com'],
+        baseURL: 'https://prato.example',
+        trustedOrigins: ['https://prato.example'],
+      };
+      const res = await createApp({ commit: 'x', db: t.db, auth }).request('/api/health');
+      expect(await res.json()).toEqual({
+        status: 'ok',
+        domain: 'ok',
+        commit: 'x',
+        db: 'ok',
+        auth: 'ok',
+      });
+    } finally {
+      await t.close();
+    }
+  });
+
   it('unknown /api paths return a JSON 404', async () => {
-    const res = await createApp({ commit: 'x', db: null }).request('/api/nope');
+    const res = await createApp({ commit: 'x', db: null, auth: null }).request('/api/nope');
     expect(res.status).toBe(404);
     expect(res.headers.get('content-type')).toContain('application/json');
     expect(await res.json()).toEqual({ error: 'not_found' });
   });
 
   it('thrown errors return a generic JSON 500 with no leak', async () => {
-    const app = createApp({ commit: 'x', db: null });
+    const app = createApp({ commit: 'x', db: null, auth: null });
     app.get('/boom', () => {
       throw new Error('secret detail');
     });

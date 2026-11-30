@@ -77,3 +77,13 @@ DB, API, screens, MCP (025b1–b3); plan-fit comparison (025c); carbs/fat/fibre 
 - Consumer-scale body fat is noisy (±3–5 points); that is why Cunningham only widens the hull and stale values are dropped.
 - Protein per kg of total weight overstates needs at high body fat; the `unavailable` bound and the review label cover v1; a lean-mass basis needs its own ADR.
 - Fixtures are synthetic. Never read `data/`.
+
+## Owner decisions (2026-11-30, issue #35, ADR-038)
+- **Q1 (goal adjustments):** estimates stay **maintenance-only**. The person may also record a **goal**, a closed list such as "ganhar massa muscular", "recomposição", "desempenho" or "manutenção", with an optional free-text sport context. No goal-adjusted numbers are shown. Instead, 025c checks qualitatively whether the active plan is consistent with the stated goal (e.g. muscle gain: plan energy not below the maintenance floor, and protein within 1.6–2.2 g/kg). If it isn't, 025c suggests talking to the dietitian, using the same neutral card and summary. The goal is part of the `goals` sharing category (ADR-033).
+- **Q2, Q4, Q6, Q7:** defaults.
+- **Q3 (input):** manual entry (025b2) and Claude (025b3), plus a new item **025b4: import the InBody app's CSV export**. Map the supported fields (weight, body fat %, fat mass, skeletal muscle mass, fat-free mass, waist-hip ratio, visceral fat level, BMR as measured by the device as a reference only, and others the format provides) into dated `body_measurement` entries. Unknown columns are ignored and listed. The import is idempotent per date, with a preview before saving. The CSV is parsed and discarded, never stored.
+- **Q5 (body-fat recency):** body-composition readings are usable for **up to 90 days** (not 30), with three rules:
+  - If body weight has changed by more than 3 kg since that reading, it is treated as stale.
+  - Readings older than 30 days widen the range progressively (never narrow it).
+  - The estimate shows the reading's age ("composição corporal de há N dias").
+- **General owner rule (ADR-038):** estimates are welcome when they are well tagged and visible, with their label, method and uncertainty discoverable.

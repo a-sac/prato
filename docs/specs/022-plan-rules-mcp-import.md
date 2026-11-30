@@ -86,3 +86,12 @@ Activation, diff, discard and the editor (023); applying the real plan (024); de
 1. Can Claude add values the plan does not print (e.g. compute daily kcal from portions)? **Default: no.** Transcribe only; 025a derives the rest, labelled `derived`.
 2. Keep a copy of the original PDF/photos in Prato? **Default: no** (no file storage before v1.5's private bucket; the dietitian's file stays with you).
 3. Can the partner import her own plan through her Claude? **Default: yes**, scoped to her (ADR-018); it creates her `nutrition_profile`, and the app's diet views stay opt-in.
+
+## Owner decisions (2026-11-30, issue #35, ADR-037)
+- **Q1 (values the plan doesn't print): allowed, but always labelled.**
+  - Values printed in the plan are transcribed as-is and labelled `dietitian`. They always win.
+  - Claude may also send values the plan does not print, such as daily macros estimated from the portions. The server stores them with source `estimated` (origin: Claude import) and `reviewed: false`, never as `dietitian`. The strict parser accepts an explicit `estimated` marker per target. An unmarked target that isn't in the plan text is impossible to express, so Claude can't pass an estimate off as printed.
+  - Where Prato's own calculation (025a, `derived`) exists, it is shown alongside. The order of authority is dietitian > derived > estimated.
+  - Transparency: the plan review screen (023) and the targets detail view must say which targets are estimated (e.g. "Metas de macros estimadas, não constam do plano"). Not every screen has to repeat it, but it must always be discoverable.
+- **Q2 (store the PDF):** not in v1. When private file storage exists (v1.5), store the plan files per person, keep past versions, use the newest by default, and allow replacing or updating them. See Later in the backlog.
+- **Q3 (partner imports her own plan):** yes, scoped to her.

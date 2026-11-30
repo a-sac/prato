@@ -1,5 +1,8 @@
 import { nextFloat, seedRng } from '@prato/domain';
 import { Hono } from 'hono';
+import { createAuth, type CreateAuthOptions } from './auth/auth.ts';
+import type { AuthConfig } from './auth/config.ts';
+import { mountAuth } from './auth/http.ts';
 import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './db/health.ts';
 import type { Db } from './db/types.ts';
 
@@ -7,6 +10,10 @@ export interface AppOptions {
   commit: string;
   /** `null` when no database is configured (local dev, CI, the build smoke). */
   db: Db | null;
+  /** `null` when auth env is missing or invalid; auth also needs `db`. */
+  auth: AuthConfig | null;
+  /** Test seam for Better Auth (counting hasher). */
+  authOptions?: CreateAuthOptions;
   /** Pool for the health probe (deployed API); without it the probe runs through `db`. */
   pool?: ProbePool;
   /** Clock for the probe cache; defaults to `Date.now`. */
@@ -22,8 +29,10 @@ export const DB_PROBE_TTL_MS = 30_000;
 /** A `down` result (possibly a one-off 3 s timeout) is reused only this long, so a blip does not stick. */
 export const DB_PROBE_DOWN_TTL_MS = 5_000;
 
-export function createApp({ commit, db, pool, now = Date.now }: AppOptions) {
+export function createApp({ commit, db, auth, authOptions, pool, now = Date.now }: AppOptions) {
   const app = new Hono().basePath('/api');
+  // One Better Auth instance per app instance (per serverless instance in production).
+  const authInstance = db && auth ? createAuth(db, auth, authOptions) : null;
   let cached: { at: number; ttl: number; probe: Promise<DbProbe> } | null = null;
 
   function probeCached(d: Db): Promise<DbProbe> {
@@ -55,8 +64,18 @@ export function createApp({ commit, db, pool, now = Date.now }: AppOptions) {
       domain: value >= 0 && value < 1 ? 'ok' : 'fail',
       commit,
       db: dbStatus,
+      auth: authInstance ? 'ok' : 'unconfigured',
     });
   });
+
+  app.route(
+    '/auth',
+    mountAuth(
+      authInstance && auth
+        ? { handler: authInstance.handler, trustedOrigins: auth.trustedOrigins }
+        : null,
+    ),
+  );
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));
   app.onError((err, c) => {
