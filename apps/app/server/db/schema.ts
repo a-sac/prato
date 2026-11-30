@@ -1,0 +1,63 @@
+import { sql } from 'drizzle-orm';
+import { check, foreignKey, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+
+// Every table: uuid id, timestamptz created_at/updated_at. Every table must be classified in
+// scope.ts (TABLE_SCOPE); scope.test.ts enforces it. Migrations are expand-only (ADR-019).
+
+const id = () => uuid('id').primaryKey().defaultRandom();
+const timestamps = () => ({
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => sql`now()`),
+});
+
+export const household = pgTable(
+  'household',
+  {
+    id: id(),
+    name: text('name'),
+    ...timestamps(),
+  },
+  (t) => [check('household_name_check', sql`char_length(${t.name}) <= 80`)],
+);
+
+export const person = pgTable(
+  'person',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    role: text('role', { enum: ['owner', 'partner'] }).notNull(),
+    displayName: text('display_name').notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'person_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('restrict'),
+    unique('person_household_role_key').on(t.householdId, t.role),
+    check('person_role_check', sql`${t.role} IN ('owner', 'partner')`),
+    check('person_display_name_check', sql`char_length(btrim(${t.displayName})) BETWEEN 1 AND 60`),
+  ],
+);
+
+/** 0..1 per person; the anchor that 022 and 025b extend. */
+export const nutritionProfile = pgTable(
+  'nutrition_profile',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'nutrition_profile_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    unique('nutrition_profile_person_id_key').on(t.personId),
+  ],
+);

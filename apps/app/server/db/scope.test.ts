@@ -1,0 +1,76 @@
+import { is } from 'drizzle-orm';
+import { getTableConfig, PgTable, type PgColumn } from 'drizzle-orm/pg-core';
+import { describe, expect, it } from 'vitest';
+import * as schema from './schema.ts';
+import { SYSTEM_TABLES, TABLE_SCOPE } from './scope.ts';
+
+const exported = Object.values(schema);
+const tables = exported.map((t) => getTableConfig(t));
+
+function column(cfg: ReturnType<typeof getTableConfig>, name: string): PgColumn | undefined {
+  return cfg.columns.find((c) => c.name === name);
+}
+
+function fkTo(cfg: ReturnType<typeof getTableConfig>, col: string, target: string) {
+  return cfg.foreignKeys.find((fk) => {
+    const ref = fk.reference();
+    return (
+      ref.columns.length === 1 &&
+      ref.columns[0]?.name === col &&
+      getTableConfig(ref.foreignTable).name === target &&
+      ref.foreignColumns[0]?.name === 'id'
+    );
+  });
+}
+
+describe('TABLE_SCOPE registry', () => {
+  it('classifies every exported table and nothing else', () => {
+    expect(exported.every((v) => is(v, PgTable))).toBe(true);
+    expect(Object.keys(TABLE_SCOPE).sort()).toEqual(tables.map((t) => t.name).sort());
+  });
+
+  it('has the expected core classification', () => {
+    expect(TABLE_SCOPE).toEqual({
+      household: 'root',
+      person: 'household',
+      nutrition_profile: 'person',
+    });
+  });
+
+  it('the only root table is household', () => {
+    expect(Object.entries(TABLE_SCOPE).filter(([, s]) => s === 'root')).toEqual([
+      ['household', 'root'],
+    ]);
+  });
+
+  it.each(tables.filter((t) => TABLE_SCOPE[t.name as keyof typeof TABLE_SCOPE] === 'person'))(
+    'person-scoped $name has person_id uuid NOT NULL → person.id ON DELETE CASCADE',
+    (cfg) => {
+      const col = column(cfg, 'person_id');
+      expect(col?.getSQLType()).toBe('uuid');
+      expect(col?.notNull).toBe(true);
+      expect(fkTo(cfg, 'person_id', 'person')?.onDelete).toBe('cascade');
+    },
+  );
+
+  it.each(tables.filter((t) => TABLE_SCOPE[t.name as keyof typeof TABLE_SCOPE] === 'household'))(
+    'household-scoped $name has household_id uuid NOT NULL → household.id',
+    (cfg) => {
+      const col = column(cfg, 'household_id');
+      expect(col?.getSQLType()).toBe('uuid');
+      expect(col?.notNull).toBe(true);
+      expect(fkTo(cfg, 'household_id', 'household')).toBeDefined();
+    },
+  );
+
+  it('system tables carry neither scope column and are allowlisted', () => {
+    const system = tables.filter(
+      (t) => TABLE_SCOPE[t.name as keyof typeof TABLE_SCOPE] === 'system',
+    );
+    expect(system.map((t) => t.name).sort()).toEqual([...SYSTEM_TABLES].sort());
+    for (const cfg of system) {
+      expect(column(cfg, 'person_id')).toBeUndefined();
+      expect(column(cfg, 'household_id')).toBeUndefined();
+    }
+  });
+});
