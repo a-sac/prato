@@ -31,6 +31,8 @@ export interface RecipePortions {
   readonly otherGrams: number;
   /** Grams the planner cannot place in a bucket (no `foodId`, unknown food, category with no bucket). */
   readonly unverifiedGrams: number;
+  /** Ingredients with a `foodId` (not `other`) but no grams: their amount is unknown. */
+  readonly unmeasured: number;
 }
 
 type CategoryOf = Readonly<Record<string, ExchangeCategory>>;
@@ -146,6 +148,25 @@ export interface PortionIndex {
     { readonly bucket: number; readonly grams: number }
   >;
   readonly categoryOfFood: CategoryOf;
+  /** Where each food id lands, filled on first use. */
+  readonly placed: Map<string, Placement>;
+}
+
+/** A food's bucket and portion grams, `'other'` (ignored) or `null` (unverified). */
+type Placement = { readonly bucket: number; readonly grams: number } | 'other' | null;
+
+function place(index: PortionIndex, id: string): Placement {
+  let p = index.placed.get(id);
+  if (p !== undefined) return p;
+  const cat = categoryOf(index.categoryOfFood, id);
+  if (cat === 'other') p = 'other';
+  else {
+    const hit =
+      index.equivalent.get(id) ?? (cat === undefined ? undefined : index.category.get(cat));
+    p = hit && hit.grams > 0 ? hit : null;
+  }
+  index.placed.set(id, p);
+  return p;
 }
 
 export function portionIndex(
@@ -171,40 +192,62 @@ export function portionIndex(
     const m = median(grams[i] ?? []);
     for (const c of bk.categories) category.set(c, { bucket: i, grams: m });
   });
-  return { buckets: buckets.length, equivalent, category, categoryOfFood };
+  return { buckets: buckets.length, equivalent, category, categoryOfFood, placed: new Map() };
 }
 
-export function portionsWith(index: PortionIndex, recipe: PlannerRecipe): RecipePortions {
+/** A recipe's ingredients summed per food id; built once per recipe and shared by every eater. */
+export interface RecipeProfile {
+  /** Raw grams per food id (whole recipe), in first-appearance order. */
+  readonly grams: ReadonlyMap<string, number>;
+  /** Ingredients per food id with no grams. */
+  readonly ungrammed: ReadonlyMap<string, number>;
+  /** Raw grams of ingredients with no food id. */
+  readonly noFoodGrams: number;
+}
+
+export function recipeProfile(recipe: PlannerRecipe): RecipeProfile {
+  const grams = new Map<string, number>();
+  const ungrammed = new Map<string, number>();
+  let noFoodGrams = 0;
+  for (const ing of recipe.ingredients) {
+    const id = ing.foodId;
+    if (id === undefined) noFoodGrams += ing.grams ?? 0;
+    else if (ing.grams === undefined) ungrammed.set(id, (ungrammed.get(id) ?? 0) + 1);
+    else grams.set(id, (grams.get(id) ?? 0) + ing.grams);
+  }
+  return { grams, ungrammed, noFoodGrams };
+}
+
+export function portionsWith(
+  index: PortionIndex,
+  recipe: PlannerRecipe,
+  profile: RecipeProfile = recipeProfile(recipe),
+): RecipePortions {
   const portions = Array.from({ length: index.buckets }, () => 0);
   let bucketedGrams = 0;
   let otherGrams = 0;
-  let unverifiedGrams = 0;
   const per = 1 / recipe.servings;
-  for (const ing of recipe.ingredients) {
-    if (ing.grams === undefined) continue;
-    const g = ing.grams * per;
-    const id = ing.foodId;
-    const cat = id === undefined ? undefined : categoryOf(index.categoryOfFood, id);
-    if (cat === 'other') {
-      otherGrams += g;
-      continue;
-    }
-    const hit =
-      (id === undefined ? undefined : index.equivalent.get(id)) ??
-      (cat === undefined ? undefined : index.category.get(cat));
-    if (hit && hit.grams > 0) {
-      portions[hit.bucket] = (portions[hit.bucket] ?? 0) + g / hit.grams;
+  let unverifiedGrams = profile.noFoodGrams * per;
+  let unmeasured = 0;
+  for (const [id, raw] of profile.grams) {
+    const g = raw * per;
+    const at = place(index, id);
+    if (at === 'other') otherGrams += g;
+    else if (at) {
+      portions[at.bucket] = (portions[at.bucket] ?? 0) + g / at.grams;
       bucketedGrams += g;
     } else unverifiedGrams += g;
   }
-  return { portions, bucketedGrams, otherGrams, unverifiedGrams };
+  // A known food with no amount (e.g. "q.b." rice) could be any size: never verified.
+  for (const [id, n] of profile.ungrammed) if (place(index, id) !== 'other') unmeasured += n;
+  return { portions, bucketedGrams, otherGrams, unverifiedGrams, unmeasured };
 }
 
 /**
  * Per-serving exchange portions of a recipe, per bucket. An ingredient that is one of the plan's
  * equivalents counts against that equivalent's grams (first group in plan order); otherwise its
- * category's bucket counts it against the median equivalent grams of that bucket. `other` grams are
- * ignored; anything else is `unverifiedGrams`.
+ * category's bucket counts it against the median equivalent grams of that bucket (grams are summed
+ * per food first). `other` grams are ignored; anything else is `unverifiedGrams`. A food ingredient without grams is `unmeasured`.
  */
 export function recipePortions(
   recipe: PlannerRecipe,

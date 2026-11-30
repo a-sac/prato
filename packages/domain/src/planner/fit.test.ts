@@ -14,6 +14,7 @@ const portionsOf = (p: readonly number[], unverifiedGrams = 0): RecipePortions =
   bucketedGrams: 100,
   otherGrams: 0,
   unverifiedGrams,
+  unmeasured: 0,
 });
 
 describe('fitRecipe (AC4)', () => {
@@ -58,6 +59,13 @@ describe('fitRecipe (AC4)', () => {
     expect(f).toMatchObject({ ok: true, unverified: true, score: 0.5 });
     expect(fitRecipe(portionsOf([1], 10), needsOf([1]))).toMatchObject({ unverified: false });
     expect(fitRecipe(portionsOf([1]), needsOf([1], 0.1, true))).toMatchObject({ unverified: true });
+    expect(fitRecipe({ ...portionsOf([1]), unmeasured: 1 }, needsOf([1]))).toMatchObject({
+      unverified: true,
+      score: 0.5,
+    });
+    expect(fitRecipe({ ...portionsOf([0]), bucketedGrams: 0 }, needsOf([1]))).toMatchObject({
+      unverified: true,
+    });
   });
 
   const caseArb = fc.integer({ min: 1, max: 5 }).chain((n) =>

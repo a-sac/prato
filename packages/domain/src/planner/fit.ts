@@ -9,7 +9,10 @@ export type Fit =
       readonly scale: number;
       readonly gaps: readonly Gap[];
       readonly score: number;
-      /** Unmapped slot groups or > 10% unverified grams: kept, scored down, shown privately. */
+      /**
+       * Unmapped slot groups, > 10% unverified grams, an unmeasured food ingredient or no measured
+       * mass at all: kept, scored down, shown privately.
+       */
       readonly unverified: boolean;
     };
 
@@ -25,11 +28,13 @@ const SCALES_BY_PREFERENCE = [...PORTION_SCALE].sort(
 
 /** `true` iff eating `scale` servings exceeds some bucket's band (traces in unlisted buckets ignored). */
 export function exceeds(portions: readonly number[], needs: SlotNeeds, scale: number): boolean {
-  return needs.needs.some((n, b) => {
-    const x = scale * (portions[b] ?? 0);
-    if (n.need === 0 && x < TRACE_PORTIONS) return false;
-    return x > n.band.hi + FIT_EPSILON;
-  });
+  let b = 0;
+  for (const n of needs.needs) {
+    const x = scale * (portions[b++] ?? 0);
+    if (n.need === 0 && x < TRACE_PORTIONS) continue;
+    if (x > n.band.hi + FIT_EPSILON) return true;
+  }
+  return false;
 }
 
 /**
@@ -39,21 +44,28 @@ export function exceeds(portions: readonly number[], needs: SlotNeeds, scale: nu
  */
 export function fitRecipe(r: RecipePortions, needs: SlotNeeds): Fit {
   const total = r.bucketedGrams + r.otherGrams + r.unverifiedGrams;
-  const unverified = needs.unmapped || r.unverifiedGrams > UNVERIFIED_SHARE * total;
+  const unverified =
+    needs.unmapped ||
+    r.unmeasured > 0 ||
+    total === 0 ||
+    r.unverifiedGrams > UNVERIFIED_SHARE * total;
   let best: { scale: number; gaps: Gap[]; score: number } | undefined;
+  // Plain loops: this runs for every (eater, recipe, slot) the planner considers.
   for (const s of SCALES_BY_PREFERENCE) {
     if (exceeds(r.portions, needs, s)) continue;
     const gaps: Gap[] = [];
     let dev = 0;
     let listed = 0;
-    needs.needs.forEach((n, b) => {
+    let b = 0;
+    for (const n of needs.needs) {
       const x = s * (r.portions[b] ?? 0);
       if (x < n.band.lo) gaps.push({ bucket: b, portions: n.band.lo - x });
       if (n.need > 0) {
         dev += Math.min(1, Math.abs(x - n.need) / n.need);
         listed += 1;
       }
-    });
+      b += 1;
+    }
     const raw = 1 - (listed === 0 ? 0 : dev / listed) - GAP_PENALTY * gaps.length;
     const score = Math.min(1, Math.max(0, raw)) * (unverified ? UNVERIFIED_FACTOR : 1);
     if (!best || score > best.score + FIT_EPSILON) best = { scale: s, gaps, score };

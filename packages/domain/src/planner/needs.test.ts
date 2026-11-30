@@ -8,6 +8,7 @@ import {
   PLAN,
   recipe,
 } from '../../test/arbitraries/planner';
+import { fitRecipe } from './fit';
 import { categoryOf, planBuckets, recipePortions, slotNeeds } from './needs';
 
 const sum = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
@@ -128,7 +129,9 @@ describe('recipePortions (AC3)', () => {
         { key: 'e', grams: 30 }, // no foodId
         { key: 'f', foodId: 'f-apple', grams: 40 }, // fruit has no bucket
         { key: 'g', foodId: 'f-unknown', grams: 10 }, // unknown food
-        { key: 'h', foodId: 'f-veg' }, // no grams: nothing
+        { key: 'h', foodId: 'f-veg' }, // no grams: unmeasured
+        { key: 'i', foodId: 'f-salt' }, // other without grams: ignored
+        { key: 'j' }, // no food, no grams: ignored
       ],
     });
     const p = recipePortions(r, PLAN, buckets, CATEGORY_OF_FOOD);
@@ -136,6 +139,36 @@ describe('recipePortions (AC3)', () => {
     expect(p.bucketedGrams).toBe(355);
     expect(p.otherGrams).toBe(2);
     expect(p.unverifiedGrams).toBe(40);
+    expect(p.unmeasured).toBe(1);
+  });
+
+  it('S2: a dish whose foods have no grams is never a verified fit (rice + fish probe)', () => {
+    const probe = recipe('r-001', {
+      ingredients: [
+        { key: 'a', foodId: 'f-rice' },
+        { key: 'b', foodId: 'f-fish' },
+      ],
+    });
+    const p = recipePortions(probe, PLAN, buckets, CATEGORY_OF_FOOD);
+    expect(p).toMatchObject({ portions: [0, 0, 0, 0], unmeasured: 2 });
+    const lunch = slotNeeds(PLAN, buckets, 'rest', 'lunch');
+    if (!lunch) throw new Error('expected a lunch slot');
+    expect(fitRecipe(p, lunch)).toMatchObject({ ok: true, unverified: true });
+    // One measured food plus one unmeasured: still unverified.
+    const half = recipe('r-001', {
+      ingredients: [
+        { key: 'a', foodId: 'f-rice', grams: 400 },
+        { key: 'b', foodId: 'f-fish' },
+      ],
+    });
+    expect(fitRecipe(recipePortions(half, PLAN, buckets, CATEGORY_OF_FOOD), lunch)).toMatchObject({
+      unverified: true,
+    });
+    // No mass at all (only seasoning without grams) is unverified too.
+    const empty = recipe('r-001', { ingredients: [{ key: 'a', foodId: 'f-salt' }] });
+    const e = recipePortions(empty, PLAN, buckets, CATEGORY_OF_FOOD);
+    expect(e.unmeasured).toBe(0);
+    expect(fitRecipe(e, lunch)).toMatchObject({ ok: true, unverified: true });
   });
 
   it('uses the median equivalent grams of the bucket for non-equivalent foods', () => {
