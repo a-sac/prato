@@ -5,9 +5,15 @@ import { addDays } from '../../src/dates';
 import type { ExchangeCategory } from '../../src/foods/types';
 import type { PlanRulesContent } from '../../src/plan-rules/types';
 import { mealCells } from '../../src/planner/cells';
-import type { CheckedMeal, Eater, PlannerInput, PlannerRecipe } from '../../src/planner/types';
+import {
+  PERSONAL_SLOTS,
+  type CheckedMeal,
+  type Eater,
+  type PlannerInput,
+  type PlannerRecipe,
+} from '../../src/planner/types';
 import { RECIPE_PROTEINS } from '../../src/recipes/types';
-import { SENSITIVITIES, SENSITIVITY_LEVELS } from '../../src/sensitivities';
+import { SENSITIVITIES, SENSITIVITY_LEVELS, type Sensitivity } from '../../src/sensitivities';
 import { validHouseholdArb } from './context';
 import { validPlanArb } from './plan-rules';
 
@@ -31,6 +37,22 @@ export const CATEGORY_OF_FOOD: Readonly<Record<string, ExchangeCategory>> = {
   'f-salt': 'other',
 };
 export const FOOD_IDS = Object.keys(CATEGORY_OF_FOOD);
+
+/** Synthetic allergen map (026's shape); `f-unknown` is deliberately missing (fail closed). */
+export const CONTAINS_OF_FOOD: Readonly<Record<string, readonly Sensitivity[]>> = {
+  'f-rice': [],
+  'f-bread': ['gluten'],
+  'f-potato': [],
+  'f-fish': ['fish'],
+  'f-chicken': [],
+  'f-egg': ['eggs'],
+  'f-beans': [],
+  'f-apple': [],
+  'f-veg': [],
+  'f-oil': [],
+  'f-cheese': ['milk'],
+  'f-salt': [],
+};
 
 /** Hand-written synthetic plan with mapped equivalents. Lunch: 2 cereal + 1 protein; dinner: 1 protein + 1 veg. */
 export const PLAN: PlanRulesContent = {
@@ -138,6 +160,7 @@ export function eater(memberId: string, o: Partial<Eater> = {}): Eater {
     blocked: [],
     excludedFoodIds: [],
     smallOkWeeklyCap: null,
+    personalSlots: null,
     ...o,
   };
 }
@@ -184,6 +207,7 @@ export function input(o: Partial<PlannerInput> = {}): PlannerInput {
     eaters: [eater('m-a', { rules: PLAN }), eater('m-b')],
     recipes: [recipe('r-001')],
     categoryOfFood: CATEGORY_OF_FOOD,
+    containsOfFood: CONTAINS_OF_FOOD,
     seed: 1,
     novelty: { maxNew: 2 },
     recent: [],
@@ -278,7 +302,7 @@ export const recipeArb = (id: string): fc.Arbitrary<PlannerRecipe> =>
       totalMinutes: fc.integer({ min: 0, max: 90 }),
       equipment: fc.subarray([...EQUIPMENT], { maxLength: 2 }),
       contains: fc.subarray([...SENSITIVITIES], { maxLength: 3 }),
-      tags: fc.subarray(['packable', 'pasta', 'fried', 'soup'], {}),
+      tags: fc.subarray(['packable', 'pasta', 'fried', 'soup', 'breakfast', 'snack'], {}),
       protein: fc.constantFrom(...RECIPE_PROTEINS),
       servings: fc.integer({ min: 1, max: 6 }),
       ingredients: ingredientsArb,
@@ -311,6 +335,7 @@ export const eaterArb = (memberId: string): fc.Arbitrary<Eater> =>
     blocked: fc.subarray(['r-000', 'r-001', 'r-002', 'r-003']),
     excludedFoodIds: fc.subarray(['f-cheese', 'f-fish', 'f-unknown'], { maxLength: 2 }),
     smallOkWeeklyCap: fc.option(fc.integer({ min: 0, max: 7 }), { nil: null }),
+    personalSlots: fc.option(fc.subarray([...PERSONAL_SLOTS]), { nil: null }),
   });
 
 /** A valid `PlannerInput` whose days come from 029's `resolveWeek` on a valid household. */
@@ -340,6 +365,7 @@ export const plannerInputArb: fc.Arbitrary<PlannerInput> = fc
       eaters,
       recipes,
       categoryOfFood: CATEGORY_OF_FOOD,
+      containsOfFood: CONTAINS_OF_FOOD,
       seed,
       novelty: { maxNew },
       recent: [],

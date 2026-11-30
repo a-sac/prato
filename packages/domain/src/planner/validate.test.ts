@@ -162,6 +162,29 @@ describe('validatePlannerInput (AC1)', () => {
     ]);
   });
 
+  it('checks 030b fields: personal slots and the food allergen map', () => {
+    expect(
+      codes(input({ eaters: [EA, { ...EB, personalSlots: ['breakfast', 'lunch'] as never }] })),
+    ).toEqual(['badShape@eaters[1].personalSlots[1]']);
+    expect(codes(input({ eaters: [EA, { ...EB, personalSlots: ['supper', 'supper'] }] }))).toEqual([
+      'duplicateId@eaters[1].personalSlots[1]',
+    ]);
+    expect(codes(input({ eaters: [EA, { ...EB, personalSlots: 'breakfast' as never }] }))).toEqual([
+      'badShape@eaters[1].personalSlots',
+    ]);
+    expect(codes(input({ eaters: [EA, { ...EB, personalSlots: [] }] }))).toEqual([]);
+    expect(codes(input({ containsOfFood: { 'f-a': ['milk', 'pollen'] as never } }))).toEqual([
+      'badShape@containsOfFood',
+    ]);
+    expect(codes(input({ containsOfFood: { 'f-a': 'milk' as never } }))).toEqual([
+      'badShape@containsOfFood',
+    ]);
+    expect(codes(input({ containsOfFood: { 'f-a': ['milk', 'milk'] } }))).toEqual([
+      'duplicateId@containsOfFood',
+    ]);
+    expect(codes({ ...input(), containsOfFood: undefined })).toEqual(['badShape@containsOfFood']);
+  });
+
   it('reports duplicates, unknown members, bad dates and invalid rules', () => {
     const base = input();
     expect(codes(input({ recipes: [recipe('r-001'), recipe('r-001')] }))).toEqual([
