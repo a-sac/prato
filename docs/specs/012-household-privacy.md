@@ -108,7 +108,7 @@ Assumption: 011a's `requireSession` sets `c.var.user = { id, email, name }`. If 
 - **Domain** `household/{invite,roles}.ts`: `inviteStatus(invite, now)`, `HOUSEHOLD_MAX_MEMBERS = 2` and `can(role, action)`, with property tests (accepted and revoked dominate; expired iff `now ≥ expiresAt`).
 
 ### Decided for 012b (visibility prefs + rename, critical)
-- **Columns**: `person.share_personal_meals boolean NOT NULL DEFAULT false` and `person.share_portions boolean NOT NULL DEFAULT true`. Both are `ADD COLUMN` with a default, so the lint passes.
+- **Columns**: `person.share_personal_meals boolean NOT NULL DEFAULT true` (owner decision, ADR-020: sharing is the default, hiding is the option) and `person.share_portions boolean NOT NULL DEFAULT true`. Both are `ADD COLUMN` with a default, so the lint passes.
   - These are sharing settings, not health data. They live on `person`, and `members()` gains `sharing`, so each member sees what the other shares.
 - **Domain** `household/visibility.ts`:
   - `Facet = 'mealName' | 'portion' | 'diet'`.

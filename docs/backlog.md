@@ -21,7 +21,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 011 | Auth server: Better Auth email+password, 2-email allowlist (env `ALLOWED_EMAILS`), sessions, secure cookies, CSRF, DB rate limiting, `/api/auth/*` path allowlist, `auth` in `/api/health` | 010a | yes | approved | split from the original 011 (see spec); auth tables only, create-only migration |
 | 011a | Session context: `requireSession` (+ allowlist re-check), same-origin guard for mutating `/api/*`, `person.user_id` nullable + unique (expand-only; migration lint allows constraints on a column added in the same file), `GET /api/me`, person privacy tests | 011 | yes | todo | split from 011 |
 | 011b | Sign-in/up screens pt-PT (Entrar / Criar conta), auth client, route guard with safe same-origin `next`, sign-out in Eu; 44px, 360px, axe; e2e | 011, 002a | yes | todo | split from 011; maps 011's `{ code }` errors to catalog strings |
-| 012 | Household privacy core: `scopedDb` capability layer (own/shared rows, member projections), `resolveScope` + `requireScope`, server db import-boundary lint, `POST`/`GET /api/household`, `household` in `/api/me`; property tests | 011a | yes | awaiting-approval (#11) | split from the original 012 (see spec); no migration; 013 reuses `resolveScope` + `scopedDb` |
+| 012 | Household privacy core: `scopedDb` capability layer (own/shared rows, member projections), `resolveScope` + `requireScope`, server db import-boundary lint, `POST`/`GET /api/household`, `household` in `/api/me`; property tests | 011a | yes | approved | split from the original 012 (see spec); no migration; 013 reuses `resolveScope` + `scopedDb` |
 | 012a | Household invites: `household_invite` (hashed single-use token, 72 h, bound to an allowlisted email), create/revoke/accept API with uniform `INVITE_INVALID`, `INVITE_PENDING` guard, domain `inviteStatus` + `can(role, action)` | 012 | yes | todo | split from 012; design decided in spec 012; create-only migration |
 | 012b | Visibility prefs + rename: `person.share_personal_meals` / `share_portions` (expand-only), domain `visibleFacets` (diet never cross-person), `PATCH /api/me/sharing`, owner-only `PATCH /api/household` | 012 | yes | todo | split from 012; design decided in spec 012; consumers 030/031/033/040/042, audited by 044 |
 | 012c | Household screens pt-PT: Criar casa, Aceitar convite (`/convite#token`), Eu → Casa (members, invite link copy/share/cancel, sharing switches), no-household guard; 44px, 360px, axe; e2e with two contexts | 012a, 012b, 011b | no | todo | split from 012; design decided in spec 012 |
@@ -74,6 +74,8 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 042 | Compras screen: by aisle, origin badges, live check-off (polling), offline queue | 041 | no | todo | ADR-007 |
 | 043 | `shopping` MCP tool (get, add, regenerate, estimate stub) + prompt "lista de compras" | 042 | no | todo | |
 | 044 | Partner's view audit: everything shared works with no diet content | 042 | no | todo | e2e as partner |
+| 045 | Pantry lite ("Já temos em casa"): mark staples/items we have and roughly how much; list generation subtracts them; quick toggle from the list; `shopping` MCP actions so either Claude can record what's at home from a photo or a sentence, and ask clarifying questions while building the list | 042, 043 | no | todo | owner request 2026-11-30 (ADR-020); predictions/auto-depletion stay in v1.5 |
+| 046 | Household activity log ("Atividade"): who changed what in shared data (list items added/removed/checked, meal swaps, attendance), shown on the item ("removido pela Ana há 2 h") and as a feed; shared data only, never diet data | 042 | no | todo | owner request 2026-11-30 (ADR-020); privacy via `scopedDb` + `visibleFacets` |
 
 ## M5 — Logging & learning
 | id | title | deps | critical | status | notes |
@@ -98,7 +100,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 - **v1.5**:
   - athlete module (schedule, overrides, Apple Watch via iOS Shortcut, fuel, adequacy, measurements); changing a training time feeds 038's change suggestions (move pre/post fuel, shift dinner, swap a heavy lunch)
   - dietitian report
-  - pantry + predictions
+  - pantry predictions (auto-depletion, restock suggestions) on top of 045
   - daily tip/quiz/game content bank
   - R2 storage
 - **v2**:

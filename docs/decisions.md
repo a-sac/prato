@@ -192,3 +192,15 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Date**: 2026-11-30 · **Status**: accepted (owner, issue #10)
 - **Decision**: spec 011 approved with all defaults: no sign-up code; no password reset or email verification until a later backlog item; 30-day sessions renewed daily with no cookie cache; passwords 12–128 characters, 5 sign-in attempts per minute per IP, no per-account lockout.
 - **Consequence**: a forgotten password needs a manual reset until password reset is added.
+
+## ADR-020: Owner approval of spec 012 (household & privacy), sharing-by-default and household flexibility
+- **Date**: 2026-11-30 · **Status**: accepted (owner, issue #11)
+- **Decision**: spec 012 approved with its defaults for Q1 (72 h single-use invite), Q3 (`owner` = household admin only) and Q4 (no Postgres RLS until 066), with one change to Q2:
+  - **Personal meal names are shared by default** (`share_personal_meals DEFAULT true`); each person can switch it off. Portions on shared meals stay shared by default. Diet details (exchanges, macros, targets, compliance, scores, logs, measurements, supplements, athlete data, plan rules) remain never shareable.
+  - **Why**: the household wants to understand each other's meals easily; meals are not secret. Hiding is an option, not the default.
+- **Owner product notes** (apply to all later specs):
+  - **Portions differ per person** (e.g. the partner usually eats less); shared meals show each person's portion.
+  - **The shopping list covers both personal and shared meals** of both members (already 040–042).
+  - **What's already at home must reduce the list**, e.g. enough oats for the week means no oats on the list. New item **045 Pantry lite**: mark what we have, the list subtracts it, and either person's Claude can record it from a photo or a sentence via MCP. Pantry predictions stay in v1.5.
+  - **Flexible by design** (reinforces ADR-001/ADR-009): buttons make the common cases one tap; anything unusual can be adapted through Claude chat, and Claude may ask clarifying questions when building the list or planning, for either person.
+  - **Shared changes are visible to both**: new item **046 Household activity log**: who added, removed or checked what, and who swapped which meal, on the item and as a feed, so the other person understands and can talk about it. Shared data only, never diet data.
