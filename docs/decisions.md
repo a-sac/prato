@@ -323,3 +323,10 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - Supplement intake ticks stay private in v1.
   - Sharing settings can be changed in the app only, never via MCP.
   - The read-only peer capability is split into 012d.
+
+## ADR-035: Owner approval of spec 030 (planner, incl. 030a/030b) and intolerance nuance
+- **Date**: 2026-11-30 · **Status**: accepted (owner, issue #35)
+- **Decision**: 030, 030a and 030b are approved with all defaults: relax variety first, then the new-dish cap, then the 70% known ratio, never safety; packable ≤ 20 min lunch boxes until 032; plan maximums hard and minimums ranked; unmapped groups marked "não verificado"; total time must fit; at most 2 new recipes a week until 028.
+- **Owner notes**:
+  - Lunch boxes should normally come from the previous dinner cooked in a larger amount (032).
+  - Intolerances with a tolerance level allow small amounts (toppings, smaller portions), up to a weekly frequency cap, with a per-person list of always-excluded products such as regular milk, liquid yoghurts and lots of cheese. The cap and the excluded products are hard rules. Configured in 028 and enforced in 030a/030b and 031. See the "Owner decisions" section in the 030 spec.
