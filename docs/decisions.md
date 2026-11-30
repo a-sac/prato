@@ -282,3 +282,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Decision**: supplements are a per-person list separate from PlanRules, each with `source` dietitian / otherProfessional / self (only "self" reads "não prescrito"; anything not from the dietitian is listed "fora do plano" for the next appointment). One log per item per day (taken/skipped/none), editable 7 days back. Training/rest-day items are `conditional` until 039 supplies a day type. A logged item that is not due that day still shows, in the `asNeeded` group, so digest counts of `due` stay honest. The pure domain lives in `packages/domain/src/supplements/`; no new dependency. MCP will fold into `log` (`supplement` action); source and schedule stay app-only.
 - **Why**: supplements change between appointments independently of plan versions; app-only source marking mirrors 022/023; the domain never recommends, judges a dose, scores adherence or tracks streaks (safety 1, 4).
 - **Alternatives**: supplements inside `PlanRulesContent`; a separate `supplements` MCP tool; auto-create on any unknown name.
+
+## ADR-029: Owner approval of spec 011a (session context)
+- **Date**: 2026-11-30 · **Status**: accepted (owner, issue #27)
+- **Decision**: approved with all defaults: `person.user_id` ON DELETE RESTRICT; a member removed from the allowlist has all sessions revoked on their next request; a narrow migration-lint exception allows UNIQUE/FK only on a column added nullable with no default earlier in the same migration; one household per login.
