@@ -10,14 +10,14 @@ test('health reports db and auth ok', async ({ request }) => {
   expect(await res.json()).toMatchObject({ status: 'ok', db: 'ok', auth: 'ok' });
 });
 
-for (const [key, self, others] of [
-  ['a', USER_A, [USER_B, USER_C]],
-  ['b', USER_B, [USER_A, USER_C]],
+for (const [key, self, others, otherKey] of [
+  ['a', USER_A, [USER_B, USER_C], 'b'],
+  ['b', USER_B, [USER_A, USER_C], 'a'],
 ] as const) {
   test.describe(`signed in as ${self.name}`, () => {
     test.use({ storageState: STATE[key] });
 
-    test('/api/me returns that user only', async ({ page, context }) => {
+    test('/api/me returns that user only', async ({ page, context, playwright, baseURL }) => {
       const cookie = (await context.cookies()).find((c) => c.name.endsWith('session_token'));
       expect(cookie?.httpOnly).toBe(true);
       const res = await page.request.get('/api/me');
@@ -31,6 +31,15 @@ for (const [key, self, others] of [
       }
       const { user } = JSON.parse(body) as { user: { id: string } };
       expect(user.id).not.toBe('');
+      // The other signed-in user's id (C has no row, so only its email and name apply above).
+      const other = await playwright.request.newContext({ storageState: STATE[otherKey] });
+      const otherRes = await other.get(new URL('/api/me', baseURL).href);
+      expect(otherRes.status()).toBe(200);
+      const { user: otherUser } = (await otherRes.json()) as { user: { id: string } };
+      await other.dispose();
+      expect(otherUser.id).not.toBe('');
+      expect(otherUser.id).not.toBe(user.id);
+      expect(body).not.toContain(otherUser.id);
     });
   });
 }

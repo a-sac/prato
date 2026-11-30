@@ -136,6 +136,15 @@ describe('real auth, nothing relaxed (011c AC2)', () => {
       expect(body).not.toContain(other.email);
       expect(body).not.toContain(other.name);
     }
+    const db = opts.db;
+    if (!db) throw new Error('no db');
+    const ids = await db.select({ id: auth_user.id, email: auth_user.email }).from(auth_user);
+    const self = ids.find((r) => r.email === u.email);
+    const foreign = ids.filter((r) => r.email !== u.email);
+    expect(self?.id).toBeTruthy();
+    expect(body).toContain(self?.id);
+    expect(foreign).toHaveLength(1);
+    for (const f of foreign) expect(body).not.toContain(f.id);
   });
 
   it('signed out, /api/me is 401', async () => {
