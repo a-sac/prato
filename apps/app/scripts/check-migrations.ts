@@ -39,19 +39,30 @@ interface Statement {
   raw: string;
   /** Comments removed; literals become `''` and quoted identifiers become `"_"`. */
   masked: string;
+  /** A `$` construct that could not be parsed (unpaired or malformed dollar-quote tag). */
+  unparsed: boolean;
 }
 
-const DOLLAR_TAG = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/;
+/**
+ * Postgres dollar-quote tags follow identifier rules: a letter or `_` (any non-ASCII character
+ * counts as a letter), then letters, digits or `_`. `$` itself is not allowed inside a tag.
+ */
+const TAG_START = String.raw`[A-Za-z_\u0080-\u{10FFFF}]`;
+const DOLLAR_TAG = new RegExp(String.raw`^\$(?:${TAG_START}(?:${TAG_START}|[0-9])*)?\$`, 'u');
+/** A `$` directly after one of these continues an identifier instead of opening a quote. */
+const IDENT_CONT = /[\w$\u0080-\u{10FFFF}]/u;
 
 /** Splits SQL into statements, stripping `--` and (nested) `/* *\/` comments outside literals. */
 function splitStatements(sql: string): Statement[] {
   const out: Statement[] = [];
   let raw = '';
   let masked = '';
+  let unparsed = false;
   const push = () => {
-    if (raw.trim()) out.push({ raw, masked });
+    if (raw.trim()) out.push({ raw, masked, unparsed });
     raw = '';
     masked = '';
+    unparsed = false;
   };
   let i = 0;
   const n = sql.length;
@@ -100,13 +111,22 @@ function splitStatements(sql: string): Statement[] {
       raw += sql.slice(i, j + 1);
       masked += '"_"';
       i = j + 1;
-    } else if (ch === '$' && !/[\w$]/.test(sql.charAt(i - 1)) && DOLLAR_TAG.test(sql.slice(i))) {
-      const tag = DOLLAR_TAG.exec(sql.slice(i))?.[0] ?? '$$';
-      const close = sql.indexOf(tag, i + tag.length);
-      const end = close < 0 ? n : close + tag.length;
-      raw += sql.slice(i, end);
-      masked += "''";
-      i = end;
+    } else if (ch === '$' && !IDENT_CONT.test(sql.charAt(i - 1)) && !/\d/.test(next)) {
+      // Fail closed: a `$` that is neither a positional parameter (`$1`) nor a well-formed,
+      // paired dollar-quote tag cannot be masked reliably, so the statement is unsupported.
+      const tag = DOLLAR_TAG.exec(sql.slice(i))?.[0];
+      const close = tag === undefined ? -1 : sql.indexOf(tag, i + tag.length);
+      if (tag === undefined || close < 0) {
+        unparsed = true;
+        raw += ch;
+        masked += ch;
+        i++;
+      } else {
+        const end = close + tag.length;
+        raw += sql.slice(i, end);
+        masked += "''";
+        i = end;
+      }
     } else if (ch === ';') {
       push();
       i++;
@@ -131,11 +151,25 @@ const ALTER_TABLE = new RegExp(
   'i',
 );
 
-/** Postgres identifier folding: unquoted → lower case; schema qualifier dropped. */
+/** Postgres identifier folding: unquoted → lower case; quoted keeps case. */
+function foldIdent(part: string): string {
+  return part.startsWith('"') ? part.slice(1, -1).replaceAll('""', '"') : part.toLowerCase();
+}
+
+function nameParts(qualified: string): string[] {
+  return (qualified.match(new RegExp(NAME_PART, 'g')) ?? []).map(foldIdent);
+}
+
+/** Schema-qualified identity; an unqualified name lives in `public` (the migrator's search path). */
 function tableName(qualified: string): string {
-  const parts = qualified.match(new RegExp(NAME_PART, 'g')) ?? [];
-  const last = parts.at(-1) ?? '';
-  return last.startsWith('"') ? last.slice(1, -1).replaceAll('""', '"') : last.toLowerCase();
+  const parts = nameParts(qualified);
+  return JSON.stringify(parts.length === 1 ? ['public', ...parts] : parts);
+}
+
+/** Expand-only scope is the `public` schema; anything else (or `db.schema.table`) is rejected. */
+function outsidePublic(qualified: string): boolean {
+  const parts = nameParts(qualified);
+  return parts.length > 2 || (parts.length === 2 && parts[0] !== 'public');
 }
 
 /** Splits on commas outside parentheses. */
@@ -163,6 +197,10 @@ const CREATE_UNIQUE_INDEX = new RegExp(
   String.raw`^\s*CREATE\s+UNIQUE\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:(?:IF\s+NOT\s+EXISTS\s+)?${NAME_PART}\s+)?ON\s+(?:ONLY\s+)?${QUALIFIED}`,
   'i',
 );
+const CREATE_ANY_INDEX = new RegExp(
+  String.raw`^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:(?:IF\s+NOT\s+EXISTS\s+)?${NAME_PART}\s+)?ON\s+(?:ONLY\s+)?${QUALIFIED}`,
+  'i',
+);
 const ALTER_TABLE_REST = new RegExp(
   String.raw`^\s*ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${QUALIFIED}\s*\*?\s+([\s\S]*)$`,
   'i',
@@ -170,6 +208,7 @@ const ALTER_TABLE_REST = new RegExp(
 
 /** Ordered: the first matching rule names the statement's issue. */
 const RULES: readonly [LintCode, (s: Statement, created: ReadonlySet<string>) => boolean][] = [
+  ['unsupported', (s) => s.unparsed],
   ['drop', (s) => /\bDROP\b/i.test(s.masked)],
   ['rename', (s) => /\bRENAME\b/i.test(s.masked)],
   [
@@ -202,6 +241,13 @@ const RULES: readonly [LintCode, (s: Statement, created: ReadonlySet<string>) =>
       return !!m && !created.has(tableName(m[1] ?? ''));
     },
   ],
+  [
+    'unsupported',
+    (s) => {
+      const m = CREATE_TABLE.exec(s.raw) ?? ALTER_TABLE.exec(s.raw) ?? CREATE_ANY_INDEX.exec(s.raw);
+      return !!m && outsidePublic(m[1] ?? '');
+    },
+  ],
 ];
 
 /**
@@ -213,11 +259,7 @@ const EXPAND_ONLY: readonly RegExp[] = [
   /^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\b/i,
   /^\s*CREATE\s+TYPE\b/i,
   /^\s*ALTER\s+TYPE\b[\s\S]*\bADD\s+VALUE\b/i,
-  // Bare schema only: no embedded schema elements (CREATE SCHEMA s CREATE TRIGGER …).
-  new RegExp(
-    String.raw`^\s*CREATE\s+SCHEMA\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:${NAME_PART}\s*)?(?:AUTHORIZATION\s+${NAME_PART}\s*)?$`,
-    'i',
-  ),
+  // No CREATE SCHEMA: expand-only scope is the `public` schema.
   /^\s*COMMENT\s+ON\b/i,
 ];
 

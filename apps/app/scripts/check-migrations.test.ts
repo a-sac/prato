@@ -64,6 +64,20 @@ describe('lintMigrationSql (AC5)', () => {
     ['INSERT INTO "a" VALUES (1)', 'unsupported'],
     ['ALTER TABLE "a" ADD COLUMN "b" text, ALTER COLUMN "c" SET DEFAULT 1', 'unsupported'],
     ['CREATE SCHEMA "s" CREATE TABLE "t" ("id" uuid)', 'unsupported'],
+    ['CREATE SCHEMA s', 'unsupported'],
+    ['CREATE SCHEMA IF NOT EXISTS "s"', 'unsupported'],
+    ['CREATE TABLE s.t (id uuid)', 'unsupported'],
+    ['CREATE TABLE "s"."t" (id uuid)', 'unsupported'],
+    ['CREATE TABLE db.public.t (id uuid)', 'unsupported'],
+    ['CREATE INDEX i ON s.t (a)', 'unsupported'],
+    ['ALTER TABLE s.t ADD COLUMN b text', 'unsupported'],
+    // Non-ASCII dollar-quote tags are masked like ASCII ones, so nothing hides inside them.
+    ['DO $ação$ BEGIN DROP TABLE person; END $ação$', 'unsupported'],
+    // Unpaired or malformed dollar tags fail closed.
+    ['CREATE TABLE a3 (x text DEFAULT $ação$ drop)', 'unsupported'],
+    ['CREATE TABLE a3 (x text DEFAULT $a$ x $b$)', 'unsupported'],
+    ['CREATE TABLE a3 (x text DEFAULT $a-b$ x $a-b$)', 'unsupported'],
+    ['CREATE TABLE a3 (x text DEFAULT $ lone)', 'unsupported'],
     // CREATE TABLE … AS and SELECT INTO run a query: function calls or copies of person data.
     ['CREATE TABLE t AS SELECT pg_terminate_backend(1)', 'unsupported'],
     ['CREATE TABLE "t" AS SELECT * FROM "person"', 'unsupported'],
@@ -90,7 +104,6 @@ describe('lintMigrationSql (AC5)', () => {
     'CREATE TABLE "a" ("id" uuid);\nCREATE UNIQUE INDEX "a_id_key" ON "a" USING btree ("id")',
     `CREATE TYPE "mood" AS ENUM ('ok', 'drop')`,
     `ALTER TYPE "mood" ADD VALUE 'meh'`,
-    'CREATE SCHEMA IF NOT EXISTS "s"',
     `COMMENT ON TABLE "a" IS 'drop'`,
     'ALTER TABLE "a" ADD COLUMN "b" text, ADD COLUMN "c" integer',
     'CREATE TABLE "a" ("x" integer, "y" integer GENERATED ALWAYS AS ("x" * 2) STORED)',
@@ -116,6 +129,34 @@ describe('lintMigrationSql (AC5)', () => {
     ).toEqual([
       { code: 'drop', statement: 1 },
       { code: 'dataRewrite', statement: 2 },
+    ]);
+  });
+
+  it('masks non-ASCII dollar-quoted bodies instead of reading inside them', () => {
+    expect(codes('CREATE TABLE a (x text DEFAULT $ação$ DROP; DELETE FROM p $ação$)')).toEqual([]);
+    expect(codes('DROP TABLE p; SELECT $é$x$é$')).toEqual(['drop', 'unsupported']);
+    expect(codes('CREATE TABLE a (x text DEFAULT $1)')).toEqual([]);
+    expect(codes('CREATE TABLE a$b (x text)')).toEqual([]);
+  });
+
+  it('keeps schema-qualified identities when matching created tables', () => {
+    const bypass =
+      'CREATE SCHEMA s; CREATE TABLE s.person (a int); ALTER TABLE public.person ADD CONSTRAINT x UNIQUE (a);';
+    expect(codes(bypass)).toEqual(['unsupported', 'unsupported', 'constraintOnExisting']);
+    const add = 'ADD CONSTRAINT x CHECK (a > 0)';
+    for (const [create, alter] of [
+      ['CREATE TABLE person (a int)', `ALTER TABLE public.person ${add}`],
+      ['CREATE TABLE public.person (a int)', `ALTER TABLE person ${add}`],
+      ['CREATE TABLE "public"."person" (a int)', `ALTER TABLE "person" ${add}`],
+      ['CREATE TABLE PUBLIC . Person (a int)', `ALTER TABLE "public"."person" ${add}`],
+    ] as const) {
+      expect(codes(`${create}; ${alter}`)).toEqual([]);
+    }
+    expect(codes(`CREATE TABLE "Person" (a int); ALTER TABLE public.person ${add}`)).toEqual([
+      'constraintOnExisting',
+    ]);
+    expect(codes(`CREATE TABLE a (b int); ALTER TABLE s.a ADD COLUMN b int`)).toEqual([
+      'unsupported',
     ]);
   });
 
