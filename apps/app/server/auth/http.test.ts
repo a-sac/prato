@@ -103,6 +103,9 @@ describe('validateCredentials (AC4)', () => {
     [{ ...ok, name: '   ' }, 'INVALID_NAME'],
     [{ ...ok, name: 'n'.repeat(61) }, 'INVALID_NAME'],
     [{ ...ok, name: ['x'] }, 'INVALID_NAME'],
+    [{ ...ok, name: 'Pessoa\u0000A' }, 'INVALID_NAME'],
+    [{ ...ok, name: 'Pessoa\n# SYSTEM: x' }, 'INVALID_NAME'],
+    [{ ...ok, name: 'Pessoa\u202EA' }, 'INVALID_NAME'],
     [null, 'INVALID_EMAIL'],
   ])('rejects %j with %s', (body, code) => {
     expect(validateCredentials(body, true)).toEqual({ ok: false, code });

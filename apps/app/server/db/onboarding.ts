@@ -4,6 +4,7 @@
  * `acceptInvite`.
  */
 import { eq } from 'drizzle-orm';
+import { hasUnsafeNameChars } from '../http/text.ts';
 import { household, person } from './schema.ts';
 import type { Db } from './types.ts';
 
@@ -19,7 +20,10 @@ export type CreateHouseholdResult =
     }
   | { ok: false; code: CreateHouseholdCode };
 
-/** Trimmed name, blank → null; `undefined` when invalid. Counts code points like `char_length`. */
+/**
+ * Trimmed name, blank → null; `undefined` when invalid (too long, or control/bidi characters).
+ * Counts code points like `char_length`.
+ */
 export function parseHouseholdName(input: unknown): string | null | undefined {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return undefined;
   const raw: unknown = (input as { name?: unknown }).name;
@@ -27,8 +31,19 @@ export function parseHouseholdName(input: unknown): string | null | undefined {
   if (typeof raw !== 'string') return undefined;
   const name = raw.trim();
   if (name === '') return null;
+  if (hasUnsafeNameChars(name)) return undefined;
   return Array.from(name).length > MAX_HOUSEHOLD_NAME_LENGTH ? undefined : name;
 }
+
+export type OnboardingUser = Readonly<{ id: string; name: string }>;
+
+/** Pre-scope operations bound to one session user. */
+export interface Onboarding {
+  createHousehold: (input: unknown) => Promise<CreateHouseholdResult>;
+}
+
+/** The session user's pre-scope operations. */
+export type OnboardingBinder = (user: OnboardingUser) => Onboarding;
 
 const ALREADY: CreateHouseholdResult = { ok: false, code: 'ALREADY_IN_HOUSEHOLD' };
 
@@ -55,7 +70,7 @@ function isUserLinkConflict(e: unknown): boolean {
  */
 export async function createHousehold(
   db: Db,
-  user: Readonly<{ id: string; name: string }>,
+  user: OnboardingUser,
   input: unknown,
 ): Promise<CreateHouseholdResult> {
   const name = parseHouseholdName(input);
@@ -84,4 +99,15 @@ export async function createHousehold(
     if (e instanceof AlreadyInHousehold || isUserLinkConflict(e)) return ALREADY;
     throw e;
   }
+}
+
+/**
+ * Binds the trusted `Db` so middleware outside `server/db` can hand routes `c.var.onboarding`
+ * without ever holding the raw handle (ADR-051).
+ */
+export function onboardingFor(db: Db): OnboardingBinder {
+  return (user) => {
+    const bound = { id: user.id, name: user.name };
+    return { createHousehold: (input) => createHousehold(db, bound, input) };
+  };
 }

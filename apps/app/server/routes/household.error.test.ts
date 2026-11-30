@@ -6,7 +6,13 @@ import { USER_A, USER_B } from '../auth/test/harness.ts';
 
 vi.mock('../db/scoped.ts', async (importOriginal) => {
   const real = await importOriginal<typeof import('../db/scoped.ts')>();
-  return { ...real, scopedDb: vi.fn(real.scopedDb) };
+  const scopedDb = vi.fn(real.scopedDb);
+  // `scopeResolver` calls `scopedDb` inside its module, so route it through the mock.
+  const scopeResolver: typeof real.scopeResolver = (db) => async (userId) => {
+    const scope = await real.resolveScope(db, userId);
+    return scope ? scopedDb(db, scope) : null;
+  };
+  return { ...real, scopedDb, scopeResolver };
 });
 
 let t: TestDb;

@@ -2,19 +2,15 @@
  * Scope context for app routes (spec 012, AC2). Runs after `requireSession`: the scope comes only
  * from the session user, never from query, headers or body. Routes receive capabilities through
  * `c.var.sdb` (after `requireScope`) and `c.var.onboarding` (pre-scope operations); no route
- * `Variables` type contains `db`.
+ * `Variables` type contains `db`, and this module never holds it either: the composition root
+ * passes closures built in `server/db` (ADR-051).
  */
 import type { MiddlewareHandler } from 'hono';
-import { type CreateHouseholdResult, createHousehold } from '../db/onboarding.ts';
-import { resolveScope, type ScopedDb, scopedDb } from '../db/scoped.ts';
+import type { Onboarding, OnboardingBinder } from '../db/onboarding.ts';
+import type { ScopedDb, ScopeResolver } from '../db/scoped.ts';
 import type { SessionVariables } from './session.ts';
 
-/** The trusted database handle, named without importing `Db` (db boundary, AC7). */
-type TrustedDb = Parameters<typeof resolveScope>[0];
-
-export interface Onboarding {
-  createHousehold: (input: unknown) => Promise<CreateHouseholdResult>;
-}
+export type { Onboarding } from '../db/onboarding.ts';
 
 export interface ScopeVariables extends SessionVariables {
   /** Set only by `requireScope`; read it only on routes mounted behind it. */
@@ -31,27 +27,23 @@ function unconfigured(): never {
 }
 
 /** 403 `{ error: "no_household" }` when the session user has no person yet. */
-export function requireScope(db: TrustedDb | null): MiddlewareHandler<ScopeEnv> {
+export function requireScope(resolve: ScopeResolver | null): MiddlewareHandler<ScopeEnv> {
   return async (c, next) => {
-    const d = db ?? unconfigured();
-    const scope = await resolveScope(d, c.var.user.id);
-    if (!scope) {
+    const sdb = await (resolve ?? unconfigured)(c.var.user.id);
+    if (!sdb) {
       c.header('cache-control', 'no-store');
       return c.json({ error: 'no_household' }, 403);
     }
-    c.set('sdb', scopedDb(d, scope));
+    c.set('sdb', sdb);
     await next();
   };
 }
 
 /** Binds the pre-scope operations to the session user. */
-export function provideOnboarding(db: TrustedDb | null): MiddlewareHandler<ScopeEnv> {
+export function provideOnboarding(bind: OnboardingBinder | null): MiddlewareHandler<ScopeEnv> {
   return async (c, next) => {
-    const d = db ?? unconfigured();
     const { id, name } = c.var.user;
-    c.set('onboarding', {
-      createHousehold: (input) => createHousehold(d, { id, name }, input),
-    });
+    c.set('onboarding', (bind ?? unconfigured)({ id, name }));
     await next();
   };
 }

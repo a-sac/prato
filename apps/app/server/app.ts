@@ -5,6 +5,8 @@ import type { AuthConfig } from './auth/config.ts';
 import { mountAuth } from './auth/http.ts';
 import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './db/health.ts';
 import { type Me, readMe } from './db/me.ts';
+import { onboardingFor } from './db/onboarding.ts';
+import { scopeResolver } from './db/scoped.ts';
 import type { Db } from './db/types.ts';
 import { errorLogLine } from './http/errors.ts';
 import { originGuard } from './http/origin.ts';
@@ -100,7 +102,10 @@ export function createApp({ commit, db, auth, authOptions, pool, now = Date.now 
   // Routes get capabilities (spec 012), never `db`: the scoped data access and onboarding.
   app.route(
     '/household',
-    householdRoutes({ requireScope: requireScope(db), onboarding: provideOnboarding(db) }),
+    householdRoutes({
+      requireScope: requireScope(db ? scopeResolver(db) : null),
+      onboarding: provideOnboarding(db ? onboardingFor(db) : null),
+    }),
   );
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));

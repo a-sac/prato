@@ -1,5 +1,5 @@
 /**
- * The scoping capability (spec 012, ADR-050). Route and MCP code never hold `Db`: they get a
+ * The scoping capability (spec 012, ADR-051). Route and MCP code never hold `Db`: they get a
  * `ScopedDb` bound to a `Scope` minted here from the authenticated user. Person-private tables are
  * filtered and forced on `person_id`, household-shared tables on `household_id`, and `household` /
  * `person` are reachable only through fixed projections. Tables are addressed by registry name.
@@ -282,4 +282,18 @@ export function createScopedDb<R extends Registry>(db: Db, scope: Scope, registr
 
 export function scopedDb(db: Db, scope: Scope): ScopedDb {
   return createScopedDb(db, scope, PROD_REGISTRY);
+}
+
+/** The session user's `ScopedDb`, or null when they have no household yet. */
+export type ScopeResolver = (userId: string) => Promise<ScopedDb | null>;
+
+/**
+ * Binds the trusted `Db` into a resolver, so middleware outside `server/db` gets the capability
+ * without ever holding the raw handle (ADR-051).
+ */
+export function scopeResolver(db: Db): ScopeResolver {
+  return async (userId) => {
+    const scope = await resolveScope(db, userId);
+    return scope ? scopedDb(db, scope) : null;
+  };
 }

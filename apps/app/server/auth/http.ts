@@ -4,6 +4,7 @@
  */
 import { Hono } from 'hono';
 import { sqlState } from '../http/errors.ts';
+import { hasUnsafeNameChars } from '../http/text.ts';
 import {
   type AuthConfig,
   type AuthEnv,
@@ -75,6 +76,8 @@ export function validateCredentials(body: unknown, signUp: boolean): Credentials
   // Code points, like Postgres `char_length`.
   const length = Array.from(name).length;
   if (length < 1 || length > MAX_NAME_LENGTH) return { ok: false, code: 'INVALID_NAME' };
+  // It becomes `person.display_name`, which the other household member sees.
+  if (hasUnsafeNameChars(name)) return { ok: false, code: 'INVALID_NAME' };
   return { ok: true, email, password, name };
 }
 

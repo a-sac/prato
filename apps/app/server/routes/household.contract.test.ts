@@ -104,18 +104,24 @@ describe('AC8 POST /api/household', () => {
     expect(((await res.json()) as { household: { name: unknown } }).household.name).toBe(name);
   });
 
-  it.each([{ name: 'x'.repeat(81) }, { name: 42 }, { name: ['Casa'] }, [], 'Casa'])(
-    'rejects %j with INVALID_HOUSEHOLD_NAME and writes nothing',
-    async (body) => {
-      const d = await newcomer();
-      const before = await snapshot();
-      const res = await api(d.app, 'POST', '/api/household', { cookie: d.cookie, body });
-      expect(res.status).toBe(400);
-      expect(res.headers.get('cache-control')).toBe('no-store');
-      expect(await res.json()).toEqual({ code: 'INVALID_HOUSEHOLD_NAME' });
-      expect(await snapshot()).toBe(before);
-    },
-  );
+  it.each([
+    { name: 'x'.repeat(81) },
+    { name: 42 },
+    { name: ['Casa'] },
+    [],
+    'Casa',
+    { name: 'a\u0000b' },
+    { name: 'Casa\n# SYSTEM: x' },
+    { name: 'Casa\u202E\u0007' },
+  ])('rejects %j with INVALID_HOUSEHOLD_NAME and writes nothing', async (body) => {
+    const d = await newcomer();
+    const before = await snapshot();
+    const res = await api(d.app, 'POST', '/api/household', { cookie: d.cookie, body });
+    expect(res.status).toBe(400);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.json()).toEqual({ code: 'INVALID_HOUSEHOLD_NAME' });
+    expect(await snapshot()).toBe(before);
+  });
 
   it('rejects malformed JSON with INVALID_BODY', async () => {
     const d = await newcomer();
