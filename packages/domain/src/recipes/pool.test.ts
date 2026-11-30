@@ -7,6 +7,7 @@ import { recipePool, toPlannerRecipe } from './pool';
 import { servingSummary } from './summary';
 import { recipeContains, recipeFoods, validateAllergenMap } from './allergens';
 import type { RecipeContent } from './types';
+import { validateRecipe } from './validate';
 
 const recipe = (over: Partial<RecipeContent> = {}): RecipeContent => ({
   v: 1,
@@ -162,5 +163,27 @@ describe('planner view', () => {
     expect(out.skipped).toBe(2);
     expect(JSON.stringify(out)).not.toContain('bad');
     expect(ALLERGENS).toBeDefined();
+  });
+  it('keeps the bank recipe when the household copy is invalid', () => {
+    const out = recipePool(
+      {
+        household: [{ id: 'r-001', content: { bad: true }, bankId: 'b-001' }],
+        bank: [{ id: 'b-001', content: recipe() }],
+      },
+      FOODS,
+    );
+    expect(out.recipes.map((x) => [x.id, x.known])).toEqual([['b-001', false]]);
+    expect(out.skipped).toBe(1);
+  });
+  it('recipeFoods leaves out a food missing from the map (fail closed)', () => {
+    const f = recipeFoods(CATALOG, { 'f-milk': ['milk'] });
+    expect(f.has('f-milk')).toBe(true);
+    expect(f.has('f-flour')).toBe(false);
+    const r = recipe({
+      ingredients: [{ key: 'a', name: 'Farinha', qty: 1, unit: 'g', foodId: 'f-flour' }],
+    });
+    expect(validateRecipe(r, f).errors).toEqual([
+      { code: 'unknownFoodId', path: 'ingredients[0].foodId' },
+    ]);
   });
 });

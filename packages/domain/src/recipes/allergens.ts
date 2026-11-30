@@ -57,19 +57,24 @@ export function validateAllergenMap(
   return { ok: errors.length === 0, errors };
 }
 
-/** Joins the catalog with the allergen map. Entries missing from the map are tagged by nothing. */
+/**
+ * Joins the catalog with the allergen map. Fails closed: a food with no map entry is left out, so a
+ * recipe using it is invalid (`unknownFoodId`) instead of looking allergen-free.
+ */
 export function recipeFoods(
   catalog: readonly Pick<CatalogEntry, 'id' | 'category' | 'densityGPerMl'>[],
   map: Readonly<Record<string, readonly Sensitivity[]>>,
 ): RecipeFoods {
   return new Map(
-    catalog.map((c) => [
-      c.id,
-      {
-        category: c.category,
-        ...(c.densityGPerMl === undefined ? {} : { densityGPerMl: c.densityGPerMl }),
-        contains: SENSITIVITIES.filter((s) => (map[c.id] ?? []).includes(s)),
-      },
-    ]),
+    catalog
+      .filter((c) => Object.prototype.hasOwnProperty.call(map, c.id))
+      .map((c) => [
+        c.id,
+        {
+          category: c.category,
+          ...(c.densityGPerMl === undefined ? {} : { densityGPerMl: c.densityGPerMl }),
+          contains: SENSITIVITIES.filter((s) => (map[c.id] ?? []).includes(s)),
+        },
+      ]),
   );
 }

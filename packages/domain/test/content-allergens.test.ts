@@ -28,4 +28,27 @@ describe('content/foods/allergens.json', () => {
     expect(map['massa-crua']).toContain('gluten');
     expect(map['ovo-cozido']).toContain('eggs');
   });
+  it('tags every milk entry with lactose unless its id says lactose-free', () => {
+    for (const [id, list] of Object.entries(map)) {
+      if (list.includes('milk') && !id.includes('sem-lactose'))
+        expect(list, id).toContain('lactose');
+    }
+  });
+  it('tags processed foods conservatively', () => {
+    const has = (id: string, ...v: string[]): void => {
+      for (const x of v) expect(map[id], id).toContain(x);
+    };
+    has('margarina', 'milk', 'lactose');
+    has('chocolate-negro', 'milk', 'lactose');
+    has('fiambre-de-peru', 'milk', 'lactose', 'soy');
+    has('fiambre-de-frango', 'milk', 'lactose', 'soy');
+    has('chourico', 'milk', 'soy');
+    has('presunto', 'milk', 'soy');
+    has('caldo-de-legumes', 'gluten', 'celery', 'milk', 'soy');
+    has('cereais-de-pequeno-almoco', 'gluten', 'milk', 'nuts', 'soy');
+    has('ketchup', 'celery');
+    has('pao-de-forma', 'milk');
+    has('ameixa-seca', 'sulphites');
+    has('coco-ralado', 'sulphites');
+  });
 });

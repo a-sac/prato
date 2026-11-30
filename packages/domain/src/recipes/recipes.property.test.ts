@@ -3,15 +3,71 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { FOODS, CATALOG, validRecipeArb } from '../../test/arbitraries/recipes';
 import { SENSITIVITIES } from '../sensitivities';
+import { RECIPE_BOUNDS } from './bounds';
 import { recipeContains } from './allergens';
 import { ingredientGrams } from './grams';
 import { matchIngredients } from './mapping';
 import { recipePool, toPlannerRecipe } from './pool';
 import { servingSummary } from './summary';
-import type { Ingredient } from './types';
+import type { Ingredient, RecipeContent } from './types';
 import { validateRecipe } from './validate';
 
 const cfg = { numRuns: 200, seed: 26 };
+
+function deepFreeze<T>(v: T): T {
+  if (typeof v === 'object' && v !== null && !Object.isFrozen(v)) {
+    Object.freeze(v);
+    for (const k of Reflect.ownKeys(v)) deepFreeze((v as Record<PropertyKey, unknown>)[k]);
+  }
+  return v;
+}
+
+const ing0 = (over: Record<string, unknown>): Record<string, unknown> => ({
+  key: 'i-0',
+  name: 'Ingrediente i-0',
+  ...over,
+});
+const withIng0 = (r: RecipeContent, i: Record<string, unknown>): unknown => ({
+  ...r,
+  ingredients: [i, ...r.ingredients.slice(1)],
+});
+
+/** One fault per AC2-AC5 error code: the edit and the single issue it must raise. */
+const FAULTS: Record<string, { edit: (r: RecipeContent) => unknown; path: string }> = {
+  unknownKey: { edit: (r) => ({ ...r, extra: 1 }), path: '' },
+  badShape: { edit: (r) => ({ ...r, servings: 'x' }), path: 'servings' },
+  badText: { edit: (r) => ({ ...r, name: 'a\u0000b' }), path: 'name' },
+  blank: { edit: (r) => ({ ...r, name: '' }), path: 'name' },
+  tooLong: { edit: (r) => ({ ...r, name: 'a'.repeat(81) }), path: 'name' },
+  badUrl: { edit: (r) => ({ ...r, source: { label: 'x', url: 'http://x' } }), path: 'source.url' },
+  outOfBounds: { edit: (r) => ({ ...r, servings: 0 }), path: 'servings' },
+  badStep: {
+    edit: (r) => withIng0(r, ing0({ qty: 0.3, unit: 'unit', contains: [] })),
+    path: 'ingredients[0].qty',
+  },
+  notFinite: { edit: (r) => ({ ...r, servings: Number.NaN }), path: 'servings' },
+  tooMany: { edit: (r) => ({ ...r, steps: Array<string>(41).fill('Passo.') }), path: 'steps' },
+  duplicate: { edit: (r) => ({ ...r, tags: ['raw', 'raw'] }), path: 'tags[1]' },
+  noMeal: { edit: (r) => ({ ...r, meals: [], tags: [] }), path: 'meals' },
+  unknownValue: { edit: (r) => ({ ...r, effort: 'x' }), path: 'effort' },
+  derivedTag: { edit: (r) => ({ ...r, tags: ['fish'] }), path: 'tags[0]' },
+  activeOverTotal: {
+    edit: (r) => ({ ...r, totalMinutes: 10, activeMinutes: 11 }),
+    path: 'activeMinutes',
+  },
+  unknownFoodId: {
+    edit: (r) => withIng0(r, ing0({ qty: null, unit: 'g', foodId: 'nope' })),
+    path: 'ingredients[0].foodId',
+  },
+  notConvertible: {
+    edit: (r) => withIng0(r, ing0({ qty: 1, unit: 'ml', foodId: 'f-flour' })),
+    path: 'ingredients[0].unit',
+  },
+  missingContains: {
+    edit: (r) => withIng0(r, ing0({ qty: 1, unit: 'g' })),
+    path: 'ingredients[0].contains',
+  },
+};
 
 describe('recipe properties', () => {
   it('V1 valid recipes validate', () => {
@@ -23,9 +79,28 @@ describe('recipe properties', () => {
       cfg,
     );
   });
-  it('V3 any JSON value never throws', () => {
+  it('V2 a single injected fault gives exactly that code at that path', () => {
     fc.assert(
-      fc.property(fc.anything(), (x) => typeof validateRecipe(x, FOODS).ok === 'boolean'),
+      fc.property(validRecipeArb, fc.constantFrom(...Object.keys(FAULTS)), (r, code) => {
+        const fault = FAULTS[code];
+        const v = validateRecipe(deepFreeze(fault?.edit(r)), FOODS);
+        expect(v.errors.map((e) => ({ code: e.code, path: e.path }))).toEqual([
+          { code, path: fault?.path },
+        ]);
+      }),
+      cfg,
+    );
+  });
+  it('V3 any JSON value never throws, frozen inputs included', () => {
+    fc.assert(
+      fc.property(
+        fc.anything(),
+        (x) => typeof validateRecipe(deepFreeze(x), FOODS).ok === 'boolean',
+      ),
+      cfg,
+    );
+    fc.assert(
+      fc.property(validRecipeArb, (r) => validateRecipe(deepFreeze(r), FOODS).ok),
       cfg,
     );
   });
@@ -90,19 +165,47 @@ describe('recipe properties', () => {
       cfg,
     );
   });
-  it('P1 pool is order-invariant, per-serving grams add up', () => {
+  it('P1 pool dedupes, flags known, stays in bounds, is order-invariant, grams add up', () => {
+    const rowsArb = fc.record({
+      bank: fc.array(validRecipeArb, { maxLength: 4 }),
+      household: fc.array(validRecipeArb, { minLength: 1, maxLength: 4 }),
+      links: fc.array(fc.option(fc.nat(3), { nil: undefined }), { minLength: 4, maxLength: 4 }),
+    });
     fc.assert(
-      fc.property(fc.array(validRecipeArb, { minLength: 1, maxLength: 4 }), (rs) => {
-        const household = rs.map((content, i) => ({
-          id: `r-${String(i).padStart(3, '0')}`,
-          content,
-        }));
-        const a = recipePool({ household, bank: [] }, FOODS);
-        const b = recipePool({ household: [...household].reverse(), bank: [] }, FOODS);
+      fc.property(rowsArb, ({ bank: bc, household: hc, links }) => {
+        const bank = bc.map((content, i) => ({ id: `b-${String(i).padStart(3, '0')}`, content }));
+        const household = hc.map((content, i) => {
+          const target =
+            links[i] === undefined ? undefined : bank[links[i] % Math.max(bank.length, 1)];
+          return {
+            id: `r-${String(i).padStart(3, '0')}`,
+            content,
+            bankId: target?.id ?? null,
+          };
+        });
+        const a = recipePool({ household, bank }, FOODS);
+        const b = recipePool(
+          { household: [...household].reverse(), bank: [...bank].reverse() },
+          FOODS,
+        );
         expect(a).toEqual(b);
         expect(a.skipped).toBe(0);
-        for (const r of a.recipes) expect(r.known).toBe(true);
-        for (const r of rs) {
+        const copied = new Set(household.map((h) => h.bankId));
+        const ids = a.recipes.map((r) => r.id);
+        expect(new Set(ids).size).toBe(ids.length);
+        expect(ids).toHaveLength(household.length + bank.filter((x) => !copied.has(x.id)).length);
+        for (const r of a.recipes) {
+          expect(r.known).toBe(household.some((h) => h.id === r.id));
+          expect(copied.has(r.id)).toBe(false);
+          expect(r.meals.length).toBeLessThanOrEqual(2);
+          expect(r.tags.length).toBeLessThanOrEqual(20);
+          expect(r.servings).toBeGreaterThanOrEqual(1);
+          expect(r.servings).toBeLessThanOrEqual(RECIPE_BOUNDS.servings.max);
+          expect(r.ingredients.length).toBeLessThanOrEqual(RECIPE_BOUNDS.ingredients.max);
+          for (const i of r.ingredients) expect(i.grams ?? 0).toBeLessThanOrEqual(5000);
+          expect(r.totalMinutes).toBeLessThanOrEqual(RECIPE_BOUNDS.minutes.max);
+        }
+        for (const r of hc) {
           const s = servingSummary(r, FOODS);
           const total =
             Object.values(s.gramsByCategory).reduce((x, y) => x + y, 0) + s.unverifiedGrams;

@@ -63,6 +63,10 @@ export const ALLERGENS = {
   'f-flour': ['gluten'],
   'f-milk': ['milk', 'lactose'],
   'f-salt': [],
+  'f-oil': [],
+  'f-veg': [],
+  'f-dup-a': [],
+  'f-dup-b': [],
 } as const;
 export const FOODS = recipeFoods(CATALOG, ALLERGENS);
 

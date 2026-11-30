@@ -63,7 +63,11 @@ export function recipePool(
   },
   foods: RecipeFoods,
 ): { readonly recipes: readonly PlannerRecipe[]; readonly skipped: number } {
-  const copied = new Set(input.household.map((h) => h.bankId).filter((b) => b != null));
+  const valid = (content: unknown): boolean => validateRecipe(content, foods).ok;
+  // Only a valid household copy hides its bank original; an invalid copy must not hide it.
+  const copied = new Set(
+    input.household.filter((h) => h.bankId != null && valid(h.content)).map((h) => h.bankId),
+  );
   const rows = [
     ...input.household.map((h) => ({ id: h.id, content: h.content, known: true })),
     ...input.bank.filter((b) => !copied.has(b.id)).map((b) => ({ ...b, known: false })),
@@ -71,7 +75,7 @@ export function recipePool(
   const recipes: PlannerRecipe[] = [];
   let skipped = 0;
   for (const row of rows) {
-    if (validateRecipe(row.content, foods).ok)
+    if (valid(row.content))
       recipes.push(toPlannerRecipe({ ...row, content: row.content as RecipeContent }, foods));
     else skipped += 1;
   }

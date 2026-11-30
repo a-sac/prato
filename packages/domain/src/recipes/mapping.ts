@@ -1,14 +1,10 @@
-import { normaliseName } from '../foods/normalise';
+import { buildNameIndex, uniqueHit, type Coverage } from '../foods/mapping';
 import type { CatalogEntry } from '../foods/types';
 import { RECIPE_BOUNDS as B } from './bounds';
 import { ingredientGrams } from './grams';
 import type { Ingredient, RecipeContent, RecipeFoods } from './types';
 
-export interface IngredientCoverage {
-  readonly total: number;
-  readonly mapped: number;
-  readonly unmappedPaths: readonly string[];
-}
+export type IngredientCoverage = Coverage;
 
 /** Would `foodId` keep the ingredient valid (AC5)? The grams must be computable and in bounds. */
 function stillValid(ing: Ingredient, foodId: string, foods: RecipeFoods): boolean {
@@ -29,20 +25,13 @@ export function matchIngredients(
   catalog: readonly Pick<CatalogEntry, 'id' | 'name' | 'aliases'>[],
   foods: RecipeFoods,
 ): { readonly content: RecipeContent; readonly coverage: IngredientCoverage } {
-  const index = new Map<string, Set<string>>();
-  for (const c of catalog) {
-    for (const t of [c.name, ...c.aliases]) {
-      const k = normaliseName(t);
-      index.set(k, (index.get(k) ?? new Set<string>()).add(c.id));
-    }
-  }
+  const index = buildNameIndex(catalog);
   const unmappedPaths: string[] = [];
   let mapped = 0;
   const ingredients = content.ingredients.map((ing, i) => {
     let out = ing;
     if (ing.foodId === undefined) {
-      const hits = index.get(normaliseName(ing.name));
-      const [only] = hits?.size === 1 ? [...hits] : [];
+      const only = uniqueHit(index, ing.name);
       if (only !== undefined && stillValid(ing, only, foods)) out = { ...ing, foodId: only };
     }
     if (out.foodId !== undefined && foods.has(out.foodId)) mapped += 1;
