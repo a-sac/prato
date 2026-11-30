@@ -219,7 +219,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - **Lunch and dinner can be individual** (e.g. eating at work). This already comes from 029 attendance, where a person out or with a lunch box makes that meal individual for the others.
 
 ## ADR-023: Drizzle + PGlite, expand-only migrations, Neon apply strategy and the table scope registry
-- **Date**: 2026-11-30 · **Status**: accepted (spec 010; Neon wiring in 010a)
+- **Date**: 2026-11-30 · **Status**: accepted (spec 010; Neon wiring in 010a; runtime driver superseded by ADR-024)
 - **Decision**:
   - **ORM and migrations**: `drizzle-orm` with `drizzle-kit` (pinned to the latest stable 0.x: journal layout in `meta/_journal.json`). Migrations are generated only (`pnpm db:generate`), committed, and never hand-edited. `drizzle.config.ts` has no credentials and reads no environment; there is no `db:push` or `db:studio`.
   - **Tests**: `@electric-sql/pglite` (in-memory wasm Postgres). `createTestDb()` clones a per-worker template migrated by `drizzle-orm/pglite/migrator`, which costs ~0.4 s instead of a ~3 s cold start. Repository code is typed against `Db = PgDatabase<PgQueryResultHKT, typeof schema>` so it is driver-agnostic.
@@ -230,3 +230,9 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - **New dependencies**: `drizzle-orm`; dev `drizzle-kit`, `@electric-sql/pglite`; `@neondatabase/serverless` arrives in 010a.
 - **Why**: every later item stores person data, so privacy scoping and safe evolution must be structural. Expand-only migrations keep the previous deployment and Vercel Instant Rollback working against the migrated schema. PGlite gives real Postgres semantics (constraints, SQLSTATEs) in unit-test time without a server or credentials.
 - **Alternatives**: Prisma (heavier engine, less SQL control); a Postgres service container in CI (slower, and needs a URL); hand-written SQL migrations (drift-prone); migrating from GitHub Actions (would need a DB secret in CI); per-PR previews (exhaust the Neon branch limit).
+
+## ADR-024: Neon runtime driver — `pg` over the pooled URL with `attachDatabasePool`
+- **Date**: 2026-11-30 · **Status**: accepted (planner default, spec 010a; supersedes only the "runtime driver" line of ADR-023)
+- **Decision**: the deployed API connects with `pg` `Pool` (`max: 5`) over the integration's pooled `DATABASE_URL`, wrapped by `drizzle-orm/node-postgres` and registered with `@vercel/functions` `attachDatabasePool`. TLS is always `sslmode=verify-full`. The build-time `db:migrate` uses one `pg` `Client` over `DATABASE_URL_UNPOOLED` (direct). `@neondatabase/serverless` is not used; 012's import ban targets `pg` instead. New dependencies: `pg`, `@vercel/functions`, dev `@types/pg`.
+- **Why**: Neon's current guidance is `pg` + `@vercel/functions` on Vercel (Fluid compute reuses warm TCP connections) and the serverless driver for platforms like Netlify and Workers, whose WebSocket `Pool` must be created and closed within one request handler, which a module-level pool would violate (neon.com/docs/connect/choose-connection, neon.com/docs/guides/vercel-connection-methods). `attachDatabasePool` releases idle clients before suspension (vercel.com/docs/functions/functions-api-reference/vercel-functions-package). Interactive transactions (011 Better Auth, 012 household create) work with both; `Db` stays driver-agnostic, so this is a one-file swap if benchmarks ever favour HTTP.
+- **Alternatives**: `@neondatabase/serverless` Pool over WebSocket (ADR-023's original choice; per-request pool lifecycle per Neon docs); Neon HTTP driver (no interactive transactions).
