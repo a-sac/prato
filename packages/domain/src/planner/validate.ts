@@ -21,7 +21,7 @@ export const PLANNER_ISSUE_CODES = [
   'invalidRules',
   'unknownRecipe',
   'badCell',
-  /** `generateWeek` only: a fixed meal breaks a `checkWeek` rule for its cell. */
+  /** `generateWeek` only (`FixedRefusal`, server-only): a fixed meal breaks a `checkWeek` rule for its cell. */
   'fixedViolates',
 ] as const;
 export type PlannerIssueCode = (typeof PLANNER_ISSUE_CODES)[number];

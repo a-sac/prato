@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { days, eater, input as baseInput, PLAN, recipe } from '../../test/arbitraries/planner';
 import type { PlanRulesContent } from '../plan-rules/types';
 import { checkWeek, isWeekValid } from './check';
-import { generateWeek } from './generate';
+import { fixedRefusalFor, generateWeek } from './generate';
 import {
   DIET_WHY,
   RELAX_CODES,
@@ -272,9 +272,14 @@ describe('generateWeek (030a)', () => {
     );
     expect(bad).toEqual({
       ok: false,
-      error: 'invalid',
+      error: 'fixedViolates',
       issues: [{ code: 'fixedViolates', path: 'fixed[1]' }],
+      personal: { 'm-b': [{ code: 'fixedViolates', path: 'fixed[1]' }] },
     });
+    if (!bad.ok && bad.error === 'fixedViolates') {
+      expect(fixedRefusalFor(bad, 'm-a')).toEqual([{ code: 'fixedViolates', path: 'fixed[1]' }]);
+      expect(fixedRefusalFor(bad, 'm-b')).toEqual([{ code: 'fixedViolates', path: 'fixed[1]' }]);
+    }
   });
 
   it('puts packable recipes in lunch boxes and says so', () => {

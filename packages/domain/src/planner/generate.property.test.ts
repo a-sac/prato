@@ -13,8 +13,9 @@ import {
 import { daysBetween } from '../dates';
 import { RECIPE_PROTEINS } from '../recipes/types';
 import { SENSITIVITIES } from '../sensitivities';
+import { cellKey } from './cells';
 import { checkWeek } from './check';
-import { generateWeek } from './generate';
+import { fixedRefusalFor, generateWeek } from './generate';
 import { validatePlannerInput } from './validate';
 import type { PlannedMeal, PlannerInput, PlannerRecipe, WeekPlanDraft } from './types';
 
@@ -267,4 +268,53 @@ describe('generateWeek properties (030a)', () => {
     expect(run(inp)).toEqual(d);
     expect(d.meals.map(order)).toEqual([...d.meals.map(order)].sort());
   }, 60_000);
+
+  it('a fixed meal refused only by m-b private data shows m-a nothing but notAllowedForOthers', () => {
+    fc.assert(
+      fc.property(
+        fc.record({
+          day: fc.integer({ min: 0, max: 6 }),
+          allergen: fc.constantFrom(...SENSITIVITIES),
+          level: fc.constantFrom('allergy' as const, 'strict' as const),
+          safeFixed: fc.boolean(),
+          seed: fc.integer({ min: 0, max: 0xffffffff }),
+        }),
+        ({ day, allergen, level, safeFixed, seed }) => {
+          const date = days()[day]?.date ?? '2027-01-04';
+          const box = cellKey(date, 'lunch', 'lunchbox', 'm-b');
+          const home = cellKey(date, 'dinner', 'shared', 'all');
+          const inp = input({
+            seed,
+            recipes: [
+              recipe('r-bad', { contains: [allergen] }),
+              ...Array.from({ length: 6 }, (_, i) => recipe(`r-${String(i).padStart(3, '0')}`)),
+            ],
+            eaters: [eater('m-a'), eater('m-b', { sensitivities: [{ id: allergen, level }] })],
+            days: days(['m-a', 'm-b'], (i) =>
+              i === day ? { lunch: { diners: ['m-a'], lunchboxes: ['m-b'] } } : {},
+            ),
+            fixed: [
+              ...(safeFixed ? [{ key: home, recipeId: 'r-000' }] : []),
+              { key: box, recipeId: 'r-bad' },
+            ],
+          });
+          const r = generateWeek(inp);
+          expect(r.ok).toBe(false);
+          if (r.ok || r.error !== 'fixedViolates') throw new Error('expected a fixed refusal');
+          expect(r.issues).toEqual([]);
+          const mA = fixedRefusalFor(r, 'm-a');
+          expect(mA).toEqual([{ code: 'notAllowedForOthers', path: '' }]);
+          const leaked = JSON.stringify(mA);
+          expect(leaked).not.toContain('fixed[');
+          expect(leaked).not.toContain('m-b');
+          expect(leaked).not.toContain(date);
+          const idx = safeFixed ? 1 : 0;
+          expect(fixedRefusalFor(r, 'm-b')).toEqual([
+            { code: 'fixedViolates', path: `fixed[${String(idx)}]` },
+          ]);
+        },
+      ),
+      { seed: 302, numRuns: 100 },
+    );
+  });
 });

@@ -61,8 +61,43 @@ const isPrevSlot = (prev: MealCell, cell: MealCell): boolean =>
     : prev.meal === 'dinner' && daysBetween(prev.date, cell.date) === 1;
 
 /**
+ * `generateWeek` refusal when fixed meals break `checkWeek` rules (030a, ADR-049). **Server-only**:
+ * never return it as is. It keeps `checkWeek`'s audience split (ADR-042): `issues` holds the
+ * `fixedViolates` paths of shared hits only; `personal[memberId]` holds the paths of that member's
+ * personal hits (absent when none). Project it per viewer with `fixedRefusalFor`.
+ */
+export interface FixedRefusal {
+  readonly ok: false;
+  readonly error: 'fixedViolates';
+  readonly issues: readonly Issue<'fixedViolates'>[];
+  readonly personal: Readonly<Record<PersonId, readonly Issue<'fixedViolates'>[]>>;
+}
+
+export type GenerateResult = Result<WeekPlanDraft, 'invalid', PlannerIssueCode> | FixedRefusal;
+
+/** Codes a viewer may see for a fixed-meal refusal. */
+export type FixedRefusalCode = 'fixedViolates' | 'notAllowedForOthers';
+
+/**
+ * A viewer's projection of a `FixedRefusal` (ADR-042): the shared paths plus the viewer's own
+ * personal paths. When that is empty and only another member's personal data blocks the call, the
+ * viewer gets one path-less `notAllowedForOthers` (no index, cell or member data).
+ */
+export function fixedRefusalFor(
+  r: FixedRefusal,
+  viewer: PersonId,
+): readonly Issue<FixedRefusalCode>[] {
+  const seen = new Set(r.issues.map((x) => x.path));
+  const own = (r.personal[viewer] ?? []).filter((x) => !seen.has(x.path));
+  const shown: Issue<FixedRefusalCode>[] = [...r.issues, ...own];
+  if (shown.length > 0) return shown;
+  const others = Object.entries(r.personal).some(([id, xs]) => id !== viewer && xs.length > 0);
+  return others ? [{ code: 'notAllowedForOthers', path: '' }] : [];
+}
+
+/**
  * Generates a week deterministically (030a, ADR-042): validation, fixed meals (each must pass
- * `checkWeek` for its cell, else `fixedViolates`), static eligibility per (cell, recipe), then a
+ * `checkWeek` for its cell, else a server-only `FixedRefusal`), static eligibility per (cell, recipe), then a
  * greedy pass over the open cells, most constrained first. Each cell takes the best-scoring
  * candidate under the hard constraints (never relaxed: `eligible`, tag `max` rules, the weekly
  * `smallOk` cap) plus variety, novelty and the known ratio; when no candidate is left, those three
@@ -70,9 +105,7 @@ const isPrevSlot = (prev: MealCell, cell: MealCell): boolean =>
  * then reported from the picks alone (so explanations never depend on anyone's private data beyond
  * the pick), and diet details go to `personal` only.
  */
-export function generateWeek(
-  input: PlannerInput,
-): Result<WeekPlanDraft, 'invalid', PlannerIssueCode> {
+export function generateWeek(input: PlannerInput): GenerateResult {
   const v = validatePlannerInput(input);
   if (!v.ok) return { ok: false, error: 'invalid', issues: v.errors };
 
@@ -87,14 +120,18 @@ export function generateWeek(
     },
     input,
   );
-  const badKeys = new Set(
-    [...probe.shared, ...Object.values(probe.personal).flat()].map((x) => x.key),
-  );
-  const issues: Issue<PlannerIssueCode>[] = [];
-  input.fixed.forEach((f, i) => {
-    if (badKeys.has(f.key)) issues.push({ code: 'fixedViolates', path: `fixed[${String(i)}]` });
-  });
-  if (issues.length > 0) return { ok: false, error: 'invalid', issues };
+  const fixedPaths = (keys: Set<string>): Issue<'fixedViolates'>[] =>
+    input.fixed.flatMap((f, i) =>
+      keys.has(f.key) ? [{ code: 'fixedViolates' as const, path: `fixed[${String(i)}]` }] : [],
+    );
+  const sharedIssues = fixedPaths(new Set(probe.shared.map((x) => x.key)));
+  const personalIssues: Record<PersonId, Issue<'fixedViolates'>[]> = {};
+  for (const [id, xs] of Object.entries(probe.personal)) {
+    const hits = fixedPaths(new Set(xs.map((x) => x.key)));
+    if (hits.length > 0) personalIssues[id] = hits;
+  }
+  if (sharedIssues.length > 0 || Object.keys(personalIssues).length > 0)
+    return { ok: false, error: 'fixedViolates', issues: sharedIssues, personal: personalIssues };
 
   const prepared = prepareEaters(input);
   const preparedById = new Map(prepared.map((p) => [p.eater.memberId, p]));
