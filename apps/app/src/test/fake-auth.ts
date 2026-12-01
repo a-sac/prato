@@ -10,5 +10,7 @@ export function fakeAuth(
 ) {
   const getMe = vi.fn<AuthApi['getMe']>(typeof me === 'function' ? me : () => Promise.resolve(me));
   const signIn = vi.fn<AuthApi['signIn']>(() => Promise.resolve(signInResult));
-  return { getMe, signIn } satisfies AuthApi;
+  const signUp = vi.fn<AuthApi['signUp']>(() => Promise.resolve({ ok: true }));
+  const signOut = vi.fn<AuthApi['signOut']>(() => Promise.resolve({ ok: true }));
+  return { getMe, signIn, signUp, signOut } satisfies AuthApi;
 }

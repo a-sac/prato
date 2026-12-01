@@ -4,7 +4,7 @@
  * `get-session` (its body carries the session token): `/api/me` is the session check, and 011a
  * applies the allowlist re-check there.
  */
-import type { SignInError } from './errors.ts';
+import type { SignInError, SignUpError } from './errors.ts';
 
 export interface Me {
   userId: string;
@@ -13,20 +13,45 @@ export interface Me {
 }
 
 export type SignInResult = { ok: true } | { ok: false; error: SignInError };
+export type SignUpResult = { ok: true } | { ok: false; error: SignUpError };
+export type SignOutResult = { ok: true } | { ok: false; error: SignInError };
 
 export interface AuthApi {
   getMe(): Promise<Me | null>;
   signIn(email: string, password: string): Promise<SignInResult>;
+  /** 011d. The response body (user, token) is never read: the guard asks `/api/me`. */
+  signUp(name: string, email: string, password: string): Promise<SignUpResult>;
+  /** 011d. Ok only when the server revoked the session and cleared the cookie. */
+  signOut(): Promise<SignOutResult>;
 }
+
+interface ClientError {
+  status: number;
+  code?: string | undefined;
+  message?: string | undefined;
+}
+type ClientResult = Promise<{ data: unknown; error: ClientError | null }>;
 
 /** The slice of the Better Auth client this adapter uses (structurally satisfied by it). */
 export interface AuthClientLike {
   signIn: {
-    email(args: { email: string; password: string }): Promise<{
-      data: unknown;
-      error: { status: number; code?: string | undefined; message?: string | undefined } | null;
-    }>;
+    email(args: { email: string; password: string }): ClientResult;
   };
+  signUp: {
+    email(args: { name: string; email: string; password: string }): ClientResult;
+  };
+  signOut(): ClientResult;
+}
+
+/** `{ ok }` or `{ status, code }` only: `message` is server text, never rendered or logged. */
+async function call(run: () => ClientResult): Promise<SignInResult> {
+  try {
+    const { error } = await run();
+    if (!error) return { ok: true };
+    return { ok: false, error: { status: error.status, code: error.code } };
+  } catch {
+    return { ok: false, error: 'network' };
+  }
 }
 
 /** `fetch` rejected: offline or the request never reached the server. The only retried error. */
@@ -97,15 +122,14 @@ export function createAuthApi(
       }
       return parseMe(res.status, body);
     },
-    async signIn(email, password) {
-      try {
-        const { error } = await client.signIn.email({ email, password });
-        if (!error) return { ok: true };
-        // Never keep `message`: it is server text and is neither rendered nor logged.
-        return { ok: false, error: { status: error.status, code: error.code } };
-      } catch {
-        return { ok: false, error: 'network' };
-      }
+    signIn(email, password) {
+      return call(() => client.signIn.email({ email, password }));
+    },
+    signUp(name, email, password) {
+      return call(() => client.signUp.email({ name, email, password }));
+    },
+    signOut() {
+      return call(() => client.signOut());
     },
   };
 }
