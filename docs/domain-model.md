@@ -30,7 +30,8 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 | table | scope | key columns |
 |---|---|---|
 | `household` | root | `name` (≤ 80, nullable) |
-| `person` | household | `household_id` → household (RESTRICT), `role` owner\|partner, `display_name` (1–60 after trim); unique `(household_id, role)`, so ≤ 2 people; `user_id` → auth_user (RESTRICT, nullable, unique `person_user_id_key`, 011a): the identity link, so a user has at most one person and one household. Never projected except through `readMe` |
+| `person` | household | `household_id` → household (RESTRICT), `role` owner\|partner, `display_name` (1–60 after trim); unique `(household_id, role)`, so ≤ 2 people; `user_id` → auth_user (RESTRICT, nullable, unique `person_user_id_key`, 011a): the identity link, so a user has at most one person and one household. Never projected except through `readMe`. Sharing prefs (012b, ADR-055): `share_personal_meals`, `share_portions` (boolean, default true), `share_plan`, `share_goals`, `share_logs`, `share_supplements`, `share_training` (boolean, default false), `share_measurements` (text off\|trend\|full, default off, no CHECK, read fail-closed) |
+| `household_invite` | household | 012a, ADR-054: `household_id` → household (CASCADE), `created_by_person_id` → person (CASCADE), `email` (≤ 254, `= lower(btrim(email))`), `token_hash` (unique, 64 lowercase hex; the token itself is never stored), `expires_at`, `accepted_at` / `accepted_by_person_id` → person (SET NULL), `revoked_at`; never both accepted and revoked; partial unique `household_invite_one_open_key` on `household_id` where not accepted and not revoked, so ≤ 1 open invite per household. In `SHARED_EXCLUDED`: touched only by `server/db/invites.ts` |
 | `nutrition_profile` | person | `person_id` → person (CASCADE), unique, so 0..1 per person |
 | `household_context` | household | `household_id` → household (CASCADE), unique, so 0..1 per household; `doc` jsonb (CHECK object), `rev` integer ≥ 0 (029b) |
 | `person_context` | person | `person_id` → person (CASCADE), unique, so 0..1 per person; `doc` jsonb (CHECK object), `rev` integer ≥ 0 (029b) |
@@ -55,10 +56,29 @@ Route and MCP code reach data only through `ScopedDb` (`server/db/scoped.ts`); t
 - `sdb.own.{select,insert,update,delete}(name, …)` for `PERSON_TABLES` (`person` scope): filtered and forced on `person_id`.
 - `sdb.shared.{…}` for `SHARED_TABLES` = `household` scope minus `SHARED_EXCLUDED` (`person`; `household_invite` from 012a): filtered and forced on `household_id`.
 - `where` callbacks see only that table's columns and `ops` (`eq ne gt gte lt lte and or not inArray isNull isNotNull like`); the scope filter is ANDed outside them. Values carrying `id`, `personId`, `person_id`, `householdId` or `household_id` throw `ScopeViolation` before any SQL.
-- Fixed projections: `sdb.household()` → `{ id, name }`; `sdb.members()` → `[{ id, displayName, role, isSelf }]`, owner first.
+- Fixed projections: `sdb.household()` → `{ id, name }`; `sdb.members()` → `[{ id, displayName, role, isSelf, sharing }]`, owner first.
+- Fixed writes (012b): `sdb.setSharing(patch)` updates only the caller's own sharing columns and `updated_at`; `sdb.renameHousehold(name)` is owner-only (checked before any SQL) and updates only the scope's household.
 - `sdb.transaction(fn)` keeps the scope on one transaction.
-- Pre-scope: `server/db/onboarding.ts` (`createHousehold`; 012a adds `acceptInvite`), bound per request as `c.var.onboarding`.
+- Pre-scope: `server/db/onboarding.ts` (`createHousehold`, `acceptInvite`), bound per request as `c.var.onboarding`.
+- Invites (012a): `sdb.invites.{create,revoke,current}` (owner only, `can(role, 'invite')`) and `onboarding.acceptInvite`. Domain `inviteStatus` (precedence accepted → revoked → expired iff `now >= expiresAt` → open), `INVITE_TTL_MS` (72 h), `HOUSEHOLD_MAX_MEMBERS` (2), `can(role, action)` in `packages/domain/src/household/`.
 - `role` (`owner`/`partner`) is household admin only; the creator is `owner`.
+
+## Visibility facets (012b, ADR-033, ADR-055)
+
+`packages/domain/src/household/visibility.ts`: `visibleFacets(viewerId, subjectId, subjectSharing)` decides what one member may see about the other; `projectForViewer(row, facetMap, visible)` applies it through an exhaustive `FacetMap<T>` (hidden keys omitted). The subject sees every facet; another viewer never sees `self`. Shared-meal names, recipes, attendance and grocery quantities are household data and never pass through it.
+
+| facet | switch | covers |
+|---|---|---|
+| `mealName` | `personalMeals` (default on) | name, recipe and portion of the subject's personal meals |
+| `portion` | `portions` (default on) | serving scale and personal components on shared meals |
+| `plan` | `plan` | the active plan's structure and per-meal exchanges derived from it |
+| `goals` | `goals` | daily targets, their source and review labels, plan-fit energy/protein status |
+| `logs` | `logs` | logged meals, compliance, weekly adherence, scores |
+| `measurementsTrend` | `measurements` ≥ `trend` | a `Trend` per metric (`trendOf`: direction between two weekly means, 1% dead band, week-level dates) |
+| `measurements` | `measurements` = `full` | dated values and the body data behind estimates |
+| `supplements` | `supplements` | the supplement list: name, dose, timing, source label |
+| `training` | `training` | training days, session times and types, day type |
+| `self` | none | everything else: plan drafts and history, sensitivities, private modes, supplement intake, mute state, account data |
 
 ## PlanRules (private, per person)
 
@@ -80,7 +100,7 @@ Route and MCP code reach data only through `ScopedDb` (`server/db/scoped.ts`); t
 - **Private** (`PersonContext`, own only): `sick` and `freeMeal`. They appear only in `ResolvedWeek.own`, never in `days`, so the shared result cannot depend on them.
 - Subjects are named `memberId`, never `personId`. Monday = 0. Attendance precedence: override, away, recurring `out` event, weekly pattern (a pattern lunch box becomes home on holiday).
 
-### Household context: storage and routes (029b, ADR-054)
+### Household context: storage and routes (029b, ADR-056)
 
 - **Storage**: one `household_context` row per household (`sdb.shared`) and one `person_context` row per person (`sdb.own`), each a jsonb `doc` plus a `rev` counter. No row means the defaults with `rev: 0`; GET never writes.
 - **Load** (pure, `loadHouseholdContext(raw, memberIds, today)` / `loadPersonContext(raw, today)`): validate the stored doc against the membership it was written for (its `pattern` keys), sanitize to the current members, prune entries that ended > 14 days ago. A doc that fails is a 500 (`{ error: "internal" }`, logged as `context_doc_invalid:<codes>`) and is never overwritten. This is where a future `v: 2` doc is upgraded.

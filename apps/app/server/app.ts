@@ -14,6 +14,7 @@ import { provideOnboarding, requireScope } from './http/scope.ts';
 import { authSessionGate, requireSession, type SessionEnv } from './http/session.ts';
 import { contextRoutes } from './routes/context.ts';
 import { householdRoutes } from './routes/household.ts';
+import { householdInviteRoutes, inviteAcceptRoutes } from './routes/invite.ts';
 import { meRoutes } from './routes/me.ts';
 
 export interface AppOptions {
@@ -28,7 +29,10 @@ export interface AppOptions {
   pool?: ProbePool;
   /** Clock for the probe cache; defaults to `Date.now`. */
   now?: () => number;
-  /** Wall clock for calendar logic (the household's "today"); defaults to `new Date()`. */
+  /**
+   * Wall clock for invites and onboarding (012a) and calendar logic (the household's "today",
+   * 029b); tests inject a fake one. Defaults to `new Date()`.
+   */
   clock?: () => Date;
   /** Id source for new context entries (029b); defaults to `crypto.randomUUID`. */
   newId?: () => string;
@@ -109,30 +113,31 @@ export function createApp({
   );
 
   app.use('*', requireSession(authInstance, authConfig));
+  // Routes get capabilities (spec 012), never `db`: the scoped data access and onboarding.
+  const scoped = requireScope(db ? scopeResolver(db, clock) : null);
+  const onboarding = provideOnboarding(db ? onboardingFor(db, clock) : null);
   app.route(
     '/me',
     meRoutes({
       readMe: (userId): Promise<Me> =>
         db ? readMe(db, userId) : Promise.reject(new Error('db_unconfigured')),
+      requireScope: scoped,
     }),
   );
-  // Routes get capabilities (spec 012), never `db`: the scoped data access and onboarding.
-  const scope = requireScope(db ? scopeResolver(db) : null);
   app.route(
     '/',
     contextRoutes({
-      requireScope: scope,
+      requireScope: scoped,
       today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
       newId,
     }),
   );
   app.route(
-    '/household',
-    householdRoutes({
-      requireScope: scope,
-      onboarding: provideOnboarding(db ? onboardingFor(db) : null),
-    }),
+    '/household/invite',
+    householdInviteRoutes({ requireScope: scoped, onboarding, config: authConfig }),
   );
+  app.route('/household', householdRoutes({ requireScope: scoped, onboarding }));
+  app.route('/invites', inviteAcceptRoutes({ onboarding }));
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));
   app.onError((err, c) => {

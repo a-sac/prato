@@ -1,5 +1,5 @@
 {
-  "id": "36a0946b-3b90-4057-88f5-26e5818a31cd",
+  "id": "66d138b7-8c93-4645-9ce3-07ea3fa60395",
   "prevId": "716259da-6ddb-4993-8b22-300897a2b6b8",
   "version": "7",
   "dialect": "postgresql",
@@ -111,8 +111,12 @@
           "name": "auth_account_user_id_auth_user_id_fk",
           "tableFrom": "auth_account",
           "tableTo": "auth_user",
-          "columnsFrom": ["user_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -160,7 +164,9 @@
         "auth_rate_limit_key_unique": {
           "name": "auth_rate_limit_key_unique",
           "nullsNotDistinct": false,
-          "columns": ["key"]
+          "columns": [
+            "key"
+          ]
         }
       },
       "policies": {},
@@ -244,8 +250,12 @@
           "name": "auth_session_user_id_auth_user_id_fk",
           "tableFrom": "auth_session",
           "tableTo": "auth_user",
-          "columnsFrom": ["user_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -255,7 +265,9 @@
         "auth_session_token_unique": {
           "name": "auth_session_token_unique",
           "nullsNotDistinct": false,
-          "columns": ["token"]
+          "columns": [
+            "token"
+          ]
         }
       },
       "policies": {},
@@ -320,7 +332,9 @@
         "auth_user_email_unique": {
           "name": "auth_user_email_unique",
           "nullsNotDistinct": false,
-          "columns": ["email"]
+          "columns": [
+            "email"
+          ]
         }
       },
       "policies": {},
@@ -481,8 +495,8 @@
       },
       "isRLSEnabled": false
     },
-    "public.household_context": {
-      "name": "household_context",
+    "public.household_invite": {
+      "name": "household_invite",
       "schema": "",
       "columns": {
         "id": {
@@ -498,18 +512,47 @@
           "primaryKey": false,
           "notNull": true
         },
-        "doc": {
-          "name": "doc",
-          "type": "jsonb",
+        "created_by_person_id": {
+          "name": "created_by_person_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "rev": {
-          "name": "rev",
-          "type": "integer",
+        "email": {
+          "name": "email",
+          "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "default": 0
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "accepted_at": {
+          "name": "accepted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "accepted_by_person_id": {
+          "name": "accepted_by_person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -526,35 +569,92 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "household_invite_one_open_key": {
+          "name": "household_invite_one_open_key",
+          "columns": [
+            {
+              "expression": "household_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"household_invite\".\"accepted_at\" IS NULL AND \"household_invite\".\"revoked_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
-        "household_context_household_id_fkey": {
-          "name": "household_context_household_id_fkey",
-          "tableFrom": "household_context",
+        "household_invite_household_id_fkey": {
+          "name": "household_invite_household_id_fkey",
+          "tableFrom": "household_invite",
           "tableTo": "household",
-          "columnsFrom": ["household_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "household_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "household_invite_created_by_person_id_fkey": {
+          "name": "household_invite_created_by_person_id_fkey",
+          "tableFrom": "household_invite",
+          "tableTo": "person",
+          "columnsFrom": [
+            "created_by_person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "household_invite_accepted_by_person_id_fkey": {
+          "name": "household_invite_accepted_by_person_id_fkey",
+          "tableFrom": "household_invite",
+          "tableTo": "person",
+          "columnsFrom": [
+            "accepted_by_person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "household_context_household_id_key": {
-          "name": "household_context_household_id_key",
+        "household_invite_token_hash_key": {
+          "name": "household_invite_token_hash_key",
           "nullsNotDistinct": false,
-          "columns": ["household_id"]
+          "columns": [
+            "token_hash"
+          ]
         }
       },
       "policies": {},
       "checkConstraints": {
-        "household_context_rev_check": {
-          "name": "household_context_rev_check",
-          "value": "\"household_context\".\"rev\" >= 0"
+        "household_invite_email_check": {
+          "name": "household_invite_email_check",
+          "value": "char_length(\"household_invite\".\"email\") <= 254 AND \"household_invite\".\"email\" = lower(btrim(\"household_invite\".\"email\"))"
         },
-        "household_context_doc_check": {
-          "name": "household_context_doc_check",
-          "value": "jsonb_typeof(\"household_context\".\"doc\") = 'object'"
+        "household_invite_token_hash_check": {
+          "name": "household_invite_token_hash_check",
+          "value": "\"household_invite\".\"token_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "household_invite_final_check": {
+          "name": "household_invite_final_check",
+          "value": "NOT (\"household_invite\".\"accepted_at\" IS NOT NULL AND \"household_invite\".\"revoked_at\" IS NOT NULL)"
+        },
+        "household_invite_accepted_by_check": {
+          "name": "household_invite_accepted_by_check",
+          "value": "\"household_invite\".\"accepted_by_person_id\" IS NULL OR \"household_invite\".\"accepted_at\" IS NOT NULL"
         }
       },
       "isRLSEnabled": false
@@ -597,8 +697,12 @@
           "name": "nutrition_profile_person_id_fkey",
           "tableFrom": "nutrition_profile",
           "tableTo": "person",
-          "columnsFrom": ["person_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -608,7 +712,9 @@
         "nutrition_profile_person_id_key": {
           "name": "nutrition_profile_person_id_key",
           "nullsNotDistinct": false,
-          "columns": ["person_id"]
+          "columns": [
+            "person_id"
+          ]
         }
       },
       "policies": {},
@@ -671,8 +777,12 @@
           "name": "person_household_id_fkey",
           "tableFrom": "person",
           "tableTo": "household",
-          "columnsFrom": ["household_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "household_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -680,8 +790,12 @@
           "name": "person_user_id_fkey",
           "tableFrom": "person",
           "tableTo": "auth_user",
-          "columnsFrom": ["user_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -691,12 +805,17 @@
         "person_user_id_key": {
           "name": "person_user_id_key",
           "nullsNotDistinct": false,
-          "columns": ["user_id"]
+          "columns": [
+            "user_id"
+          ]
         },
         "person_household_role_key": {
           "name": "person_household_role_key",
           "nullsNotDistinct": false,
-          "columns": ["household_id", "role"]
+          "columns": [
+            "household_id",
+            "role"
+          ]
         }
       },
       "policies": {},
@@ -708,84 +827,6 @@
         "person_display_name_check": {
           "name": "person_display_name_check",
           "value": "char_length(btrim(\"person\".\"display_name\")) BETWEEN 1 AND 60"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.person_context": {
-      "name": "person_context",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "doc": {
-          "name": "doc",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rev": {
-          "name": "rev",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "person_context_person_id_fkey": {
-          "name": "person_context_person_id_fkey",
-          "tableFrom": "person_context",
-          "tableTo": "person",
-          "columnsFrom": ["person_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "person_context_person_id_key": {
-          "name": "person_context_person_id_key",
-          "nullsNotDistinct": false,
-          "columns": ["person_id"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "person_context_rev_check": {
-          "name": "person_context_rev_check",
-          "value": "\"person_context\".\"rev\" >= 0"
-        },
-        "person_context_doc_check": {
-          "name": "person_context_doc_check",
-          "value": "jsonb_typeof(\"person_context\".\"doc\") = 'object'"
         }
       },
       "isRLSEnabled": false

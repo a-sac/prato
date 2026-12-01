@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { is } from 'drizzle-orm';
 import { getTableConfig, PgTable, type PgColumn } from 'drizzle-orm/pg-core';
 import { describe, expect, expectTypeOf, it } from 'vitest';
@@ -42,6 +43,7 @@ describe('TABLE_SCOPE registry', () => {
     expect(TABLE_SCOPE).toEqual({
       household: 'root',
       person: 'household',
+      household_invite: 'household',
       nutrition_profile: 'person',
       household_context: 'household',
       person_context: 'person',
@@ -141,6 +143,18 @@ describe('scoped table lists (012 AC6)', () => {
   it('person is excluded from shared access', () => {
     expect(SHARED_EXCLUDED).toContain('person');
     expect(SHARED_TABLES).not.toContain('person');
+  });
+
+  it('household_invite is household-scoped but excluded from shared access, with a reason', () => {
+    expect(TABLE_SCOPE.household_invite).toBe('household');
+    expect(SHARED_EXCLUDED).toContain('household_invite');
+    expect(SHARED_TABLES).not.toContain('household_invite');
+    const source = readFileSync(new URL('./scope.ts', import.meta.url), 'utf8');
+    expect(source).toMatch(
+      /'household_invite', \/\/ holds secret hashes and an email; only server\/db\/invites\.ts/,
+    );
+    expectTypeOf<'household_invite'>().not.toExtend<SharedTableName>();
+    expectTypeOf<'household_invite'>().not.toExtend<ScopedTableName>();
   });
 
   it('derives literal unions from the registry', () => {

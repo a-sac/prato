@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   foreignKey,
   integer,
@@ -8,6 +9,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { auth_user } from './auth-schema.ts';
@@ -46,6 +48,20 @@ export const person = pgTable(
      * other than through `readMe`; 066 defines explicit account deletion.
      */
     userId: uuid('user_id'),
+    /**
+     * Sharing prefs (spec 012b, ADR-020 + ADR-033): what the other member may see about this person.
+     * Read only through `members()`, written only by the person themself through `setSharing`.
+     * `share_measurements` has no CHECK (expand-only lint); it is validated on write and read
+     * through `toMeasurementLevel` (fail closed).
+     */
+    sharePersonalMeals: boolean('share_personal_meals').notNull().default(true),
+    sharePortions: boolean('share_portions').notNull().default(true),
+    sharePlan: boolean('share_plan').notNull().default(false),
+    shareGoals: boolean('share_goals').notNull().default(false),
+    shareLogs: boolean('share_logs').notNull().default(false),
+    shareSupplements: boolean('share_supplements').notNull().default(false),
+    shareTraining: boolean('share_training').notNull().default(false),
+    shareMeasurements: text('share_measurements').notNull().default('off'),
     ...timestamps(),
   },
   (t) => [
@@ -81,6 +97,61 @@ export const nutritionProfile = pgTable(
       foreignColumns: [person.id],
     }).onDelete('cascade'),
     unique('nutrition_profile_person_id_key').on(t.personId),
+  ],
+);
+
+/**
+ * Household invite (spec 012a, ADR-020): only `sha256(token)` is stored, bound to the invitee's
+ * normalized email, 72 h, single use. At most one open (not accepted, not revoked) invite per
+ * household. Touched only by `server/db/invites.ts`; never exposed through `sdb.shared`.
+ */
+export const householdInvite = pgTable(
+  'household_invite',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    createdByPersonId: uuid('created_by_person_id').notNull(),
+    email: text('email').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    acceptedByPersonId: uuid('accepted_by_person_id'),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'household_invite_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'household_invite_created_by_person_id_fkey',
+      columns: [t.createdByPersonId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'household_invite_accepted_by_person_id_fkey',
+      columns: [t.acceptedByPersonId],
+      foreignColumns: [person.id],
+    }).onDelete('set null'),
+    unique('household_invite_token_hash_key').on(t.tokenHash),
+    uniqueIndex('household_invite_one_open_key')
+      .on(t.householdId)
+      .where(sql`${t.acceptedAt} IS NULL AND ${t.revokedAt} IS NULL`),
+    check(
+      'household_invite_email_check',
+      sql`char_length(${t.email}) <= 254 AND ${t.email} = lower(btrim(${t.email}))`,
+    ),
+    check('household_invite_token_hash_check', sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
+    check(
+      'household_invite_final_check',
+      sql`NOT (${t.acceptedAt} IS NOT NULL AND ${t.revokedAt} IS NOT NULL)`,
+    ),
+    check(
+      'household_invite_accepted_by_check',
+      sql`${t.acceptedByPersonId} IS NULL OR ${t.acceptedAt} IS NOT NULL`,
+    ),
   ],
 );
 

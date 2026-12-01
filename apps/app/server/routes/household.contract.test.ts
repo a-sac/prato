@@ -1,3 +1,4 @@
+import { DEFAULT_SHARING } from '@prato/domain';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestAuthApp, sessionCookie, USER_A, USER_B } from '../auth/test/harness.ts';
 import { createHousehold, MAX_HOUSEHOLD_NAME_LENGTH } from '../db/onboarding.ts';
@@ -144,7 +145,7 @@ describe('AC8 POST /api/household', () => {
     );
     const result = await createHousehold(
       t.db,
-      { id: '00000000-0000-4000-8000-000000000000', name: 'X' },
+      { id: '00000000-0000-4000-8000-000000000000', email: 'x@example.com', name: 'X' },
       { name: 'x'.repeat(81) },
     );
     expect(result).toEqual({ ok: false, code: 'INVALID_HOUSEHOLD_NAME' });
@@ -203,9 +204,22 @@ describe('AC9 GET /api/household and /api/me', () => {
     expect(await res.json()).toEqual({
       household: { id: hh.ids.h1, name: 'Casa 1' },
       members: [
-        { id: hh.ids.personA, displayName: 'Pessoa A', role: 'owner', isSelf: who === 'a' },
-        { id: hh.ids.personB, displayName: 'Pessoa B', role: 'partner', isSelf: who === 'b' },
+        {
+          id: hh.ids.personA,
+          displayName: 'Pessoa A',
+          role: 'owner',
+          isSelf: who === 'a',
+          sharing: DEFAULT_SHARING,
+        },
+        {
+          id: hh.ids.personB,
+          displayName: 'Pessoa B',
+          role: 'partner',
+          isSelf: who === 'b',
+          sharing: DEFAULT_SHARING,
+        },
       ],
+      invite: null,
     });
   });
 
@@ -213,7 +227,16 @@ describe('AC9 GET /api/household and /api/me', () => {
     const res = await api(hh.hc.app, 'GET', '/api/household', { cookie: hh.cookies.c });
     expect(await res.json()).toEqual({
       household: { id: hh.ids.h2, name: 'Casa 2' },
-      members: [{ id: hh.ids.personC, displayName: 'Pessoa C', role: 'owner', isSelf: true }],
+      members: [
+        {
+          id: hh.ids.personC,
+          displayName: 'Pessoa C',
+          role: 'owner',
+          isSelf: true,
+          sharing: DEFAULT_SHARING,
+        },
+      ],
+      invite: null,
     });
   });
 

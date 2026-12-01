@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { auth_user, household, nutritionProfile, person } from './schema.ts';
+import { auth_user, household, householdInvite, nutritionProfile, person } from './schema.ts';
 import { seedHouseholds, type SeededHouseholds } from './test/fixtures.ts';
 import { createTestDb, type TestDb } from './test/pglite.ts';
 
@@ -41,9 +41,9 @@ describe('core schema defaults', () => {
        where table_schema = 'public' and column_name in ('id', 'created_at', 'updated_at')
          and table_name <> 'deploy_target'`,
     );
-    // 15 core (household, person, nutrition_profile, household_context, person_context) + 13
-    // Better Auth (auth_rate_limit has an id only).
-    expect(cols).toHaveLength(28);
+    // 18 core (12 + household_context, person_context) + 13 Better Auth (auth_rate_limit has an
+    // id only).
+    expect(cols).toHaveLength(31);
     for (const c of cols) {
       expect(c.data_type).toBe(c.column_name === 'id' ? 'uuid' : 'timestamp with time zone');
     }
@@ -217,5 +217,96 @@ describe('person ↔ auth user link (011a AC6)', () => {
     } finally {
       await t2.close();
     }
+  });
+});
+
+describe('household_invite constraints (012a)', () => {
+  const HASH = 'a'.repeat(64);
+  const valid = () => ({
+    householdId: ids.h1,
+    createdByPersonId: ids.personA,
+    email: 'd@example.com',
+    tokenHash: HASH,
+    expiresAt: new Date('2030-01-01T00:00:00Z'),
+  });
+
+  it('accepts a valid open invite', async () => {
+    const [row] = await t.db.insert(householdInvite).values(valid()).returning();
+    expect(row?.id).toMatch(UUID);
+    expect(row?.acceptedAt).toBeNull();
+  });
+
+  it.each([
+    ['an un-normalized email', { email: ' D@example.com' }, 'household_invite_email_check'],
+    [
+      'a 255-character email',
+      { email: `${'x'.repeat(243)}@example.com` },
+      'household_invite_email_check',
+    ],
+    ['an upper-case hash', { tokenHash: 'A'.repeat(64) }, 'household_invite_token_hash_check'],
+    ['a short hash', { tokenHash: 'a'.repeat(63) }, 'household_invite_token_hash_check'],
+    [
+      'accepted and revoked',
+      { acceptedAt: new Date(), revokedAt: new Date() },
+      'household_invite_final_check',
+    ],
+    [
+      'accepted_by without accepted_at',
+      { acceptedByPersonId: 'B' },
+      'household_invite_accepted_by_check',
+    ],
+  ])('rejects %s (23514)', async (_label, patch, constraint) => {
+    const values = {
+      ...valid(),
+      ...patch,
+      ...('acceptedByPersonId' in patch ? { acceptedByPersonId: ids.personB } : {}),
+    };
+    expect(await rejection(t.db.insert(householdInvite).values(values))).toEqual({
+      code: '23514',
+      constraint,
+    });
+  });
+
+  it('allows one open invite per household (23505) but any number of final ones', async () => {
+    await t.db.insert(householdInvite).values(valid());
+    expect(
+      await rejection(
+        t.db.insert(householdInvite).values({ ...valid(), tokenHash: 'b'.repeat(64) }),
+      ),
+    ).toEqual({ code: '23505', constraint: 'household_invite_one_open_key' });
+    await t.db
+      .insert(householdInvite)
+      .values({ ...valid(), tokenHash: 'c'.repeat(64), revokedAt: new Date() });
+    await t.db.insert(householdInvite).values({
+      ...valid(),
+      householdId: ids.h2,
+      createdByPersonId: ids.personC,
+      tokenHash: 'd'.repeat(64),
+    });
+  });
+
+  it('rejects a reused token hash (23505)', async () => {
+    await t.db.insert(householdInvite).values({ ...valid(), revokedAt: new Date() });
+    expect(await rejection(t.db.insert(householdInvite).values(valid()))).toEqual({
+      code: '23505',
+      constraint: 'household_invite_token_hash_key',
+    });
+  });
+
+  it('cascades with its creator and nulls accepted_by when that person goes', async () => {
+    const [row] = await t.db
+      .insert(householdInvite)
+      .values({ ...valid(), acceptedAt: new Date(), acceptedByPersonId: ids.personB })
+      .returning();
+    await t.db.delete(nutritionProfile).where(eq(nutritionProfile.personId, ids.personB));
+    await t.db.delete(person).where(eq(person.id, ids.personB));
+    const [after] = await t.db
+      .select()
+      .from(householdInvite)
+      .where(eq(householdInvite.id, row?.id ?? ''));
+    expect(after?.acceptedByPersonId).toBeNull();
+    await t.db.delete(nutritionProfile).where(eq(nutritionProfile.personId, ids.personA));
+    await t.db.delete(person).where(eq(person.id, ids.personA));
+    expect(await t.db.select().from(householdInvite)).toEqual([]);
   });
 });
