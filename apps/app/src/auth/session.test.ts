@@ -97,14 +97,17 @@ describe('createAuthApi', () => {
 });
 
 describe('meQuery', () => {
-  it('options: key, 5 min stale, refetch on focus, retry only network errors', () => {
+  it('options: key, 5 min stale, refetch on focus always, network mode always, retry only network errors', () => {
     const q = meQuery({
       getMe: () => Promise.resolve(null),
       signIn: () => Promise.resolve({ ok: true }),
     });
     expect(q.queryKey).toEqual(meKey);
     expect(q.staleTime).toBe(5 * 60_000);
+    // 'always', not `true`: a focus refetches even inside the 5 min staleTime.
     expect(q.refetchOnWindowFocus).toBe('always');
+    // 'always': an offline cold start fails into the error state instead of pausing.
+    expect(q.networkMode).toBe('always');
     const retry = q.retry as (n: number, e: unknown) => boolean;
     expect(retry(0, new NetworkError())).toBe(true);
     expect(retry(3, new NetworkError())).toBe(false);

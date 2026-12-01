@@ -8,7 +8,7 @@ import type { RouterHistory } from '@tanstack/react-router';
 import type { ReactElement } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
 import type { AuthApi } from '@/auth/api';
-import { HOME, afterAuth } from '@/auth/continuation';
+import { HOME, afterAuth, entrarRedirect } from '@/auth/continuation';
 import { meQuery } from '@/auth/session';
 import { LoadingState, RouteError } from '@/components/states';
 import { Entrar } from '@/screens/Entrar';
@@ -17,7 +17,7 @@ import { Eu } from '@/screens/Eu';
 import { Hoje } from '@/screens/Hoje';
 import { NotFound } from '@/screens/NotFound';
 import { Semana } from '@/screens/Semana';
-import { AppError, AppLayout, AppPending, entrarRedirect } from '@/shell/AppLayout';
+import { AppError, AppLayout, AppPending } from '@/shell/AppLayout';
 import { AuthLayout } from '@/shell/AuthLayout';
 import { RootLayout } from '@/shell/RootLayout';
 
@@ -42,11 +42,21 @@ const indexRoute = createRoute({
 
 // Session guard (spec 011b, AC3). UX only: 011a's `requireSession` and 012's scoping are the
 // authority. A failed check (network, 5xx, malformed) throws into `errorComponent`, never redirects.
+// A cached session is used at once and revalidated in the background (a transient failure on a
+// tab change must not take the app down offline); `AppLayout`'s watch acts on the result. Only a
+// cold or signed-out cache waits for the server, without retries so offline fails promptly.
 const appLayoutRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: '_app',
   beforeLoad: async ({ context, location }) => {
-    const me = await context.queryClient.query(meQuery(context.auth));
+    const { queryClient, auth } = context;
+    const options = meQuery(auth);
+    const cached = queryClient.getQueryData(options.queryKey);
+    if (cached) {
+      queryClient.query(options).catch(() => undefined);
+      return { me: cached };
+    }
+    const me = await queryClient.query({ ...options, retry: false });
     // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirect contract
     if (!me) throw redirect(entrarRedirect(location.href));
     return { me };
@@ -74,7 +84,7 @@ const entrarRoute = createRoute({
   beforeLoad: async ({ context, location }) => {
     let me;
     try {
-      me = await context.queryClient.query(meQuery(context.auth));
+      me = await context.queryClient.query({ ...meQuery(context.auth), retry: false });
     } catch {
       return;
     }

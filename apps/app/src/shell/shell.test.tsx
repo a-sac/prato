@@ -14,6 +14,8 @@ import { LoadingState } from '@/components/states';
 import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
 import { createAppRouter, routerDefaults } from '@/router';
+import { NetworkError } from '@/auth/api';
+import { meKey } from '@/auth/session';
 import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
 import { AppLayout } from '@/shell/AppLayout';
 import { RootLayout } from '@/shell/RootLayout';
@@ -409,5 +411,90 @@ describe('session guard (011b AC3)', () => {
       await screen.findByRole('heading', { level: 1, name: t('auth.signIn.title') }),
     ).toBeInTheDocument();
     focusManager.setFocused(undefined);
+  });
+
+  const focusRefetch = () => {
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+  };
+  const OTHER = { userId: 'u-b', name: 'Pessoa B', email: 'b@example.com' };
+
+  it('a different user on a focus refetch clears every other query and re-runs the guard', async () => {
+    let me: typeof FAKE_ME = FAKE_ME;
+    const auth = fakeAuth(() => Promise.resolve(me));
+    const router = await setup('/semana', auth);
+    const { queryClient } = router.options.context;
+    queryClient.setQueryData(['seeded', 'person-a'], { secret: 'Pessoa A' });
+    me = OTHER;
+    focusRefetch();
+    await waitFor(() => {
+      expect(queryClient.getQueryData(['seeded', 'person-a'])).toBeUndefined();
+    });
+    expect(queryClient.getQueryData(meKey)).toEqual(OTHER);
+    await waitFor(() => {
+      const match = router.state.matches.find((m) => m.routeId === '/_app');
+      expect(match?.context).toMatchObject({ me: OTHER });
+    });
+    expect(router.state.location.pathname).toBe('/semana');
+    focusManager.setFocused(undefined);
+  });
+
+  it('the same user on a focus refetch keeps the cache', async () => {
+    const auth = fakeAuth();
+    const router = await setup('/semana', auth);
+    const { queryClient } = router.options.context;
+    queryClient.setQueryData(['seeded', 'person-a'], { secret: 'Pessoa A' });
+    focusRefetch();
+    await waitFor(() => {
+      expect(auth.getMe).toHaveBeenCalledTimes(2);
+    });
+    expect(queryClient.getQueryData(['seeded', 'person-a'])).toEqual({ secret: 'Pessoa A' });
+    focusManager.setFocused(undefined);
+  });
+
+  it('the session turning null clears every other query before Entrar', async () => {
+    let me: typeof FAKE_ME | null = FAKE_ME;
+    const auth = fakeAuth(() => Promise.resolve(me));
+    const router = await setup('/semana', auth);
+    const { queryClient } = router.options.context;
+    queryClient.setQueryData(['seeded', 'person-a'], { secret: 'Pessoa A' });
+    me = null;
+    focusRefetch();
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/entrar');
+    });
+    expect(queryClient.getQueryData(['seeded', 'person-a'])).toBeUndefined();
+    focusManager.setFocused(undefined);
+  });
+
+  it('a stale cached session and a network failure on a tab change keep the tab', async () => {
+    let fail = false;
+    const auth = fakeAuth(() =>
+      fail ? Promise.reject(new NetworkError()) : Promise.resolve(FAKE_ME),
+    );
+    const router = await setup('/hoje', auth);
+    const { queryClient } = router.options.context;
+    queryClient.setQueryData(meKey, FAKE_ME, { updatedAt: Date.now() - 10 * 60_000 });
+    fail = true;
+    await userEvent.click(screen.getByRole('link', { name: t('nav.week') }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: t('nav.week') }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/semana');
+    expect(screen.getByRole('navigation', { name: t('nav.label') })).toBeInTheDocument();
+    expect(screen.queryByText(t('states.error.title'))).toBeNull();
+    // Revalidated in the background, not awaited.
+    expect(auth.getMe.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it('a network failure on a cold start shows the error state at once (no retry wait)', async () => {
+    const auth = fakeAuth(() => Promise.reject(new NetworkError()));
+    const started = Date.now();
+    await setup('/hoje', auth);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(t('states.error.title'));
+    expect(auth.getMe).toHaveBeenCalledTimes(1);
+    expect(Date.now() - started).toBeLessThan(900);
   });
 });

@@ -4,33 +4,17 @@ import { useRef, useState } from 'react';
 import type { SubmitEvent } from 'react';
 import { afterAuth } from '@/auth/continuation';
 import { signInErrorKey } from '@/auth/errors';
+import { validateCredentials } from '@/auth/fields';
+import type { FieldErrors } from '@/auth/fields';
 import type { SignInErrorKey } from '@/auth/errors';
 import { Button, PasswordField, TextField } from '@/components/form';
 import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
 import { Screen } from '@/shell/Screen';
 
-const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-interface FieldErrors {
-  email?: MessageKey;
-  password?: MessageKey;
-}
 type FormErrorKey = Exclude<SignInErrorKey, 'auth.fields.errors.emailInvalid'>;
 
-function validate(email: string, password: string): FieldErrors {
-  const errors: FieldErrors = {};
-  if (email === '') errors.email = 'auth.fields.errors.emailRequired';
-  else if (!EMAIL_SHAPE.test(email)) errors.email = 'auth.fields.errors.emailInvalid';
-  if (password === '') errors.password = 'auth.fields.errors.passwordRequired';
-  return errors;
-}
-
-const noAutoFix = {
-  autoCapitalize: 'none',
-  autoCorrect: 'off',
-  spellCheck: false,
-} as const;
+const ENTRAR = '/entrar';
 
 /** Entrar (spec 011b, AC5–AC7). Credentials only ever travel in the sign-in request body. */
 export function Entrar() {
@@ -48,7 +32,7 @@ export function Entrar() {
 
   async function submit() {
     const trimmed = email.trim();
-    const errors = validate(trimmed, password);
+    const errors = validateCredentials(trimmed, password);
     setFieldErrors(errors);
     setFormError(null);
     if (errors.email || errors.password) {
@@ -65,25 +49,44 @@ export function Entrar() {
     if (res.ok) {
       // A second person on the same phone must never see the first one's cached data.
       queryClient.clear();
+      setPassword('');
       const next = afterAuth(router.state.location.searchStr);
-      if (next.kind === 'app') await router.navigate({ href: next.href, replace: true });
+      if (next.kind !== 'app') return;
+      try {
+        await router.navigate({ href: next.href, replace: true });
+      } catch {
+        // Handled below: the location still shows Entrar.
+      }
+      // The guard bounced back (e.g. the session cookie was not stored): unlock the form.
+      if (router.state.location.pathname === ENTRAR) fail('auth.errors.generic');
       return;
     }
-    pendingRef.current = false;
-    setPending(false);
     const key = signInErrorKey(res.error);
     if (key === 'auth.fields.errors.emailInvalid') {
+      unlock();
       setFieldErrors({ email: key });
       emailRef.current?.focus();
     } else {
-      setFormError(key);
+      fail(key);
     }
+  }
+
+  function unlock() {
+    pendingRef.current = false;
+    setPending(false);
+  }
+
+  function fail(key: FormErrorKey) {
+    unlock();
+    setFormError(key);
   }
 
   function onSubmit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     if (pendingRef.current) return;
-    void submit();
+    submit().catch(() => {
+      fail('auth.errors.generic');
+    });
   }
 
   const fieldError = (k: MessageKey | undefined) => (k ? t(k) : undefined);
@@ -92,12 +95,11 @@ export function Entrar() {
     <Screen title={t('auth.signIn.title')}>
       <form method="post" noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
         <TextField
-          inputRef={emailRef}
+          ref={emailRef}
           label={t('auth.fields.email')}
           type="email"
           name="email"
           autoComplete="username"
-          {...noAutoFix}
           value={email}
           onChange={(e) => {
             setEmail(e.target.value);
@@ -105,11 +107,10 @@ export function Entrar() {
           error={fieldError(fieldErrors.email)}
         />
         <PasswordField
-          inputRef={passwordRef}
+          ref={passwordRef}
           label={t('auth.fields.password')}
           name="password"
           autoComplete="current-password"
-          {...noAutoFix}
           value={password}
           onChange={(e) => {
             setPassword(e.target.value);

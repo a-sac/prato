@@ -29,8 +29,15 @@ type FieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'type'> & {
   label: string;
   /** Already-translated error text; sets `aria-invalid` and `aria-describedby`. */
   error?: string | undefined;
-  inputRef: RefObject<HTMLInputElement | null>;
+  ref: RefObject<HTMLInputElement | null>;
 };
+
+/** No autocapitalise, autocorrect or spellcheck: credentials must reach the server as typed. */
+export const noAutoFix = {
+  autoCapitalize: 'none',
+  autoCorrect: 'off',
+  spellCheck: false,
+} as const;
 
 const inputClass =
   'min-h-11 w-full rounded-input border border-line bg-surface px-3 text-base text-ink aria-invalid:border-tomato';
@@ -48,7 +55,7 @@ function FieldError({ id, error }: { id: string; error?: string | undefined }) {
 export function TextField({
   label,
   error,
-  inputRef,
+  ref,
   type = 'text',
   className,
   ...props
@@ -61,9 +68,10 @@ export function TextField({
         {label}
       </label>
       <input
-        ref={inputRef}
+        ref={ref}
         id={id}
         type={type}
+        {...(type === 'email' ? noAutoFix : {})}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errId : undefined}
         className={inputClass}
@@ -79,13 +87,13 @@ export function TextField({
  * to `type="password"` on submit (synchronously, before the browser's password manager looks) and
  * on unmount. No `maxLength`: pasted passwords are never silently truncated.
  */
-export function PasswordField({ label, error, inputRef, className, ...props }: FieldProps) {
+export function PasswordField({ label, error, ref, className, ...props }: FieldProps) {
   const id = useId();
   const errId = `${id}-erro`;
   const [shown, setShown] = useState(false);
 
   useEffect(() => {
-    const input = inputRef.current;
+    const input = ref.current;
     const form = input?.form;
     if (!input) return;
     const hide = () => {
@@ -97,7 +105,7 @@ export function PasswordField({ label, error, inputRef, className, ...props }: F
       form?.removeEventListener('submit', hide, true);
       input.type = 'password';
     };
-  }, [inputRef]);
+  }, [ref]);
 
   return (
     <div className={cn('flex flex-col gap-1.5', className)}>
@@ -106,9 +114,10 @@ export function PasswordField({ label, error, inputRef, className, ...props }: F
       </label>
       <div className="relative">
         <input
-          ref={inputRef}
+          ref={ref}
           id={id}
           type={shown ? 'text' : 'password'}
+          {...noAutoFix}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errId : undefined}
           className={cn(inputClass, 'pr-12')}

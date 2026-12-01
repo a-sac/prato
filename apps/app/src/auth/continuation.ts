@@ -13,3 +13,12 @@ export function afterAuth(searchStr: string): AfterAuth {
   const next = new URLSearchParams(searchStr).get('next');
   return { kind: 'app', href: safeNext(next) ?? HOME };
 }
+
+/** Where a signed-out visitor goes: Entrar, with `next` unless the target is exactly `/hoje`. */
+export function entrarRedirect(href: string) {
+  return {
+    to: '/entrar',
+    search: href === HOME ? {} : { next: href },
+    replace: true,
+  } as const;
+}

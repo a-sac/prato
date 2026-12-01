@@ -158,6 +158,18 @@ describe('Entrar form (AC5)', () => {
     });
   });
 
+  it('the toggle resets to password on unmount', async () => {
+    const { router } = await setup('/entrar', fakeAuth(null));
+    const pw = passwordInput();
+    await userEvent.click(toggle());
+    expect(pw).toHaveAttribute('type', 'text');
+    await act(async () => {
+      await router.navigate({ href: '/qualquer/rota' });
+    });
+    expect(screen.queryByLabelText(t('auth.fields.password'))).toBeNull();
+    expect(pw).toHaveAttribute('type', 'password');
+  });
+
   it('tab order: skip link → email → password → toggle → Entrar; Enter submits', async () => {
     const auth = fakeAuth(null);
     await setup('/entrar', auth);
@@ -270,6 +282,42 @@ describe('Entrar submit (AC6)', () => {
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
   });
+});
+
+describe('Entrar: sign-in ok but the session check bounces back', () => {
+  it.each([
+    ['the guard redirects back (getMe null)', false],
+    ['the navigation rejects', true],
+  ] as const)(
+    '%s: unlocks the form with the generic error; password stays cleared',
+    async (_name, reject) => {
+      const auth = fakeAuth(null);
+      const rejection = vi.fn();
+      window.addEventListener('unhandledrejection', rejection);
+      const { router } = await setup('/entrar?next=%2Fsemana', auth);
+      if (reject) {
+        vi.spyOn(router, 'navigate').mockRejectedValueOnce(new Error('boom'));
+      }
+      await fill('a@example.com', 'pw-segredo');
+      await userEvent.click(submitBtn());
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent(t('auth.errors.generic'));
+      });
+      expect(auth.signIn).toHaveBeenCalledTimes(1);
+      expect(router.state.location.pathname).toBe('/entrar');
+      expect(submitBtn()).not.toHaveAttribute('aria-disabled');
+      expect(submitBtn()).toHaveTextContent(t('auth.signIn.submit'));
+      expect(passwordInput()).toHaveValue('');
+      // The form works again: a second attempt sends a second request.
+      await userEvent.type(passwordInput(), 'pw');
+      await userEvent.click(submitBtn());
+      await waitFor(() => {
+        expect(auth.signIn).toHaveBeenCalledTimes(2);
+      });
+      window.removeEventListener('unhandledrejection', rejection);
+      expect(rejection).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('Entrar errors (AC7)', () => {
