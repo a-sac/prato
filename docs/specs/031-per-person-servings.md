@@ -81,6 +81,7 @@ A person without a plan gets a simple portion preference and never has diet data
   - `meal_serving` is household-scoped and stores only `HouseholdServing`. Both members read it to cook and shop; hiding it is a projection concern (012 risk note).
   - Compliance is computed on read in the subject's own scope (`sdb.own`) and never stored.
   - When B generates the week, A's household part is computed by a fixed server capability, `sdb.memberServing(memberId, meal, recipe)`, inside 030's trusted constraint read. It returns only `HouseholdServing`. 033/035 implement it and add a contract test.
+  - The `categoryOfFood` map passed to `servingsForMeal`/`fillGaps` must be the global 021 food catalog, never derived from a member's plan (a plan-derived map would let free-text plan ids reach `HouseholdServing` again). 033/035 add a contract test with a non-catalog plan `foodId` that must not appear in the household serving. Downstream UI/MCP (033/034/040) must not surface the `source: 'component'` tag of cook/grocery lines beyond what cook mode needs.
 - **API / MCP / DB / UI**: none.
 - **Files**:
   - Source: `packages/domain/src/servings/*.ts` and `src/index.ts`.
