@@ -16,6 +16,7 @@ Feels like a friendly cookbook: calm, warm and quick to use with one hand at the
 | `--line` | #E6DCCB | #3A342C |
 | `--success` | #4F7A52 | #8DB98F |
 | `--warning` | #8F5F00 | #E8B04B |
+| `--field-border` | #857A6D | #857A6D |
 | `--danger` | #B42318 | #F97066 |
 | `--info` | #1D5FA8 | #7DB3EC |
 | `--danger-soft` | #FEF3F2 | #3A1F1C |

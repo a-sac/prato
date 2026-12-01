@@ -11,6 +11,7 @@
   --prato-line: #e6dccb;
   --prato-success: #4f7a52;
   --prato-warning: #8f5f00;
+  --prato-field-border: #857a6d;
   --prato-danger: #b42318;
   --prato-info: #1d5fa8;
   --prato-danger-soft: #fef3f2;
@@ -33,6 +34,7 @@
     --prato-line: #3a342c;
     --prato-success: #8db98f;
     --prato-warning: #e8b04b;
+    --prato-field-border: #857a6d;
     --prato-danger: #f97066;
     --prato-info: #7db3ec;
     --prato-danger-soft: #3a1f1c;

@@ -46,7 +46,7 @@ describe('index.css theme (AC10)', () => {
 
   it('aliases shadcn variables to Prato tokens', () => {
     expect(css).toMatch(/--accent:\s*var\(--prato-surface-2\);/);
-    expect(css).toMatch(/--destructive:\s*var\(--prato-tomato\);/);
+    expect(css).toMatch(/--destructive:\s*var\(--prato-danger\);/);
     expect(css).toMatch(/--color-destructive:\s*var\(--destructive\);/);
   });
 });
