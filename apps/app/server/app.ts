@@ -92,18 +92,20 @@ export function createApp({ commit, db, auth, authOptions, pool, now = Date.now 
   );
 
   app.use('*', requireSession(authInstance, authConfig));
+  // Routes get capabilities (spec 012), never `db`: the scoped data access and onboarding.
+  const scoped = requireScope(db ? scopeResolver(db) : null);
   app.route(
     '/me',
     meRoutes({
       readMe: (userId): Promise<Me> =>
         db ? readMe(db, userId) : Promise.reject(new Error('db_unconfigured')),
+      requireScope: scoped,
     }),
   );
-  // Routes get capabilities (spec 012), never `db`: the scoped data access and onboarding.
   app.route(
     '/household',
     householdRoutes({
-      requireScope: requireScope(db ? scopeResolver(db) : null),
+      requireScope: scoped,
       onboarding: provideOnboarding(db ? onboardingFor(db) : null),
     }),
   );

@@ -27,6 +27,13 @@ afterEach(async () => {
   await t.close();
 });
 
+/** Every scoped route (spec 012 AC10, 012b AC9). */
+const REQUESTS: readonly [string, string, unknown][] = [
+  ['GET', '/api/household', undefined],
+  ['PATCH', '/api/me/sharing', { plan: true }],
+  ['PATCH', '/api/household', { name: 'Casa' }],
+];
+
 function spyLogs(): MockInstance[] {
   return (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) =>
     vi.spyOn(console, m).mockImplementation(() => undefined),
@@ -50,20 +57,32 @@ describe('AC10 errors on scoped routes', () => {
       'internal:ScopeViolation',
     ],
   ])('%s answers 500 internal and logs only name and SQLSTATE', async (_label, make, line) => {
-    vi.mocked(scopedDb).mockImplementationOnce((_db, scope) => ({
-      scope,
-      own: null as never,
-      shared: null as never,
-      household: () => Promise.reject(make()),
-      members: () => Promise.reject(make()),
-      transaction: () => Promise.reject(make()),
-    }));
+    for (const [method, path, body] of REQUESTS) {
+      vi.mocked(scopedDb).mockImplementationOnce((_db, scope) => ({
+        scope,
+        own: null as never,
+        shared: null as never,
+        household: () => Promise.reject(make()),
+        members: () => Promise.reject(make()),
+        setSharing: () => Promise.reject(make()),
+        renameHousehold: () => Promise.reject(make()),
+        transaction: () => Promise.reject(make()),
+      }));
+      await expectInternal(method, path, body, line);
+    }
+  });
+
+  async function expectInternal(method: string, path: string, body: unknown, line: string) {
     const spies = spyLogs();
-    const res = await api(hh.h.app, 'GET', '/api/household', { cookie: hh.cookies.a });
+    const res = await api(hh.h.app, method, path, {
+      cookie: hh.cookies.a,
+      ...(body === undefined ? {} : { body }),
+    });
+    const calls = spies.map((s) => [...s.mock.calls]);
+    for (const s of spies) s.mockRestore();
     expect(res.status).toBe(500);
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(await res.json()).toEqual({ error: 'internal' });
-    const calls = spies.map((s) => s.mock.calls);
     expect(calls).toEqual([[], [], [], [[line]], []]);
     const logged = JSON.stringify(calls);
     for (const value of [
@@ -78,7 +97,7 @@ describe('AC10 errors on scoped routes', () => {
     ]) {
       expect(logged).not.toContain(value);
     }
-  });
+  }
 
   it('a real constraint error from the DB logs only its SQLSTATE', async () => {
     vi.mocked(scopedDb).mockImplementationOnce((db, scope) => {
@@ -92,6 +111,8 @@ describe('AC10 errors on scoped routes', () => {
           return { id: '', name: null };
         },
         members: () => Promise.resolve([]),
+        setSharing: () => Promise.reject(new Error('unused')),
+        renameHousehold: () => Promise.reject(new Error('unused')),
         transaction: () => Promise.reject(new Error('unused')),
       };
     });

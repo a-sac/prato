@@ -26,6 +26,8 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
+import { can, parseSharingPatch, type SharingPrefs, toMeasurementLevel } from '@prato/domain';
+import { parseHouseholdName } from './onboarding.ts';
 import { household, nutritionProfile, person } from './schema.ts';
 import type { PersonTableName, SharedTableName } from './scope.ts';
 import type { Db } from './types.ts';
@@ -149,7 +151,54 @@ export interface Member {
   displayName: string;
   role: Role;
   isSelf: boolean;
+  /** The member's own sharing prefs (spec 012b): what the other member may see about them. */
+  sharing: SharingPrefs;
 }
+
+/** The `person` sharing columns (spec 012b), the only ones `members()` adds and `setSharing` writes. */
+const SHARING_FIELDS = {
+  sharePersonalMeals: person.sharePersonalMeals,
+  sharePortions: person.sharePortions,
+  sharePlan: person.sharePlan,
+  shareGoals: person.shareGoals,
+  shareLogs: person.shareLogs,
+  shareSupplements: person.shareSupplements,
+  shareTraining: person.shareTraining,
+  shareMeasurements: person.shareMeasurements,
+} as const;
+
+/** Sharing pref → its `person` field. */
+const SHARING_FIELD_OF = {
+  personalMeals: 'sharePersonalMeals',
+  portions: 'sharePortions',
+  plan: 'sharePlan',
+  goals: 'shareGoals',
+  logs: 'shareLogs',
+  supplements: 'shareSupplements',
+  training: 'shareTraining',
+  measurements: 'shareMeasurements',
+} as const satisfies Record<keyof SharingPrefs, keyof typeof SHARING_FIELDS>;
+
+/** The `person` sharing columns as read from the database. */
+export type SharingRow = Pick<InferSelectModel<typeof person>, keyof typeof SHARING_FIELDS>;
+
+/** Prefs from a `person` row; an unknown measurement level reads as `'off'` (fail closed). */
+export function sharingFromRow(row: SharingRow): SharingPrefs {
+  return {
+    personalMeals: row.sharePersonalMeals,
+    portions: row.sharePortions,
+    plan: row.sharePlan,
+    goals: row.shareGoals,
+    logs: row.shareLogs,
+    supplements: row.shareSupplements,
+    training: row.shareTraining,
+    measurements: toMeasurementLevel(row.shareMeasurements),
+  };
+}
+
+export type RenameHouseholdResult =
+  | { ok: true; value: { id: string; name: string | null } }
+  | { ok: false; code: 'FORBIDDEN_ROLE' | 'INVALID_HOUSEHOLD_NAME' };
 
 export interface ScopedDb<R extends Registry = typeof PROD_REGISTRY> {
   readonly scope: Scope;
@@ -159,6 +208,13 @@ export interface ScopedDb<R extends Registry = typeof PROD_REGISTRY> {
   household(): Promise<{ id: string; name: string | null }>;
   /** The scope's household members, owner first. Never `userId`, email or timestamps. */
   members(): Promise<Member[]>;
+  /**
+   * Updates the caller's own sharing prefs (only the given columns and `updated_at`) and returns
+   * the full prefs after the write. Re-validated here; an invalid patch throws before any SQL.
+   */
+  setSharing(patch: Partial<SharingPrefs>): Promise<SharingPrefs>;
+  /** Renames the scope's household. Owner only, checked here before any SQL. */
+  renameHousehold(name: string | null): Promise<RenameHouseholdResult>;
   /** Runs `fn` with a `ScopedDb` of the same scope on one transaction. */
   transaction<T>(fn: (sdb: ScopedDb<R>) => Promise<T>): Promise<T>;
 }
@@ -248,7 +304,7 @@ function access<Tables extends Readonly<Record<string, PgTable>>>(
 
 /** A `ScopedDb` over `registry` (tests add probe tables); production uses `scopedDb`. */
 export function createScopedDb<R extends Registry>(db: Db, scope: Scope, registry: R): ScopedDb<R> {
-  return Object.freeze({
+  const sdb: ScopedDb<R> = {
     scope,
     own: access(db, registry.person, 'personId', scope.personId),
     shared: access(db, registry.shared, 'householdId', scope.householdId),
@@ -262,7 +318,12 @@ export function createScopedDb<R extends Registry>(db: Db, scope: Scope, registr
     },
     async members() {
       const rows = await db
-        .select({ id: person.id, displayName: person.displayName, role: person.role })
+        .select({
+          id: person.id,
+          displayName: person.displayName,
+          role: person.role,
+          ...SHARING_FIELDS,
+        })
         .from(person)
         .where(eq(person.householdId, scope.householdId));
       return rows
@@ -272,12 +333,41 @@ export function createScopedDb<R extends Registry>(db: Db, scope: Scope, registr
           displayName: r.displayName,
           role: r.role,
           isSelf: r.id === scope.personId,
+          sharing: sharingFromRow(r),
         }));
+    },
+    async setSharing(patch) {
+      const parsed = parseSharingPatch(patch);
+      if (!parsed.ok) throw new ScopeViolation('invalid_query', 'person');
+      const set: Partial<SharingRow> = {};
+      for (const [k, v] of Object.entries(parsed.value) as [keyof SharingPrefs, unknown][]) {
+        Object.assign(set, { [SHARING_FIELD_OF[k]]: v });
+      }
+      const [row] = await db
+        .update(person)
+        .set(set)
+        .where(eq(person.id, scope.personId))
+        .returning(SHARING_FIELDS);
+      if (!row) throw new ScopeViolation('unknown_table', 'person');
+      return sharingFromRow(row);
+    },
+    async renameHousehold(name) {
+      if (!can(scope.role, 'renameHousehold')) return { ok: false, code: 'FORBIDDEN_ROLE' };
+      const parsed = parseHouseholdName({ name });
+      if (parsed === undefined) return { ok: false, code: 'INVALID_HOUSEHOLD_NAME' };
+      const [row] = await db
+        .update(household)
+        .set({ name: parsed })
+        .where(eq(household.id, scope.householdId))
+        .returning({ id: household.id, name: household.name });
+      if (!row) throw new ScopeViolation('unknown_table', 'household');
+      return { ok: true, value: row };
     },
     transaction<T>(fn: (sdb: ScopedDb<R>) => Promise<T>): Promise<T> {
       return db.transaction((tx) => fn(createScopedDb(tx, scope, registry)));
     },
-  });
+  };
+  return Object.freeze(sdb);
 }
 
 export function scopedDb(db: Db, scope: Scope): ScopedDb {
