@@ -1,5 +1,15 @@
 import { sql } from 'drizzle-orm';
-import { check, foreignKey, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import {
+  check,
+  foreignKey,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { auth_user } from './auth-schema.ts';
 
 // Every table: uuid id, timestamptz created_at/updated_at. Every table must be classified in
@@ -71,6 +81,54 @@ export const nutritionProfile = pgTable(
       foreignColumns: [person.id],
     }).onDelete('cascade'),
     unique('nutrition_profile_person_id_key').on(t.personId),
+  ],
+);
+
+/**
+ * The shared household context document (spec 029b, ADR-016/017): logistics both members edit.
+ * `doc` is untrusted until `loadHouseholdContext` validates it; `rev` is the compare-and-swap
+ * counter of the write loop.
+ */
+export const householdContext = pgTable(
+  'household_context',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    doc: jsonb('doc').$type<unknown>().notNull(),
+    rev: integer('rev').notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'household_context_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    unique('household_context_household_id_key').on(t.householdId),
+    check('household_context_rev_check', sql`${t.rev} >= 0`),
+    check('household_context_doc_check', sql`jsonb_typeof(${t.doc}) = 'object'`),
+  ],
+);
+
+/** One member's private context document (`sick`, `freeMeal`; spec 029b). Same shape as above. */
+export const personContext = pgTable(
+  'person_context',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    doc: jsonb('doc').$type<unknown>().notNull(),
+    rev: integer('rev').notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'person_context_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    unique('person_context_person_id_key').on(t.personId),
+    check('person_context_rev_check', sql`${t.rev} >= 0`),
+    check('person_context_doc_check', sql`jsonb_typeof(${t.doc}) = 'object'`),
   ],
 );
 

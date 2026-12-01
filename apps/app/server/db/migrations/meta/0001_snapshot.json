@@ -128,12 +128,8 @@
           "name": "nutrition_profile_person_id_fkey",
           "tableFrom": "nutrition_profile",
           "tableTo": "person",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["person_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -143,9 +139,7 @@
         "nutrition_profile_person_id_key": {
           "name": "nutrition_profile_person_id_key",
           "nullsNotDistinct": false,
-          "columns": [
-            "person_id"
-          ]
+          "columns": ["person_id"]
         }
       },
       "policies": {},
@@ -202,12 +196,8 @@
           "name": "person_household_id_fkey",
           "tableFrom": "person",
           "tableTo": "household",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -217,10 +207,7 @@
         "person_household_role_key": {
           "name": "person_household_role_key",
           "nullsNotDistinct": false,
-          "columns": [
-            "household_id",
-            "role"
-          ]
+          "columns": ["household_id", "role"]
         }
       },
       "policies": {},

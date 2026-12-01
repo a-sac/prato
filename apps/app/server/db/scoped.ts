@@ -26,7 +26,7 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
-import { household, nutritionProfile, person } from './schema.ts';
+import { household, householdContext, nutritionProfile, person, personContext } from './schema.ts';
 import type { PersonTableName, SharedTableName } from './scope.ts';
 import type { Db } from './types.ts';
 
@@ -102,8 +102,8 @@ type TablesNamed<N extends string> = Readonly<Record<N, PgTable>> &
 
 /** Production tables by name; `scope.test.ts` asserts the keys equal PERSON/SHARED_TABLES. */
 export const PROD_REGISTRY = {
-  person: { nutrition_profile: nutritionProfile },
-  shared: {},
+  person: { nutrition_profile: nutritionProfile, person_context: personContext },
+  shared: { household_context: householdContext },
 } as const satisfies {
   person: TablesNamed<PersonTableName>;
   shared: TablesNamed<SharedTableName>;

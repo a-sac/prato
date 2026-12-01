@@ -3,6 +3,7 @@
  * registry, so classifying a new `person` or shared `household` table without an entry here fails
  * typecheck, and P7 covers it automatically.
  */
+import { defaultHouseholdContext, defaultPersonContext } from '@prato/domain';
 import fc from 'fast-check';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { PersonTableName, ScopedTableName, SharedTableName } from '../scope.ts';
@@ -34,6 +35,20 @@ export const ROW_ARBITRARIES: { [N in ScopedTableName]: ArbitraryFor<N> } = {
         noInvalidDate: true,
       })
       .map((createdAt) => ({ createdAt })),
+    maxPerScope: 1,
+  },
+  // 029b: one context document per scope key; `doc` from the synthetic domain defaults.
+  person_context: {
+    insert: fc.record({ doc: fc.constant(defaultPersonContext()), rev: fc.nat({ max: 1000 }) }),
+    update: fc.nat({ max: 1000 }).map((rev) => ({ rev })),
+    maxPerScope: 1,
+  },
+  household_context: {
+    insert: fc.record({
+      doc: fc.constantFrom(defaultHouseholdContext([]), defaultHouseholdContext(['m-a', 'm-b'])),
+      rev: fc.nat({ max: 1000 }),
+    }),
+    update: fc.record({ doc: fc.constant(defaultHouseholdContext(['m-a'])), rev: fc.nat() }),
     maxPerScope: 1,
   },
 };
