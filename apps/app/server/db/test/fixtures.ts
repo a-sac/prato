@@ -20,6 +20,8 @@ function one<T>(rows: T[]): T {
 export interface SeedOptions {
   /** Auth user ids to link to persons A, B and C (`person.user_id`); unlinked when absent. */
   users?: { a?: string; b?: string; c?: string };
+  /** Fixed household and person ids (twin runs on two databases, 029b P2); random when absent. */
+  fixedIds?: { h1: string; h2: string; a: string; b: string; c: string };
 }
 
 /**
@@ -28,16 +30,46 @@ export interface SeedOptions {
  */
 export async function seedHouseholds(
   db: Db,
-  { users = {} }: SeedOptions = {},
+  { users = {}, fixedIds }: SeedOptions = {},
 ): Promise<SeededHouseholds> {
-  const h1 = one(await db.insert(household).values({ name: 'Casa 1' }).returning()).id;
-  const h2 = one(await db.insert(household).values({ name: 'Casa 2' }).returning()).id;
+  const fixed = (k: keyof NonNullable<SeedOptions['fixedIds']>) =>
+    fixedIds ? { id: fixedIds[k] } : {};
+  const h1 = one(
+    await db
+      .insert(household)
+      .values({ ...fixed('h1'), name: 'Casa 1' })
+      .returning(),
+  ).id;
+  const h2 = one(
+    await db
+      .insert(household)
+      .values({ ...fixed('h2'), name: 'Casa 2' })
+      .returning(),
+  ).id;
   const [a, b, c] = await db
     .insert(person)
     .values([
-      { householdId: h1, role: 'owner', displayName: 'Pessoa A', userId: users.a ?? null },
-      { householdId: h1, role: 'partner', displayName: 'Pessoa B', userId: users.b ?? null },
-      { householdId: h2, role: 'owner', displayName: 'Pessoa C', userId: users.c ?? null },
+      {
+        ...fixed('a'),
+        householdId: h1,
+        role: 'owner',
+        displayName: 'Pessoa A',
+        userId: users.a ?? null,
+      },
+      {
+        ...fixed('b'),
+        householdId: h1,
+        role: 'partner',
+        displayName: 'Pessoa B',
+        userId: users.b ?? null,
+      },
+      {
+        ...fixed('c'),
+        householdId: h2,
+        role: 'owner',
+        displayName: 'Pessoa C',
+        userId: users.c ?? null,
+      },
     ])
     .returning();
   if (!a || !b || !c) throw new Error('insert returned no row');

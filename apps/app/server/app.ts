@@ -1,4 +1,4 @@
-import { nextFloat, seedRng } from '@prato/domain';
+import { localIsoDate, nextFloat, seedRng } from '@prato/domain';
 import { Hono } from 'hono';
 import { createAuth, type CreateAuthOptions } from './auth/auth.ts';
 import type { AuthConfig } from './auth/config.ts';
@@ -12,6 +12,7 @@ import { errorLogLine } from './http/errors.ts';
 import { originGuard } from './http/origin.ts';
 import { provideOnboarding, requireScope } from './http/scope.ts';
 import { authSessionGate, requireSession, type SessionEnv } from './http/session.ts';
+import { contextRoutes } from './routes/context.ts';
 import { householdRoutes } from './routes/household.ts';
 import { meRoutes } from './routes/me.ts';
 
@@ -27,7 +28,14 @@ export interface AppOptions {
   pool?: ProbePool;
   /** Clock for the probe cache; defaults to `Date.now`. */
   now?: () => number;
+  /** Wall clock for calendar logic (the household's "today"); defaults to `new Date()`. */
+  clock?: () => Date;
+  /** Id source for new context entries (029b); defaults to `crypto.randomUUID`. */
+  newId?: () => string;
 }
+
+/** The household's calendar zone: "today" and default weeks are Lisbon dates (029b AC5). */
+export const HOUSEHOLD_TIME_ZONE = 'Europe/Lisbon';
 
 const DB_PROBE_TIMEOUT_MS = 3000;
 /**
@@ -38,7 +46,16 @@ export const DB_PROBE_TTL_MS = 30_000;
 /** A `down` result (possibly a one-off 3 s timeout) is reused only this long, so a blip does not stick. */
 export const DB_PROBE_DOWN_TTL_MS = 5_000;
 
-export function createApp({ commit, db, auth, authOptions, pool, now = Date.now }: AppOptions) {
+export function createApp({
+  commit,
+  db,
+  auth,
+  authOptions,
+  pool,
+  now = Date.now,
+  clock = () => new Date(),
+  newId = () => crypto.randomUUID(),
+}: AppOptions) {
   const app = new Hono<SessionEnv>().basePath('/api');
   // One Better Auth instance per app instance (per serverless instance in production).
   const authInstance = db && auth ? createAuth(db, auth, authOptions) : null;
@@ -100,10 +117,19 @@ export function createApp({ commit, db, auth, authOptions, pool, now = Date.now 
     }),
   );
   // Routes get capabilities (spec 012), never `db`: the scoped data access and onboarding.
+  const scope = requireScope(db ? scopeResolver(db) : null);
+  app.route(
+    '/',
+    contextRoutes({
+      requireScope: scope,
+      today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+      newId,
+    }),
+  );
   app.route(
     '/household',
     householdRoutes({
-      requireScope: requireScope(db ? scopeResolver(db) : null),
+      requireScope: scope,
       onboarding: provideOnboarding(db ? onboardingFor(db) : null),
     }),
   );

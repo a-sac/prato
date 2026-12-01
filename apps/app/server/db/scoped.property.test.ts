@@ -103,9 +103,7 @@ interface GenericAccess {
 
 function generic(who: Who, kind: Kind): GenericAccess {
   const sdb = scopedDb(t.db, scopes[who]);
-  if (kind === 'own') return sdb.own;
-  // Row types differ per table; P7 only reads ids, so the shared access is widened here.
-  return sdb.shared as unknown as GenericAccess;
+  return kind === 'own' ? sdb.own : sdb.shared;
 }
 
 type Kind = 'own' | 'shared';
