@@ -212,10 +212,10 @@ describe('shell', () => {
       onlineManager.setOnline(false);
     });
     expect(await screen.findByText(t('states.offline'))).toBeInTheDocument();
-    expect(screen.getByText(t('states.offline')).parentElement).toHaveClass(
-      'bg-surface-2',
+    expect(screen.getByText(t('states.offline')).closest('[data-tone]')).toHaveClass(
+      'bg-warning-soft',
       'text-ink',
-      'border-line',
+      'border-warning',
     );
     const res = await axe.run(document.body, axeOpts);
     expect(res.violations).toEqual([]);

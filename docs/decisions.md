@@ -592,7 +592,14 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Why**: one trusted read/write path for 030, 033, 035, 038 and 029c; ops already commute (029a), so a short optimistic retry loop is enough for two people, with no locks or transactions held across requests.
 - **Alternatives**: per-date SQL tables (ADR-016 allows an expand-only follow-up); `SELECT … FOR UPDATE` in a transaction (holds a lock across domain work, no gain at two writers); auto-repairing invalid stored docs (silent data loss).
 
-## ADR-057: Per-person servings — 030 scale + gap components, preference for no-plan, household/private split
+## ADR-057: Component library: shadcn/ui on React Aria, added one component at a time
+- **Status**: accepted (owner, 2026-12-01)
+- **Context**: The owner asked for best-practice design and was open to adopting a published design system. Today the app has hand-written `Button`, `TextField` and `PasswordField` (ADR-053) and no headless primitives. Upcoming screens need a sheet, a toast with "Desfazer", a dialog, a switch and a combobox, which are hard to make accessible by hand. Options compared: shadcn/ui on React Aria, shadcn/ui on Radix or Base UI, Konsta UI (iOS look), Ionic React, and MUI/Material 3.
+- **Decision**: Use shadcn/ui components built on Adobe's React Aria (`react-aria-components`), copied into `apps/app/src/components/` and styled with our Tailwind v4 tokens. Add each component only when a spec needs it. Keep the existing form primitives and the `Notice` component. Every component follows the Design rules checklist (DR-1 to DR-60 in `docs/design-system.md`).
+- **Why**: React Aria has the strongest accessibility and touch-handling record of the options. The components fit our tokens and shadcn naming, the warm cookbook look stays ours, and nothing existing has to be rewritten. Konsta weakens accessibility and the brand. Ionic and MUI are heavy, fight Tailwind and the router, and would mean rewriting the shell.
+- **Consequences**: One new dependency, added with the first spec that needs a component. This supersedes ADR-053's "no cva/radix until needed" for headless primitives. Expect about half a day per component to adapt it to the tokens and DR rules. If we want more of an iOS feel, we copy specific behaviours ourselves (sheet detents, large-title headers) rather than adopting a kit.
+
+## ADR-058: Per-person servings — 030 scale + gap components, preference for no-plan, household/private split
 - **Date**: 2026-12-01 · **Status**: accepted (spec 031, owner-approved in ADR-036)
 - **Decision**:
   - A person with a plan keeps the scale 030's `fitRecipe` chose on `PORTION_SCALE`; 031 never re-chooses it and reuses 030's `planBuckets`, `recipePortions` and `slotNeeds` (no exchange maths of its own).

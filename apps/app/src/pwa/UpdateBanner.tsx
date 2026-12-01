@@ -1,3 +1,4 @@
+import { Info } from 'lucide-react';
 import { t } from '@/i18n';
 
 interface UpdateBannerProps {
@@ -15,11 +16,16 @@ export function UpdateBanner({ visible, onUpdate, onLater }: UpdateBannerProps) 
     <div role="status" aria-live="polite">
       {visible ? (
         <div
-          className="fixed inset-x-2 z-40 flex flex-wrap items-center gap-2 rounded-card border border-line bg-surface px-4 py-3 text-ink shadow-lg"
+          className="fixed inset-x-2 z-40 flex flex-wrap items-center gap-2 rounded-card border border-line border-l-4 border-l-info bg-info-soft px-4 py-3 text-ink shadow-lg"
           style={{ bottom: 'calc(env(safe-area-inset-bottom) + var(--prato-nav-h, 0px) + 8px)' }}
         >
+          <Info aria-hidden="true" className="size-5 shrink-0 text-info" />
           <p className="min-w-0 flex-1 basis-48">{t('pwa.updateAvailable')}</p>
-          <button type="button" onClick={onLater} className={`${button} bg-surface-2 text-ink`}>
+          <button
+            type="button"
+            onClick={onLater}
+            className={`${button} border border-line bg-surface text-ink`}
+          >
             {t('pwa.later')}
           </button>
           <button

@@ -3,6 +3,7 @@ import { WifiOff } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { t } from '@/i18n';
+import { NoticeBox } from '@/components/notice';
 import { useOnline } from '@/lib/use-online';
 import { useFocusOnNavigation } from '@/shell/navigated';
 
@@ -44,18 +45,20 @@ export function ErrorState({ onRetry }: { onRetry: () => void }) {
   }, []);
   useFocusOnNavigation(h1);
   return (
-    <div role="alert" className="flex flex-col items-start gap-2 p-4">
-      <h1 ref={h1} tabIndex={-1} className="text-xl focus:outline-none">
-        {t('states.error.title')}
-      </h1>
-      <p className="text-ink-muted">{t('states.error.body')}</p>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="min-h-11 min-w-11 rounded-input bg-primary px-4 text-on-primary"
-      >
-        {t('states.error.retry')}
-      </button>
+    <div role="alert" className="p-4">
+      <NoticeBox tone="danger" className="flex-col !items-start p-4">
+        <h1 ref={h1} tabIndex={-1} className="text-xl focus:outline-none">
+          {t('states.error.title')}
+        </h1>
+        <p className="mt-1 text-ink">{t('states.error.body')}</p>
+        <button
+          type="button"
+          onClick={onRetry}
+          className="mt-3 min-h-11 min-w-11 rounded-input bg-primary px-4 text-on-primary"
+        >
+          {t('states.error.retry')}
+        </button>
+      </NoticeBox>
     </div>
   );
 }
@@ -76,10 +79,13 @@ export function OfflineBanner() {
   return (
     <div role="status" aria-live="polite">
       {online ? null : (
-        <div className="flex items-center gap-2 border-b border-line bg-surface-2 px-4 py-2 text-ink">
-          <WifiOff aria-hidden="true" className="size-5 shrink-0" />
+        <NoticeBox
+          tone="warning"
+          className="rounded-none"
+          icon={<WifiOff aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-warning" />}
+        >
           <p>{t('states.offline')}</p>
-        </div>
+        </NoticeBox>
       )}
     </div>
   );

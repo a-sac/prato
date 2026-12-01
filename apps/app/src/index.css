@@ -20,6 +20,13 @@
   --color-line: var(--prato-line);
   --color-success: var(--prato-success);
   --color-warning: var(--prato-warning);
+  --color-field-border: var(--prato-field-border);
+  --color-danger: var(--prato-danger);
+  --color-info: var(--prato-info);
+  --color-danger-soft: var(--prato-danger-soft);
+  --color-warning-soft: var(--prato-warning-soft);
+  --color-success-soft: var(--prato-success-soft);
+  --color-info-soft: var(--prato-info-soft);
 
   --radius-card: 16px;
   --radius-input: 12px;
@@ -73,7 +80,7 @@
   --border: var(--prato-line);
   --input: var(--prato-line);
   --ring: var(--prato-primary);
-  --destructive: var(--prato-tomato);
+  --destructive: var(--prato-danger);
 }
 
 @layer base {

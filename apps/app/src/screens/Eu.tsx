@@ -3,6 +3,7 @@ import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import { ENTRAR, markSignedOut } from '@/auth/continuation';
 import { Button } from '@/components/form';
+import { Notice } from '@/components/notice';
 import { t } from '@/i18n';
 import { Screen } from '@/shell/Screen';
 
@@ -64,9 +65,7 @@ export function Eu() {
           {t('screens.me.account.signedInAs', { name: me.name })}
         </p>
         <p className="break-all text-ink-muted">{me.email}</p>
-        <div role="alert" className="min-h-6 text-ink">
-          {failed ? <p>{t('screens.me.account.signOutFailed')}</p> : null}
-        </div>
+        <Notice tone="danger">{failed ? t('screens.me.account.signOutFailed') : null}</Notice>
         <Button
           aria-disabled={pending || undefined}
           onClick={onClick}
