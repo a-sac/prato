@@ -7,17 +7,23 @@ import {
 import type { RouterHistory } from '@tanstack/react-router';
 import type { ReactElement } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
+import type { AuthApi } from '@/auth/api';
+import { HOME, afterAuth } from '@/auth/continuation';
+import { meQuery } from '@/auth/session';
 import { LoadingState, RouteError } from '@/components/states';
+import { Entrar } from '@/screens/Entrar';
 import { Compras } from '@/screens/Compras';
 import { Eu } from '@/screens/Eu';
 import { Hoje } from '@/screens/Hoje';
 import { NotFound } from '@/screens/NotFound';
 import { Semana } from '@/screens/Semana';
-import { AppLayout } from '@/shell/AppLayout';
+import { AppError, AppLayout, AppPending, entrarRedirect } from '@/shell/AppLayout';
+import { AuthLayout } from '@/shell/AuthLayout';
 import { RootLayout } from '@/shell/RootLayout';
 
 export interface RouterContext {
   queryClient: QueryClient;
+  auth: AuthApi;
 }
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
@@ -30,14 +36,54 @@ const indexRoute = createRoute({
   path: '/',
   beforeLoad: () => {
     // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirect contract
-    throw redirect({ to: '/hoje', replace: true });
+    throw redirect({ to: HOME, replace: true });
   },
 });
 
+// Session guard (spec 011b, AC3). UX only: 011a's `requireSession` and 012's scoping are the
+// authority. A failed check (network, 5xx, malformed) throws into `errorComponent`, never redirects.
 const appLayoutRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: '_app',
+  beforeLoad: async ({ context, location }) => {
+    const me = await context.queryClient.query(meQuery(context.auth));
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirect contract
+    if (!me) throw redirect(entrarRedirect(location.href));
+    return { me };
+  },
   component: AppLayout,
+  pendingComponent: AppPending,
+  errorComponent: AppError,
+});
+
+// Public auth screens (Entrar; 011d adds Criar conta): siblings of `_app`, no bottom nav.
+const authLayoutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: '_auth',
+  component: AuthLayout,
+});
+
+/** Entrar reads only `next`; every other search param (013a's OAuth query) is kept unchanged. */
+export type EntrarSearch = Record<string, unknown> & { next?: unknown };
+
+const entrarRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: '/entrar',
+  validateSearch: (search: Record<string, unknown>): EntrarSearch => search,
+  // AC4: already signed in → continue. If `/api/me` fails, the form renders (sign-in stays possible).
+  beforeLoad: async ({ context, location }) => {
+    let me;
+    try {
+      me = await context.queryClient.query(meQuery(context.auth));
+    } catch {
+      return;
+    }
+    if (!me) return;
+    const next = afterAuth(location.searchStr);
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirect contract
+    if (next.kind === 'app') throw redirect({ href: next.href, replace: true });
+  },
+  component: Entrar,
 });
 
 const tab = <P extends string>(path: P, component: () => ReactElement) =>
@@ -45,6 +91,7 @@ const tab = <P extends string>(path: P, component: () => ReactElement) =>
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  authLayoutRoute.addChildren([entrarRoute]),
   appLayoutRoute.addChildren([
     tab('/hoje', Hoje),
     tab('/semana', Semana),
@@ -66,14 +113,16 @@ export const routerDefaults = {
 export function createAppRouter({
   history,
   queryClient,
+  auth,
 }: {
   history?: RouterHistory;
   queryClient: QueryClient;
+  auth: AuthApi;
 }) {
   return createRouter({
     routeTree,
     ...(history ? { history } : {}),
-    context: { queryClient },
+    context: { queryClient, auth },
     ...routerDefaults,
   });
 }

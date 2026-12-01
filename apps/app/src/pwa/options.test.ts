@@ -64,7 +64,16 @@ describe('pwaOptions', () => {
     for (const p of ['/api', '/api/auth/x', '/mcp', '/api?x=1', '/mcp?x', '/.well-known/oauth-x']) {
       expect(denied(p)).toBe(true);
     }
-    for (const p of ['/', '/semana', '/apiario', '/apix', '/mcpx', '/apix?x']) {
+    for (const p of [
+      '/',
+      '/semana',
+      '/entrar',
+      '/entrar?next=%2Fsemana',
+      '/apiario',
+      '/apix',
+      '/mcpx',
+      '/apix?x',
+    ]) {
       expect(denied(p)).toBe(false);
     }
   });

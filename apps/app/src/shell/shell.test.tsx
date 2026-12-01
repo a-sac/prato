@@ -1,4 +1,4 @@
-import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
+import { QueryClientProvider, focusManager, onlineManager } from '@tanstack/react-query';
 import {
   RouterProvider,
   createMemoryHistory,
@@ -14,6 +14,7 @@ import { LoadingState } from '@/components/states';
 import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
 import { createAppRouter, routerDefaults } from '@/router';
+import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
 import { AppLayout } from '@/shell/AppLayout';
 import { RootLayout } from '@/shell/RootLayout';
 import { Screen } from '@/shell/Screen';
@@ -25,10 +26,11 @@ afterEach(() => {
   onlineManager.setOnline(true);
 });
 
-async function setup(path: string) {
+async function setup(path: string, auth = fakeAuth()) {
   const router = createAppRouter({
     history: createMemoryHistory({ initialEntries: [path] }),
     queryClient: createQueryClient(),
+    auth,
   });
   await router.load();
   const queryClient = router.options.context.queryClient;
@@ -285,13 +287,19 @@ describe('shell', () => {
       },
       component: () => <h1>ok</h1>,
     });
+    const queryClient = createQueryClient();
     const router = createRouter({
       routeTree: root.addChildren([layout.addChildren([boom])]),
       history: createMemoryHistory({ initialEntries: ['/hoje'] }),
+      context: { queryClient, auth: fakeAuth() },
       ...routerDefaults,
     });
     await router.load();
-    render(<RouterProvider router={router} />);
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: t('nav.label') })).toBeInTheDocument();
     expect(screen.queryByText(/boom-secret/)).toBeNull();
@@ -305,5 +313,101 @@ describe('shell', () => {
     expect(document.getElementById('conteudo')).toHaveClass(
       'pb-[calc(4.5rem+env(safe-area-inset-bottom))]',
     );
+  });
+});
+
+describe('session guard (011b AC3)', () => {
+  it.each([
+    ['/semana?x=1', '/entrar?next=%2Fsemana%3Fx%3D1'],
+    ['/compras', '/entrar?next=%2Fcompras'],
+    ['/hoje', '/entrar'],
+    ['/', '/entrar'],
+  ])('signed out at %s → %s (replace)', async (from, to) => {
+    const router = await setup(from, fakeAuth(null));
+    expect(router.state.location.href).toBe(to);
+    expect(router.history.length).toBe(1);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(t('auth.signIn.title'));
+    expect(screen.queryByRole('navigation')).toBeNull();
+  });
+
+  it('NotFound stays public', async () => {
+    const auth = fakeAuth(null);
+    const router = await setup('/qualquer/rota', auth);
+    expect(router.state.location.pathname).toBe('/qualquer/rota');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(t('notFound.title'));
+  });
+
+  it('a failed check shows ErrorState in main, no redirect and no tab; retry recovers', async () => {
+    let fail = true;
+    const auth = fakeAuth(() =>
+      fail ? Promise.reject(new Error('boom-secret')) : Promise.resolve(FAKE_ME),
+    );
+    const router = await setup('/semana', auth);
+    expect(router.state.location.pathname).toBe('/semana');
+    const main = screen.getByRole('main');
+    expect(main).toHaveAttribute('id', 'conteudo');
+    expect(within(main).getByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(screen.queryByText(/boom-secret/)).toBeNull();
+    expect(screen.queryByText(t('screens.week.emptyTitle'))).toBeNull();
+    expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: t('states.error.retry') }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: t('nav.week') }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: t('nav.label') })).toBeInTheDocument();
+  });
+
+  it('offline cold start shows the error state with the offline banner', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await setup(
+      '/hoje',
+      fakeAuth(() => Promise.reject(new Error('x'))),
+    );
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(t('states.error.title'));
+    expect(screen.getByText(t('states.offline'))).toBeInTheDocument();
+  });
+
+  it('pending check shows LoadingState inside main', async () => {
+    const router = createAppRouter({
+      history: createMemoryHistory({ initialEntries: ['/hoje'] }),
+      queryClient: createQueryClient(),
+      auth: fakeAuth(() => new Promise(() => undefined)),
+    });
+    render(
+      <QueryClientProvider client={router.options.context.queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    const loading = await screen.findByText(t('states.loading'), undefined, { timeout: 3000 });
+    expect(loading.closest('main#conteudo')).not.toBeNull();
+    expect(screen.queryByRole('navigation')).toBeNull();
+  });
+
+  it('a session renders the tab and the guard passes `me` into the context', async () => {
+    const router = await setup('/eu');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(t('nav.me'));
+    const match = router.state.matches.find((m) => m.routeId === '/_app');
+    expect(match?.context).toMatchObject({ me: FAKE_ME });
+  });
+
+  it('the session turning null on a focus refetch sends the tab to Entrar', async () => {
+    let me: typeof FAKE_ME | null = FAKE_ME;
+    const auth = fakeAuth(() => Promise.resolve(me));
+    const router = await setup('/semana?x=1', auth);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(t('nav.week'));
+    me = null;
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await waitFor(() => {
+      expect(router.state.location.href).toBe('/entrar?next=%2Fsemana%3Fx%3D1');
+    });
+    expect(
+      await screen.findByRole('heading', { level: 1, name: t('auth.signIn.title') }),
+    ).toBeInTheDocument();
+    focusManager.setFocused(undefined);
   });
 });
