@@ -3,6 +3,7 @@ import type { Result } from '../result';
 import { CONTEXT_BOUNDS } from './bounds';
 import {
   add,
+  capIssues,
   checkAtt,
   checkBool,
   checkCapacity,
@@ -107,6 +108,7 @@ const HOUSEHOLD_OPS = [
 ] as const;
 const PERSON_OPS = ['putPrivateMode', 'removePrivateMode'] as const;
 const MEAL_ORDER: Record<Meal, number> = { lunch: 0, dinner: 1 };
+const MEAL_COUNT = Object.keys(MEAL_ORDER).length;
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const byId = <T extends { id: string }>(a: T, b: T): number => cmp(a.id, b.id);
@@ -194,6 +196,10 @@ function checkHouseholdOp(
           check: (x, q) => {
             if (!Array.isArray(x) || x.length === 0) {
               add(issues, 'badShape', q);
+              return;
+            }
+            if (x.length > MEAL_COUNT) {
+              add(issues, 'tooMany', q, { max: MEAL_COUNT });
               return;
             }
             const seen = new Set<unknown>();
@@ -289,7 +295,7 @@ function canonical(doc: HouseholdContext): HouseholdContext {
 }
 
 const invalid = (issues: readonly ContextIssue[]) =>
-  ({ ok: false, error: 'invalid', issues }) as const;
+  ({ ok: false, error: 'invalid', issues: capIssues([...issues]) }) as const;
 
 function checkAllOps(
   ops: unknown,

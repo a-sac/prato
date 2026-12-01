@@ -3,6 +3,7 @@
  * only: H1 = A (owner) + B (partner), H2 = C. Fixed clock (Wednesday 2026-12-02, Lisbon) and a
  * counting `newId`.
  */
+import { MAX_ISSUES } from '@prato/domain';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { api, type Household, seedLinkedHouseholds } from '../http/test/api.ts';
@@ -360,6 +361,29 @@ describe('AC9 errors', () => {
     const r = await call('a', 'POST', HC_OPS, { ops: many });
     expect(r.status).toBe(400);
     expect(r.json.issues).toEqual([{ code: 'tooMany', path: 'ops', params: { max: 50 } }]);
+  });
+
+  it('per-op issues stay within MAX_ISSUES for bodies under the limit', async () => {
+    const meals = { op: 'setAttendance', memberId: 'x', from: '2028-03-01', value: 'out' };
+    const event = { label: 'x', anchor: '2028-03-01', every: 1, meal: 'lunch', effect: 'out' };
+    const extra = Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`k${String(i)}`, 1]));
+    const bodies: [string, unknown][] = [
+      [HC_OPS, { ops: [{ ...meals, meals: Array(30_000).fill(0) }] }],
+      [HC_OPS, { ops: [{ op: 'removeMode', id: 'x', ...extra }] }],
+      [ME_OPS, { ops: [{ op: 'removePrivateMode', id: 'x', ...extra }] }],
+      [HC_OPS, { ops: [{ op: 'putEvent', event: { ...event, members: Array(30_000).fill(0) } }] }],
+      [HC_OPS, { ops: Array(50).fill({ op: 'setBusy', memberId: 'x', date: 'x', minutes: 'x' }) }],
+    ];
+    for (const [path, body] of bodies) {
+      expect(JSON.stringify(body).length).toBeLessThan(CONTEXT_BODY_LIMIT);
+      const r = await call('a', 'POST', path, body);
+      expect(r.status).toBe(400);
+      expect(r.json.code).toBe('CONTEXT_INVALID');
+      const issues = r.json.issues as unknown[];
+      expect(issues.length).toBeGreaterThan(0);
+      expect(issues.length).toBeLessThanOrEqual(MAX_ISSUES);
+    }
+    expect(await contextRows()).toEqual([]);
   });
 
   it('a body over 64 KiB gives 413 before parsing', async () => {

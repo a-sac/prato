@@ -3,7 +3,7 @@
  * and the caller's private one at `/api/me/context`. Data access only through `c.var.sdb` and the
  * context store. Responses are `{ context, rev[, week] }`: never row ids or timestamps.
  */
-import { type IsoDate, isIsoDate, resolveWeek, weekStart } from '@prato/domain';
+import { type IsoDate, isIsoDate, MAX_ISSUES, resolveWeek, weekStart } from '@prato/domain';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import {
@@ -71,7 +71,8 @@ async function guarded(c: C, run: () => Promise<Response>): Promise<Response> {
 function written<T>(c: C, r: WriteResult<T>): Response {
   if (r.ok) return c.json({ context: r.context, rev: r.rev });
   if (r.code === 'conflict') return c.json({ code: 'CONTEXT_CONFLICT' }, 409);
-  return c.json({ code: 'CONTEXT_INVALID', issues: r.issues }, 400);
+  // The domain already caps issues; slicing again keeps the response bounded (AC9) regardless.
+  return c.json({ code: 'CONTEXT_INVALID', issues: r.issues.slice(0, MAX_ISSUES) }, 400);
 }
 
 function opsRoute(
