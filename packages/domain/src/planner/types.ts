@@ -61,7 +61,10 @@ export const PERSONAL_VIOLATION_CODES = [
   'smallOkCap',
   /** `checkPersonal` (030b): a personal meal key that is not one of the person's slots, or a duplicate. */
   'badSlot',
-  /** `checkPersonal` (030b): an unknown recipe or equivalent, a scale off the grid or bad portions. */
+  /**
+   * `checkPersonal` (030b): an unknown or untagged recipe, one over `PERSONAL_LIMITS.maxMinutes` or
+   * needing equipment the household lacks, an unknown equivalent, a scale off the grid or bad portions.
+   */
   'badItem',
 ] as const;
 export const VIOLATION_CODES = [...SHARED_VIOLATION_CODES, ...PERSONAL_VIOLATION_CODES] as const;

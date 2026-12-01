@@ -18,4 +18,4 @@ export { cellKey, mealCells } from './cells';
 export { checkWeek, isWeekValid } from './check';
 export { fixedRefusalFor, generateWeek, type FixedRefusal, type GenerateResult } from './generate';
 export { NO_PLAN_SLOTS_DEFAULT, PERSONAL_LIMITS } from './bounds';
-export { checkPersonal, personalKey, PERSONAL_SLOT_TAG } from './personal';
+export { checkAll, checkPersonal, personalKey, PERSONAL_SLOT_TAG } from './personal';

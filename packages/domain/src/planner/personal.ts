@@ -22,6 +22,7 @@ import {
   PORTION_SCALE,
   SMALL_OK_WEEKLY_CAP_DEFAULT,
 } from './bounds';
+import { checkWeek } from './check';
 import { hardHit, prepareEaters, smallOkHit, type PreparedEater } from './eligible';
 import { exceeds, fitRecipe, scoreAt, type Fit } from './fit';
 import {
@@ -44,6 +45,7 @@ import {
   type PlannerInput,
   type SharedWhy,
   type Violation,
+  type WeekCheck,
 } from './types';
 
 /** The recipe tag a personal slot asks for (026's vocabulary). */
@@ -585,14 +587,19 @@ function unbucketedExcess(x: Person, sp: SlotPlan, items: readonly PersonalItem[
 
 /**
  * The gate for one person's personal meals (030b, CLAUDE.md rule 2), e.g. a patch Claude sends.
+ * Servers never gate a write on this alone: any write (shared cells or personal meals) must pass
+ * `isWeekValid(checkAll(...))`, because count-rule `max` and the `smallOk` cap span shared and
+ * personal meals, so a shared patch can break a cap only visible here.
  * Assumes `validatePlannerInput(input).ok` and a well-formed list (the server validates its shape).
  * Every violation belongs to `memberId` only (personal codes, never shared). Checks: each key is one
  * of the person's slots on that date (`badSlot`, also for duplicates and unknown members); a recipe
- * exists and is tagged for the slot, the scale is on `PORTION_SCALE`, items (at most one per slot
+ * exists, is tagged for the slot, takes at most `PERSONAL_LIMITS.maxMinutes` and needs only the
+ * household's equipment, the scale is on `PORTION_SCALE`, items (at most one per slot
  * exchange) name an equivalent of a group the slot prescribes, with its food, finite portions in
  * (0, 20] (020's bound) and grams equal to portions times the equivalent's grams (`badItem`; no
  * items without a plan); no hard sensitivity, blocked recipe or excluded food; no bucket, and no
- * unbucketed group, above the plan's band (`excess`);
+ * unbucketed group, above the plan's band, a recipe that fits at no scale or an unverified fit
+ * scaled above 1 past the fit's own scale (`excess`);
  * count-rule `max` and the weekly `smallOk` cap, counted with the lunches and dinners of `week` the
  * person eats (`ruleMax`, `smallOkCap`). Gaps and missing slots are not violations.
  */
@@ -632,6 +639,10 @@ export function checkPersonal(
     const recipe = m.recipeId === null ? null : (recipes.get(m.recipeId) ?? null);
     const badItem =
       (m.recipeId !== null && !recipe?.tags.includes(PERSONAL_SLOT_TAG[sp.slot])) ||
+      // planPersonal's hard limits for a personal recipe: quick, and cooked with what we have.
+      (recipe !== null &&
+        (recipe.totalMinutes > L.maxMinutes ||
+          !recipe.equipment.every((e) => input.household.equipment.includes(e)))) ||
       !(PORTION_SCALE as readonly number[]).includes(m.scale) ||
       (!x.rules && m.items.length > 0) ||
       m.items.length > (sp.def?.exchanges.length ?? 0) ||
@@ -660,7 +671,16 @@ export function checkPersonal(
     if (sp.needs) {
       const r = recipe ? portionsOf(x, recipe) : null;
       const base = r ? r.portions.map((v) => v * m.scale) : undefined;
-      if (exceeds(itemPortions(x, m.items, base), sp.needs, 1) || unbucketedExcess(x, sp, m.items))
+      // The scale comes from the patch: a recipe the plan cannot measure (unverified fit) may only
+      // be eaten at the fit's own scale or less, never scaled up past what the planner would offer.
+      const fit = recipe ? fitOf(x, recipe, sp.needs) : null;
+      const badScale =
+        fit !== null && (!fit.ok || (fit.unverified && m.scale > 1 && m.scale !== fit.scale));
+      if (
+        badScale ||
+        exceeds(itemPortions(x, m.items, base), sp.needs, 1) ||
+        unbucketedExcess(x, sp, m.items)
+      )
         add('excess', m.key);
     }
     const so = m.items.some((i) => foodSmallOk(x, i.foodId ?? undefined));
@@ -674,4 +694,30 @@ export function checkPersonal(
     tally(x, dish);
   }
   return out;
+}
+
+/**
+ * The full write gate (CLAUDE.md rule 2, ADR-051): `checkWeek` plus `checkPersonal` for every
+ * eater (and every member named in `personal`) against their stored personal meals, merged under
+ * `personal[memberId]`. Servers gate any write, shared cells included, on `isWeekValid` of this
+ * full result, never on one member's projection; when only another member's personal violations
+ * block a write (e.g. a shared patch that breaks that member's `smallOk` cap or a `max` rule), the
+ * server returns the neutral `othersCell`, never that member's keys or `ruleId`s (ADR-042).
+ */
+export function checkAll(
+  week: { readonly meals: readonly CheckedMeal[] },
+  personal: Readonly<Record<PersonId, readonly CheckedPersonalMeal[]>>,
+  input: PlannerInput,
+): WeekCheck {
+  const w = checkWeek(week, input);
+  const own = (id: string) => Object.prototype.hasOwnProperty.call(personal, id);
+  const out = new Map<PersonId, Violation<PersonalViolationCode>[]>(
+    Object.entries(w.personal).map(([id, v]) => [id, [...v]]),
+  );
+  const ids = new Set([...input.eaters.map((e) => e.memberId), ...Object.keys(personal)]);
+  for (const id of ids) {
+    const v = checkPersonal(week, own(id) ? (personal[id] ?? []) : [], id, input);
+    if (v.length > 0) out.set(id, [...(out.get(id) ?? []), ...v]);
+  }
+  return { shared: w.shared, personal: Object.fromEntries(out) };
 }

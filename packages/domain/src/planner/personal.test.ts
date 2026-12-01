@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   CATEGORY_OF_FOOD,
@@ -9,9 +10,10 @@ import {
   recipe,
 } from '../../test/arbitraries/planner';
 import type { PlanRulesContent } from '../plan-rules/types';
+import { SENSITIVITY_LEVELS } from '../sensitivities';
 import { checkWeek, isWeekValid } from './check';
 import { generateWeek } from './generate';
-import { checkPersonal, personalKey } from './personal';
+import { checkAll, checkPersonal, personalKey } from './personal';
 import type {
   CheckedPersonalMeal,
   Eater,
@@ -708,6 +710,52 @@ describe('checkPersonal (030b gate for personal meals)', () => {
     ]);
   });
 
+  it('flags a personal recipe that is too slow or needs equipment the household lacks', () => {
+    const inp = input({
+      recipes: [
+        breakfast('r-bk1'),
+        breakfast('r-slow', { known: false, totalMinutes: 120 }),
+        breakfast('r-fryer', { known: false, equipment: ['airFryer'] }),
+      ],
+    });
+    const d = draft(inp);
+    const ms = mealsOf(d, 'm-a') as readonly CheckedPersonalMeal[];
+    const i = firstItems(ms) >= 0 ? firstItems(ms) : ms.findIndex((m) => m.slot === 'breakfast');
+    const at = (recipeId: string) => swap(ms, i, { recipeId, scale: 1, items: [] });
+    expect(codes(inp, d, at('r-bk1'))).toEqual([]);
+    expect(codes(inp, d, at('r-slow'))).toEqual(['badItem']);
+    expect(codes(inp, d, at('r-fryer'))).toEqual(['badItem']);
+  });
+
+  it('never accepts an unmeasured recipe scaled up past its fit', () => {
+    const unmeasured = breakfast('r-unm', {
+      known: false,
+      ingredients: [{ key: 'a', foodId: 'f-cheese' }],
+    });
+    const inp = input({ recipes: [unmeasured] });
+    const d = draft(inp);
+    const ms = (mealsOf(d, 'm-a') as readonly CheckedPersonalMeal[]).map((m) =>
+      m.slot === 'breakfast' ? { ...m, recipeId: 'r-unm', items: [], scale: 3 } : m,
+    );
+    const bks = ms.filter((m) => m.slot === 'breakfast').length;
+    expect(bks).toBe(7);
+    expect(codes(inp, d, ms)).toEqual(ms.filter((m) => m.slot === 'breakfast').map(() => 'excess'));
+    expect(
+      codes(
+        inp,
+        d,
+        ms.map((m) => ({ ...m, scale: 1 })),
+      ),
+    ).toEqual([]);
+    expect(
+      codes(
+        inp,
+        d,
+        ms.map((m) => ({ ...m, scale: 0.5 })),
+      ),
+    ).toEqual([]);
+  });
+
   it('a person without a plan may not carry plan items', () => {
     const inp = input({ recipes: [breakfast('r-bk1', { tags: ['breakfast', 'snack'] })] });
     const d = draft(inp);
@@ -724,4 +772,166 @@ describe('checkPersonal (030b gate for personal meals)', () => {
       ),
     ).toEqual(['badItem']);
   });
+});
+
+describe('checkAll (the full write gate: shared plus every eater’s personal meals)', () => {
+  const lunches = (d: WeekPlanDraft) => {
+    const sources = new Set(d.meals.map((m) => m.leftoverOf));
+    return d.meals.filter(
+      (m) =>
+        m.kind === 'shared' &&
+        m.meal === 'lunch' &&
+        m.leftoverOf === null &&
+        !sources.has(m.key) &&
+        m.recipeId !== null,
+    );
+  };
+  const patch = (d: WeekPlanDraft, keys: readonly string[], recipeId: string) =>
+    d.meals.map((m) => (keys.includes(m.key) ? { ...m, recipeId, leftoverOf: null } : m));
+  const stored = (d: WeekPlanDraft) =>
+    Object.fromEntries(Object.entries(d.personal).map(([id, p]) => [id, p.meals]));
+
+  it('rejects a shared patch that breaks a member’s smallOk cap through their personal meals', () => {
+    const inp = input(
+      {
+        eaters: [
+          eater('m-a', {
+            rules: PLAN_P,
+            sensitivities: [{ id: 'milk', level: 'smallOk' }],
+            smallOkWeeklyCap: 2,
+          }),
+          eater('m-b'),
+        ],
+        recipes: [recipe('r-001')],
+      },
+      true,
+    );
+    const d = draft(inp);
+    expect(isWeekValid(checkAll(d, stored(d), inp))).toBe(true);
+    const milky = { ...inp, recipes: [...inp.recipes, recipe('r-milk', { contains: ['milk'] })] };
+    const keys = lunches(d)
+      .slice(0, 2)
+      .map((m) => m.key);
+    expect(keys).toHaveLength(2);
+    const week = { meals: patch(d, keys, 'r-milk') };
+    // The shared gate alone accepts it: only the personal meals push m-a over the cap.
+    expect(isWeekValid(checkWeek(week, milky))).toBe(true);
+    const all = checkAll(week, stored(d), milky);
+    expect(isWeekValid(all)).toBe(false);
+    expect(all.shared).toEqual([]);
+    expect(all.personal['m-a']?.map((v) => v.code)).toContain('smallOkCap');
+    expect(all.personal['m-b']).toBeUndefined();
+  });
+
+  it('rejects a shared patch that breaks a tag max rule through personal meals', () => {
+    const inp = input(
+      { recipes: [recipe('r-001'), breakfast('r-fried', { tags: ['breakfast', 'fried'] })] },
+      true,
+    );
+    const d = draft(inp);
+    const mine = mealsOf(d, 'm-a');
+    expect(mine.filter((m) => m.recipeId === 'r-fried')).toHaveLength(1);
+    const fried = {
+      ...inp,
+      recipes: [...inp.recipes, recipe('r-fish-fried', { tags: ['fried'] })],
+    };
+    const key = lunches(d)[0]?.key ?? '';
+    const week = { meals: patch(d, [key], 'r-fish-fried') };
+    expect(isWeekValid(checkWeek(week, fried))).toBe(true);
+    const all = checkAll(week, stored(d), fried);
+    expect(all.personal['m-a']).toEqual([
+      expect.objectContaining({ code: 'ruleMax', ruleId: 'fritos-semana' }),
+    ]);
+  });
+
+  it('checks members with no stored personal meals and unknown members', () => {
+    const inp = input();
+    const d = draft(inp);
+    expect(checkAll(d, {}, inp)).toEqual({ shared: [], personal: {} });
+    const m0 = mealsOf(d, 'm-a')[0];
+    if (!m0) throw new Error('no meal');
+    expect(checkAll(d, { 'm-x': [m0] }, inp).personal).toEqual({
+      'm-x': [{ code: 'badSlot', key: m0.key }],
+    });
+  });
+  it('property: a shared patch it accepts never exceeds a member’s smallOk cap or tag max', () => {
+    const seen = { accepted: 0, personalOnly: 0 };
+    fc.assert(
+      fc.property(
+        fc.record({
+          cap: fc.integer({ min: 0, max: 4 }),
+          level: fc.constantFrom(...SENSITIVITY_LEVELS),
+          bkContains: fc.subarray(['milk', 'gluten'] as const),
+          bkFried: fc.boolean(),
+          patchMilk: fc.boolean(),
+          patchFried: fc.boolean(),
+          cells: fc.uniqueArray(fc.integer({ min: 0, max: 6 }), { minLength: 1, maxLength: 3 }),
+          seed: fc.integer({ min: 0, max: 0xffff }),
+        }),
+        (o) => {
+          const inp = input(
+            {
+              seed: o.seed,
+              eaters: [
+                eater('m-a', {
+                  rules: PLAN_P,
+                  sensitivities: [{ id: 'milk', level: o.level }],
+                  smallOkWeeklyCap: o.cap,
+                }),
+                eater('m-b'),
+              ],
+              recipes: [
+                recipe('r-001'),
+                breakfast('r-bk', {
+                  contains: o.bkContains,
+                  tags: o.bkFried ? ['breakfast', 'fried'] : ['breakfast'],
+                }),
+              ],
+            },
+            true,
+          );
+          const d = draft(inp);
+          const patched = recipe('r-patch', {
+            contains: o.patchMilk ? ['milk'] : [],
+            tags: o.patchFried ? ['packable', 'fried'] : ['packable'],
+          });
+          const withPatch = { ...inp, recipes: [...inp.recipes, patched] };
+          const all = lunches(d);
+          const keys = o.cells.flatMap((i) => (all[i] ? [all[i].key] : []));
+          const week = { meals: patch(d, keys, 'r-patch') };
+          if (!isWeekValid(checkAll(week, stored(d), withPatch))) {
+            if (isWeekValid(checkWeek(week, withPatch))) seen.personalOnly += 1;
+            return;
+          }
+          seen.accepted += 1;
+          // Independent count over everything m-a eats: shared meals plus personal meals.
+          const recipes = new Map(withPatch.recipes.map((r) => [r.id, r]));
+          const dishes = [
+            ...week.meals
+              .filter((m) => m.eaters.includes('m-a'))
+              .map((m) => ({
+                r: m.recipeId === null ? undefined : recipes.get(m.recipeId),
+                foods: [] as string[],
+              })),
+            ...mealsOf(d, 'm-a').map((m) => ({
+              r: m.recipeId === null ? undefined : recipes.get(m.recipeId),
+              foods: m.items.map((i) => i.foodId ?? ''),
+            })),
+          ];
+          const milky = (c: readonly string[]) => c.includes('milk') || c.includes('lactose');
+          const contains = CONTAINS as Readonly<Record<string, readonly string[]>>;
+          const smallOk = dishes.filter(
+            (x) =>
+              milky(x.r?.contains ?? []) || x.foods.some((f) => milky(contains[f] ?? ['milk'])),
+          ).length;
+          if (o.level === 'smallOk') expect(smallOk).toBeLessThanOrEqual(o.cap);
+          // PLAN's `fritos-semana`: at most one fried dish a week.
+          expect(dishes.filter((x) => x.r?.tags.includes('fried')).length).toBeLessThanOrEqual(1);
+        },
+      ),
+      { seed: 3305, numRuns: 150 },
+    );
+    expect(seen.accepted).toBeGreaterThan(20);
+    expect(seen.personalOnly).toBeGreaterThan(5);
+  }, 60_000);
 });
