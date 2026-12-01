@@ -342,7 +342,9 @@ describe('generateWeek (030a)', () => {
       }),
     );
     expect(Object.keys(d.personal)).toEqual(['m-a', 'm-b']);
-    expect(d.personal['m-b']).toEqual({ servings: [], ruleShort: [] });
+    expect(d.personal['m-b']).toMatchObject({ servings: [], ruleShort: [] });
+    // No breakfast or snack recipes: m-b's default personal slots (030b) stay unfilled.
+    for (const m of d.personal['m-b']?.meals ?? []) expect(m.unfilled).toBe('noEligibleRecipe');
     const mine = d.personal['m-a'];
     expect(mine?.ruleShort).toEqual(['peixe-semana']);
     expect(mine?.servings.map((s) => s.key)).toEqual(filled(d).map((m) => m.key));
