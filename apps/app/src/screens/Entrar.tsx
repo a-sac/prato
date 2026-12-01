@@ -7,6 +7,7 @@ import { validateCredentials } from '@/auth/fields';
 import type { FieldErrors } from '@/auth/fields';
 import { useAuthSubmit } from '@/auth/use-auth-submit';
 import { Button, PasswordField, TextField } from '@/components/form';
+import { Notice } from '@/components/notice';
 import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
 import { Screen } from '@/shell/Screen';
@@ -80,9 +81,7 @@ export function Entrar() {
           }}
           error={fieldError(fieldErrors.password)}
         />
-        <div role="alert" className="min-h-6 text-ink">
-          {formError ? <p>{t(formError)}</p> : null}
-        </div>
+        <Notice tone="danger">{formError ? t(formError) : null}</Notice>
         <Button type="submit" aria-disabled={pending || undefined}>
           {pending ? t('auth.signIn.pending') : t('auth.signIn.submit')}
         </Button>

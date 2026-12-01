@@ -57,13 +57,13 @@ export const noAutoFix = {
 } as const;
 
 const inputClass =
-  'min-h-11 w-full rounded-input border border-line bg-surface px-3 text-base text-ink aria-invalid:border-tomato';
+  'min-h-11 w-full rounded-input border border-field-border bg-surface px-3 text-base text-ink aria-invalid:border-danger aria-invalid:border-2';
 
 function FieldError({ id, error }: { id: string; error?: string | undefined }) {
   if (!error) return null;
   return (
-    <p id={id} className="flex items-center gap-1.5 text-sm text-ink">
-      <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-tomato" />
+    <p id={id} className="flex items-start gap-1.5 text-sm font-medium text-danger">
+      <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       {error}
     </p>
   );
