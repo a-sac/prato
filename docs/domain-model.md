@@ -33,6 +33,8 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 | `person` | household | `household_id` → household (RESTRICT), `role` owner\|partner, `display_name` (1–60 after trim); unique `(household_id, role)`, so ≤ 2 people; `user_id` → auth_user (RESTRICT, nullable, unique `person_user_id_key`, 011a): the identity link, so a user has at most one person and one household. Never projected except through `readMe`. Sharing prefs (012b, ADR-055): `share_personal_meals`, `share_portions` (boolean, default true), `share_plan`, `share_goals`, `share_logs`, `share_supplements`, `share_training` (boolean, default false), `share_measurements` (text off\|trend\|full, default off, no CHECK, read fail-closed) |
 | `household_invite` | household | 012a, ADR-054: `household_id` → household (CASCADE), `created_by_person_id` → person (CASCADE), `email` (≤ 254, `= lower(btrim(email))`), `token_hash` (unique, 64 lowercase hex; the token itself is never stored), `expires_at`, `accepted_at` / `accepted_by_person_id` → person (SET NULL), `revoked_at`; never both accepted and revoked; partial unique `household_invite_one_open_key` on `household_id` where not accepted and not revoked, so ≤ 1 open invite per household. In `SHARED_EXCLUDED`: touched only by `server/db/invites.ts` |
 | `nutrition_profile` | person | `person_id` → person (CASCADE), unique, so 0..1 per person |
+| `household_context` | household | `household_id` → household (CASCADE), unique, so 0..1 per household; `doc` jsonb (CHECK object), `rev` integer ≥ 0 (029b) |
+| `person_context` | person | `person_id` → person (CASCADE), unique, so 0..1 per person; `doc` jsonb (CHECK object), `rev` integer ≥ 0 (029b) |
 | `deploy_target` | system | `host_sha256` PK (64 lowercase hex), `vercel_env` production\|preview; the deploy guard (010a): one DB host belongs to one Vercel environment. No plaintext host, no person or household data |
 | `auth_user` | system | Better Auth identity (011, ADR-040): `email` text NOT NULL with a unique constraint, `name` text NOT NULL. Lowercasing the email and the 1–60 name length are enforced by the app (Better Auth hooks, spec 011), not by DB CHECK constraints. Read only by Better Auth |
 | `auth_session` | user | `user_id` → auth_user (CASCADE, indexed), unique `token`, `expires_at` timestamptz NOT NULL (the 30-day sliding window is Better Auth configuration, not a DB rule) |
@@ -98,6 +100,23 @@ Route and MCP code reach data only through `ScopedDb` (`server/db/scoped.ts`); t
 - **Private** (`PersonContext`, own only): `sick` and `freeMeal`. They appear only in `ResolvedWeek.own`, never in `days`, so the shared result cannot depend on them.
 - Subjects are named `memberId`, never `personId`. Monday = 0. Attendance precedence: override, away, recurring `out` event, weekly pattern (a pattern lunch box becomes home on holiday).
 
+### Household context: storage and routes (029b, ADR-056)
+
+- **Storage**: one `household_context` row per household (`sdb.shared`) and one `person_context` row per person (`sdb.own`), each a jsonb `doc` plus a `rev` counter. No row means the defaults with `rev: 0`; GET never writes.
+- **Load** (pure, `loadHouseholdContext(raw, memberIds, today)` / `loadPersonContext(raw, today)`): validate the stored doc against the membership it was written for (its `pattern` keys), sanitize to the current members, prune entries that ended > 14 days ago. A doc that fails is a 500 (`{ error: "internal" }`, logged as `context_doc_invalid:<codes>`) and is never overwritten. This is where a future `v: 2` doc is upgraded.
+- **Write** (`server/context/store.ts`): read → load → `apply*Ops` → compare-and-swap on `rev` (update `where rev = <read rev>`, or insert with `rev: 1`). A lost race (zero rows, or `23505` on insert) re-reads and reapplies the same ops up to `CONTEXT_WRITE_RETRIES = 3` times, then `CONTEXT_CONFLICT`.
+- **Today**: `localIsoDate(clock(), 'Europe/Lisbon')`; the default week starts at `weekStart(today)` (Monday).
+- **Routes** (all behind `requireSession` + `requireScope`, POSTs behind the origin guard, `cache-control: no-store`, bodies ≤ 64 KiB):
+
+| route | response |
+|---|---|
+| `GET /api/household/context[?start=YYYY-MM-DD]` | `{ context, rev, week }`; `week = resolveWeek(…, own: caller's private doc)` |
+| `POST /api/household/context/ops { ops }` | `{ context, rev }` |
+| `GET /api/me/context` | `{ context, rev }` of the caller only |
+| `POST /api/me/context/ops { ops }` | `{ context, rev }` |
+
+- **Errors**: 400 `{ code: "CONTEXT_INVALID", issues }` (codes, paths, numeric params; `badShape` at `ops` for a non-object body or missing `ops`; `badDate` at `start`), 409 `{ code: "CONTEXT_CONFLICT" }`, 413 `{ code: "PAYLOAD_TOO_LARGE" }`. Body keys other than `ops` and any query/header ids are ignored. Responses never carry row ids or timestamps.
+
 ## Planner (030; ADR-042)
 
 `packages/domain/src/planner/` turns a `PlannerInput` into checks today and into a `WeekPlanDraft` from 030a. The server builds the input from both members' constraints in a dedicated read that is never returned.
@@ -112,7 +131,7 @@ Route and MCP code reach data only through `ScopedDb` (`server/db/scoped.ts`); t
 - **Personal slots** (030b, ADR-052): after the shared week, `planPersonal` plans each person's non-lunch/dinner slots (`PERSONAL_SLOTS`) into `personal[memberId].meals: PersonalMeal[]` (key `${date}:${slot}:${memberId}`, `recipeId | null`, `scale`, `items` = one plan equivalent per exchange as `{ groupId, equivalent, foodId | null, portions, grams }`, exact `gaps`, `fit` or `null` without a plan, private `why`, `unfilled`). With a plan: the plan's slots for that day type, from a known quick recipe tagged `breakfast`/`snack` that fits (AC4) or the slot's own equivalents. Without a plan: the person's own slots from known tagged recipes at the usual portion, no targets. Hard: sensitivities, blocked recipes, excluded foods (unknown foods fail closed), count-rule `max` for tags and groups (counted with the lunches and dinners they eat; a shared meal counts the plan's prescribed group portions for that slot), the weekly `smallOk` cap and the plan's maximums. `min` rules rank and, when unmet, go to `ruleShort`. `checkPersonal(week, meals, memberId, input)` judges one person's personal meals (personal codes only, incl. `badSlot`/`badItem`; also the planner's time and equipment limits, and a patch's scale against the recipe's fit); writes gate on `checkAll`.
 - **Privacy**: shared outputs (`meals`, `why`, shared violations) never carry a sensitivity, a diet reason or anything else derived from one member's private data, except `notForEveryone`, which only appears on `shared` (all-eaters) cells. Cell keys of individual and lunch-box cells end in a member id (attendance is shared household data, 029), so a hit on such a cell is reported only under `personal[memberId]`. Everything about one member's diet or health is under `personal[memberId]`, which servers return only to that member (or to the other member if the subject shares that category, ADR-033). A member edits shared cells and their own single-eater cells only (ADR-042).
 
-## Servings (031; ADR-056)
+## Servings (031; ADR-057)
 
 `packages/domain/src/servings/` turns each `PlannedMeal` with a recipe into one **MealServing** per eater, split by audience:
 

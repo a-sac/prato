@@ -45,6 +45,8 @@ describe('TABLE_SCOPE registry', () => {
       person: 'household',
       household_invite: 'household',
       nutrition_profile: 'person',
+      household_context: 'household',
+      person_context: 'person',
       deploy_target: 'system',
       auth_user: 'system',
       auth_session: 'user',
@@ -132,6 +134,12 @@ describe('scoped table lists (012 AC6)', () => {
     for (const t of SHARED_EXCLUDED) expect(TABLE_SCOPE[t]).toBe('household');
   });
 
+  it('029b context tables are scoped and not excluded', () => {
+    expect(SHARED_TABLES).toContain('household_context');
+    expect(PERSON_TABLES).toContain('person_context');
+    expect(SHARED_EXCLUDED as readonly string[]).not.toContain('household_context');
+  });
+
   it('person is excluded from shared access', () => {
     expect(SHARED_EXCLUDED).toContain('person');
     expect(SHARED_TABLES).not.toContain('person');
@@ -150,9 +158,9 @@ describe('scoped table lists (012 AC6)', () => {
   });
 
   it('derives literal unions from the registry', () => {
-    expectTypeOf<PersonTableName>().toEqualTypeOf<'nutrition_profile'>();
-    expectTypeOf<SharedTableName>().toEqualTypeOf<never>();
-    expectTypeOf<ScopedTableName>().toEqualTypeOf<PersonTableName>();
+    expectTypeOf<PersonTableName>().toEqualTypeOf<'nutrition_profile' | 'person_context'>();
+    expectTypeOf<SharedTableName>().toEqualTypeOf<'household_context'>();
+    expectTypeOf<ScopedTableName>().toEqualTypeOf<PersonTableName | SharedTableName>();
     expectTypeOf(TABLE_SCOPE.household).toEqualTypeOf<'root'>();
   });
 });

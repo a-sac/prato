@@ -3,7 +3,7 @@
  * and a fast counting hasher so tests can prove every rejection costs a hash or verify (AC6).
  */
 import { createHash } from 'node:crypto';
-import { createApp } from '../../app.ts';
+import { type AppOptions, createApp } from '../../app.ts';
 import type { Db } from '../../db/types.ts';
 import { createAuth, type PasswordHasher } from '../auth.ts';
 import type { AuthConfig } from '../config.ts';
@@ -94,16 +94,16 @@ export function sessionCookie(res: Response): string | null {
 export function createTestAuthApp(
   db: Db,
   overrides: Partial<AuthConfig> = {},
-  { clock }: { clock?: () => Date } = {},
+  appOptions: Pick<AppOptions, 'clock' | 'newId'> = {},
 ) {
   const { calls, hasher } = countingHasher();
   const config: AuthConfig = { ...TEST_AUTH_CONFIG, ...overrides };
   const app = createApp({
+    ...appOptions,
     commit: 'test',
     db,
     auth: config,
     authOptions: { password: hasher },
-    ...(clock ? { clock } : {}),
   });
   return {
     app,

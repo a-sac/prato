@@ -28,7 +28,7 @@ pnpm workspaces · Vite + React + TS SPA (TanStack Router/Query, Tailwind v4, sh
 - The acceptance criteria in its spec (`docs/specs/NNN-*.md`) are met and demonstrated by tests.
 - Tests: unit/property tests for domain logic; contract tests for API/MCP; e2e for user flows touched. Domain coverage stays ≥ 90%.
 - `pnpm check` is green; there are no `any`, `@ts-ignore` or skipped tests without a linked issue.
-- UI: pt-PT strings in the catalog, keyboard and screen-reader accessible, ≥ 44px tap targets, works at 360px width, axe clean.
+- UI: pt-PT strings in the catalog, keyboard and screen-reader accessible, ≥ 44px tap targets, works at 360px width, axe clean; follows the Design rules checklist in docs/design-system.md.
 - Privacy scoping is tested for any data touching a person.
 - Docs are updated: backlog status, `docs/progress.md`, an ADR if a decision was made, and `docs/mcp-tools.md` if tools changed.
 - Conventional commit messages (`feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`).

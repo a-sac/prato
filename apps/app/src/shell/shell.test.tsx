@@ -56,7 +56,7 @@ const emptyKeys = {
   '/hoje': 'today',
   '/semana': 'week',
   '/compras': 'shopping',
-  '/eu': 'me',
+  '/eu': null,
 } as const;
 
 const axeOpts = { rules: { 'color-contrast': { enabled: false } } };
@@ -77,10 +77,17 @@ describe('shell', () => {
     expect(document.title).toBe(t('shell.pageTitle', { page: t(key) }));
     expect(screen.getByRole('heading', { level: 1 })).not.toHaveFocus();
     const k = emptyKeys[path];
-    expect(
-      screen.getByRole('heading', { level: 2, name: t(`screens.${k}.emptyTitle`) }),
-    ).toBeInTheDocument();
-    expect(screen.getByText(t(`screens.${k}.emptyBody`))).toBeInTheDocument();
+    if (k) {
+      expect(
+        screen.getByRole('heading', { level: 2, name: t(`screens.${k}.emptyTitle`) }),
+      ).toBeInTheDocument();
+      expect(screen.getByText(t(`screens.${k}.emptyBody`))).toBeInTheDocument();
+    } else {
+      // Eu: the Conta section replaced the placeholder (011d).
+      expect(
+        screen.getByRole('heading', { level: 2, name: t('screens.me.account.title') }),
+      ).toBeInTheDocument();
+    }
     const res = await axe.run(document.body, axeOpts);
     expect(res.violations).toEqual([]);
   });

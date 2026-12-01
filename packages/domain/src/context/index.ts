@@ -5,6 +5,7 @@ export * from './resolve';
 export * from './diff';
 export {
   CONTEXT_ISSUE_CODES,
+  MAX_ISSUES,
   validateHouseholdContext,
   validatePersonContext,
   type ContextIssue,
@@ -17,4 +18,9 @@ export {
   type PersonOp,
   type OpsContext,
 } from './ops';
-export { pruneContext, sanitizeHouseholdContext } from './maintain';
+export {
+  loadHouseholdContext,
+  loadPersonContext,
+  pruneContext,
+  sanitizeHouseholdContext,
+} from './maintain';
