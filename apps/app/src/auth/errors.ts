@@ -51,6 +51,7 @@ export const SIGN_UP_ERROR_KEYS = [
   'auth.errors.generic',
   'auth.fields.errors.emailInvalid',
   'auth.fields.errors.nameRequired',
+  'auth.fields.errors.nameInvalid',
   'auth.fields.errors.passwordTooShort',
   'auth.fields.errors.passwordTooLong',
 ] as const satisfies readonly MessageKey[];
@@ -60,6 +61,7 @@ export type SignUpErrorKey = (typeof SIGN_UP_ERROR_KEYS)[number];
 /** The sign-up keys that belong to one field rather than the form alert. */
 export const SIGN_UP_FIELD_KEYS = {
   'auth.fields.errors.nameRequired': 'name',
+  'auth.fields.errors.nameInvalid': 'name',
   'auth.fields.errors.emailInvalid': 'email',
   'auth.fields.errors.passwordTooShort': 'password',
   'auth.fields.errors.passwordTooLong': 'password',
@@ -67,8 +69,8 @@ export const SIGN_UP_FIELD_KEYS = {
 
 const SIGN_UP_FIELD_CODES = new Map<unknown, SignUpErrorKey>([
   ['INVALID_EMAIL', 'auth.fields.errors.emailInvalid'],
-  // The server also rejects control and invisible characters with INVALID_NAME.
-  ['INVALID_NAME', 'auth.fields.errors.nameRequired'],
+  // The client already blocks empty and too-long names, so INVALID_NAME means disallowed characters.
+  ['INVALID_NAME', 'auth.fields.errors.nameInvalid'],
   ['PASSWORD_TOO_SHORT', 'auth.fields.errors.passwordTooShort'],
   ['PASSWORD_TOO_LONG', 'auth.fields.errors.passwordTooLong'],
 ]);

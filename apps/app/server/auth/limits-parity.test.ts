@@ -19,6 +19,18 @@ describe('client sign-up limits (011d AC2)', () => {
   const edge = fc.constantFrom(' ', '\t', '\n', ' ', '　');
   const inner = fc.oneof(
     fc.constantFrom('a', 'Ç', 'ã', ' ', '-', '😀', '𝔸', '\u{20000}'),
+    // Unsafe: control, bidi, zero-width incl. ZWJ, BOM, line separator, tag, lone surrogate.
+    fc.constantFrom(
+      '\u0000',
+      '\n',
+      '\u202E',
+      '\u200B',
+      '\u200D',
+      '\uFEFF',
+      '\u2028',
+      '\u{E0041}',
+      '\uD800',
+    ),
     fc.string({ minLength: 1, maxLength: 1 }).filter((c) => /^[A-Za-z0-9]$/.test(c)),
   );
   const name = fc

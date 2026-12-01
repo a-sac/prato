@@ -8,7 +8,7 @@ import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
 import { createAppRouter } from '@/router';
 import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
-import type { AuthApi, Me, SignUpResult } from './api.ts';
+import type { AuthApi, Me, AuthResult } from './api.ts';
 
 afterEach(() => {
   cleanup();
@@ -173,7 +173,7 @@ describe('Criar conta submit (011d AC3)', () => {
   });
 
   it('one request on double submit with the trimmed name; pending; axe clean while pending', async () => {
-    let resolve: (r: SignUpResult) => void = () => undefined;
+    let resolve: (r: AuthResult) => void = () => undefined;
     const auth = fakeAuth(null);
     auth.signUp.mockImplementation(() => new Promise((r) => (resolve = r)));
     await setup('/criar-conta', auth);
@@ -217,6 +217,7 @@ describe('Criar conta submit (011d AC3)', () => {
     const { router, queryClient } = await setup('/criar-conta?next=%2Fsemana&foo=bar', auth);
     expect(router.state.location.search).toMatchObject({ foo: 'bar', next: '/semana' });
     queryClient.setQueryData(['seeded', 'other-person'], { secret: 'Pessoa B' });
+    const clearCache = vi.spyOn(router, 'clearCache');
     await fill('Pessoa C', 'c@example.com', PW);
     const getMeCalls = auth.getMe.mock.calls.length;
     await userEvent.click(submitBtn());
@@ -224,10 +225,21 @@ describe('Criar conta submit (011d AC3)', () => {
       expect(router.state.location.href).toBe('/semana');
     });
     expect(router.history.length).toBe(1);
+    expect(clearCache).toHaveBeenCalled();
     expect(queryClient.getQueryData(['seeded', 'other-person'])).toBeUndefined();
     expect(auth.getMe.mock.calls.length).toBeGreaterThan(getMeCalls);
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
+  });
+
+  it('a name with an invisible character is a name error and sends nothing', async () => {
+    const auth = fakeAuth(null);
+    await setup('/criar-conta', auth);
+    await fill('Pessoa\u200DC', 'c@example.com', PW);
+    await userEvent.click(submitBtn());
+    expect(await screen.findByText(t('auth.fields.errors.nameInvalid'))).toBeInTheDocument();
+    expect(nameInput()).toHaveFocus();
+    expect(auth.signUp).not.toHaveBeenCalled();
   });
 
   it('success without next → /hoje', async () => {
@@ -261,7 +273,7 @@ describe('Criar conta errors (011d AC4)', () => {
       auth.signUp.mockResolvedValue({
         ok: false,
         error: typeof error === 'string' ? error : { ...error, message: 'segredo-xyz' },
-      } as SignUpResult);
+      } as AuthResult);
       const logs = [
         vi.spyOn(console, 'error'),
         vi.spyOn(console, 'warn'),
@@ -286,7 +298,7 @@ describe('Criar conta errors (011d AC4)', () => {
   );
 
   it.each([
-    ['INVALID_NAME', 'name', 'auth.fields.errors.nameRequired'],
+    ['INVALID_NAME', 'name', 'auth.fields.errors.nameInvalid'],
     ['INVALID_EMAIL', 'email', 'auth.fields.errors.emailInvalid'],
     ['PASSWORD_TOO_SHORT', 'password', 'auth.fields.errors.passwordTooShort'],
     ['PASSWORD_TOO_LONG', 'password', 'auth.fields.errors.passwordTooLong'],

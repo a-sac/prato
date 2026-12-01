@@ -50,6 +50,7 @@ export const ptPT = {
       errors: {
         nameRequired: 'Escreve o teu nome.',
         nameTooLong: 'O nome pode ter até {max} caracteres.',
+        nameInvalid: 'O nome tem caracteres que não são permitidos.',
         passwordTooShort: 'A palavra-passe precisa de pelo menos {min} caracteres.',
         passwordTooLong: 'A palavra-passe pode ter até {max} caracteres.',
         emailRequired: 'Escreve o teu email.',

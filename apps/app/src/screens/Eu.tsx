@@ -1,13 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
+import { ENTRAR, markSignedOut } from '@/auth/continuation';
 import { Button } from '@/components/form';
 import { t } from '@/i18n';
 import { Screen } from '@/shell/Screen';
 
 const appRoute = getRouteApi('/_app');
-
-export const ENTRAR = '/entrar';
 
 /**
  * Eu (spec 011d, AC6–AC7): the caller's own account and sign-out. Only `me` from the `_app`
@@ -35,7 +34,9 @@ export function Eu() {
       return;
     }
     // The next person on this phone must never see this person's cached data.
+    markSignedOut();
     queryClient.clear();
+    router.clearCache();
     await router.navigate({ to: ENTRAR, search: {}, replace: true });
     // The guard's `me` refetch can race the clear and add `?next=…`: the final URL is exactly
     // Entrar, so the next person never lands on this person's last screen.
@@ -59,7 +60,9 @@ export function Eu() {
         <h2 id="conta" className="text-xl">
           {t('screens.me.account.title')}
         </h2>
-        <p>{t('screens.me.account.signedInAs', { name: me.name })}</p>
+        <p className="[overflow-wrap:anywhere]">
+          {t('screens.me.account.signedInAs', { name: me.name })}
+        </p>
         <p className="break-all text-ink-muted">{me.email}</p>
         <div role="alert" className="min-h-6 text-ink">
           {failed ? <p>{t('screens.me.account.signOutFailed')}</p> : null}

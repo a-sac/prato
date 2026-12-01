@@ -1,43 +1,24 @@
-import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import type { SubmitEvent } from 'react';
-import { afterAuth } from '@/auth/continuation';
 import { SIGN_UP_FIELD_KEYS, signUpErrorKey } from '@/auth/errors';
 import type { SignUpErrorKey } from '@/auth/errors';
-import { EMAIL_SHAPE } from '@/auth/fields';
+import { validateSignUp } from '@/auth/fields';
+import type { SignUpFieldErrors } from '@/auth/fields';
 import {
   MAX_NAME_LENGTH,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
   PASSWORD_RULES,
-  checkName,
-  checkPassword,
 } from '@/auth/limits';
+import { useAuthSubmit } from '@/auth/use-auth-submit';
 import { Button, PasswordField, TextField } from '@/components/form';
 import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
 import { Screen } from '@/shell/Screen';
 
-type Field = 'name' | 'email' | 'password';
-type FieldErrors = Partial<Record<Field, MessageKey>>;
-type FormErrorKey = Exclude<SignUpErrorKey, keyof typeof SIGN_UP_FIELD_KEYS>;
-
 const CRIAR_CONTA = '/criar-conta';
 const VARS = { min: MIN_PASSWORD_LENGTH, max: MAX_PASSWORD_LENGTH };
-
-function validate(name: string, email: string, password: string): FieldErrors {
-  const errors: FieldErrors = {};
-  const n = checkName(name);
-  if (n === 'required') errors.name = 'auth.fields.errors.nameRequired';
-  if (n === 'tooLong') errors.name = 'auth.fields.errors.nameTooLong';
-  if (email === '') errors.email = 'auth.fields.errors.emailRequired';
-  else if (!EMAIL_SHAPE.test(email)) errors.email = 'auth.fields.errors.emailInvalid';
-  const p = checkPassword(password);
-  if (p === 'tooShort') errors.password = 'auth.fields.errors.passwordTooShort';
-  if (p === 'tooLong') errors.password = 'auth.fields.errors.passwordTooLong';
-  return errors;
-}
 
 const isFieldKey = (k: SignUpErrorKey): k is keyof typeof SIGN_UP_FIELD_KEYS =>
   k in SIGN_UP_FIELD_KEYS;
@@ -48,21 +29,17 @@ const isFieldKey = (k: SignUpErrorKey): k is keyof typeof SIGN_UP_FIELD_KEYS =>
  */
 export function CriarConta() {
   const router = useRouter();
-  const queryClient = useQueryClient();
   const { auth } = router.options.context;
   const searchStr = useRouterState({ select: (s) => s.location.searchStr });
   const nameRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
-  const pendingRef = useRef(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [formError, setFormError] = useState<FormErrorKey | null>(null);
-  const [pending, setPending] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<SignUpFieldErrors>({});
 
-  function showFieldErrors(errors: FieldErrors): boolean {
+  function showFieldErrors(errors: SignUpFieldErrors): boolean {
     setFieldErrors(errors);
     const first = (['name', 'email', 'password'] as const).find((f) => errors[f]);
     if (!first) return false;
@@ -70,54 +47,30 @@ export function CriarConta() {
     return true;
   }
 
-  async function submit() {
+  const { pending, formError, setFormError, run, submit } = useAuthSubmit({
+    path: CRIAR_CONTA,
+    onSuccess: () => {
+      setPassword('');
+    },
+    onError: (error) => {
+      const key = signUpErrorKey(error);
+      if (!isFieldKey(key)) return key;
+      showFieldErrors({ [SIGN_UP_FIELD_KEYS[key]]: key });
+      return null;
+    },
+  });
+
+  async function validateAndRun() {
     const trimmedName = name.trim();
     const trimmedEmail = email.trim();
     setFormError(null);
-    if (showFieldErrors(validate(trimmedName, trimmedEmail, password))) return;
-    if (!onlineManager.isOnline()) {
-      setFormError('auth.errors.offline');
-      return;
-    }
-    pendingRef.current = true;
-    setPending(true);
-    const res = await auth.signUp(trimmedName, trimmedEmail, password);
-    if (res.ok) {
-      // A second person on the same phone must never see the first one's cached data.
-      queryClient.clear();
-      setPassword('');
-      const next = afterAuth(router.state.location.searchStr);
-      if (next.kind !== 'app') return;
-      try {
-        await router.navigate({ href: next.href, replace: true });
-      } catch {
-        // Handled below: the location still shows Criar conta.
-      }
-      if (router.state.location.pathname === CRIAR_CONTA) fail('auth.errors.generic');
-      return;
-    }
-    const key = signUpErrorKey(res.error);
-    unlock();
-    if (isFieldKey(key)) showFieldErrors({ [SIGN_UP_FIELD_KEYS[key]]: key });
-    else setFormError(key);
-  }
-
-  function unlock() {
-    pendingRef.current = false;
-    setPending(false);
-  }
-
-  function fail(key: FormErrorKey) {
-    unlock();
-    setFormError(key);
+    if (showFieldErrors(validateSignUp(trimmedName, trimmedEmail, password))) return;
+    await run(() => auth.signUp(trimmedName, trimmedEmail, password));
   }
 
   function onSubmit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (pendingRef.current) return;
-    submit().catch(() => {
-      fail('auth.errors.generic');
-    });
+    submit(validateAndRun);
   }
 
   const fieldError = (k: MessageKey | undefined) => (k ? t(k, VARS) : undefined);

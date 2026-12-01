@@ -8,7 +8,7 @@ import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
 import { createAppRouter } from '@/router';
 import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
-import type { AuthApi, SignInResult } from './api.ts';
+import type { AuthApi, AuthResult } from './api.ts';
 
 afterEach(() => {
   cleanup();
@@ -142,7 +142,7 @@ describe('Entrar form (AC5)', () => {
   });
 
   it('the toggle resets to password on submit', async () => {
-    let resolve: (r: SignInResult) => void = () => undefined;
+    let resolve: (r: AuthResult) => void = () => undefined;
     const auth = fakeAuth(null);
     auth.signIn.mockImplementation(() => new Promise((r) => (resolve = r)));
     await setup('/entrar', auth);
@@ -228,7 +228,7 @@ describe('Entrar submit (AC6)', () => {
   });
 
   it('one request on double submit; pending state; axe clean while pending', async () => {
-    let resolve: (r: SignInResult) => void = () => undefined;
+    let resolve: (r: AuthResult) => void = () => undefined;
     const auth = fakeAuth(null);
     auth.signIn.mockImplementation(() => new Promise((r) => (resolve = r)));
     await setup('/entrar', auth);
@@ -339,7 +339,7 @@ describe('Entrar errors (AC7)', () => {
     const auth = fakeAuth(null, {
       ok: false,
       error: typeof error === 'string' ? error : { ...error, message: 'segredo-xyz' },
-    } as SignInResult);
+    } as AuthResult);
     const log = vi.spyOn(console, 'error');
     const warn = vi.spyOn(console, 'warn');
     const info = vi.spyOn(console, 'log');

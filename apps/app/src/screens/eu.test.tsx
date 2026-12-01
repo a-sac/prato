@@ -4,7 +4,8 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Me, SignOutResult } from '@/auth/api';
+import type { Me, AuthResult } from '@/auth/api';
+import { markSignedOut } from '@/auth/continuation';
 import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
 import { createAppRouter } from '@/router';
@@ -12,6 +13,7 @@ import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
 
 afterEach(() => {
   cleanup();
+  markSignedOut(false);
   vi.restoreAllMocks();
   onlineManager.setOnline(true);
 });
@@ -121,10 +123,36 @@ describe('Sign-out (011d AC7)', () => {
       expect(router.state.location.pathname).toBe('/entrar');
     });
     expect(screen.queryByRole('navigation')).toBeNull();
+    // Back must not leave the previous tab in the Entrar URL for the next person.
+    expect(router.state.location.searchStr).toBe('');
+  });
+
+  it('Back from Entrar to the previous tab (/semana, /eu) lands on /entrar with no next', async () => {
+    const auth = sessionAuth();
+    const queryClient = createQueryClient();
+    const history = createMemoryHistory({ initialEntries: ['/semana', '/eu'] });
+    const router = createAppRouter({ history, queryClient, auth });
+    await router.load();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('heading', { level: 1, name: t('nav.me') });
+    await userEvent.click(signOutBtn());
+    await screen.findByRole('heading', { level: 1, name: t('auth.signIn.title') });
+    await act(async () => {
+      router.history.back();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/entrar');
+    });
+    expect(router.state.location.href).toBe('/entrar');
   });
 
   it('a double tap sends one request; pending state is aria-disabled; axe clean', async () => {
-    let resolve: (r: SignOutResult) => void = () => undefined;
+    let resolve: (r: AuthResult) => void = () => undefined;
     const auth = fakeAuth();
     auth.signOut.mockImplementation(() => new Promise((r) => (resolve = r)));
     await setup(auth);

@@ -4,7 +4,7 @@
  * `get-session` (its body carries the session token): `/api/me` is the session check, and 011a
  * applies the allowlist re-check there.
  */
-import type { SignInError, SignUpError } from './errors.ts';
+import type { SignInError } from './errors.ts';
 
 export interface Me {
   userId: string;
@@ -12,17 +12,19 @@ export interface Me {
   email: string;
 }
 
-export type SignInResult = { ok: true } | { ok: false; error: SignInError };
-export type SignUpResult = { ok: true } | { ok: false; error: SignUpError };
-export type SignOutResult = { ok: true } | { ok: false; error: SignInError };
+export type AuthResult = { ok: true } | { ok: false; error: SignInError };
 
 export interface AuthApi {
   getMe(): Promise<Me | null>;
-  signIn(email: string, password: string): Promise<SignInResult>;
+  signIn(email: string, password: string): Promise<AuthResult>;
   /** 011d. The response body (user, token) is never read: the guard asks `/api/me`. */
-  signUp(name: string, email: string, password: string): Promise<SignUpResult>;
-  /** 011d. Ok only when the server revoked the session and cleared the cookie. */
-  signOut(): Promise<SignOutResult>;
+  signUp(name: string, email: string, password: string): Promise<AuthResult>;
+  /**
+   * 011d. Better Auth answers 200 even if deleting the session row fails, and it clears the
+   * cookie either way: `ok` means the request succeeded and the cookie was cleared, not that the
+   * server-side session row is guaranteed gone.
+   */
+  signOut(): Promise<AuthResult>;
 }
 
 interface ClientError {
@@ -44,7 +46,7 @@ export interface AuthClientLike {
 }
 
 /** `{ ok }` or `{ status, code }` only: `message` is server text, never rendered or logged. */
-async function call(run: () => ClientResult): Promise<SignInResult> {
+async function call(run: () => ClientResult): Promise<AuthResult> {
   try {
     const { error } = await run();
     if (!error) return { ok: true };

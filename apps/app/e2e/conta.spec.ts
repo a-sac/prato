@@ -50,8 +50,10 @@ async function storedText(page: Page): Promise<string> {
         out.push(`${k}=${s.getItem(k) ?? ''}`);
       }
     }
+    // The app uses no IndexedDB today: a database appearing must force this check to be extended.
     const dbs = 'databases' in indexedDB ? await indexedDB.databases() : [];
-    out.push(...dbs.map((d) => d.name ?? ''));
+    if (dbs.length > 0)
+      throw new Error(`unexpected IndexedDB: ${dbs.map((d) => d.name).join(',')}`);
     for (const name of await caches.keys()) {
       const cache = await caches.open(name);
       for (const req of await cache.keys()) {

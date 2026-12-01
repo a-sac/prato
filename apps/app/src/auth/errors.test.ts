@@ -80,7 +80,7 @@ describe('signUpErrorKey (011d AC4)', () => {
   it.each([
     [{ status: 400, code: 'SIGN_UP_UNAVAILABLE' }, 'auth.errors.signUpUnavailable'],
     [{ status: 400, code: 'INVALID_EMAIL' }, 'auth.fields.errors.emailInvalid'],
-    [{ status: 400, code: 'INVALID_NAME' }, 'auth.fields.errors.nameRequired'],
+    [{ status: 400, code: 'INVALID_NAME' }, 'auth.fields.errors.nameInvalid'],
     [{ status: 400, code: 'PASSWORD_TOO_SHORT' }, 'auth.fields.errors.passwordTooShort'],
     [{ status: 400, code: 'PASSWORD_TOO_LONG' }, 'auth.fields.errors.passwordTooLong'],
     [{ status: 429 }, 'auth.errors.signUpRateLimited'],
