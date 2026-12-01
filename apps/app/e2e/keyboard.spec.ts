@@ -1,5 +1,8 @@
 import { ptPT } from '../src/i18n/pt-PT.ts';
-import { expect, test } from './fixtures.ts';
+import { EXTERNAL, STATE, expect, test } from './fixtures.ts';
+
+test.skip(EXTERNAL, 'needs the stored synthetic session');
+test.use({ storageState: STATE.a });
 
 test('AC5 keyboard navigation', async ({ page, browserName }, info) => {
   test.skip(info.project.name === 'mobile-360-webkit' || browserName === 'webkit', 'Chromium only');

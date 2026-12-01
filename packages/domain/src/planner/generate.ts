@@ -9,6 +9,7 @@ import { PLANNER_QUOTAS as Q, PLANNER_WEIGHTS as W, SMALL_OK_WEEKLY_CAP_DEFAULT 
 import { mealCells } from './cells';
 import { checkWeek } from './check';
 import { eligible, fitFor, prepareEaters, smallOkHit, type PreparedEater } from './eligible';
+import { planPersonal } from './personal';
 import type { Fit } from './fit';
 import {
   SHARED_WHY,
@@ -317,7 +318,7 @@ export function generateWeek(input: PlannerInput): GenerateResult {
       });
   }
 
-  return { ok: true, value: draftOf(input, cells, placed, prepared, isRecent) };
+  return { ok: true, value: draftOf(input, cells, placed, prepared, isRecent, recipes) };
 }
 
 /** Builds the draft from the picks alone: why codes, relaxation and personal servings. */
@@ -327,6 +328,7 @@ function draftOf(
   placedIn: readonly Placed[],
   prepared: readonly PreparedEater[],
   isRecent: (id: string, date: IsoDate) => boolean,
+  recipes: readonly PlannerRecipe[],
 ): WeekPlanDraft {
   const placed = [...placedIn].sort((a, b) => a.idx - b.idx);
   const byKey = new Map(placed.map((x) => [x.cell.key, x]));
@@ -370,14 +372,23 @@ function draftOf(
     return { ...base, recipeId: x.recipe.id, leftoverOf: x.leftoverOf, why };
   });
 
+  // Personal slots come last (030b): the shared picks never depend on them.
   const personal = Object.fromEntries(
     prepared.map((p) => {
-      if (!p.eater.rules) return [p.eater.memberId, { servings: [], ruleShort: [] }];
+      const mine = placed.filter((x) => x.cell.eaters.includes(p.eater.memberId));
+      const own = planPersonal(
+        p,
+        input,
+        mine.map((x) => ({ date: x.cell.date, meal: x.cell.meal, recipe: x.recipe })),
+        recipes,
+      );
+      if (!p.eater.rules)
+        return [p.eater.memberId, { servings: [], ruleShort: [], meals: own.meals }];
       const minTags = new Set(tagRules(p, 'min').map((r) => r.subject.id));
-      const servings: Serving[] = placed
-        .filter((x) => x.cell.eaters.includes(p.eater.memberId))
-        .map((x) => servingOf(x, fitFor(p, x.recipe, x.cell.date, x.cell.meal), minTags));
-      return [p.eater.memberId, { servings, ruleShort: ruleShort(p, placed, input) }];
+      const servings: Serving[] = mine.map((x) =>
+        servingOf(x, fitFor(p, x.recipe, x.cell.date, x.cell.meal), minTags),
+      );
+      return [p.eater.memberId, { servings, ruleShort: own.ruleShort, meals: own.meals }];
     }),
   );
 
@@ -485,21 +496,4 @@ function servingOf(x: Placed, fit: Fit | null, minTags: ReadonlySet<string>): Se
   const why: DietWhy =
     kind === 'unverified' ? 'unverified' : kind === 'gaps' ? 'components' : 'fitsSlot';
   return { key: x.cell.key, scale: fit.scale, gaps: fit.gaps, fit: kind, why: [why, ...progress] };
-}
-
-/** Tag `min` rules this eater does not reach this week (a `min` may be infeasible when eating out). */
-function ruleShort(p: PreparedEater, placed: readonly Placed[], input: PlannerInput): string[] {
-  const mine = placed.filter((x) => x.cell.eaters.includes(p.eater.memberId));
-  return tagRules(p, 'min')
-    .filter((rule) => {
-      const periods: readonly (IsoDate | null)[] =
-        rule.per === 'week' ? [null] : input.days.map((d) => d.date);
-      return periods.some(
-        (d) =>
-          mine.filter(
-            (x) => (d === null || x.cell.date === d) && x.recipe.tags.includes(rule.subject.id),
-          ).length < rule.min,
-      );
-    })
-    .map((rule) => rule.id);
 }

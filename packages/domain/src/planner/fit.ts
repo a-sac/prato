@@ -38,6 +38,33 @@ export function exceeds(portions: readonly number[], needs: SlotNeeds, scale: nu
 }
 
 /**
+ * Exact gaps and the AC4 score of `scale` servings (no excess check). 030b scores meals built from
+ * the plan's own equivalents with it at scale 1.
+ */
+export function scoreAt(
+  portions: readonly number[],
+  needs: SlotNeeds,
+  scale: number,
+  unverified: boolean,
+): { readonly gaps: readonly Gap[]; readonly score: number } {
+  const gaps: Gap[] = [];
+  let dev = 0;
+  let listed = 0;
+  let b = 0;
+  for (const n of needs.needs) {
+    const x = scale * (portions[b] ?? 0);
+    if (x < n.band.lo) gaps.push({ bucket: b, portions: n.band.lo - x });
+    if (n.need > 0) {
+      dev += Math.min(1, Math.abs(x - n.need) / n.need);
+      listed += 1;
+    }
+    b += 1;
+  }
+  const raw = 1 - (listed === 0 ? 0 : dev / listed) - GAP_PENALTY * gaps.length;
+  return { gaps, score: Math.min(1, Math.max(0, raw)) * (unverified ? UNVERIFIED_FACTOR : 1) };
+}
+
+/**
  * The best portion scale of a recipe for a slot. Not `ok` when every scale in `PORTION_SCALE`
  * exceeds some bucket's band (the plan's maximums are hard). Deficits are reported as exact `gaps`,
  * never dropped.
@@ -49,26 +76,12 @@ export function fitRecipe(r: RecipePortions, needs: SlotNeeds): Fit {
     r.unmeasured > 0 ||
     total === 0 ||
     r.unverifiedGrams > UNVERIFIED_SHARE * total;
-  let best: { scale: number; gaps: Gap[]; score: number } | undefined;
+  let best: { scale: number; gaps: readonly Gap[]; score: number } | undefined;
   // Plain loops: this runs for every (eater, recipe, slot) the planner considers.
   for (const s of SCALES_BY_PREFERENCE) {
     if (exceeds(r.portions, needs, s)) continue;
-    const gaps: Gap[] = [];
-    let dev = 0;
-    let listed = 0;
-    let b = 0;
-    for (const n of needs.needs) {
-      const x = s * (r.portions[b] ?? 0);
-      if (x < n.band.lo) gaps.push({ bucket: b, portions: n.band.lo - x });
-      if (n.need > 0) {
-        dev += Math.min(1, Math.abs(x - n.need) / n.need);
-        listed += 1;
-      }
-      b += 1;
-    }
-    const raw = 1 - (listed === 0 ? 0 : dev / listed) - GAP_PENALTY * gaps.length;
-    const score = Math.min(1, Math.max(0, raw)) * (unverified ? UNVERIFIED_FACTOR : 1);
-    if (!best || score > best.score + FIT_EPSILON) best = { scale: s, gaps, score };
+    const at = scoreAt(r.portions, needs, s, unverified);
+    if (!best || at.score > best.score + FIT_EPSILON) best = { scale: s, ...at };
   }
   if (!best) return { ok: false };
   return { ok: true, scale: best.scale, gaps: best.gaps, score: best.score, unverified };
