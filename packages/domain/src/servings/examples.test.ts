@@ -220,7 +220,7 @@ describe('validateEaterProfile (AC1)', () => {
   it('reports outOfBounds, badStep, notFinite and keyMismatch with paths only', () => {
     const issues = (p: EaterProfile) => {
       const r = validateEaterProfile(p, MEAL);
-      return r.ok ? [] : r.issues;
+      return r.ok ? [] : (r.issues ?? []);
     };
     expect(issues({ ...NO_PLAN, pref: { scale: 2.5 } })).toEqual([
       { code: 'outOfBounds', path: 'pref.scale', params: { min: 0.5, max: 2 } },
