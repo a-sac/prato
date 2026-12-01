@@ -1,5 +1,14 @@
 import { sql } from 'drizzle-orm';
-import { check, foreignKey, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  check,
+  foreignKey,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { auth_user } from './auth-schema.ts';
 
 // Every table: uuid id, timestamptz created_at/updated_at. Every table must be classified in
@@ -36,6 +45,20 @@ export const person = pgTable(
      * other than through `readMe`; 066 defines explicit account deletion.
      */
     userId: uuid('user_id'),
+    /**
+     * Sharing prefs (spec 012b, ADR-020 + ADR-033): what the other member may see about this person.
+     * Read only through `members()`, written only by the person themself through `setSharing`.
+     * `share_measurements` has no CHECK (expand-only lint); it is validated on write and read
+     * through `toMeasurementLevel` (fail closed).
+     */
+    sharePersonalMeals: boolean('share_personal_meals').notNull().default(true),
+    sharePortions: boolean('share_portions').notNull().default(true),
+    sharePlan: boolean('share_plan').notNull().default(false),
+    shareGoals: boolean('share_goals').notNull().default(false),
+    shareLogs: boolean('share_logs').notNull().default(false),
+    shareSupplements: boolean('share_supplements').notNull().default(false),
+    shareTraining: boolean('share_training').notNull().default(false),
+    shareMeasurements: text('share_measurements').notNull().default('off'),
     ...timestamps(),
   },
   (t) => [
