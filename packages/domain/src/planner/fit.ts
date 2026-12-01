@@ -65,17 +65,26 @@ export function scoreAt(
 }
 
 /**
+ * `true` when a recipe's portions are unreliable for a slot: unmapped slot groups, > 10% unverified
+ * grams, an unmeasured food ingredient or no measured mass at all. 031 recomputes it on read.
+ */
+export function isUnverified(r: RecipePortions, needs: Pick<SlotNeeds, 'unmapped'>): boolean {
+  const total = r.bucketedGrams + r.otherGrams + r.unverifiedGrams;
+  return (
+    needs.unmapped ||
+    r.unmeasured > 0 ||
+    total === 0 ||
+    r.unverifiedGrams > UNVERIFIED_SHARE * total
+  );
+}
+
+/**
  * The best portion scale of a recipe for a slot. Not `ok` when every scale in `PORTION_SCALE`
  * exceeds some bucket's band (the plan's maximums are hard). Deficits are reported as exact `gaps`,
  * never dropped.
  */
 export function fitRecipe(r: RecipePortions, needs: SlotNeeds): Fit {
-  const total = r.bucketedGrams + r.otherGrams + r.unverifiedGrams;
-  const unverified =
-    needs.unmapped ||
-    r.unmeasured > 0 ||
-    total === 0 ||
-    r.unverifiedGrams > UNVERIFIED_SHARE * total;
+  const unverified = isUnverified(r, needs);
   let best: { scale: number; gaps: readonly Gap[]; score: number } | undefined;
   // Plain loops: this runs for every (eater, recipe, slot) the planner considers.
   for (const s of SCALES_BY_PREFERENCE) {
