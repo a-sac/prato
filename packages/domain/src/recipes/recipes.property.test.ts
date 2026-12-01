@@ -7,6 +7,7 @@ import { RECIPE_BOUNDS } from './bounds';
 import { recipeContains } from './allergens';
 import { ingredientGrams } from './grams';
 import { matchIngredients } from './mapping';
+import { prepareRecipeInput } from './prepare';
 import { recipePool, toPlannerRecipe } from './pool';
 import { servingSummary } from './summary';
 import type { Ingredient, RecipeContent } from './types';
@@ -240,3 +241,29 @@ describe('recipe properties', () => {
   });
 });
 /* eslint-enable @typescript-eslint/no-non-null-assertion -- end of indexing section */
+
+describe('prepareRecipeInput', () => {
+  it('is idempotent and never throws, on valid recipes', () => {
+    fc.assert(
+      fc.property(validRecipeArb, (r) => {
+        const once = prepareRecipeInput(r, CATALOG, FOODS);
+        expect(prepareRecipeInput(once, CATALOG, FOODS)).toEqual(once);
+      }),
+      cfg,
+    );
+  });
+
+  it('never throws on arbitrary input', () => {
+    fc.assert(
+      fc.property(fc.anything(), (x) => {
+        expect(() => prepareRecipeInput(x, CATALOG, FOODS)).not.toThrow();
+      }),
+      cfg,
+    );
+  });
+
+  it('normalises CRLF and trims text fields', () => {
+    const out = prepareRecipeInput({ name: '  a  ', steps: [' x\r\ny '] }, CATALOG, FOODS);
+    expect(out).toEqual({ name: 'a', steps: ['x\ny'] });
+  });
+});

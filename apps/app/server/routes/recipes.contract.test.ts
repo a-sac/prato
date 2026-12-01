@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { api, seedLinkedHouseholds, type Household } from '../http/test/api.ts';
+import { SENSITIVITIES } from '@prato/domain';
+import { foodReference } from '../foods/catalog.ts';
 import { MAX_BODY_BYTES, MAX_RECIPES } from './recipes.ts';
 
 let t: TestDb;
@@ -271,7 +273,7 @@ describe('update (compare-and-swap)', () => {
     expect(res.map((r) => r.status).sort()).toEqual([200, 409]);
   });
 
-  it('refuses to edit an archived recipe (409 RECIPE_STALE)', async () => {
+  it('refuses to edit an archived recipe (409 RECIPE_ARCHIVED)', async () => {
     const id = await createOk(a());
     await api(a().app, 'DELETE', `/api/recipes/${id}`, { cookie: a().cookie });
     const res = await api(a().app, 'PUT', `/api/recipes/${id}`, {
@@ -279,7 +281,7 @@ describe('update (compare-and-swap)', () => {
       body: { content: recipe('Nova'), rev: 1 },
     });
     expect(res.status).toBe(409);
-    expect(await json(res)).toEqual({ code: 'RECIPE_STALE' });
+    expect(await json(res)).toEqual({ code: 'RECIPE_ARCHIVED' });
   });
 });
 
@@ -411,5 +413,57 @@ describe('allergens', () => {
       await api(a().app, 'GET', `/api/recipes/${id}`, { cookie: a().cookie }),
     );
     expect(got.recipe.derived.contains).toContain('gluten');
+  });
+});
+
+describe('derived fields and Bimby', () => {
+  it('round-trips a Bimby variant and lists hasBimby', async () => {
+    const bimby = { steps: ['Programar 10 min.'], totalMinutes: 20, activeMinutes: 5 };
+    const res = await create(a(), recipe('Com Bimby', { bimby }));
+    expect(res.status).toBe(201);
+    const { id } = await json<{ id: string }>(res);
+    const got = await json<{ recipe: { content: { bimby: unknown } } }>(
+      await api(a().app, 'GET', `/api/recipes/${id}`, { cookie: a().cookie }),
+    );
+    expect(got.recipe.content.bimby).toEqual(bimby);
+    const list = await json<{ items: { hasBimby: boolean }[] }>(
+      await api(a().app, 'GET', '/api/recipes', { cookie: a().cookie }),
+    );
+    expect(list.items.map((i) => i.hasBimby)).toEqual([true]);
+  });
+
+  it('reports coverage for mapped and free-text ingredients', async () => {
+    const ingredients = [
+      { key: 'arroz', name: 'Arroz cozido', qty: 200, unit: 'g' },
+      { key: 'molho', name: 'Molho da casa', qty: 50, unit: 'g', contains: [] },
+    ];
+    const res = await create(a(), recipe('Mista', { ingredients }));
+    expect(res.status).toBe(201);
+    const { id } = await json<{ id: string }>(res);
+    const got = await json<{ recipe: { derived: { coverage: unknown } } }>(
+      await api(a().app, 'GET', `/api/recipes/${id}`, { cookie: a().cookie }),
+    );
+    expect(got.recipe.derived.coverage).toEqual({
+      total: 2,
+      mapped: 1,
+      unmappedPaths: ['ingredients[1]'],
+    });
+  });
+
+  it('fails closed: a stored foodId missing from the allergen map contains every allergen', async () => {
+    const real = foodReference();
+    const reference = () => ({ catalog: real.catalog, foods: new Map() as typeof real.foods });
+    const t2 = await createTestDb();
+    const h = await seedLinkedHouseholds(t2.db, { app: { recipeReference: reference } });
+    const content = recipe('Orfa', {
+      ingredients: [{ key: 'x', name: 'Algo', foodId: 'arroz-cozido', qty: 100, unit: 'g' }],
+    });
+    const [row] = await t2.query<{ id: string }>(
+      `insert into recipe (household_id, content, name_key) values ('${h.ids.h1}', '${JSON.stringify(content)}'::jsonb, 'orfa') returning id`,
+    );
+    const res = await api(h.h.app, 'GET', `/api/recipes/${row?.id ?? ''}`, { cookie: h.cookies.a });
+    const got = await json<{ recipe: { derived: { contains: string[] } } }>(res);
+    expect(got.recipe.derived.contains).toEqual([...SENSITIVITIES]);
+    await t2.close();
   });
 });

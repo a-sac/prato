@@ -18,6 +18,8 @@ import { householdInviteRoutes, inviteAcceptRoutes } from './routes/invite.ts';
 import { meRoutes } from './routes/me.ts';
 import { recipeRoutes } from './routes/recipes.ts';
 
+import type { FoodReference } from './foods/catalog.ts';
+
 export interface AppOptions {
   commit: string;
   /** `null` when no database is configured (local dev, CI, the build smoke). */
@@ -37,6 +39,8 @@ export interface AppOptions {
   clock?: () => Date;
   /** Id source for new context entries (029b); defaults to `crypto.randomUUID`. */
   newId?: () => string;
+  /** Test seam: the food catalog and allergen map for `/api/recipes`. */
+  recipeReference?: () => FoodReference;
 }
 
 /** The household's calendar zone: "today" and default weeks are Lisbon dates (029b AC5). */
@@ -60,6 +64,7 @@ export function createApp({
   now = Date.now,
   clock = () => new Date(),
   newId = () => crypto.randomUUID(),
+  recipeReference,
 }: AppOptions) {
   const app = new Hono<SessionEnv>().basePath('/api');
   // One Better Auth instance per app instance (per serverless instance in production).
@@ -139,7 +144,13 @@ export function createApp({
   );
   app.route('/household', householdRoutes({ requireScope: scoped, onboarding }));
   app.route('/invites', inviteAcceptRoutes({ onboarding }));
-  app.route('/recipes', recipeRoutes({ requireScope: scoped }));
+  app.route(
+    '/recipes',
+    recipeRoutes({
+      requireScope: scoped,
+      ...(recipeReference ? { reference: recipeReference } : {}),
+    }),
+  );
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));
   app.onError((err, c) => {

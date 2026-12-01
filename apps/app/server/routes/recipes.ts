@@ -13,11 +13,11 @@ import {
   SENSITIVITIES,
   validateRecipe,
   matchIngredients,
+  prepareRecipeInput,
 } from '@prato/domain';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { type FoodReference, foodReference } from '../foods/catalog.ts';
-import { linkIngredients, normaliseRecipeInput } from '../foods/recipe-input.ts';
 import { sqlState } from '../http/errors.ts';
 import type { ScopeEnv } from '../http/scope.ts';
 
@@ -73,7 +73,7 @@ export function recipeRoutes({ requireScope, reference = foodReference }: Recipe
     | { ok: true; content: RecipeContent; nameKey: string }
     | { ok: false; issues: readonly Issue[] } {
     const { catalog, foods } = reference();
-    const linked = linkIngredients(normaliseRecipeInput(input), catalog, foods);
+    const linked = prepareRecipeInput(input, catalog, foods);
     const v = validateRecipe(linked, foods);
     if (!v.ok) return { ok: false, issues: v.errors };
     const content = linked as RecipeContent;
@@ -188,7 +188,8 @@ export function recipeRoutes({ requireScope, reference = foodReference }: Recipe
       where: (t, o) => o.eq(t.id, id),
       limit: 1,
     });
-    return row ? c.json({ code: 'RECIPE_STALE' }, 409) : notFound(c);
+    if (!row) return notFound(c);
+    return c.json({ code: row.archivedAt === null ? 'RECIPE_STALE' : 'RECIPE_ARCHIVED' }, 409);
   });
 
   app.delete('/:id', async (c) => {

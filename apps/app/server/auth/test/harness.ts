@@ -94,7 +94,7 @@ export function sessionCookie(res: Response): string | null {
 export function createTestAuthApp(
   db: Db,
   overrides: Partial<AuthConfig> = {},
-  appOptions: Pick<AppOptions, 'clock' | 'newId'> = {},
+  appOptions: Pick<AppOptions, 'clock' | 'newId' | 'recipeReference'> = {},
 ) {
   const { calls, hasher } = countingHasher();
   const config: AuthConfig = { ...TEST_AUTH_CONFIG, ...overrides };

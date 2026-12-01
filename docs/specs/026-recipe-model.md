@@ -47,13 +47,13 @@ The planner (030) needs ≥ 70% dishes the household already cooks, with their t
   - `POST /api/recipes { content }` → 201 `{ id, rev: 1 }`; the server runs `matchIngredients` then `validateRecipe`.
   - `PUT /api/recipes/:id { content, rev }` → 200 `{ rev }`; compare-and-swap on `rev`.
   - `DELETE /api/recipes/:id` → 204 (archive, idempotent); `POST /api/recipes/:id/restore` → 200.
-  - Errors `{ code }`: 400 `INVALID_RECIPE` with `issues` (codes/paths only); 404 `RECIPE_NOT_FOUND` (unknown, malformed or another household's id: byte-identical); 409 `RECIPE_NAME_TAKEN`, `RECIPE_STALE`, `RECIPE_LIMIT` (800 unarchived, so pool + bank ≤ 030's 1,000).
+  - Errors `{ code }`: 400 `INVALID_RECIPE` with `issues` (codes/paths only); 404 `RECIPE_NOT_FOUND` (unknown, malformed or another household's id: byte-identical); 409 `RECIPE_NAME_TAKEN`, `RECIPE_STALE`, `RECIPE_ARCHIVED` (editing an archived recipe), `RECIPE_LIMIT` (800 unarchived, so pool + bank ≤ 030's 1,000).
 - `server/foods/catalog.ts` loads `catalog.json` + `allergens.json` once (021's "first consumer" note) and builds `RecipeFoods`.
 - Tests: contract (every route and error, CAS race → one 409, restore into a taken name → 409), privacy (H1 A/B both read and edit the same rows; C gets 404 on every H1 id; DB snapshot diff shows only H1 `recipe` rows changed), migration lint. ~550 lines.
 
 ### Decided for 026b (screens, deps 026a, 002a)
 - Routes `/receitas` ("Receitas da casa": search by name, count, empty state with "Adicionar receita"), `/receitas/nova`, `/receitas/$id` (servings, time, effort, equipment, "Contém: …", ingredients, steps; a "Passos Bimby" toggle when present), `/receitas/$id/editar`. Entry points: a "Receitas" link in the Semana header and Eu → "Receitas da casa" (bottom nav unchanged, screens.md).
-- Editor: food autocomplete from the lazily loaded catalog (names/aliases only); unit select g / ml / un. / q.b.; "peso de cada unidade (g)" when needed; free-text ingredients require an explicit allergen choice ("Sem alergénios" or chips); steps as textareas with move up/down buttons (no drag); Bimby section toggle. Issue codes map to neutral pt-PT messages; `RECIPE_STALE` → "Esta receita foi alterada entretanto. Recarrega para ver a versão mais recente."
+- Editor: food autocomplete from the lazily loaded catalog (names/aliases only); unit select g / ml / un. / q.b.; "peso de cada unidade (g)" when needed; free-text ingredients require an explicit allergen choice ("Sem alergénios" or chips); steps as textareas with move up/down buttons (no drag); Bimby section toggle. Issue codes map to neutral pt-PT messages; `RECIPE_STALE` → "Esta receita foi alterada entretanto. Recarrega para ver a versão mais recente."; `RECIPE_ARCHIVED` → "Esta receita foi removida. Desfazer?"
 - Archive shows "Receita removida" with "Desfazer" (restore). Loading/empty/error/offline (read-only from cache, save disabled). 44 px, 360 px, axe clean. E2E: create → view → edit → archive → undo; two contexts: the partner sees and edits the owner's recipe; a stale save shows the 409 copy. ~550 lines.
 
 ## Test plan

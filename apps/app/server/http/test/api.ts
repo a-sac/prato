@@ -72,7 +72,7 @@ export interface Household {
 
 export interface LinkedOptions {
   /** Injected into both app instances (clock, newId). */
-  app?: Pick<AppOptions, 'clock' | 'newId'>;
+  app?: Pick<AppOptions, 'clock' | 'newId' | 'recipeReference'>;
   fixedIds?: SeedOptions['fixedIds'];
 }
 

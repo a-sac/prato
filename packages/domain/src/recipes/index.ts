@@ -21,3 +21,4 @@ export {
 export { matchIngredients, type IngredientCoverage } from './mapping';
 export { servingSummary, type ServingSummary } from './summary';
 export { recipePool, toPlannerRecipe } from './pool';
+export { linkIngredients, normaliseRecipeInput, prepareRecipeInput } from './prepare';

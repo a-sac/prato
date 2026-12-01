@@ -3,13 +3,10 @@
  * nothing, so this turns `\r\n` into `\n` and trims the text fields before validation, then links
  * ingredients to catalog foods. Pure; never throws.
  */
-import {
-  type CatalogEntry,
-  matchIngredients,
-  normaliseLineBreaks,
-  type RecipeContent,
-  type RecipeFoods,
-} from '@prato/domain';
+import type { CatalogEntry } from '../foods/types';
+import { normaliseLineBreaks } from '../text';
+import { matchIngredients } from './mapping';
+import type { RecipeContent, RecipeFoods } from './types';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -52,9 +49,14 @@ export function linkIngredients(
   if (!isObj(input) || !Array.isArray(input.ingredients)) return input;
   if (!input.ingredients.every((i: unknown) => isObj(i) && typeof i.name === 'string'))
     return input;
-  try {
-    return matchIngredients(input as unknown as RecipeContent, catalog, foods).content;
-  } catch {
-    return input;
-  }
+  return matchIngredients(input as unknown as RecipeContent, catalog, foods).content;
+}
+
+/** Normalises the text fields, then links ingredients to foods. Idempotent; never throws. */
+export function prepareRecipeInput(
+  input: unknown,
+  catalog: readonly CatalogEntry[],
+  foods: RecipeFoods,
+): unknown {
+  return linkIngredients(normaliseRecipeInput(input), catalog, foods);
 }
