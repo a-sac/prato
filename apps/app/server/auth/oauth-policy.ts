@@ -1,0 +1,61 @@
+/**
+ * Pure OAuth client policies (spec 013, AC5–AC6): which redirect URIs a client may use, and which
+ * Client ID Metadata Document URLs Prato will fetch. Both match the raw string, so URL
+ * normalization (`127.1` → `127.0.0.1`, uppercase hosts, default ports) cannot widen them.
+ */
+import type { AuthEnvironment } from './config.ts';
+
+/** claude.ai's connector callback (web and mobile). */
+export const CLAUDE_CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
+
+/** The only CIMD host outside local development (ADR "MCP OAuth"). */
+export const CIMD_HOST = 'claude.ai';
+
+/** `http://` + loopback host + optional port + optional path; no query, fragment or userinfo. */
+const LOOPBACK = /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::(\d{1,5}))?(\/[^?#\s\\]*)?$/;
+
+/**
+ * True iff `uri` is exactly claude.ai's callback, or an `http://` loopback URI (`localhost`,
+ * `127.0.0.1`, `[::1]`) with any port and path and no query, fragment or credentials.
+ */
+export function isAllowedRedirectUri(uri: string): boolean {
+  if (uri === CLAUDE_CALLBACK) return true;
+  const m = LOOPBACK.exec(uri);
+  if (!m) return false;
+  const port = m[1];
+  if (port === undefined) return true;
+  const n = Number(port);
+  return n >= 1 && n <= 65535;
+}
+
+const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+
+/**
+ * CIMD fetch policy. Always: HTTPS, no credentials, no fragment, a non-root path, and a DNS host
+ * (never `localhost` or an IP literal). Outside local, the host must be exactly `claude.ai` on the
+ * default port. The SSRF-safe transport (`@better-auth/cimd/node`) still checks every DNS answer.
+ */
+export function isMetadataDocumentUrlAllowed(raw: string, environment: AuthEnvironment): boolean {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:') return false;
+  if (url.username !== '' || url.password !== '' || raw.includes('#')) return false;
+  if (url.pathname === '/' || url.pathname === '') return false;
+  const host = url.hostname;
+  if (host === 'localhost' || host.startsWith('[') || IPV4.test(host)) return false;
+  if (environment === 'local') return host.includes('.');
+  return host === CIMD_HOST && url.port === '';
+}
+
+/** Host of a client-id URL for logs (never the path or query); `invalid` when unparsable. */
+export function urlHost(raw: string): string {
+  try {
+    return new URL(raw).hostname;
+  } catch {
+    return 'invalid';
+  }
+}

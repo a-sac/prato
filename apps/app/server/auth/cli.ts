@@ -8,6 +8,7 @@ import type { Db } from '../db/types.ts';
 import { createAuth } from './auth.ts';
 
 export const auth = createAuth(drizzle.mock() as unknown as Db, {
+  environment: 'local',
   secret: 'x'.repeat(32),
   allowedEmails: ['a@example.com'],
   baseURL: 'http://localhost:5173',
