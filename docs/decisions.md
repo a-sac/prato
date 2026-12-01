@@ -513,3 +513,20 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - No new dependency.
 - **Why**: real sign-in, sessions, origin guard and rate limits in browser tests, with no database or secrets in CI, offline dev, and a build that cannot carry the public secret.
 - **Alternatives**: relaxing auth for tests (tests would pass on behaviour production does not have); a shared remote test DB (needs secrets, not hermetic); the fast hasher in the harness (CodeQL-flagged, accepted only in unit tests); stripping comments from the production bundle so a bare `pglite` check could pass (changes the shipped artefact to satisfy a check, and kysely's dialect would still match).
+
+## ADR-051: Sign-in UI, route guard and safe `next`
+- **Date**: 2026-12-01 · **Status**: accepted (spec 011b; the proposed ADR in that spec, owner-approved in ADR-031; the harness part is ADR-050)
+- **Decision**:
+  - pt-PT routes `/entrar` (011b) and `/criar-conta` (011d) are public children of a pathless `_auth` layout (`AuthLayout`), siblings of `_app`. The `_app` guard reads one TanStack Query `me` entry (`GET /api/me`, so 011a's allowlist re-check applies) that holds only `{ userId, name, email }`; the SPA never reads `get-session` and never subscribes to Better Auth's session atom. A failed session check shows `ErrorState` in `main`, never a redirect. Sign-in clears the whole Query cache before continuing (011d does the same on sign-out).
+  - `next` is a same-origin relative path checked by `safeNext` (no auth screens, no `/api`, `/mcp`, `/.well-known`, also after percent-decoding, case-folding and dot-segment resolution) and followed only through the router. `afterAuth(searchStr)` is the single continuation point that 013a extends. Entrar's `validateSearch` passes every search param through unchanged.
+  - Uniform `{ code }` → catalog mapping (`signInErrorKey`); server `message` text is dropped in the adapter and never rendered or logged. Password UX: a show/hide toggle (`aria-pressed`, reset to `password` synchronously on submit and on unmount), `username` / `current-password` autocomplete, no `maxLength`.
+  - Hand-written form primitives (`Button`, `TextField`, `PasswordField` in `src/components/form.tsx`, shadcn names, no cva/radix) until a component needs Radix behaviour. `RouterContext` is `{ queryClient, auth: AuthApi }`; tests pass a fake `AuthApi`.
+  - Implementation defaults beyond the spec's letter:
+    - The guard uses `queryClient.query(meQuery(auth))` instead of `ensureQueryData({ revalidateIfStale })`, which is deprecated in the installed TanStack Query. A fresh entry (< 5 min) is returned at once; a stale one is re-fetched before the tab renders instead of in the background.
+    - `meQuery` uses `refetchOnWindowFocus: 'always'` (the spec says `true`): with a 5 min `staleTime`, `true` would skip the focus refetch that detects a sign-out in another tab. It also uses `networkMode: 'always'`, so an offline cold start fails into the error state instead of pausing in the pending one.
+    - `safeNext` also rejects a result that would start with `//` after dot-segment resolution (`/.//host`) or exceed 1024 chars after URL encoding (keeps it idempotent).
+    - The e2e console-error fixture ignores Chromium's "Failed to load resource" for 4xx answers of `/api/me` and `/api/auth/sign-in/email`: a signed-out session check and a rejected sign-in are expected outcomes.
+  - No new dependency.
+- **Why**: one session cache, one continuation point and one URL policy keep the open-redirect surface and the shared-phone data leak small and testable; the guard is UX, and 011a/012 stay the authority.
+- **Alternatives**: Better Auth's `useSession` (a second cache, and `get-session` exposes the session token to JS); trusting the sign-in response body (stale after allowlist changes); `location.assign` for `next` (bypasses the router and invites absolute URLs); shadcn's generated Button with cva/radix (two dependencies for three primitives).
+
