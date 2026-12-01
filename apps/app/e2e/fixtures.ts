@@ -20,6 +20,7 @@ export const ROUTES = [
   { path: '/compras', h1: ptPT.nav.shopping, auth: true, nav: true },
   { path: '/eu', h1: ptPT.nav.me, auth: true, nav: true },
   { path: '/entrar', h1: ptPT.auth.signIn.title, auth: false, nav: false },
+  { path: '/criar-conta', h1: ptPT.auth.signUp.title, auth: false, nav: false },
   { path: '/qualquer/rota', h1: ptPT.notFound.title, auth: false, nav: false },
 ] as const;
 
@@ -30,9 +31,9 @@ export function entrarUrl(path: string): string {
 
 /**
  * Chromium logs every 4xx response as a console error. A signed-out `/api/me` (401) and a rejected
- * sign-in are expected outcomes, not app errors.
+ * sign-in or sign-up are expected outcomes, not app errors.
  */
-const EXPECTED_4XX = [/\/api\/me$/, /\/api\/auth\/sign-in\/email$/];
+const EXPECTED_4XX = [/\/api\/me$/, /\/api\/auth\/sign-(in|up)\/email$/];
 
 export const test = base.extend<{ errors: string[] }>({
   // AC5 (011c): every request of a local test (browser context and `request`) comes from its own
