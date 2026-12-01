@@ -15,11 +15,34 @@ Feels like a friendly cookbook: calm, warm and quick to use with one hand at the
 | `--butter` | #F2C14E | #E8C36A |
 | `--line` | #E6DCCB | #3A342C |
 | `--success` | #4F7A52 | #8DB98F |
-| `--warning` | #C98A1B | #E8B04B |
+| `--warning` | #8F5F00 | #E8B04B |
+| `--danger` | #B42318 | #F97066 |
+| `--info` | #1D5FA8 | #7DB3EC |
+| `--danger-soft` | #FEF3F2 | #3A1F1C |
+| `--warning-soft` | #FFF4D6 | #38301A |
+| `--success-soft` | #F0F7F0 | #1F2F21 |
+| `--info-soft` | #E8F1FB | #1B2A3C |
 
 Rule: tomato is for emphasis and new items, **never** for "bad food".
 
 Implementation: tokens are CSS variables named `--prato-<token>` in `apps/app/src/styles/tokens.css` (tomato is `--prato-tomato`; shadcn `--accent` maps to surface-2). `--prato-on-primary` (#FFFFFF light, #1C1915 dark) is the text colour on primary. Contrast notes: herb text is not used on oat, and tomato is not used as small text in light mode. `tokens.test.ts` checks AA contrast in both themes.
+
+## Feedback states
+Four tones carry the meaning of a system message; each has a foreground (`--prato-<tone>`) and a soft tint (`--prato-<tone>-soft`). `tokens.test.ts` checks that ink, ink-muted and the tone colour itself reach AA (4.5:1) on the tint and on bg/surface, in both themes.
+
+| tone | use for | live-region role |
+|---|---|---|
+| danger | form and system errors (wrong credentials, rate limit, failed request, route error) | `alert` |
+| warning | degraded but working state (offline) | `status` |
+| success | an action completed | `status` |
+| info | neutral news (update available) | `status` |
+
+Rules:
+- **Never colour alone.** Every notice has an icon (lucide, `aria-hidden`), text and a 4px left border in the tone colour. Fields in error also get a 2px danger border, an icon and the message linked by `aria-describedby`.
+- **Never for food.** Danger, warning and the other tones are for system and form feedback only, never to judge food, a meal or a diet (docs/safety.md). Tomato stays emphasis-only.
+- Live regions are persistent: the region is always mounted and only its content changes, so screen readers announce it.
+
+Components (`apps/app/src/components/notice.tsx`): `Notice` (persistent region with the right role plus the box; empty when it has no children) and `NoticeBox` (the box alone, for use inside an existing live region such as OfflineBanner, ErrorState and UpdateBanner). Field errors in `TextField` and `PasswordField` use the danger text colour with a small icon.
 
 ## Type
 Fraunces (headings, 600) + Figtree (UI). Scale: 12 / 14 / 16 (body) / 18 / 22 / 28 / 34. Line height 1.45 body, 1.15 headings.
@@ -34,7 +57,7 @@ Fraunces (headings, 600) + Figtree (UI). Scale: 12 / 14 / 16 (body) / 18 / 22 / 
 WCAG AA contrast, tap targets ≥ 44px, visible focus rings (herb), works at 360px width, every icon labelled.
 
 ## Components
-MealCard, SlotRow, PortionChip, AttendanceChip, ComplianceRing (owner only), ScoreBadge (neutral wording, optional), GroceryItemRow, AisleSection, StoreTotalCard, BudgetBar, DailyCard, TrendChart, DiffView, Sheet, BottomNav, EmptyState, OfflineBanner.
+MealCard, SlotRow, PortionChip, AttendanceChip, ComplianceRing (owner only), ScoreBadge (neutral wording, optional), GroceryItemRow, AisleSection, StoreTotalCard, BudgetBar, DailyCard, TrendChart, DiffView, Sheet, BottomNav, EmptyState, OfflineBanner, Notice.
 
 A living catalogue lives at the `/dev/ui` route (dev builds only). A first HTML mock is linked in `docs/screens.md` once approved.
 

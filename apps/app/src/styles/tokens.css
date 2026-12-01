@@ -10,7 +10,13 @@
   --prato-butter: #f2c14e;
   --prato-line: #e6dccb;
   --prato-success: #4f7a52;
-  --prato-warning: #c98a1b;
+  --prato-warning: #8f5f00;
+  --prato-danger: #b42318;
+  --prato-info: #1d5fa8;
+  --prato-danger-soft: #fef3f2;
+  --prato-warning-soft: #fff4d6;
+  --prato-success-soft: #f0f7f0;
+  --prato-info-soft: #e8f1fb;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -27,5 +33,11 @@
     --prato-line: #3a342c;
     --prato-success: #8db98f;
     --prato-warning: #e8b04b;
+    --prato-danger: #f97066;
+    --prato-info: #7db3ec;
+    --prato-danger-soft: #3a1f1c;
+    --prato-warning-soft: #38301a;
+    --prato-success-soft: #1f2f21;
+    --prato-info-soft: #1b2a3c;
   }
 }
