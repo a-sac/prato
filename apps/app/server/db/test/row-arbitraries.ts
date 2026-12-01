@@ -1,0 +1,39 @@
+/**
+ * Synthetic row generators for every production scoped table (012 AC6, property P7). Typed by the
+ * registry, so classifying a new `person` or shared `household` table without an entry here fails
+ * typecheck, and P7 covers it automatically.
+ */
+import fc from 'fast-check';
+import type { PgTable } from 'drizzle-orm/pg-core';
+import type { PersonTableName, ScopedTableName, SharedTableName } from '../scope.ts';
+import type { InsertValues, PROD_REGISTRY, UpdateSet } from '../scoped.ts';
+
+export interface RowArbitrary<T extends PgTable> {
+  insert: fc.Arbitrary<InsertValues<T>>;
+  update: fc.Arbitrary<UpdateSet<T>>;
+  /** Rows allowed per scope owner by unique constraints; `null` when unbounded. */
+  maxPerScope: number | null;
+}
+
+type Person = (typeof PROD_REGISTRY)['person'];
+type Shared = (typeof PROD_REGISTRY)['shared'];
+
+type ArbitraryFor<N extends ScopedTableName> = N extends PersonTableName
+  ? RowArbitrary<Person[N]>
+  : N extends SharedTableName
+    ? RowArbitrary<Shared[N]>
+    : never;
+
+export const ROW_ARBITRARIES: { [N in ScopedTableName]: ArbitraryFor<N> } = {
+  nutrition_profile: {
+    insert: fc.constant({}),
+    update: fc
+      .date({
+        min: new Date('2020-01-01T00:00:00Z'),
+        max: new Date('2030-01-01T00:00:00Z'),
+        noInvalidDate: true,
+      })
+      .map((createdAt) => ({ createdAt })),
+    maxPerScope: 1,
+  },
+};

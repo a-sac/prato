@@ -69,6 +69,7 @@ describe('AC8 GET /api/me', () => {
     expect(await res.json()).toEqual({
       user: { id: hh.users.a, email: USER_A.email, name: USER_A.name },
       person: { id: hh.ids.personA, displayName: 'Pessoa A' },
+      household: { id: hh.ids.h1, name: 'Casa 1', role: 'owner' },
     });
   });
 
@@ -77,18 +78,27 @@ describe('AC8 GET /api/me', () => {
     const hd = createTestAuthApp(t.db, { allowedEmails: [d.email] });
     const cookie = sessionCookie(await hd.signUp(d)) ?? '';
     const res = await api(hd.app, 'GET', '/api/me', { cookie });
-    const body = (await res.json()) as { person: unknown; user: { email: string } };
+    const body = (await res.json()) as {
+      person: unknown;
+      household: unknown;
+      user: { email: string };
+    };
     expect(body.user.email).toBe(d.email);
     expect(body.person).toBeNull();
+    expect(body.household).toBeNull();
   });
 
   it('readMe runs one query on person.user_id', async () => {
     const select = vi.spyOn(t.db, 'select');
     expect(await readMe(t.db, hh.users.b)).toEqual({
       person: { id: hh.ids.personB, displayName: 'Pessoa B' },
+      household: { id: hh.ids.h1, name: 'Casa 1', role: 'partner' },
     });
     expect(select).toHaveBeenCalledOnce();
-    expect(await readMe(t.db, '00000000-0000-4000-8000-000000000000')).toEqual({ person: null });
+    expect(await readMe(t.db, '00000000-0000-4000-8000-000000000000')).toEqual({
+      person: null,
+      household: null,
+    });
   });
 });
 

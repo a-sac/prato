@@ -6,14 +6,14 @@ export type TableName = (typeof schema)[keyof typeof schema]['_']['name'];
  * - `root`: the tenant boundary (only `household`).
  * - `household`: shared logistics; `household_id uuid NOT NULL` → household.
  * - `person`: private to one member; `person_id uuid NOT NULL` → person ON DELETE CASCADE.
- *   Always read through `scopedDb(session.personId)` (012).
+ *   Read and written only through `scopedDb(scope).own` (012).
  * - `user`: belongs to one login (Better Auth, spec 011); `user_id uuid NOT NULL` → auth_user
  *   ON DELETE CASCADE. Read only by Better Auth and session code.
  * - `system`: no person or household data at all; must also be in SYSTEM_TABLES.
  */
 export type TableScope = 'root' | 'household' | 'person' | 'user' | 'system';
 
-export const TABLE_SCOPE: Record<TableName, TableScope> = {
+export const TABLE_SCOPE = {
   household: 'root',
   person: 'household',
   nutrition_profile: 'person',
@@ -23,7 +23,41 @@ export const TABLE_SCOPE: Record<TableName, TableScope> = {
   auth_account: 'user',
   auth_verification: 'system',
   auth_rate_limit: 'system',
-};
+} as const satisfies Record<TableName, TableScope>;
+
+type Scoped<S extends TableScope> = {
+  [K in keyof typeof TABLE_SCOPE]: (typeof TABLE_SCOPE)[K] extends S ? K : never;
+}[keyof typeof TABLE_SCOPE];
+
+/**
+ * Household-scoped tables that `scopedDb(scope).shared` must never expose, each with a reason.
+ * They are reached only through fixed projections or trusted-zone modules in `server/db`.
+ */
+export const SHARED_EXCLUDED = [
+  'person', // identity rows (user_id); read only through sdb.members(), written by onboarding.ts
+] as const satisfies readonly Scoped<'household'>[];
+
+/** Person-private tables: `sdb.own` filters and forces `person_id` (012). */
+export type PersonTableName = Scoped<'person'>;
+/** Household-shared tables: `sdb.shared` filters and forces `household_id` (012). */
+export type SharedTableName = Exclude<Scoped<'household'>, (typeof SHARED_EXCLUDED)[number]>;
+
+/** Every table reachable through `scopedDb` (`PersonTableName | SharedTableName`). */
+export type ScopedTableName = Exclude<
+  Scoped<'person' | 'household'>,
+  (typeof SHARED_EXCLUDED)[number]
+>;
+
+function namesOf<S extends TableScope>(scope: S): Scoped<S>[] {
+  return (Object.keys(TABLE_SCOPE) as (keyof typeof TABLE_SCOPE)[]).filter(
+    (t): t is Scoped<S> => TABLE_SCOPE[t] === scope,
+  );
+}
+
+export const PERSON_TABLES: readonly PersonTableName[] = namesOf('person');
+export const SHARED_TABLES: readonly SharedTableName[] = namesOf('household').filter(
+  (t): t is SharedTableName => !(SHARED_EXCLUDED as readonly string[]).includes(t),
+);
 
 /**
  * Allowlist of `system` tables, each with a one-line reason. Adding one needs review: it is the
