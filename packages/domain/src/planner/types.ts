@@ -66,6 +66,11 @@ export const PERSONAL_VIOLATION_CODES = [
    * needing equipment the household lacks, an unknown equivalent, a scale off the grid or bad portions.
    */
   'badItem',
+  /**
+   * `checkAll` (030b): an eater with personal slots whose stored personal meals were not passed
+   * (undefined or absent entry). Fails closed; the key is the member id. An empty list is "none".
+   */
+  'missingPersonal',
 ] as const;
 export const VIOLATION_CODES = [...SHARED_VIOLATION_CODES, ...PERSONAL_VIOLATION_CODES] as const;
 export type SharedViolationCode = (typeof SHARED_VIOLATION_CODES)[number];

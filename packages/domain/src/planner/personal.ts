@@ -328,7 +328,7 @@ interface Option {
 }
 
 /**
- * Plans one person's personal slots for the week (030b, ADR-051) after the shared week is fixed:
+ * Plans one person's personal slots for the week (030b, ADR-052) after the shared week is fixed:
  * per date and personal slot, either a known quick recipe tagged for the slot that fits the plan
  * (AC4) or one of the slot's own plan equivalents per exchange; without a plan, a known tagged
  * recipe at the usual portion. Hard and never relaxed: sensitivities, blocked recipes, excluded
@@ -697,7 +697,7 @@ export function checkPersonal(
 }
 
 /**
- * The full write gate (CLAUDE.md rule 2, ADR-051): `checkWeek` plus `checkPersonal` for every
+ * The full write gate (CLAUDE.md rule 2, ADR-052): `checkWeek` plus `checkPersonal` for every
  * eater (and every member named in `personal`) against their stored personal meals, merged under
  * `personal[memberId]`. Servers gate any write, shared cells included, on `isWeekValid` of this
  * full result, never on one member's projection; when only another member's personal violations
@@ -715,8 +715,16 @@ export function checkAll(
     Object.entries(w.personal).map(([id, v]) => [id, [...v]]),
   );
   const ids = new Set([...input.eaters.map((e) => e.memberId), ...Object.keys(personal)]);
+  const prepared = new Map(prepareEaters(input).map((e) => [e.eater.memberId, e]));
   for (const id of ids) {
-    const v = checkPersonal(week, own(id) ? (personal[id] ?? []) : [], id, input);
+    const stored = own(id) ? personal[id] : undefined;
+    const e = prepared.get(id);
+    // Fail closed: stored meals that were not passed could hide a broken cap or `max` rule.
+    if (stored === undefined && e && slotPlans(person(e, input)).length > 0) {
+      out.set(id, [...(out.get(id) ?? []), { code: 'missingPersonal', key: id }]);
+      continue;
+    }
+    const v = checkPersonal(week, stored ?? [], id, input);
     if (v.length > 0) out.set(id, [...(out.get(id) ?? []), ...v]);
   }
   return { shared: w.shared, personal: Object.fromEntries(out) };

@@ -261,11 +261,16 @@ export function validatePlannerInput(input: unknown): PlannerValidation {
 
   // containsOfFood: 026's allergen lists; paths never carry a food id.
   const allergens = obj(root.containsOfFood, 'containsOfFood');
-  if (allergens)
-    for (const k of Object.keys(allergens)) {
+  const foodKeys = allergens ? Object.keys(allergens) : [];
+  if (allergens && foodKeys.length > B.maxContainsFoods)
+    err('tooMany', 'containsOfFood', { max: B.maxContainsFoods });
+  else if (allergens)
+    for (const k of foodKeys) {
       const list: unknown = allergens[k];
       const known = (x: unknown) => (SENSITIVITIES as readonly unknown[]).includes(x);
-      if (!Array.isArray(list) || !list.every(known)) err('badShape', 'containsOfFood');
+      if (Array.isArray(list) && list.length > B.maxContainsPerFood)
+        err('tooMany', 'containsOfFood', { max: B.maxContainsPerFood });
+      else if (!Array.isArray(list) || !list.every(known)) err('badShape', 'containsOfFood');
       else if (new Set(list).size !== list.length) err('duplicateId', 'containsOfFood');
     }
 

@@ -21,6 +21,9 @@ export const PLANNER_BOUNDS = {
   maxEaters: 2,
   maxBlocked: 1000,
   maxExcludedFoods: 200,
+  /** Foods in `containsOfFood`, and allergens listed per food (the sensitivity list is short). */
+  maxContainsFoods: 5000,
+  maxContainsPerFood: 20,
   smallOkWeeklyCap: { min: 0, max: 21 },
   days: 7,
 } as const;
@@ -74,7 +77,7 @@ export const PLANNER_QUOTAS = {
 } as const;
 
 /**
- * 030b personal slots (ADR-051). A recipe for a personal slot must be quick (no cook-time cell
+ * 030b personal slots (ADR-052). A recipe for a personal slot must be quick (no cook-time cell
  * covers it). A food or recipe is used at most `maxUses` times a week per person in personal slots
  * before variety relaxes. Item portions in a patched meal use 020's `PLAN_BOUNDS.portions`.
  */
@@ -83,5 +86,5 @@ export const PERSONAL_LIMITS = {
   maxUses: 2,
 } as const;
 
-/** Personal slots of a person without a plan until 028 configures them (ADR-041, ADR-051). */
+/** Personal slots of a person without a plan until 028 configures them (ADR-041, ADR-052). */
 export const NO_PLAN_SLOTS_DEFAULT: readonly PersonalSlot[] = ['breakfast', 'afternoonSnack'];

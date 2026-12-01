@@ -10,6 +10,7 @@ import {
   recipe,
 } from '../../test/arbitraries/planner';
 import type { PlanRulesContent } from '../plan-rules/types';
+import { deepFreeze } from '../../test/arbitraries/plan-rules';
 import { SENSITIVITY_LEVELS } from '../sensitivities';
 import { checkWeek, isWeekValid } from './check';
 import { generateWeek } from './generate';
@@ -847,13 +848,53 @@ describe('checkAll (the full write gate: shared plus every eater’s personal me
   it('checks members with no stored personal meals and unknown members', () => {
     const inp = input();
     const d = draft(inp);
-    expect(checkAll(d, {}, inp)).toEqual({ shared: [], personal: {} });
+    // m-b has no plan and the default no-plan slots: a missing entry is never "valid" (see below).
+    const none = { 'm-a': [], 'm-b': [] };
+    expect(checkAll(d, none, inp)).toEqual({ shared: [], personal: {} });
     const m0 = mealsOf(d, 'm-a')[0];
     if (!m0) throw new Error('no meal');
-    expect(checkAll(d, { 'm-x': [m0] }, inp).personal).toEqual({
+    expect(checkAll(d, { ...none, 'm-x': [m0] }, inp).personal).toEqual({
       'm-x': [{ code: 'badSlot', key: m0.key }],
     });
   });
+  it('fails closed: an eater with personal slots and no stored entry is missingPersonal', () => {
+    const inp = input();
+    const d = draft(inp);
+    const all = stored(d);
+    const withoutA = Object.fromEntries(Object.entries(all).filter(([id]) => id !== 'm-a'));
+    for (const missing of [withoutA, { ...all, 'm-a': undefined as never }]) {
+      const r = checkAll(d, missing, inp);
+      expect(isWeekValid(r)).toBe(false);
+      expect(r.personal['m-a']).toEqual([{ code: 'missingPersonal', key: 'm-a' }]);
+      expect(r.personal['m-b']).toBeUndefined();
+    }
+    expect(isWeekValid(checkAll(d, {}, inp))).toBe(false);
+    expect(Object.keys(checkAll(d, {}, inp).personal).sort()).toEqual(['m-a', 'm-b']);
+    // An explicit empty list is "none stored", not missing.
+    expect(isWeekValid(checkAll(d, { 'm-a': [], 'm-b': [] }, inp))).toBe(true);
+  });
+
+  it('property: omitting any eater’s stored meals is never valid', () => {
+    fc.assert(
+      fc.property(
+        fc.subarray(['m-a', 'm-b'], { minLength: 1 }),
+        fc.integer({ min: 0, max: 0xffff }),
+        (omit, seed) => {
+          const inp = input({ seed, recipes: [recipe('r-001')] }, true);
+          const d = draft(inp);
+          const partial = Object.fromEntries(
+            Object.entries(stored(d)).filter(([id]) => !omit.includes(id)),
+          );
+          const r = checkAll(d, partial, inp);
+          expect(isWeekValid(r)).toBe(false);
+          for (const id of omit)
+            expect(r.personal[id]).toContainEqual({ code: 'missingPersonal', key: id });
+        },
+      ),
+      { seed: 3306, numRuns: 30 },
+    );
+  });
+
   it('property: a shared patch it accepts never exceeds a member’s smallOk cap or tag max', () => {
     const seen = { accepted: 0, personalOnly: 0 };
     fc.assert(
@@ -934,4 +975,37 @@ describe('checkAll (the full write gate: shared plus every eater’s personal me
     expect(seen.accepted).toBeGreaterThan(20);
     expect(seen.personalOnly).toBeGreaterThan(5);
   }, 60_000);
+});
+
+describe('purity (AC8): checkPersonal and checkAll', () => {
+  const inp = input({ recipes: [recipe('r-001'), recipe('r-002', { tags: ['packable'] })] }, true);
+  const d = draft(inp);
+  const stored = Object.fromEntries(Object.entries(d.personal).map(([id, p]) => [id, p.meals]));
+  const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+  it('does not mutate deep-frozen input and is deterministic across runs', () => {
+    const fInp = deepFreeze(clone(inp));
+    const fWeek = deepFreeze({ meals: clone(d.meals) });
+    const fStored = deepFreeze(clone(stored));
+    const fMeals = fStored['m-a'] ?? [];
+    const before = JSON.stringify([fInp, fWeek, fStored]);
+    const p1 = checkPersonal(fWeek, fMeals, 'm-a', fInp);
+    const a1 = checkAll(fWeek, fStored, fInp);
+    for (let i = 0; i < 3; i++) {
+      expect(checkPersonal(fWeek, fMeals, 'm-a', fInp)).toEqual(p1);
+      expect(checkAll(fWeek, fStored, fInp)).toEqual(a1);
+    }
+    expect(JSON.stringify([fInp, fWeek, fStored])).toBe(before);
+  });
+
+  it('is invariant to the order of recipes', () => {
+    const rev = { ...inp, recipes: [...inp.recipes].reverse() };
+    const bad = stored['m-a']?.map((m) => ({ ...m, recipeId: 'r-001', scale: 0.8 })) ?? [];
+    for (const meals of [stored['m-a'] ?? [], bad])
+      expect(checkPersonal(d, meals, 'm-a', rev)).toEqual(checkPersonal(d, meals, 'm-a', inp));
+    expect(checkAll(d, stored, rev)).toEqual(checkAll(d, stored, inp));
+    expect(checkAll(d, { ...stored, 'm-a': bad }, rev)).toEqual(
+      checkAll(d, { ...stored, 'm-a': bad }, inp),
+    );
+  });
 });

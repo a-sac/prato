@@ -162,6 +162,19 @@ describe('validatePlannerInput (AC1)', () => {
     ]);
   });
 
+  it('bounds containsOfFood (tooMany): food count and allergens per food', () => {
+    const foods = Object.fromEntries(
+      Array.from({ length: 5001 }, (_, i) => [`f-${String(i)}`, []]),
+    );
+    expect(codes(input({ containsOfFood: foods }))).toEqual(['tooMany@containsOfFood']);
+    const ok = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`f-${String(i)}`, []]));
+    expect(codes(input({ containsOfFood: ok }))).toEqual([]);
+    const long = Array.from({ length: 21 }, () => 'milk');
+    expect(codes(input({ containsOfFood: { 'f-x': long as never } }))).toEqual([
+      'tooMany@containsOfFood',
+    ]);
+  });
+
   it('checks 030b fields: personal slots and the food allergen map', () => {
     expect(
       codes(input({ eaters: [EA, { ...EB, personalSlots: ['breakfast', 'lunch'] as never }] })),
