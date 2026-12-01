@@ -62,6 +62,9 @@ const bannedSyntax = [
  */
 export const dbBoundary = {
   files: ['apps/app/server/**/*.ts'],
+  // Inline `eslint-disable` and `/* eslint rule: off */` comments are ignored here, so the
+  // boundary cannot be switched off from the code it guards.
+  linterOptions: { noInlineConfig: true },
   ignores: [
     'apps/app/server/db/**',
     'apps/app/server/auth/**',

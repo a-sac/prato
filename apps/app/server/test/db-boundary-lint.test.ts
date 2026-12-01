@@ -114,6 +114,18 @@ describe('db import boundary (012 AC7)', () => {
       },
     );
 
+    it.each([
+      '/* eslint-disable */',
+      '/* eslint-disable no-restricted-imports */',
+      '/* eslint no-restricted-imports: off */',
+      '/* eslint no-restricted-imports: 0, no-restricted-syntax: 0 */',
+      '// eslint-disable-next-line',
+      '/* eslint-disable-next-line no-restricted-imports -- need raw db */',
+    ])('cannot be switched off by the inline comment %s (no comments plugin)', async (comment) => {
+      const code = `${comment}\nimport x from '../db/schema.ts';\nexport default x;\n`;
+      expect(await errors(code, file)).toHaveLength(1);
+    });
+
     it.each(ALLOWED)('allows %s', async (spec) => {
       expect(await errors(`import x from '${spec}';\nexport default x;\n`, file)).toEqual([]);
       expect(await errors(`export const x = await import('${spec}');\n`, file)).toEqual([]);
