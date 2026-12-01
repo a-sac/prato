@@ -50,7 +50,7 @@ const bannedSyntax = [
   // Naming the raw handle through a function that takes it (`Parameters<typeof resolveScope>[0]`)
   // would let boundary code hold `Db` without importing its type.
   ...['TSTypeQuery[exprName.name=%]', 'TSTypeQuery[exprName.right.name=%]'].map((s) => ({
-    selector: s.replace('%', DB_TAKERS),
+    selector: s.replaceAll('%', DB_TAKERS),
     message: `${RULE} Deriving types from functions that take Db is forbidden here.`,
   })),
 ];
