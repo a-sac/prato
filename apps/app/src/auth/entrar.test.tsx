@@ -109,6 +109,12 @@ describe('Entrar form (AC5)', () => {
     }
     expect(pw).not.toHaveAttribute('maxlength');
     expect(screen.getByText(t('auth.signIn.forgot'))).toBeInTheDocument();
+    // 011d: the Criar conta link, after the form.
+    expect(screen.getByText(t('auth.signIn.noAccount'))).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: t('auth.signUp.title') })).toHaveAttribute(
+      'href',
+      '/criar-conta',
+    );
     expect(screen.getByRole('alert')).toBeEmptyDOMElement();
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
   });

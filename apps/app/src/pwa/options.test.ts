@@ -69,6 +69,8 @@ describe('pwaOptions', () => {
       '/semana',
       '/entrar',
       '/entrar?next=%2Fsemana',
+      '/criar-conta',
+      '/criar-conta?next=%2Fsemana',
       '/apiario',
       '/apix',
       '/mcpx',

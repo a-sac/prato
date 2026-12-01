@@ -1,5 +1,5 @@
 import { onlineManager, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from '@tanstack/react-router';
+import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import type { SubmitEvent } from 'react';
 import { afterAuth } from '@/auth/continuation';
@@ -21,6 +21,7 @@ export function Entrar() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { auth } = router.options.context;
+  const searchStr = useRouterState({ select: (s) => s.location.searchStr });
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const pendingRef = useRef(false);
@@ -125,6 +126,17 @@ export function Entrar() {
         </Button>
       </form>
       <p className="text-ink-muted">{t('auth.signIn.forgot')}</p>
+      <p className="text-ink-muted">
+        {t('auth.signIn.noAccount')}{' '}
+        {/* The raw search string: `next` and 013a's signed OAuth query must survive unchanged. */}
+        <Link
+          to="/criar-conta"
+          href={`/criar-conta${searchStr}`}
+          className="inline-flex min-h-11 items-center font-semibold text-primary underline"
+        >
+          {t('auth.signUp.title')}
+        </Link>
+      </p>
     </Screen>
   );
 }

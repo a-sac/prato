@@ -11,6 +11,7 @@ import type { AuthApi } from '@/auth/api';
 import { HOME, afterAuth, entrarRedirect } from '@/auth/continuation';
 import { meQuery } from '@/auth/session';
 import { LoadingState, RouteError } from '@/components/states';
+import { CriarConta } from '@/screens/CriarConta';
 import { Entrar } from '@/screens/Entrar';
 import { Compras } from '@/screens/Compras';
 import { Eu } from '@/screens/Eu';
@@ -66,7 +67,7 @@ const appLayoutRoute = createRoute({
   errorComponent: AppError,
 });
 
-// Public auth screens (Entrar; 011d adds Criar conta): siblings of `_app`, no bottom nav.
+// Public auth screens (Entrar, Criar conta): siblings of `_app`, no bottom nav.
 const authLayoutRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: '_auth',
@@ -76,24 +77,41 @@ const authLayoutRoute = createRoute({
 /** Entrar reads only `next`; every other search param (013a's OAuth query) is kept unchanged. */
 export type EntrarSearch = Record<string, unknown> & { next?: unknown };
 
+// AC4 (011b) / AC5 (011d): already signed in → continue. If `/api/me` fails, the form renders.
+async function continueIfSignedIn({
+  context,
+  location,
+}: {
+  context: RouterContext;
+  location: { searchStr: string };
+}) {
+  let me;
+  try {
+    me = await context.queryClient.query({ ...meQuery(context.auth), retry: false });
+  } catch {
+    return;
+  }
+  if (!me) return;
+  const next = afterAuth(location.searchStr);
+  // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirect contract
+  if (next.kind === 'app') throw redirect({ href: next.href, replace: true });
+}
+
 const entrarRoute = createRoute({
   getParentRoute: () => authLayoutRoute,
   path: '/entrar',
   validateSearch: (search: Record<string, unknown>): EntrarSearch => search,
-  // AC4: already signed in → continue. If `/api/me` fails, the form renders (sign-in stays possible).
-  beforeLoad: async ({ context, location }) => {
-    let me;
-    try {
-      me = await context.queryClient.query({ ...meQuery(context.auth), retry: false });
-    } catch {
-      return;
-    }
-    if (!me) return;
-    const next = afterAuth(location.searchStr);
-    // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirect contract
-    if (next.kind === 'app') throw redirect({ href: next.href, replace: true });
-  },
+  beforeLoad: continueIfSignedIn,
   component: Entrar,
+});
+
+/** Like Entrar: every search param (`next`, 013a's OAuth query) is kept unchanged. */
+const criarContaRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: '/criar-conta',
+  validateSearch: (search: Record<string, unknown>): EntrarSearch => search,
+  beforeLoad: continueIfSignedIn,
+  component: CriarConta,
 });
 
 const tab = <P extends string>(path: P, component: () => ReactElement) =>
@@ -101,7 +119,7 @@ const tab = <P extends string>(path: P, component: () => ReactElement) =>
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  authLayoutRoute.addChildren([entrarRoute]),
+  authLayoutRoute.addChildren([entrarRoute, criarContaRoute]),
   appLayoutRoute.addChildren([
     tab('/hoje', Hoje),
     tab('/semana', Semana),
