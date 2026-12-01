@@ -1,4 +1,4 @@
-/** Calendar date as `YYYY-MM-DD`. Pure UTC calendar arithmetic: no clock, no time zone. */
+/** Calendar date as `YYYY-MM-DD`. Pure calendar arithmetic: no clock (`localIsoDate` takes the instant). */
 export type IsoDate = string;
 
 const RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -63,4 +63,34 @@ export function daysBetween(a: IsoDate, b: IsoDate): number {
 export function weekdayOf(date: IsoDate): 0 | 1 | 2 | 3 | 4 | 5 | 6 {
   const w = (((toDays(date) + 3) % 7) + 7) % 7;
   return w as 0 | 1 | 2 | 3 | 4 | 5 | 6;
+}
+
+/** The Monday on or before `date`. */
+export function weekStart(date: IsoDate): IsoDate {
+  return addDays(date, -weekdayOf(date));
+}
+
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * The calendar date of the instant `epochMs` in an IANA `timeZone` (Intl; the caller reads the
+ * clock). Throws a RangeError for an unknown zone or a non-finite instant.
+ */
+export function localIsoDate(epochMs: number, timeZone: string): IsoDate {
+  let f = formatters.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      calendar: 'iso8601',
+      numberingSystem: 'latn',
+    });
+    formatters.set(timeZone, f);
+  }
+  const parts = f.formatToParts(epochMs);
+  const part = (t: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((p) => p.type === t)?.value ?? '';
+  return `${part('year').padStart(4, '0')}-${part('month')}-${part('day')}`;
 }
