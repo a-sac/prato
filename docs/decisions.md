@@ -561,7 +561,19 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Why**: one session cache, one continuation point and one URL policy keep the open-redirect surface and the shared-phone data leak small and testable; the guard is UX, and 011a/012 stay the authority.
 - **Alternatives**: Better Auth's `useSession` (a second cache, and `get-session` exposes the session token to JS); trusting the sign-in response body (stale after allowlist changes); `location.assign` for `next` (bypasses the router and invites absolute URLs); shadcn's generated Button with cva/radix (two dependencies for three primitives).
 
-## ADR-054: Sharing prefs and visibility facets (implements ADR-020 and ADR-033)
+## ADR-054: Household invites (implements ADR-020 / ADR-051 "012a")
+- **Date**: 2026-12-01 · **Status**: accepted (spec 012a, owner-approved critical spec)
+- **Decision**:
+  - `household_invite` rows are reachable only through `sdb.invites` (`create`, `revoke`, `current`; each re-checks `can(scope.role, 'invite')` and answers `FORBIDDEN_ROLE` without SQL for a partner) and `onboarding.acceptInvite`, never through `sdb.shared`. Only `server/db/invites.ts` imports the table.
+  - Every invite and person mutation locks the household row first (`SELECT … FOR UPDATE`), which gives one lock order and no deadlocks. Accept reads the invite's `household_id` by `token_hash` without a lock only to learn which household to lock, then re-checks everything in a conditional `UPDATE … RETURNING` inside the transaction.
+  - `GET /api/household` shows the owner only the single not-accepted, not-revoked invite (`open` or `expired`); a partner always gets `null`.
+  - Times come from an injected `clock` in `createApp` (default `() => new Date()`), threaded to invites and onboarding.
+  - A second concurrent accept by the same session user may answer `ALREADY_IN_HOUSEHOLD` instead of `INVITE_INVALID` when the winner commits before the loser's pre-check (AC6 orders that check first); at the transaction level exactly one accept wins and the other is the uniform failure.
+  - No new dependency (`node:crypto` is built in).
+- **Why**: one lock order makes the AC8 races deterministic. Keeping invites out of `sdb.shared` keeps hashes and emails away from generic household reads.
+- **Alternatives**: `SERIALIZABLE` with retry (more code, and pglite cannot exercise it); a separate rate limit (rejected in 012: 256-bit tokens plus a uniform error leave no oracle).
+
+## ADR-055: Sharing prefs and visibility facets (implements ADR-020 and ADR-033)
 - **Date**: 2026-12-01 · **Status**: accepted (spec 012b, owner-approved critical spec)
 - **Decision**:
   - **Storage.** Eight prefs as columns on `person`: `share_personal_meals`, `share_portions` (`boolean NOT NULL DEFAULT true`, ADR-020); `share_plan`, `share_goals`, `share_logs`, `share_supplements`, `share_training` (`boolean NOT NULL DEFAULT false`, ADR-033); `share_measurements text NOT NULL DEFAULT 'off'` with no CHECK (the expand-only lint rejects `ADD CONSTRAINT` on an existing table), validated on write by `parseSharingPatch` and read through `toMeasurementLevel`, so any unknown value reads as `'off'` (fail closed). `person` is already reachable only through fixed projections, so the prefs are read through `sdb.members()` (`sharing` on every member) and written only through `sdb.setSharing(patch)`, which updates the caller's own row (`id = scope.personId`), only the given columns and `updated_at`.

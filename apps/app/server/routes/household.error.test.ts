@@ -66,6 +66,11 @@ describe('AC10 errors on scoped routes', () => {
         members: () => Promise.reject(make()),
         setSharing: () => Promise.reject(make()),
         renameHousehold: () => Promise.reject(make()),
+        invites: {
+          create: () => Promise.reject(make()),
+          revoke: () => Promise.reject(make()),
+          current: () => Promise.reject(make()),
+        },
         transaction: () => Promise.reject(make()),
       }));
       await expectInternal(method, path, body, line);
@@ -113,6 +118,11 @@ describe('AC10 errors on scoped routes', () => {
         members: () => Promise.resolve([]),
         setSharing: () => Promise.reject(new Error('unused')),
         renameHousehold: () => Promise.reject(new Error('unused')),
+        invites: {
+          create: () => Promise.reject(new Error('unused')),
+          revoke: () => Promise.reject(new Error('unused')),
+          current: () => Promise.resolve(null),
+        },
         transaction: () => Promise.reject(new Error('unused')),
       };
     });

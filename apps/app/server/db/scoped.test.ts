@@ -126,6 +126,7 @@ describe('AC6 registry', () => {
   it.each([
     'household',
     'person',
+    'household_invite',
     'deploy_target',
     'auth_user',
     'auth_session',

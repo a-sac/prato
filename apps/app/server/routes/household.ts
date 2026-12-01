@@ -1,7 +1,7 @@
 /**
- * `POST /api/household` (create, pre-scope), `GET /api/household` (spec 012 AC8–AC9) and
- * `PATCH /api/household` (owner rename, spec 012b AC8), the last two behind `requireScope`. Data
- * access only through `c.var.onboarding` and `c.var.sdb`.
+ * `POST /api/household` (create, pre-scope), `GET /api/household` (spec 012 AC8–AC9, plus the
+ * owner's current invite, 012a AC5) and `PATCH /api/household` (owner rename, spec 012b AC8), the
+ * last two behind `requireScope`. Data access only through `c.var.onboarding` and `c.var.sdb`.
  */
 import { can } from '@prato/domain';
 import { Hono, type MiddlewareHandler } from 'hono';
@@ -30,9 +30,13 @@ export function householdRoutes({ requireScope, onboarding }: HouseholdDeps) {
 
   app.get('/', requireScope, async (c) => {
     const { sdb } = c.var;
-    const [household, members] = await Promise.all([sdb.household(), sdb.members()]);
+    const [household, members, invite] = await Promise.all([
+      sdb.household(),
+      sdb.members(),
+      sdb.invites.current(),
+    ]);
     c.header('cache-control', 'no-store');
-    return c.json({ household, members });
+    return c.json({ household, members, invite });
   });
 
   app.patch('/', requireScope, async (c) => {

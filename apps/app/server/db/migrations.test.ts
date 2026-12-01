@@ -128,7 +128,7 @@ describe('migrations (AC3)', () => {
     }
   });
 
-  it('0004_sharing_prefs adds the eight sharing columns to person and nothing else (012b AC5)', () => {
+  it('0005_sharing_prefs adds the eight sharing columns to person and nothing else (012b AC5)', () => {
     const entry = journal.entries.find((e) => e.tag.endsWith('_sharing_prefs'));
     if (!entry) throw new Error('sharing_prefs migration missing');
     const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');

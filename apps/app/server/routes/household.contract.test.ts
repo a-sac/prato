@@ -145,7 +145,7 @@ describe('AC8 POST /api/household', () => {
     );
     const result = await createHousehold(
       t.db,
-      { id: '00000000-0000-4000-8000-000000000000', name: 'X' },
+      { id: '00000000-0000-4000-8000-000000000000', email: 'x@example.com', name: 'X' },
       { name: 'x'.repeat(81) },
     );
     expect(result).toEqual({ ok: false, code: 'INVALID_HOUSEHOLD_NAME' });
@@ -219,6 +219,7 @@ describe('AC9 GET /api/household and /api/me', () => {
           sharing: DEFAULT_SHARING,
         },
       ],
+      invite: null,
     });
   });
 
@@ -235,6 +236,7 @@ describe('AC9 GET /api/household and /api/me', () => {
           sharing: DEFAULT_SHARING,
         },
       ],
+      invite: null,
     });
   });
 

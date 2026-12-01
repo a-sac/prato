@@ -28,4 +28,5 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 | 2026-11-30 | 012 household privacy core (scopedDb, requireScope, db boundary lint, household create/read) | in-review | (branch feat/012-household-privacy) | 1 | – |
 | 2026-11-30 | 030b personal slots (plan equivalents or tagged recipes, group count rules, no-plan people, checkPersonal) | in-review | (branch feat/030b-personal-slots) | 1 | – |
 | 2026-12-01 | 011b Entrar, auth client, `_app` guard with safe `next` | in-review | (branch feat/011b-sign-in-screens) | 1 | – (ADR-053) |
-| 2026-12-01 | 012b sharing prefs, visibleFacets, projection, trend, PATCH /api/me/sharing, owner rename | in-review | (branch feat/012b-visibility-prefs) | 1 | – (ADR-054) |
+| 2026-12-01 | 012a household invites (hashed single-use link, create/revoke/accept, uniform INVITE_INVALID, INVITE_PENDING) | in-review | (branch feat/012a-household-invites) | 1 | – (privacy diff tested for D joining H2 and, with B's seat freed, H1; ADR-054) |
+| 2026-12-01 | 012b sharing prefs, visibleFacets, projection, trend, PATCH /api/me/sharing, owner rename | in-review | (branch feat/012b-visibility-prefs) | 1 | – (ADR-055) |

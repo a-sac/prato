@@ -30,7 +30,8 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 | table | scope | key columns |
 |---|---|---|
 | `household` | root | `name` (≤ 80, nullable) |
-| `person` | household | `household_id` → household (RESTRICT), `role` owner\|partner, `display_name` (1–60 after trim); unique `(household_id, role)`, so ≤ 2 people; `user_id` → auth_user (RESTRICT, nullable, unique `person_user_id_key`, 011a): the identity link, so a user has at most one person and one household. Never projected except through `readMe`. Sharing prefs (012b, ADR-054): `share_personal_meals`, `share_portions` (boolean, default true), `share_plan`, `share_goals`, `share_logs`, `share_supplements`, `share_training` (boolean, default false), `share_measurements` (text off\|trend\|full, default off, no CHECK, read fail-closed) |
+| `person` | household | `household_id` → household (RESTRICT), `role` owner\|partner, `display_name` (1–60 after trim); unique `(household_id, role)`, so ≤ 2 people; `user_id` → auth_user (RESTRICT, nullable, unique `person_user_id_key`, 011a): the identity link, so a user has at most one person and one household. Never projected except through `readMe`. Sharing prefs (012b, ADR-055): `share_personal_meals`, `share_portions` (boolean, default true), `share_plan`, `share_goals`, `share_logs`, `share_supplements`, `share_training` (boolean, default false), `share_measurements` (text off\|trend\|full, default off, no CHECK, read fail-closed) |
+| `household_invite` | household | 012a, ADR-054: `household_id` → household (CASCADE), `created_by_person_id` → person (CASCADE), `email` (≤ 254, `= lower(btrim(email))`), `token_hash` (unique, 64 lowercase hex; the token itself is never stored), `expires_at`, `accepted_at` / `accepted_by_person_id` → person (SET NULL), `revoked_at`; never both accepted and revoked; partial unique `household_invite_one_open_key` on `household_id` where not accepted and not revoked, so ≤ 1 open invite per household. In `SHARED_EXCLUDED`: touched only by `server/db/invites.ts` |
 | `nutrition_profile` | person | `person_id` → person (CASCADE), unique, so 0..1 per person |
 | `deploy_target` | system | `host_sha256` PK (64 lowercase hex), `vercel_env` production\|preview; the deploy guard (010a): one DB host belongs to one Vercel environment. No plaintext host, no person or household data |
 | `auth_user` | system | Better Auth identity (011, ADR-040): `email` text NOT NULL with a unique constraint, `name` text NOT NULL. Lowercasing the email and the 1–60 name length are enforced by the app (Better Auth hooks, spec 011), not by DB CHECK constraints. Read only by Better Auth |
@@ -56,10 +57,11 @@ Route and MCP code reach data only through `ScopedDb` (`server/db/scoped.ts`); t
 - Fixed projections: `sdb.household()` → `{ id, name }`; `sdb.members()` → `[{ id, displayName, role, isSelf, sharing }]`, owner first.
 - Fixed writes (012b): `sdb.setSharing(patch)` updates only the caller's own sharing columns and `updated_at`; `sdb.renameHousehold(name)` is owner-only (checked before any SQL) and updates only the scope's household.
 - `sdb.transaction(fn)` keeps the scope on one transaction.
-- Pre-scope: `server/db/onboarding.ts` (`createHousehold`; 012a adds `acceptInvite`), bound per request as `c.var.onboarding`.
+- Pre-scope: `server/db/onboarding.ts` (`createHousehold`, `acceptInvite`), bound per request as `c.var.onboarding`.
+- Invites (012a): `sdb.invites.{create,revoke,current}` (owner only, `can(role, 'invite')`) and `onboarding.acceptInvite`. Domain `inviteStatus` (precedence accepted → revoked → expired iff `now >= expiresAt` → open), `INVITE_TTL_MS` (72 h), `HOUSEHOLD_MAX_MEMBERS` (2), `can(role, action)` in `packages/domain/src/household/`.
 - `role` (`owner`/`partner`) is household admin only; the creator is `owner`.
 
-## Visibility facets (012b, ADR-033, ADR-054)
+## Visibility facets (012b, ADR-033, ADR-055)
 
 `packages/domain/src/household/visibility.ts`: `visibleFacets(viewerId, subjectId, subjectSharing)` decides what one member may see about the other; `projectForViewer(row, facetMap, visible)` applies it through an exhaustive `FacetMap<T>` (hidden keys omitted). The subject sees every facet; another viewer never sees `self`. Shared-meal names, recipes, attendance and grocery quantities are household data and never pass through it.
 

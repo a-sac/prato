@@ -1,5 +1,5 @@
 {
-  "id": "a59a05d0-7c98-46d9-ad5b-0e885fbf5f68",
+  "id": "66d138b7-8c93-4645-9ce3-07ea3fa60395",
   "prevId": "716259da-6ddb-4993-8b22-300897a2b6b8",
   "version": "7",
   "dialect": "postgresql",
@@ -495,6 +495,170 @@
       },
       "isRLSEnabled": false
     },
+    "public.household_invite": {
+      "name": "household_invite",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "household_id": {
+          "name": "household_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by_person_id": {
+          "name": "created_by_person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "accepted_at": {
+          "name": "accepted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "accepted_by_person_id": {
+          "name": "accepted_by_person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "household_invite_one_open_key": {
+          "name": "household_invite_one_open_key",
+          "columns": [
+            {
+              "expression": "household_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"household_invite\".\"accepted_at\" IS NULL AND \"household_invite\".\"revoked_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "household_invite_household_id_fkey": {
+          "name": "household_invite_household_id_fkey",
+          "tableFrom": "household_invite",
+          "tableTo": "household",
+          "columnsFrom": [
+            "household_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "household_invite_created_by_person_id_fkey": {
+          "name": "household_invite_created_by_person_id_fkey",
+          "tableFrom": "household_invite",
+          "tableTo": "person",
+          "columnsFrom": [
+            "created_by_person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "household_invite_accepted_by_person_id_fkey": {
+          "name": "household_invite_accepted_by_person_id_fkey",
+          "tableFrom": "household_invite",
+          "tableTo": "person",
+          "columnsFrom": [
+            "accepted_by_person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "household_invite_token_hash_key": {
+          "name": "household_invite_token_hash_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "household_invite_email_check": {
+          "name": "household_invite_email_check",
+          "value": "char_length(\"household_invite\".\"email\") <= 254 AND \"household_invite\".\"email\" = lower(btrim(\"household_invite\".\"email\"))"
+        },
+        "household_invite_token_hash_check": {
+          "name": "household_invite_token_hash_check",
+          "value": "\"household_invite\".\"token_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "household_invite_final_check": {
+          "name": "household_invite_final_check",
+          "value": "NOT (\"household_invite\".\"accepted_at\" IS NOT NULL AND \"household_invite\".\"revoked_at\" IS NOT NULL)"
+        },
+        "household_invite_accepted_by_check": {
+          "name": "household_invite_accepted_by_check",
+          "value": "\"household_invite\".\"accepted_by_person_id\" IS NULL OR \"household_invite\".\"accepted_at\" IS NOT NULL"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.nutrition_profile": {
       "name": "nutrition_profile",
       "schema": "",
@@ -591,62 +755,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
-        },
-        "share_personal_meals": {
-          "name": "share_personal_meals",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "share_portions": {
-          "name": "share_portions",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "share_plan": {
-          "name": "share_plan",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "share_goals": {
-          "name": "share_goals",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "share_logs": {
-          "name": "share_logs",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "share_supplements": {
-          "name": "share_supplements",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "share_training": {
-          "name": "share_training",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "share_measurements": {
-          "name": "share_measurements",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'off'"
         },
         "created_at": {
           "name": "created_at",
