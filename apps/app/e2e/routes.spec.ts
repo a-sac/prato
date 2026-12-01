@@ -1,11 +1,33 @@
+import type { Page } from '@playwright/test';
 import { ptPT } from '../src/i18n/pt-PT.ts';
-import { ROUTES, expect, expectNoAxeViolations, test } from './fixtures.ts';
+import {
+  EXTERNAL,
+  ROUTES,
+  STATE,
+  entrarUrl,
+  expect,
+  expectNoAxeViolations,
+  test,
+} from './fixtures.ts';
 
-for (const { path, h1 } of ROUTES) {
+const urlOf = (path: string) => new RegExp(`${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+
+for (const { path, h1, auth, nav } of ROUTES) {
   test.describe(path, () => {
-    test('AC3 renders one h1 without console errors', async ({ page, errors }) => {
+    // Locally, guarded routes use A's stored session. Previews have no synthetic users: there they
+    // assert the guard's redirect to Entrar instead (spec 011b, 003 updates).
+    if (auth && !EXTERNAL) test.use({ storageState: STATE.a });
+    const redirected = auth && EXTERNAL;
+    const expectedH1 = redirected ? ptPT.auth.signIn.title : h1;
+
+    async function open(page: Page) {
       await page.goto(path);
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(h1);
+      await expect(page).toHaveURL(urlOf(redirected ? entrarUrl(path) : path));
+      await expect(page.locator('h1')).toHaveText(expectedH1);
+    }
+
+    test('AC3 renders one h1 without console errors', async ({ page, errors }) => {
+      await open(page);
       await expect(page.locator('h1')).toHaveCount(1);
       await page.waitForLoadState('networkidle');
       expect(errors).toEqual([]);
@@ -14,23 +36,21 @@ for (const { path, h1 } of ROUTES) {
     for (const scheme of ['light', 'dark'] as const) {
       test(`AC4 axe clean in ${scheme}`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme });
-        await page.goto(path);
-        await expect(page.locator('h1')).toHaveText(h1);
+        await open(page);
         await expectNoAxeViolations(page);
       });
     }
 
     test('AC6 360px layout', async ({ page }, info) => {
       test.skip(info.project.name === 'desktop', '360px projects only');
-      await page.goto(path);
-      await expect(page.locator('h1')).toHaveText(h1);
+      await open(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         360,
       );
-      if (path === '/qualquer/rota') return; // not-found has no bottom nav
+      if (!nav || redirected) return;
       const links = page.getByRole('navigation', { name: ptPT.nav.label }).getByRole('link');
-      const nav = page.getByRole('navigation', { name: ptPT.nav.label });
-      const navHeight = (await nav.boundingBox())?.height ?? Infinity;
+      const navEl = page.getByRole('navigation', { name: ptPT.nav.label });
+      const navHeight = (await navEl.boundingBox())?.height ?? Infinity;
       for (const link of await links.all()) {
         const box = await link.boundingBox();
         expect(box?.width).toBeGreaterThanOrEqual(44);
@@ -50,13 +70,24 @@ for (const { path, h1 } of ROUTES) {
   });
 }
 
-test('AC3 / ends at /hoje', async ({ page }) => {
-  await page.goto('/');
-  await expect(page).toHaveURL(/\/hoje$/);
+test.describe('signed in', () => {
+  test.skip(EXTERNAL, 'needs the synthetic users');
+  test.use({ storageState: STATE.a });
+
+  test('AC3 / ends at /hoje', async ({ page }) => {
+    await page.goto('/');
+    await expect(page).toHaveURL(/\/hoje$/);
+  });
+
+  test('AC3 reload on /semana keeps the screen (deep-link fallback)', async ({ page }) => {
+    await page.goto('/semana');
+    await page.reload();
+    await expect(page.locator('h1')).toHaveText(ptPT.nav.week);
+  });
 });
 
-test('AC3 reload on /semana keeps the screen (deep-link fallback)', async ({ page }) => {
-  await page.goto('/semana');
-  await page.reload();
-  await expect(page.locator('h1')).toHaveText(ptPT.nav.week);
+test('signed out, / ends at /entrar', async ({ page }) => {
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/entrar$/);
+  await expect(page.locator('h1')).toHaveText(ptPT.auth.signIn.title);
 });

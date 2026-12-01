@@ -1,0 +1,125 @@
+import { QueryClient } from '@tanstack/react-query';
+import { describe, expect, it, vi } from 'vitest';
+import { NetworkError, createAuthApi, parseMe } from './api.ts';
+import type { AuthClientLike } from './api.ts';
+import { meKey, meQuery } from './session.ts';
+
+const ME = { userId: 'u1', name: 'Pessoa A', email: 'a@example.com' };
+const body = {
+  user: { id: 'u1', name: 'Pessoa A', email: 'a@example.com', image: null },
+  person: { id: 'p1' },
+  token: 'tok-secret',
+  session: { token: 'tok-secret' },
+};
+
+const json = (status: number, b: unknown) =>
+  new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+
+const noClient: AuthClientLike = {
+  signIn: { email: () => Promise.reject(new Error('unused')) },
+};
+
+describe('parseMe', () => {
+  it('keeps only userId, name and email', () => {
+    expect(parseMe(200, body)).toEqual(ME);
+  });
+  it('401 is null', () => {
+    expect(parseMe(401, { code: 'unauthenticated' })).toBeNull();
+  });
+  it.each([
+    [500, body],
+    [503, { code: 'auth_unconfigured' }],
+    [403, { code: 'forbidden_origin' }],
+    [200, null],
+    [200, 'x'],
+    [200, { user: { id: '', name: 'A', email: 'a@example.com' } }],
+    [200, { user: { id: 'u1', name: 1, email: 'a@example.com' } }],
+    [200, { user: { id: 'u1', name: 'A' } }],
+  ])('%i %j throws', (status, b) => {
+    expect(() => parseMe(status, b)).toThrow();
+  });
+});
+
+describe('createAuthApi', () => {
+  it('getMe fetches same-origin /api/me and caches only the three fields', async () => {
+    const fetchImpl = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() =>
+      Promise.resolve(json(200, body)),
+    );
+    const auth = createAuthApi(noClient, fetchImpl);
+    const qc = new QueryClient();
+    const me = await qc.query(meQuery(auth));
+    expect(me).toEqual(ME);
+    expect(qc.getQueryData(meKey)).toEqual(ME);
+    expect(
+      JSON.stringify(
+        qc
+          .getQueryCache()
+          .getAll()
+          .map((q) => q.state),
+      ),
+    ).not.toContain('tok');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0] ?? [];
+    expect(url).toBe('/api/me');
+    expect(init?.credentials).toBe('same-origin');
+    expect(String(url)).not.toContain('get-session');
+  });
+
+  it('getMe: 401 → null, network failure → NetworkError, malformed → error', async () => {
+    const unauth = json(401, { error: 'unauthenticated' });
+    expect(await createAuthApi(noClient, () => Promise.resolve(unauth)).getMe()).toBeNull();
+    expect(unauth.bodyUsed).toBe(true);
+    await expect(
+      createAuthApi(noClient, () => Promise.reject(new TypeError('Failed to fetch'))).getMe(),
+    ).rejects.toBeInstanceOf(NetworkError);
+    await expect(
+      createAuthApi(noClient, () =>
+        Promise.resolve(new Response('<html>', { status: 200 })),
+      ).getMe(),
+    ).rejects.toThrow();
+  });
+
+  it('signIn maps the client result to ok / { status, code } / network, never the message', async () => {
+    const email = vi.fn<AuthClientLike['signIn']['email']>();
+    const auth = createAuthApi({ signIn: { email } }, () => Promise.reject(new Error('unused')));
+    email.mockResolvedValueOnce({ data: { token: 'x' }, error: null });
+    expect(await auth.signIn('a@example.com', 'pw')).toEqual({ ok: true });
+    expect(email).toHaveBeenLastCalledWith({ email: 'a@example.com', password: 'pw' });
+    email.mockResolvedValueOnce({
+      data: null,
+      error: { status: 401, code: 'INVALID_EMAIL_OR_PASSWORD', message: 'segredo-xyz' },
+    });
+    const res = await auth.signIn('a@example.com', 'pw');
+    expect(res).toEqual({ ok: false, error: { status: 401, code: 'INVALID_EMAIL_OR_PASSWORD' } });
+    email.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    expect(await auth.signIn('a@example.com', 'pw')).toEqual({ ok: false, error: 'network' });
+  });
+});
+
+describe('meQuery', () => {
+  it('options: key, 5 min stale, refetch on focus always, network mode always, retry only network errors', () => {
+    const q = meQuery({
+      getMe: () => Promise.resolve(null),
+      signIn: () => Promise.resolve({ ok: true }),
+    });
+    expect(q.queryKey).toEqual(meKey);
+    expect(q.staleTime).toBe(5 * 60_000);
+    // 'always', not `true`: a focus refetches even inside the 5 min staleTime.
+    expect(q.refetchOnWindowFocus).toBe('always');
+    // 'always': an offline cold start fails into the error state instead of pausing.
+    expect(q.networkMode).toBe('always');
+    const retry = q.retry as (n: number, e: unknown) => boolean;
+    expect(retry(0, new NetworkError())).toBe(true);
+    expect(retry(3, new NetworkError())).toBe(false);
+    expect(retry(0, new Error('500'))).toBe(false);
+  });
+
+  it('queryFn drops unknown fields even from a fake AuthApi', async () => {
+    const qc = new QueryClient();
+    const leaky = { ...ME, token: 'tok', person: { id: 'p1' } };
+    await qc.query(
+      meQuery({ getMe: () => Promise.resolve(leaky), signIn: () => Promise.resolve({ ok: true }) }),
+    );
+    expect(qc.getQueryData(meKey)).toEqual(ME);
+  });
+});

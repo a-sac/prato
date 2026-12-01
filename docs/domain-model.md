@@ -30,7 +30,7 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 | table | scope | key columns |
 |---|---|---|
 | `household` | root | `name` (≤ 80, nullable) |
-| `person` | household | `household_id` → household (RESTRICT), `role` owner\|partner, `display_name` (1–60 after trim); unique `(household_id, role)`, so ≤ 2 people; `user_id` → auth_user (RESTRICT, nullable, unique `person_user_id_key`, 011a): the identity link, so a user has at most one person and one household. Never projected except through `readMe`. Sharing prefs (012b, ADR-053): `share_personal_meals`, `share_portions` (boolean, default true), `share_plan`, `share_goals`, `share_logs`, `share_supplements`, `share_training` (boolean, default false), `share_measurements` (text off\|trend\|full, default off, no CHECK, read fail-closed) |
+| `person` | household | `household_id` → household (RESTRICT), `role` owner\|partner, `display_name` (1–60 after trim); unique `(household_id, role)`, so ≤ 2 people; `user_id` → auth_user (RESTRICT, nullable, unique `person_user_id_key`, 011a): the identity link, so a user has at most one person and one household. Never projected except through `readMe`. Sharing prefs (012b, ADR-054): `share_personal_meals`, `share_portions` (boolean, default true), `share_plan`, `share_goals`, `share_logs`, `share_supplements`, `share_training` (boolean, default false), `share_measurements` (text off\|trend\|full, default off, no CHECK, read fail-closed) |
 | `nutrition_profile` | person | `person_id` → person (CASCADE), unique, so 0..1 per person |
 | `deploy_target` | system | `host_sha256` PK (64 lowercase hex), `vercel_env` production\|preview; the deploy guard (010a): one DB host belongs to one Vercel environment. No plaintext host, no person or household data |
 | `auth_user` | system | Better Auth identity (011, ADR-040): `email` text NOT NULL with a unique constraint, `name` text NOT NULL. Lowercasing the email and the 1–60 name length are enforced by the app (Better Auth hooks, spec 011), not by DB CHECK constraints. Read only by Better Auth |
@@ -59,7 +59,7 @@ Route and MCP code reach data only through `ScopedDb` (`server/db/scoped.ts`); t
 - Pre-scope: `server/db/onboarding.ts` (`createHousehold`; 012a adds `acceptInvite`), bound per request as `c.var.onboarding`.
 - `role` (`owner`/`partner`) is household admin only; the creator is `owner`.
 
-## Visibility facets (012b, ADR-033, ADR-053)
+## Visibility facets (012b, ADR-033, ADR-054)
 
 `packages/domain/src/household/visibility.ts`: `visibleFacets(viewerId, subjectId, subjectSharing)` decides what one member may see about the other; `projectForViewer(row, facetMap, visible)` applies it through an exhaustive `FacetMap<T>` (hidden keys omitted). The subject sees every facet; another viewer never sees `self`. Shared-meal names, recipes, attendance and grocery quantities are household data and never pass through it.
 
