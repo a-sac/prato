@@ -11,7 +11,12 @@ import type { EaterProfile, MealServing, ServingIssueCode } from './types';
 import { validateEaterProfile, validateServingRecipe } from './validate';
 
 export type ServingsError =
-  'missingProfile' | 'invalidProfile' | 'invalidRecipe' | 'recipeMismatch' | 'tooManyEaters';
+  | 'missingProfile'
+  | 'invalidProfile'
+  | 'invalidRecipe'
+  | 'recipeMismatch'
+  | 'tooManyEaters'
+  | 'duplicateEater';
 
 /**
  * A `servingsForMeal` refusal. **Server-only** for `invalidProfile`: `memberId` and `issues` belong
@@ -109,7 +114,7 @@ function planServing(
  * One serving per eater of a planned meal, in `meal.eaters` order (AC7). A person without a plan
  * gets their portion preference and no diet data; a person with a plan gets 030's scale plus
  * components for the gaps. Each result depends only on that eater's profile and the recipe; `meal`
- * is never changed. A meal without a recipe has no servings.
+ * is never changed. A meal without a recipe has no servings; repeated eaters are refused.
  */
 export function servingsForMeal(
   meal: Pick<PlannedMeal, 'key' | 'meal' | 'eaters' | 'recipeId'>,
@@ -122,6 +127,9 @@ export function servingsForMeal(
   const rv = validateServingRecipe(recipe);
   if (!rv.ok) return { ok: false, error: 'invalidRecipe', issues: rv.issues ?? [] };
   if (meal.eaters.length > SERVING_BOUNDS.maxEaters) return { ok: false, error: 'tooManyEaters' };
+  // A repeated eater would double their serving in cook quantities and grocery lines.
+  if (new Set(meal.eaters).size !== meal.eaters.length)
+    return { ok: false, error: 'duplicateEater' };
   const out: MealServing[] = [];
   for (const memberId of meal.eaters) {
     const p = profiles.find((x) => x.memberId === memberId);

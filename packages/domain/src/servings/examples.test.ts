@@ -403,6 +403,13 @@ describe('validateEaterProfile (AC1)', () => {
     expect(b?.private?.compliance).toBe('outside');
   });
 
+  it('servingsForMeal refuses duplicate eaters (duplicateEater)', () => {
+    const p = planProfile();
+    expect(
+      servingsForMeal({ ...MEAL, eaters: ['m-a', 'm-a'] }, RICE_CHICKEN, [p], CATEGORY_OF_FOOD),
+    ).toEqual({ ok: false, error: 'duplicateEater' });
+  });
+
   it('servingsForMeal refuses more than 12 eaters', () => {
     const eaters = Array.from({ length: 13 }, (_, i) => `m-${String(i)}`);
     expect(servingsForMeal({ ...MEAL, eaters }, RICE_CHICKEN, [], CATEGORY_OF_FOOD)).toEqual({
