@@ -148,8 +148,12 @@ describe('AC6 registry', () => {
   });
 
   it('table names outside the registry do not typecheck', () => {
-    expectTypeOf<Parameters<ScopedDb['own']['select']>[0]>().toEqualTypeOf<'nutrition_profile'>();
-    expectTypeOf<Parameters<ScopedDb['shared']['select']>[0]>().toEqualTypeOf<'recipe'>();
+    expectTypeOf<Parameters<ScopedDb['own']['select']>[0]>().toEqualTypeOf<
+      'nutrition_profile' | 'person_context'
+    >();
+    expectTypeOf<Parameters<ScopedDb['shared']['select']>[0]>().toEqualTypeOf<
+      'recipe' | 'household_context'
+    >();
   });
 });
 

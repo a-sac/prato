@@ -29,8 +29,25 @@ type FieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'type'> & {
   label: string;
   /** Already-translated error text; sets `aria-invalid` and `aria-describedby`. */
   error?: string | undefined;
+  /** Already-translated, always-visible hint, linked by `aria-describedby`. */
+  hint?: string | undefined;
   ref: RefObject<HTMLInputElement | null>;
 };
+
+/** `aria-describedby`: the error first (what to fix), then the hint. */
+function describedBy(id: string, error?: string, hint?: string): string | undefined {
+  const ids = [error ? `${id}-erro` : '', hint ? `${id}-dica` : ''].filter(Boolean);
+  return ids.length ? ids.join(' ') : undefined;
+}
+
+function FieldHint({ id, hint }: { id: string; hint?: string | undefined }) {
+  if (!hint) return null;
+  return (
+    <p id={`${id}-dica`} className="text-sm text-ink-muted">
+      {hint}
+    </p>
+  );
+}
 
 /** No autocapitalise, autocorrect or spellcheck: credentials must reach the server as typed. */
 export const noAutoFix = {
@@ -40,13 +57,13 @@ export const noAutoFix = {
 } as const;
 
 const inputClass =
-  'min-h-11 w-full rounded-input border border-line bg-surface px-3 text-base text-ink aria-invalid:border-tomato';
+  'min-h-11 w-full rounded-input border border-field-border bg-surface px-3 text-base text-ink aria-invalid:border-danger aria-invalid:border-2';
 
 function FieldError({ id, error }: { id: string; error?: string | undefined }) {
   if (!error) return null;
   return (
-    <p id={id} className="flex items-center gap-1.5 text-sm text-ink">
-      <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-tomato" />
+    <p id={id} className="flex items-start gap-1.5 text-sm font-medium text-danger">
+      <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       {error}
     </p>
   );
@@ -55,6 +72,7 @@ function FieldError({ id, error }: { id: string; error?: string | undefined }) {
 export function TextField({
   label,
   error,
+  hint,
   ref,
   type = 'text',
   className,
@@ -73,10 +91,11 @@ export function TextField({
         type={type}
         {...(type === 'email' ? noAutoFix : {})}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errId : undefined}
+        aria-describedby={describedBy(id, error, hint)}
         className={inputClass}
         {...props}
       />
+      <FieldHint id={id} hint={hint} />
       <FieldError id={errId} error={error} />
     </div>
   );
@@ -87,7 +106,7 @@ export function TextField({
  * to `type="password"` on submit (synchronously, before the browser's password manager looks) and
  * on unmount. No `maxLength`: pasted passwords are never silently truncated.
  */
-export function PasswordField({ label, error, ref, className, ...props }: FieldProps) {
+export function PasswordField({ label, error, hint, ref, className, ...props }: FieldProps) {
   const id = useId();
   const errId = `${id}-erro`;
   const [shown, setShown] = useState(false);
@@ -119,7 +138,7 @@ export function PasswordField({ label, error, ref, className, ...props }: FieldP
           type={shown ? 'text' : 'password'}
           {...noAutoFix}
           aria-invalid={error ? true : undefined}
-          aria-describedby={error ? errId : undefined}
+          aria-describedby={describedBy(id, error, hint)}
           className={cn(inputClass, 'pr-12')}
           {...props}
         />
@@ -140,6 +159,7 @@ export function PasswordField({ label, error, ref, className, ...props }: FieldP
           )}
         </button>
       </div>
+      <FieldHint id={id} hint={hint} />
       <FieldError id={errId} error={error} />
     </div>
   );

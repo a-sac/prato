@@ -17,6 +17,13 @@ const NAMES = [
   'line',
   'success',
   'warning',
+  'field-border',
+  'danger',
+  'info',
+  'danger-soft',
+  'warning-soft',
+  'success-soft',
+  'info-soft',
 ];
 
 function parseBlock(block: string): Record<string, string> {
@@ -68,5 +75,30 @@ describe.each([
     }
     expect(c('on-primary', 'primary')).toBeGreaterThanOrEqual(4.5);
     expect(c('primary', 'bg')).toBeGreaterThanOrEqual(3);
+  });
+
+  it('field border and tone icons/borders reach 3:1 non-text contrast', () => {
+    const c = (a: string, b: string) => contrast(pick(theme, a), pick(theme, b));
+    for (const bg of ['bg', 'surface']) {
+      for (const tok of ['field-border', 'danger', 'warning', 'success', 'info']) {
+        expect(c(tok, bg), `${tok} on ${bg}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+    for (const tone of ['danger', 'warning', 'success', 'info']) {
+      expect(c(tone, `${tone}-soft`), `${tone} on soft`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('feedback tones pass AA for text, icon and border', () => {
+    const c = (a: string, b: string) => contrast(pick(theme, a), pick(theme, b));
+    for (const tone of ['danger', 'warning', 'success', 'info']) {
+      const soft = `${tone}-soft`;
+      expect(c('ink', soft), `ink on ${soft}`).toBeGreaterThanOrEqual(4.5);
+      expect(c('ink-muted', soft), `ink-muted on ${soft}`).toBeGreaterThanOrEqual(4.5);
+      expect(c(tone, soft), `${tone} on ${soft}`).toBeGreaterThanOrEqual(4.5);
+      for (const bg of ['bg', 'surface']) {
+        expect(c(tone, bg), `${tone} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 });

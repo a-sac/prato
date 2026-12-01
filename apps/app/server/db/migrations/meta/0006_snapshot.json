@@ -1,5 +1,5 @@
 {
-  "id": "b0dedf89-46e8-4130-86a4-0f263fc9d3f7",
+  "id": "76a89cb6-45dc-4754-87ec-5312cce35cae",
   "prevId": "1a716286-ec0b-406d-aa56-bf43a4d7b927",
   "version": "7",
   "dialect": "postgresql",
@@ -495,6 +495,90 @@
       },
       "isRLSEnabled": false
     },
+    "public.household_context": {
+      "name": "household_context",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "household_id": {
+          "name": "household_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "doc": {
+          "name": "doc",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rev": {
+          "name": "rev",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "household_context_household_id_fkey": {
+          "name": "household_context_household_id_fkey",
+          "tableFrom": "household_context",
+          "tableTo": "household",
+          "columnsFrom": [
+            "household_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "household_context_household_id_key": {
+          "name": "household_context_household_id_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "household_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "household_context_rev_check": {
+          "name": "household_context_rev_check",
+          "value": "\"household_context\".\"rev\" >= 0"
+        },
+        "household_context_doc_check": {
+          "name": "household_context_doc_check",
+          "value": "jsonb_typeof(\"household_context\".\"doc\") = 'object'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.household_invite": {
       "name": "household_invite",
       "schema": "",
@@ -887,8 +971,8 @@
       },
       "isRLSEnabled": false
     },
-    "public.recipe": {
-      "name": "recipe",
+    "public.person_context": {
+      "name": "person_context",
       "schema": "",
       "columns": {
         "id": {
@@ -898,49 +982,24 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "household_id": {
-          "name": "household_id",
+        "person_id": {
+          "name": "person_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "content": {
-          "name": "content",
+        "doc": {
+          "name": "doc",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
-        },
-        "name_key": {
-          "name": "name_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "origin": {
-          "name": "origin",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'own'"
-        },
-        "bank_id": {
-          "name": "bank_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "rev": {
           "name": "rev",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": 1
-        },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
+          "default": 0
         },
         "created_at": {
           "name": "created_at",
@@ -957,59 +1016,14 @@
           "default": "now()"
         }
       },
-      "indexes": {
-        "recipe_household_name_key": {
-          "name": "recipe_household_name_key",
-          "columns": [
-            {
-              "expression": "household_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "name_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"recipe\".\"archived_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "recipe_household_bank_key": {
-          "name": "recipe_household_bank_key",
-          "columns": [
-            {
-              "expression": "household_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "bank_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"recipe\".\"archived_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
-        "recipe_household_id_fkey": {
-          "name": "recipe_household_id_fkey",
-          "tableFrom": "recipe",
-          "tableTo": "household",
+        "person_context_person_id_fkey": {
+          "name": "person_context_person_id_fkey",
+          "tableFrom": "person_context",
+          "tableTo": "person",
           "columnsFrom": [
-            "household_id"
+            "person_id"
           ],
           "columnsTo": [
             "id"
@@ -1019,16 +1033,24 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "person_context_person_id_key": {
+          "name": "person_context_person_id_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "person_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
-        "recipe_origin_check": {
-          "name": "recipe_origin_check",
-          "value": "\"recipe\".\"origin\" IN ('own', 'bank', 'claude')"
+        "person_context_rev_check": {
+          "name": "person_context_rev_check",
+          "value": "\"person_context\".\"rev\" >= 0"
         },
-        "recipe_bank_id_check": {
-          "name": "recipe_bank_id_check",
-          "value": "\"recipe\".\"bank_id\" IS NULL OR \"recipe\".\"origin\" = 'bank'"
+        "person_context_doc_check": {
+          "name": "person_context_doc_check",
+          "value": "jsonb_typeof(\"person_context\".\"doc\") = 'object'"
         }
       },
       "isRLSEnabled": false

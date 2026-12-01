@@ -29,7 +29,14 @@ import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { can, parseSharingPatch, type SharingPrefs, toMeasurementLevel } from '@prato/domain';
 import { type Clock, inviteOps, type InviteOps } from './invites.ts';
 import { parseHouseholdName } from './onboarding.ts';
-import { household, nutritionProfile, person, recipe } from './schema.ts';
+import {
+  household,
+  householdContext,
+  nutritionProfile,
+  person,
+  personContext,
+  recipe,
+} from './schema.ts';
 import type { PersonTableName, SharedTableName } from './scope.ts';
 import type { Db } from './types.ts';
 
@@ -105,8 +112,8 @@ type TablesNamed<N extends string> = Readonly<Record<N, PgTable>> &
 
 /** Production tables by name; `scope.test.ts` asserts the keys equal PERSON/SHARED_TABLES. */
 export const PROD_REGISTRY = {
-  person: { nutrition_profile: nutritionProfile },
-  shared: { recipe },
+  person: { nutrition_profile: nutritionProfile, person_context: personContext },
+  shared: { recipe, household_context: householdContext },
 } as const satisfies {
   person: TablesNamed<PersonTableName>;
   shared: TablesNamed<SharedTableName>;

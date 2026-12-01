@@ -3,7 +3,8 @@
  * a household fixture whose persons are linked to signed-up users.
  */
 import type { Db } from '../../db/types.ts';
-import { seedHouseholds, type SeededHouseholds } from '../../db/test/fixtures.ts';
+import type { AppOptions } from '../../app.ts';
+import { seedHouseholds, type SeedOptions, type SeededHouseholds } from '../../db/test/fixtures.ts';
 import {
   createTestAuthApp,
   ORIGIN,
@@ -69,10 +70,16 @@ export interface Household {
   cookies: { a: string; b: string; c: string };
 }
 
+export interface LinkedOptions {
+  /** Injected into both app instances (clock, newId). */
+  app?: Pick<AppOptions, 'clock' | 'newId'>;
+  fixedIds?: SeedOptions['fixedIds'];
+}
+
 /** A and B in H1 (allowlist {a, b}), C in H2 (allowlist {c}), each signed up and linked. */
-export async function seedLinkedHouseholds(db: Db): Promise<Household> {
-  const h = createTestAuthApp(db);
-  const hc = createTestAuthApp(db, { allowedEmails: [USER_C.email] });
+export async function seedLinkedHouseholds(db: Db, opts: LinkedOptions = {}): Promise<Household> {
+  const h = createTestAuthApp(db, {}, opts.app);
+  const hc = createTestAuthApp(db, { allowedEmails: [USER_C.email] }, opts.app);
   const a = sessionCookie(await h.signUp(USER_A)) ?? '';
   const b = sessionCookie(await h.signUp(USER_B)) ?? '';
   const c = sessionCookie(await hc.signUp(USER_C)) ?? '';
@@ -82,6 +89,9 @@ export async function seedLinkedHouseholds(db: Db): Promise<Household> {
     b: await userIdOf(db, USER_B.email),
     c: await userIdOf(db, USER_C.email),
   };
-  const ids = await seedHouseholds(db, { users });
+  const ids = await seedHouseholds(db, {
+    users,
+    ...(opts.fixedIds ? { fixedIds: opts.fixedIds } : {}),
+  });
   return { h, hc, ids, users, cookies: { a, b, c } };
 }

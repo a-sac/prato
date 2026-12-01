@@ -3,7 +3,8 @@
 The bottom nav has **Hoje · Semana · Compras · Eu**. **Despensa** is added in v1.5.
 
 - **Onboarding**: account → household / invite partner → install to home screen → import plan (via Claude) + diff review → repertoire quick-add → household context (lunch pattern, who cooks, equipment) → training days (owner).
-- **Entrar** (`/entrar`, public, no bottom nav): app name header, email and palavra-passe (show/hide toggle), "Entrar", and a static "forgot" line (no reset flow, ADR-019). Signed-out visits to any tab land here with `next`, and a successful sign-in returns there. Already signed in → straight to `next` or Hoje. Criar conta follows in 011d.
+- **Entrar** (`/entrar`, public, no bottom nav): app name header, email and palavra-passe (show/hide toggle), "Entrar", and a static "forgot" line (no reset flow, ADR-019). Signed-out visits to any tab land here with `next`, and a successful sign-in returns there. Already signed in → straight to `next` or Hoje. A "Criar conta" link keeps the query string.
+- **Criar conta** (`/criar-conta`, public, no bottom nav, 011d): nome, email and palavra-passe (`new-password`, `passwordrules`, hint "Pelo menos 12 caracteres.", show/hide toggle), "Criar conta", and an "Entrar" link that keeps the query string. A taken or non-allowlisted email shows one neutral message. Success clears the client cache and continues like Entrar.
 - **Hoje**: today's meals per slot with one-tap log (Comi ✓ / Troquei / Saltei / Comi fora); personal portions; workout card and fuel tip (owner, v1.5); compliance ring (owner); daily card (v1.5).
 - **Semana**:
   - 7-day grid with lunch and dinner shared, and breakfast/snacks per person
@@ -16,7 +17,7 @@ The bottom nav has **Hoje · Semana · Compras · Eu**. **Despensa** is added in
   - quick-add bar
   - store selector, per-store totals, split suggestion, budget bar
   - offline banner
-- **Eu**: plan (versions, editor, diff), supplements, goals, household, connector guide "Ligar ao Claude", Claude usage, notifications, export/delete, settings.
+- **Eu**: **Conta** (011d: "Sessão iniciada como {nome}", own email, a neutral "Terminar sessão" button with no confirmation; sign-out clears the client cache and lands on Entrar, and a failure keeps you signed in with an alert), plan (versions, editor, diff), supplements, goals, household, connector guide "Ligar ao Claude", Claude usage, notifications, export/delete, settings.
 
 Every screen has loading, empty, error and offline states.
 

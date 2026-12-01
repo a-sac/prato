@@ -104,9 +104,7 @@ interface GenericAccess {
 
 function generic(who: Who, kind: Kind): GenericAccess {
   const sdb = scopedDb(t.db, scopes[who]);
-  if (kind === 'own') return sdb.own;
-  // Row types differ per table; P7 only reads ids.
-  return sdb.shared;
+  return kind === 'own' ? sdb.own : sdb.shared;
 }
 
 type Kind = 'own' | 'shared';

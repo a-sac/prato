@@ -1,4 +1,4 @@
-import { nextFloat, seedRng } from '@prato/domain';
+import { localIsoDate, nextFloat, seedRng } from '@prato/domain';
 import { Hono } from 'hono';
 import { createAuth, type CreateAuthOptions } from './auth/auth.ts';
 import type { AuthConfig } from './auth/config.ts';
@@ -12,6 +12,7 @@ import { errorLogLine } from './http/errors.ts';
 import { originGuard } from './http/origin.ts';
 import { provideOnboarding, requireScope } from './http/scope.ts';
 import { authSessionGate, requireSession, type SessionEnv } from './http/session.ts';
+import { contextRoutes } from './routes/context.ts';
 import { householdRoutes } from './routes/household.ts';
 import { householdInviteRoutes, inviteAcceptRoutes } from './routes/invite.ts';
 import { meRoutes } from './routes/me.ts';
@@ -29,9 +30,17 @@ export interface AppOptions {
   pool?: ProbePool;
   /** Clock for the probe cache; defaults to `Date.now`. */
   now?: () => number;
-  /** Clock for invites and onboarding (012a); tests inject a fake one. */
+  /**
+   * Wall clock for invites and onboarding (012a) and calendar logic (the household's "today",
+   * 029b); tests inject a fake one. Defaults to `new Date()`.
+   */
   clock?: () => Date;
+  /** Id source for new context entries (029b); defaults to `crypto.randomUUID`. */
+  newId?: () => string;
 }
+
+/** The household's calendar zone: "today" and default weeks are Lisbon dates (029b AC5). */
+export const HOUSEHOLD_TIME_ZONE = 'Europe/Lisbon';
 
 const DB_PROBE_TIMEOUT_MS = 3000;
 /**
@@ -50,6 +59,7 @@ export function createApp({
   pool,
   now = Date.now,
   clock = () => new Date(),
+  newId = () => crypto.randomUUID(),
 }: AppOptions) {
   const app = new Hono<SessionEnv>().basePath('/api');
   // One Better Auth instance per app instance (per serverless instance in production).
@@ -113,6 +123,14 @@ export function createApp({
       readMe: (userId): Promise<Me> =>
         db ? readMe(db, userId) : Promise.reject(new Error('db_unconfigured')),
       requireScope: scoped,
+    }),
+  );
+  app.route(
+    '/',
+    contextRoutes({
+      requireScope: scoped,
+      today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+      newId,
     }),
   );
   app.route(
