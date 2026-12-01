@@ -37,7 +37,7 @@ Change `plan: max` to `plan: pro` in `docs/progress.md`. The workflow then uses 
 ## Auth (spec 011)
 - Vercel env vars (Production and Preview): `BETTER_AUTH_SECRET` (≥ 32 random characters, e.g. `openssl rand -base64 48`; different per environment) and `ALLOWED_EMAILS` (the two household emails, comma-separated). Origins come from Vercel's system env; there is no `BETTER_AUTH_URL`.
 - If either is missing or invalid, `/api/auth/*` answers 503 and the function log shows `auth_unconfigured:<secret|allowlist|origin>` once per instance. `/api/health` shows `auth: "ok"` when configured (and the database is reachable).
-- Sign-up is first come within the allowlist: both members should create their accounts as soon as the sign-up screen (011b) is on the develop preview, and again right after the first production deploy.
+- Sign-up is first come within the allowlist: both members should create their accounts as soon as the sign-up screen (Criar conta, 011d) is on the develop preview, and again right after the first production deploy.
 - Removing an email from `ALLOWED_EMAILS` blocks new sign-ins at once; existing sessions end only with 011a's re-check.
 
 ## Refreshing food sources
