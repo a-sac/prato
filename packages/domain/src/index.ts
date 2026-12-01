@@ -13,3 +13,4 @@ export * from './supplements';
 export * from './planner';
 export * from './derived';
 export * from './household';
+export * from './servings';
