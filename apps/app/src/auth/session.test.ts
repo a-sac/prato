@@ -66,7 +66,9 @@ describe('createAuthApi', () => {
   });
 
   it('getMe: 401 → null, network failure → NetworkError, malformed → error', async () => {
-    expect(await createAuthApi(noClient, () => Promise.resolve(json(401, {}))).getMe()).toBeNull();
+    const unauth = json(401, { error: 'unauthenticated' });
+    expect(await createAuthApi(noClient, () => Promise.resolve(unauth)).getMe()).toBeNull();
+    expect(unauth.bodyUsed).toBe(true);
     await expect(
       createAuthApi(noClient, () => Promise.reject(new TypeError('Failed to fetch'))).getMe(),
     ).rejects.toBeInstanceOf(NetworkError);

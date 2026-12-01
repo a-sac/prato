@@ -9,8 +9,8 @@ test.skip(EXTERNAL, 'needs the synthetic users');
 /** Synthetic: A's password with a suffix, so it is wrong by construction. */
 const WRONG = `${USER_A.password}-x`;
 
-const email = (page: Page) => page.getByLabel(ptPT.auth.fields.email);
-const password = (page: Page) => page.getByLabel(ptPT.auth.fields.password);
+const email = (page: Page) => page.getByLabel(ptPT.auth.fields.email, { exact: true });
+const password = (page: Page) => page.getByLabel(ptPT.auth.fields.password, { exact: true });
 const submit = (page: Page) =>
   page.getByRole('button', { name: ptPT.auth.signIn.submit, exact: true });
 const toggle = (page: Page) => page.getByRole('button', { name: ptPT.auth.password.show });
@@ -41,7 +41,7 @@ for (const next of ['https://evil.example/', '/\\evil.example']) {
     await signIn(page, USER_A);
     await expect(page).toHaveURL(/\/hoje$/);
     await expect(page.locator('h1')).toHaveText(ptPT.nav.today);
-    expect(urls.filter((u) => u.includes('evil.example'))).toEqual([]);
+    expect(urls.filter((u) => new URL(u).hostname.includes('evil.example'))).toEqual([]);
   });
 }
 

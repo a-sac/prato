@@ -84,7 +84,11 @@ export function createAuthApi(
       } catch {
         throw new NetworkError();
       }
-      if (res.status === 401) return null;
+      if (res.status === 401) {
+        // Drain the small body: an unread one keeps the request open (no network idle in Chrome).
+        await res.text().catch(() => undefined);
+        return null;
+      }
       let body: unknown;
       try {
         body = await res.json();
