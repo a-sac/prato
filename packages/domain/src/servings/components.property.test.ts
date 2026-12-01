@@ -1,8 +1,15 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { deepFreeze } from '../../test/arbitraries/plan-rules';
-import { CATEGORY_OF_FOOD, CONTAINS_OF_FOOD, PLAN } from '../../test/arbitraries/planner';
-import { planCaseArb, RUNS, type PlanCase } from '../../test/arbitraries/servings';
+import { CATEGORY_OF_FOOD, CONTAINS_OF_FOOD, FOOD_IDS, PLAN } from '../../test/arbitraries/planner';
+import {
+  avoidArb,
+  planCaseArb,
+  plannedMeal,
+  RUNS,
+  serving030,
+  type PlanCase,
+} from '../../test/arbitraries/servings';
 import { exchangeBand } from '../plan-rules/tolerance';
 import type { PlanRulesContent } from '../plan-rules/types';
 import { FIT_EPSILON } from '../planner/bounds';
@@ -26,12 +33,18 @@ function solve(c: PlanCase) {
   return { buckets, r, needs, s: serving.scale, household: out.household, priv: out.private };
 }
 
-/** Usable equivalents of a bucket: a food id, not avoided, positive grams. */
+/** Usable equivalents of a bucket: a catalog food id, not avoided, positive grams. */
 function usable(rules: PlanRulesContent, groups: readonly string[], avoid: readonly string[]) {
   return rules.groups
     .filter((g) => groups.includes(g.id))
     .flatMap((g) => g.equivalents)
-    .filter((e) => e.foodId !== undefined && !avoid.includes(e.foodId) && e.grams > 0);
+    .filter(
+      (e) =>
+        e.foodId !== undefined &&
+        Object.hasOwn(CATEGORY_OF_FOOD, e.foodId) &&
+        !avoid.includes(e.foodId) &&
+        e.grams > 0,
+    );
 }
 
 describe('personal components (AC4)', () => {
@@ -113,12 +126,70 @@ describe('personal components (AC4)', () => {
               scale: 1,
               avoid: new Set(),
               recipeFoods: new Set(),
+              categoryOfFood: CATEGORY_OF_FOOD,
             })[0]?.grams ?? 0;
           // Less eaten means a larger gap.
           const [lo, hi] = a <= b ? [a, b] : [b, a];
           expect(grams(hi)).toBeLessThanOrEqual(grams(lo));
         },
       ),
+      OPTS,
+    );
+  });
+});
+
+/** A plan case whose equivalents' food ids are sometimes replaced by arbitrary free text. */
+const freeTextCaseArb: fc.Arbitrary<PlanCase> = planCaseArb()
+  .chain((c) =>
+    fc.record({
+      c: fc.constant(c),
+      ids: fc.array(
+        fc.option(fc.string({ minLength: 1, maxLength: 80 }), { nil: undefined, freq: 2 }),
+        { minLength: 20, maxLength: 20 },
+      ),
+      avoid: avoidArb,
+    }),
+  )
+  .map(({ c, ids, avoid }): PlanCase | null => {
+    let i = 0;
+    const rules: PlanRulesContent = {
+      ...c.profile.rules,
+      groups: c.profile.rules.groups.map((g) => ({
+        ...g,
+        equivalents: g.equivalents.map((e) => {
+          const id = ids[i++ % ids.length];
+          return id === undefined ? e : { ...e, foodId: id };
+        }),
+      })),
+    };
+    const meal = plannedMeal({ ...c.meal });
+    const serving = serving030(rules, c.recipe, meal.meal, meal.key);
+    if (!serving) return null;
+    return { meal, recipe: c.recipe, profile: { ...c.profile, rules, avoid, serving } };
+  })
+  .filter((x): x is PlanCase => x !== null);
+
+/** Every string in a value, recursively. */
+function strings(x: unknown): string[] {
+  if (typeof x === 'string') return [x];
+  if (Array.isArray(x)) return x.flatMap(strings);
+  if (x !== null && typeof x === 'object') return Object.values(x).flatMap(strings);
+  return [];
+}
+
+describe('components are catalog foods only (privacy)', () => {
+  it('every household component is a catalog id; no other plan text reaches the household', () => {
+    fc.assert(
+      fc.property(freeTextCaseArb, (c) => {
+        const res = servingsForMeal(c.meal, c.recipe, [c.profile], CATEGORY_OF_FOOD);
+        if (!res.ok) return; // validation refusals expose nothing household-scoped
+        const household = res.value[0]?.household;
+        if (!household) throw new Error('missing');
+        for (const x of household.components)
+          expect(Object.hasOwn(CATEGORY_OF_FOOD, x.foodId)).toBe(true);
+        const allowed = new Set([c.meal.key, c.profile.memberId, 'g', ...FOOD_IDS]);
+        for (const str of strings(household)) expect(allowed.has(str)).toBe(true);
+      }),
       OPTS,
     );
   });
@@ -180,6 +251,7 @@ describe('fillGaps edge cases', () => {
       scale: 1,
       avoid: new Set(['f-oil']),
       recipeFoods: new Set(['f-rice']),
+      categoryOfFood: CATEGORY_OF_FOOD,
     });
     // Cereal: 2 × 150 g potato; protein: 1 × 120 g fish (first in plan order); fat avoided.
     expect(out.map((c) => [c.foodId, c.grams])).toEqual([

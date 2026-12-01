@@ -300,6 +300,7 @@ describe('validateEaterProfile (AC1)', () => {
         scale: 1,
         avoid: new Set(),
         recipeFoods: new Set(),
+        categoryOfFood: CATEGORY_OF_FOOD,
       });
       // Terminates; any component it keeps reaches the band.
       for (const x of filled) expect(x.grams).toBeGreaterThan(0);
@@ -372,6 +373,34 @@ describe('validateEaterProfile (AC1)', () => {
       ok: false,
       error: 'invalidProfile',
     });
+  });
+
+  it('a plan equivalent whose foodId is not a catalog food never reaches the household', () => {
+    // Synthetic free text in a plan's foodId, listed first; potato (not a recipe food) is next.
+    const SECRET = 'texto livre do plano';
+    const rules = {
+      ...RULES,
+      groups: RULES.groups.map((g) =>
+        g.id === 'cereais'
+          ? {
+              ...g,
+              equivalents: [
+                { food: 'Texto', grams: 50, foodId: SECRET },
+                { food: 'Batata', grams: 150, foodId: 'f-potato' },
+              ],
+            }
+          : g,
+      ),
+    };
+    const [a] = serve([planProfile({ rules, avoid: [] })]);
+    expect(JSON.stringify(a?.household)).not.toContain(SECRET);
+    expect(a?.household.components).toEqual([{ foodId: 'f-potato', qty: 200, unit: 'g' }]);
+    expect(a?.private?.compliance).toBe('within');
+    // No usable catalog equivalent left: the gap is reported (below), not filled.
+    const [b] = serve([planProfile({ rules, avoid: ['f-potato'] })]);
+    expect(JSON.stringify(b?.household)).not.toContain(SECRET);
+    expect(b?.household.components).toEqual([]);
+    expect(b?.private?.compliance).toBe('outside');
   });
 
   it('servingsForMeal refuses more than 12 eaters', () => {

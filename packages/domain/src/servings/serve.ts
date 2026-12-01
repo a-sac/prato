@@ -77,6 +77,7 @@ function planServing(
           scale: s,
           avoid: new Set(p.avoid),
           recipeFoods: new Set(recipe.ingredients.flatMap((i) => i.foodId ?? [])),
+          categoryOfFood,
         })
       : [];
   const served = [...portions];

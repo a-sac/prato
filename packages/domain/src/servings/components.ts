@@ -29,6 +29,11 @@ export interface FillInput {
   readonly avoid: ReadonlySet<string>;
   /** Food ids that are already recipe ingredients (preferred: "um pouco mais de frango"). */
   readonly recipeFoods: ReadonlySet<string>;
+  /**
+   * The food catalog (id → exchange category). Only catalog foods can be a component: a plan's
+   * `foodId` is free text, and components are household-scoped (fail closed on unknown ids).
+   */
+  readonly categoryOfFood: Readonly<Record<string, unknown>>;
 }
 
 /** Kitchen step-ups allowed to reach `band.lo`; past this the bucket gets nothing (`below`). */
@@ -39,13 +44,17 @@ interface Choice {
   readonly grams: number;
 }
 
-/** The first usable equivalent of the bucket's groups in plan order, preferring a recipe food. */
+/**
+ * The first usable equivalent of the bucket's groups in plan order, preferring a recipe food. An
+ * equivalent whose `foodId` is not a catalog food is unusable (never copied to the household).
+ */
 function pickEquivalent(input: FillInput, bucket: Bucket): Choice | null {
   let first: Choice | null = null;
   for (const id of bucket.groups) {
     const group = input.rules.groups.find((g) => g.id === id);
     for (const e of group?.equivalents ?? []) {
       if (e.foodId === undefined || input.avoid.has(e.foodId)) continue;
+      if (!Object.hasOwn(input.categoryOfFood, e.foodId)) continue;
       if (!Number.isFinite(e.grams) || e.grams <= 0) continue;
       const p = { foodId: e.foodId, grams: e.grams };
       if (input.recipeFoods.has(e.foodId)) return p;
