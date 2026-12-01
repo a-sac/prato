@@ -1,5 +1,5 @@
 /**
- * `GET /api/me` (spec 011a, AC8), behind `requireSession`. Receives the bound `readMe` and never
+ * `GET /api/me` (spec 011a AC8, 012 AC9), behind `requireSession`. Receives the bound `readMe` and never
  * imports `db`, so the route layer cannot run unscoped queries (012 AC7).
  */
 import { Hono } from 'hono';
@@ -16,7 +16,7 @@ export function meRoutes({ readMe }: MeDeps) {
     const { id, email, name } = c.var.user;
     const me = await readMe(id);
     c.header('cache-control', 'no-store');
-    return c.json({ user: { id, email, name }, person: me.person });
+    return c.json({ user: { id, email, name }, person: me.person, household: me.household });
   });
   return app;
 }

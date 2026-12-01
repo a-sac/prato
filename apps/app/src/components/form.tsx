@@ -1,5 +1,5 @@
 /**
- * Hand-written form primitives with shadcn names and shape (no cva/radix; ADR-051). Tokens only:
+ * Hand-written form primitives with shadcn names and shape (no cva/radix; ADR-053). Tokens only:
  * `rounded-input`, `border-line`, `bg-surface`, `min-h-11` (44px).
  */
 import { CircleAlert, Eye, EyeOff } from 'lucide-react';

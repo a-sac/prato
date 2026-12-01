@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mealCells } from '../src/planner/cells';
 import { eligible, prepareEaters } from '../src/planner/eligible';
 import { generateWeek } from '../src/planner/generate';
+import type { PlanRulesContent } from '../src/plan-rules/types';
 import { days, eater, input, PLAN, recipe } from './arbitraries/planner';
 
 /**
@@ -48,6 +49,22 @@ describe('eligible performance', () => {
   });
 });
 
+/** PLAN plus four personal slots (030b), so G8 also times personal planning. */
+const PLAN_PERSONAL: PlanRulesContent = {
+  ...PLAN,
+  slots: [
+    ...PLAN.slots,
+    ...(['breakfast', 'midMorning', 'afternoonSnack', 'supper'] as const).map((kind) => ({
+      kind,
+      dayTypes: ['rest' as const, 'training' as const],
+      exchanges: [
+        { groupId: 'cereais', portions: 1 },
+        { groupId: 'proteina', portions: 0.5 },
+      ],
+    })),
+  ],
+};
+
 describe('generateWeek performance (G8)', () => {
   it('a max-size input generates in under 500 ms of CPU (median of 5)', () => {
     const foods = ['f-rice', 'f-fish', 'f-oil', 'f-veg', 'f-chicken', 'f-potato', 'f-salt'];
@@ -57,7 +74,11 @@ describe('generateWeek performance (G8)', () => {
         known: i % 5 !== 0,
         protein: proteins[i % proteins.length] ?? 'none',
         totalMinutes: 10 + (i % 10),
-        tags: i % 3 === 0 ? ['packable', 'pasta'] : ['packable'],
+        tags: [
+          'packable',
+          ...(i % 3 === 0 ? ['pasta'] : []),
+          ...(i % 4 === 1 ? ['breakfast'] : i % 4 === 2 ? ['snack'] : []),
+        ],
         ingredients: Array.from({ length: 60 }, (_, j) => ({
           key: `k${String(j)}`,
           foodId: foods[(i + j) % foods.length] ?? 'f-rice',
@@ -68,9 +89,9 @@ describe('generateWeek performance (G8)', () => {
     const inp = input({
       days: days(['m-a', 'm-b'], () => ({ lunch: { diners: ['m-a'], lunchboxes: ['m-b'] } })),
       eaters: [
-        eater('m-a', { rules: PLAN }),
+        eater('m-a', { rules: PLAN_PERSONAL }),
         eater('m-b', {
-          rules: PLAN,
+          rules: PLAN_PERSONAL,
           sensitivities: [{ id: 'milk', level: 'smallOk' }],
           excludedFoodIds: ['f-cheese'],
         }),
@@ -88,6 +109,7 @@ describe('generateWeek performance (G8)', () => {
       const r = generateWeek(inp);
       const used = process.cpuUsage(t0);
       expect(r.ok).toBe(true);
+      if (r.ok) expect(r.value.personal['m-a']?.meals).toHaveLength(28);
       times.push((used.user + used.system) / 1000);
     }
     times.sort((a, b) => a - b);
