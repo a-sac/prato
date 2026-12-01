@@ -601,24 +601,52 @@ describe('Privacy between households', () => {
     expect(await snapshot()).toBe(before);
   });
 
+  interface Row {
+    k: string;
+    r: { id: string; household_id?: string; user_id?: string };
+  }
+  const allRows = () =>
+    t.query<Row>(
+      `select 'h' as k, to_jsonb(x) as r from household x
+       union all select 'p', to_jsonb(x) from person x
+       union all select 'n', to_jsonb(x) from nutrition_profile x
+       union all select 'i', to_jsonb(x) from household_invite x`,
+    );
+  /** Accepts as D and returns the kinds of the rows that were added or changed. */
+  async function acceptDiff(token: string): Promise<{ changed: Row[]; grew: number }> {
+    const before = await allRows();
+    expect((await accept('d', { token })).status).toBe(201);
+    const after = await allRows();
+    const key = (x: Row) => `${x.k}:${x.r.id}`;
+    const old = new Map(before.map((x) => [key(x), JSON.stringify(x.r)]));
+    const changed = after.filter((x) => old.get(key(x)) !== JSON.stringify(x.r));
+    return { changed, grew: after.length - before.length };
+  }
+
   it('D joins the inviting household only: one invite row and one person row change', async () => {
     const token = await tokenFor('c');
-    const rows = async () =>
-      t.query<{ k: string; r: { id: string } }>(
-        `select 'h' as k, to_jsonb(x) as r from household x
-         union all select 'p', to_jsonb(x) from person x
-         union all select 'n', to_jsonb(x) from nutrition_profile x
-         union all select 'i', to_jsonb(x) from household_invite x`,
-      );
-    const before = await rows();
-    expect((await accept('d', { token })).status).toBe(201);
-    const after = await rows();
-    const key = (x: { k: string; r: { id: string } }) => `${x.k}:${x.r.id}`;
-    const old = new Map(before.map((x) => [key(x), JSON.stringify(x.r)]));
-    const changed = after.filter((x) => old.get(key(x)) !== JSON.stringify(x.r)).map((x) => x.k);
-    expect(changed.sort()).toEqual(['i', 'p']);
-    expect(after).toHaveLength(before.length + 1);
+    const { changed, grew } = await acceptDiff(token);
+    expect(changed.map((x) => x.k).sort()).toEqual(['i', 'p']);
+    expect(grew).toBe(1);
     expect(await memberCount(ids.h1)).toBe(2);
+  });
+
+  it("D accepts H1's invite and joins H1 only: one invite row and one person row change", async () => {
+    // H1 is seeded full; free B's seat so A can invite D through the API.
+    await t.query(`delete from nutrition_profile where person_id = '${ids.personB}'`);
+    await t.query(`delete from person where id = '${ids.personB}'`);
+    const h2 = await snapshot({ h: ids.h2 });
+    const token = await tokenFor('a');
+    const { changed, grew } = await acceptDiff(token);
+    expect(changed.map((x) => x.k).sort()).toEqual(['i', 'p']);
+    expect(grew).toBe(1);
+    const p = changed.find((x) => x.k === 'p');
+    expect(p?.r.household_id).toBe(ids.h1);
+    expect(p?.r.user_id).toBe(users.d);
+    expect(changed.find((x) => x.k === 'i')?.r.household_id).toBe(ids.h1);
+    expect(await memberCount(ids.h1)).toBe(2);
+    expect(await memberCount(ids.h2)).toBe(1);
+    expect(await snapshot({ h: ids.h2 })).toBe(h2);
   });
 
   it('D cannot join H1 with H1-shaped guesses, and failed accepts leave every household intact', async () => {
