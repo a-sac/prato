@@ -41,8 +41,8 @@ describe('core schema defaults', () => {
        where table_schema = 'public' and column_name in ('id', 'created_at', 'updated_at')
          and table_name <> 'deploy_target'`,
     );
-    // 12 core + 13 Better Auth (auth_rate_limit has an id only).
-    expect(cols).toHaveLength(25);
+    // 15 core (incl. recipe) + 13 Better Auth (auth_rate_limit has an id only).
+    expect(cols).toHaveLength(28);
     for (const c of cols) {
       expect(c.data_type).toBe(c.column_name === 'id' ? 'uuid' : 'timestamp with time zone');
     }

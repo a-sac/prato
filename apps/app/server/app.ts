@@ -15,6 +15,7 @@ import { authSessionGate, requireSession, type SessionEnv } from './http/session
 import { householdRoutes } from './routes/household.ts';
 import { householdInviteRoutes, inviteAcceptRoutes } from './routes/invite.ts';
 import { meRoutes } from './routes/me.ts';
+import { recipeRoutes } from './routes/recipes.ts';
 
 export interface AppOptions {
   commit: string;
@@ -120,6 +121,7 @@ export function createApp({
   );
   app.route('/household', householdRoutes({ requireScope: scoped, onboarding }));
   app.route('/invites', inviteAcceptRoutes({ onboarding }));
+  app.route('/recipes', recipeRoutes({ requireScope: scoped }));
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));
   app.onError((err, c) => {

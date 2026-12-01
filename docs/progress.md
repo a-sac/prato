@@ -30,3 +30,4 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 | 2026-12-01 | 011b Entrar, auth client, `_app` guard with safe `next` | in-review | (branch feat/011b-sign-in-screens) | 1 | – (ADR-053) |
 | 2026-12-01 | 012a household invites (hashed single-use link, create/revoke/accept, uniform INVITE_INVALID, INVITE_PENDING) | in-review | (branch feat/012a-household-invites) | 1 | – (privacy diff tested for D joining H2 and, with B's seat freed, H1; ADR-054) |
 | 2026-12-01 | 012b sharing prefs, visibleFacets, projection, trend, PATCH /api/me/sharing, owner rename | in-review | (branch feat/012b-visibility-prefs) | 1 | – (ADR-055) |
+| 2026-12-01 | 026a household recipe repertoire: `recipe` table (migration 0006), `/api/recipes` list/get/create/update (rev CAS)/archive/restore, catalog + allergen loader | in-review | (branch feat/026a-recipe-repertoire-api) | 1 | – (ADR-056) |

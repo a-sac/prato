@@ -584,3 +584,9 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - No new dependency.
 - **Why**: one testable rule; typecheck forces classification of every field; revocation needs no clean-up because nothing is copied.
 - **Alternatives**: a `sharing` table (missing-row state, no backfill under the expand-only lint, wrong scope shape); a pgEnum for the level (a new pattern for one column); two booleans for the level (an invalid fourth state); per-field prefs (no need, more UI).
+
+## ADR-056: Recipe persistence and the reference-content loader (implements ADR-028 "026a")
+- **Date**: 2026-12-01 · **Status**: accepted (spec 026a, not critical)
+- **Decision**: `recipe` is a household-scoped table reached only through `sdb.shared` (jsonb `content`, `name_key`, `origin`, `bank_id`, `rev`, soft `archived_at`; partial unique indexes on unarchived `(household_id, name_key)` and `(household_id, bank_id)`). Routes normalise text (`\r\n` to `\n`, trim), link ingredients to foods, then `validateRecipe`, before every write; update is compare-and-swap on `rev`; unique violations (SQLSTATE 23505) map to `RECIPE_NAME_TAKEN`; at most 800 unarchived recipes per household. An unknown, malformed or foreign id answers a byte-identical 404. `server/foods/catalog.ts` loads `content/foods/catalog.json` and `allergens.json` through JSON import attributes (bundled by esbuild, no filesystem read at runtime) and fails loudly if the allergen map does not cover the catalog. No new dependency.
+- **Why**: one validated shape; allergens derived on read; no fs access in the serverless bundle.
+- **Alternatives**: reading JSON from disk at runtime (not bundled on Vercel); a transaction-wide advisory lock for the limit (the 800 cap is a guard, not a security boundary).
