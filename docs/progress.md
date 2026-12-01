@@ -27,3 +27,4 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 | 2026-11-30 | 011c e2e and dev auth harness (synthetic API, per-test IP, never shipped) | in-review | (branch feat/011c-auth-e2e-harness) | 1 | – (PGlite leak marker narrowed to `@electric-sql/pglite`, ADR-049) |
 | 2026-11-30 | 012 household privacy core (scopedDb, requireScope, db boundary lint, household create/read) | in-review | (branch feat/012-household-privacy) | 1 | – |
 | 2026-11-30 | 030b personal slots (plan equivalents or tagged recipes, group count rules, no-plan people, checkPersonal) | in-review | (branch feat/030b-personal-slots) | 1 | – |
+| 2026-12-01 | 012b sharing prefs, visibleFacets, projection, trend, PATCH /api/me/sharing, owner rename | in-review | (branch feat/012b-visibility-prefs) | 1 | – |
