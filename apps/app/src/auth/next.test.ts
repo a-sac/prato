@@ -108,6 +108,11 @@ describe('safeNext', () => {
       '/.well-known/oauth-authorization-server',
       '/%2e%77ell-known/x',
       '/x/../api/me',
+      '/%2e%2e%2f%2fevil.com',
+      '/hoje/..%2f..%2f%2fevil.com',
+      '/hoje/%252f%252fevil.com',
+      '/hoje/..%5c..%5cevil.com',
+      '/hoje//evil.com',
       '/' + 'a'.repeat(1024),
     ]) {
       expect(safeNext(bad), JSON.stringify(bad)).toBeNull();
@@ -189,6 +194,32 @@ describe('safeNext', () => {
       fc.property(blockedPath.chain(randomCase).chain(encodeSome), (raw) => {
         expect(safeNext(raw)).toBeNull();
       }),
+      RUNS,
+    );
+  });
+
+  it('rejects encoded slashes and dot segments that collapse into `//host`', () => {
+    fc.assert(
+      fc.property(
+        fc
+          .tuple(
+            fc.constantFrom(
+              '/%2e%2e%2f%2fevil.com',
+              '/hoje/..%2f..%2f%2fevil.com',
+              '/%2e%2e//evil.com',
+              '/hoje/../..//evil.com',
+              '/./%2f/evil.com',
+              '/hoje/%5c%5cevil.com',
+            ),
+            fc.domain(),
+          )
+          .map(([p, host]) => p.replace('evil.com', host))
+          .chain(randomCase)
+          .chain(encodeSome),
+        (raw) => {
+          expect(safeNext(raw)).toBeNull();
+        },
+      ),
       RUNS,
     );
   });

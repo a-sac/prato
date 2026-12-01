@@ -34,9 +34,26 @@ function normalise(path: string): string {
   return `/${out.join('/')}`.toLowerCase();
 }
 
+// An encoded `/` or `\` (at any encoding depth) has no legitimate use in an app path, and decoding
+// it can turn `..%2f` into a real parent step or `%2f%2f` into `//host`.
+const ENCODED_SLASH = /%(?:25)*(?:2f|5c)/i;
+
+/** `.`/`..` resolved, empty segments kept, so a `//` that survives resolution is visible. */
+function resolveDots(path: string): string {
+  const out: string[] = [];
+  for (const s of path.split('/').slice(1)) {
+    if (s === '.') continue;
+    if (s === '..') out.pop();
+    else out.push(s);
+  }
+  return `/${out.join('/')}`;
+}
+
 function blocked(pathname: string): boolean {
+  if (ENCODED_SLASH.test(pathname)) return true;
   const decoded = decodeFully(pathname);
-  if (decoded === null || decoded.startsWith('//') || UNSAFE.test(decoded)) return true;
+  if (decoded === null || UNSAFE.test(decoded)) return true;
+  if (resolveDots(decoded.split(/[?#]/)[0] ?? '').includes('//')) return true;
   // An encoded `?` or `#` must not hide an auth or server path in front of it.
   const p = normalise(decoded.split(/[?#]/)[0] ?? '');
   return (
