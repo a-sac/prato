@@ -1,3 +1,4 @@
+import { DEFAULT_SHARING } from '@prato/domain';
 import { afterAll, beforeAll, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { seedLinkedHouseholds } from '../http/test/api.ts';
 import { createTestDb, type TestDb } from './test/pglite.ts';
@@ -159,14 +160,15 @@ describe('AC5 projections', () => {
   });
 
   it('members() lists the household owner first with exact keys', async () => {
+    const sharing = DEFAULT_SHARING;
     const sdb = scopedDb(t.db, await scopeForPerson(t.db, ids.personB));
     expect(await sdb.members()).toEqual([
-      { id: ids.personA, displayName: 'Pessoa A', role: 'owner', isSelf: false },
-      { id: ids.personB, displayName: 'Pessoa B', role: 'partner', isSelf: true },
+      { id: ids.personA, displayName: 'Pessoa A', role: 'owner', isSelf: false, sharing },
+      { id: ids.personB, displayName: 'Pessoa B', role: 'partner', isSelf: true, sharing },
     ]);
     const c = scopedDb(t.db, await scopeForPerson(t.db, ids.personC));
     expect(await c.members()).toEqual([
-      { id: ids.personC, displayName: 'Pessoa C', role: 'owner', isSelf: true },
+      { id: ids.personC, displayName: 'Pessoa C', role: 'owner', isSelf: true, sharing },
     ]);
   });
 });
