@@ -12,21 +12,48 @@ export interface Me {
   email: string;
 }
 
-export type SignInResult = { ok: true } | { ok: false; error: SignInError };
+export type AuthResult = { ok: true } | { ok: false; error: SignInError };
 
 export interface AuthApi {
   getMe(): Promise<Me | null>;
-  signIn(email: string, password: string): Promise<SignInResult>;
+  signIn(email: string, password: string): Promise<AuthResult>;
+  /** 011d. The response body (user, token) is never read: the guard asks `/api/me`. */
+  signUp(name: string, email: string, password: string): Promise<AuthResult>;
+  /**
+   * 011d. Better Auth answers 200 even if deleting the session row fails, and it clears the
+   * cookie either way: `ok` means the request succeeded and the cookie was cleared, not that the
+   * server-side session row is guaranteed gone.
+   */
+  signOut(): Promise<AuthResult>;
 }
+
+interface ClientError {
+  status: number;
+  code?: string | undefined;
+  message?: string | undefined;
+}
+type ClientResult = Promise<{ data: unknown; error: ClientError | null }>;
 
 /** The slice of the Better Auth client this adapter uses (structurally satisfied by it). */
 export interface AuthClientLike {
   signIn: {
-    email(args: { email: string; password: string }): Promise<{
-      data: unknown;
-      error: { status: number; code?: string | undefined; message?: string | undefined } | null;
-    }>;
+    email(args: { email: string; password: string }): ClientResult;
   };
+  signUp: {
+    email(args: { name: string; email: string; password: string }): ClientResult;
+  };
+  signOut(): ClientResult;
+}
+
+/** `{ ok }` or `{ status, code }` only: `message` is server text, never rendered or logged. */
+async function call(run: () => ClientResult): Promise<AuthResult> {
+  try {
+    const { error } = await run();
+    if (!error) return { ok: true };
+    return { ok: false, error: { status: error.status, code: error.code } };
+  } catch {
+    return { ok: false, error: 'network' };
+  }
 }
 
 /** `fetch` rejected: offline or the request never reached the server. The only retried error. */
@@ -97,15 +124,14 @@ export function createAuthApi(
       }
       return parseMe(res.status, body);
     },
-    async signIn(email, password) {
-      try {
-        const { error } = await client.signIn.email({ email, password });
-        if (!error) return { ok: true };
-        // Never keep `message`: it is server text and is neither rendered nor logged.
-        return { ok: false, error: { status: error.status, code: error.code } };
-      } catch {
-        return { ok: false, error: 'network' };
-      }
+    signIn(email, password) {
+      return call(() => client.signIn.email({ email, password }));
+    },
+    signUp(name, email, password) {
+      return call(() => client.signUp.email({ name, email, password }));
+    },
+    signOut() {
+      return call(() => client.signOut());
     },
   };
 }

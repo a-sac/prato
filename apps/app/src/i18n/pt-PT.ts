@@ -34,11 +34,25 @@ export const ptPT = {
       submit: 'Entrar',
       pending: 'A entrar…',
       forgot: 'Esqueceste-te da palavra-passe? Fala com quem gere o Prato.',
+      noAccount: 'Ainda não tens conta?',
+    },
+    signUp: {
+      title: 'Criar conta',
+      submit: 'Criar conta',
+      pending: 'A criar conta…',
+      haveAccount: 'Já tens conta?',
     },
     fields: {
+      name: 'Nome',
       email: 'Email',
       password: 'Palavra-passe',
+      passwordHint: 'Pelo menos {min} caracteres.',
       errors: {
+        nameRequired: 'Escreve o teu nome.',
+        nameTooLong: 'O nome pode ter até {max} caracteres.',
+        nameInvalid: 'O nome tem caracteres que não são permitidos.',
+        passwordTooShort: 'A palavra-passe precisa de pelo menos {min} caracteres.',
+        passwordTooLong: 'A palavra-passe pode ter até {max} caracteres.',
         emailRequired: 'Escreve o teu email.',
         emailInvalid: 'Escreve um email válido.',
         passwordRequired: 'Escreve a tua palavra-passe.',
@@ -52,6 +66,8 @@ export const ptPT = {
       unavailable: 'Não é possível entrar neste momento. Tenta mais tarde.',
       offline: 'Sem ligação à internet. Liga-te e tenta outra vez.',
       generic: 'Algo correu mal. Tenta outra vez.',
+      signUpUnavailable: 'Não foi possível criar conta com estes dados. Se já tens conta, entra.',
+      signUpRateLimited: 'Demasiadas tentativas. Espera um pouco e tenta outra vez.',
     },
   },
   notFound: {
@@ -73,8 +89,13 @@ export const ptPT = {
       emptyBody: 'Esta secção ainda não tem conteúdo.',
     },
     me: {
-      emptyTitle: 'Ainda não há nada aqui',
-      emptyBody: 'Esta secção ainda não tem conteúdo.',
+      account: {
+        title: 'Conta',
+        signedInAs: 'Sessão iniciada como {name}',
+        signOut: 'Terminar sessão',
+        signingOut: 'A terminar sessão…',
+        signOutFailed: 'Não foi possível terminar a sessão. Tenta outra vez.',
+      },
     },
   },
 } as const;

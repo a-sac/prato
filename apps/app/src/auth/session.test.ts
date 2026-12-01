@@ -15,8 +15,11 @@ const body = {
 const json = (status: number, b: unknown) =>
   new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
 
+const unused = () => Promise.reject(new Error('unused'));
 const noClient: AuthClientLike = {
-  signIn: { email: () => Promise.reject(new Error('unused')) },
+  signIn: { email: unused },
+  signUp: { email: unused },
+  signOut: unused,
 };
 
 describe('parseMe', () => {
@@ -81,7 +84,7 @@ describe('createAuthApi', () => {
 
   it('signIn maps the client result to ok / { status, code } / network, never the message', async () => {
     const email = vi.fn<AuthClientLike['signIn']['email']>();
-    const auth = createAuthApi({ signIn: { email } }, () => Promise.reject(new Error('unused')));
+    const auth = createAuthApi({ ...noClient, signIn: { email } }, unused);
     email.mockResolvedValueOnce({ data: { token: 'x' }, error: null });
     expect(await auth.signIn('a@example.com', 'pw')).toEqual({ ok: true });
     expect(email).toHaveBeenLastCalledWith({ email: 'a@example.com', password: 'pw' });
@@ -94,6 +97,39 @@ describe('createAuthApi', () => {
     email.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     expect(await auth.signIn('a@example.com', 'pw')).toEqual({ ok: false, error: 'network' });
   });
+
+  it('signUp (011d) sends name, email, password; maps the result like signIn', async () => {
+    const email = vi.fn<AuthClientLike['signUp']['email']>();
+    const auth = createAuthApi({ ...noClient, signUp: { email } }, unused);
+    email.mockResolvedValueOnce({ data: { token: 'x', user: { id: 'u' } }, error: null });
+    expect(await auth.signUp('Pessoa C', 'c@example.com', 'pw')).toEqual({ ok: true });
+    expect(email).toHaveBeenLastCalledWith({
+      name: 'Pessoa C',
+      email: 'c@example.com',
+      password: 'pw',
+    });
+    email.mockResolvedValueOnce({
+      data: null,
+      error: { status: 400, code: 'SIGN_UP_UNAVAILABLE', message: 'segredo-xyz' },
+    });
+    expect(await auth.signUp('N', 'c@example.com', 'pw')).toEqual({
+      ok: false,
+      error: { status: 400, code: 'SIGN_UP_UNAVAILABLE' },
+    });
+    email.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    expect(await auth.signUp('N', 'c@example.com', 'pw')).toEqual({ ok: false, error: 'network' });
+  });
+
+  it('signOut (011d) maps ok / { status, code } / network', async () => {
+    const signOut = vi.fn<AuthClientLike['signOut']>();
+    const auth = createAuthApi({ ...noClient, signOut }, unused);
+    signOut.mockResolvedValueOnce({ data: { success: true }, error: null });
+    expect(await auth.signOut()).toEqual({ ok: true });
+    signOut.mockResolvedValueOnce({ data: null, error: { status: 403, message: 'segredo' } });
+    expect(await auth.signOut()).toEqual({ ok: false, error: { status: 403, code: undefined } });
+    signOut.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    expect(await auth.signOut()).toEqual({ ok: false, error: 'network' });
+  });
 });
 
 describe('meQuery', () => {
@@ -101,6 +137,8 @@ describe('meQuery', () => {
     const q = meQuery({
       getMe: () => Promise.resolve(null),
       signIn: () => Promise.resolve({ ok: true }),
+      signUp: () => Promise.resolve({ ok: true }),
+      signOut: () => Promise.resolve({ ok: true }),
     });
     expect(q.queryKey).toEqual(meKey);
     expect(q.staleTime).toBe(5 * 60_000);
@@ -118,7 +156,12 @@ describe('meQuery', () => {
     const qc = new QueryClient();
     const leaky = { ...ME, token: 'tok', person: { id: 'p1' } };
     await qc.query(
-      meQuery({ getMe: () => Promise.resolve(leaky), signIn: () => Promise.resolve({ ok: true }) }),
+      meQuery({
+        getMe: () => Promise.resolve(leaky),
+        signIn: () => Promise.resolve({ ok: true }),
+        signUp: () => Promise.resolve({ ok: true }),
+        signOut: () => Promise.resolve({ ok: true }),
+      }),
     );
     expect(qc.getQueryData(meKey)).toEqual(ME);
   });
