@@ -12,7 +12,7 @@ import { CONTEXT_BOUNDS } from './bounds';
 import { defaultHouseholdContext, defaultPersonContext } from './defaults';
 import { applyHouseholdOps, applyPersonOps, type HouseholdOp, type PersonOp } from './ops';
 import { resolveWeek } from './resolve';
-import { validateHouseholdContext, validatePersonContext } from './validate';
+import { MAX_ISSUES, validateHouseholdContext, validatePersonContext } from './validate';
 
 const IDS = ['m-a', 'm-b'];
 const runs = { numRuns: 200, seed: 2902 };
@@ -443,5 +443,89 @@ describe('ops examples', () => {
       { op: 'setBusy', memberId: 'm-a', date: '2028-01-01', minutes: null },
     ]);
     expect(rb.ok && rb.value.busy).toEqual([]);
+  });
+});
+
+describe('issue count is bounded (029b AC9)', () => {
+  const big = 30_000;
+  const issuesOf = (r: { ok: boolean; issues?: readonly unknown[] }) => r.issues ?? [];
+
+  it('never reports more than MAX_ISSUES for arbitrary ops', () => {
+    fc.assert(
+      fc.property(fc.array(fc.anything(), { maxLength: CONTEXT_BOUNDS.maxOps }), (ops) => {
+        const h = applyHouseholdOps(defaultHouseholdContext(IDS), ops as HouseholdOp[], ctx);
+        const p = applyPersonOps(defaultPersonContext(), ops as PersonOp[], pctx);
+        expect(issuesOf(h).length).toBeLessThanOrEqual(MAX_ISSUES);
+        expect(issuesOf(p).length).toBeLessThanOrEqual(MAX_ISSUES);
+      }),
+      runs,
+    );
+  });
+
+  it('a huge meals array, members array or unknown-key object is one issue, not one per item', () => {
+    const meals = applyHouseholdOps(
+      defaultHouseholdContext(IDS),
+      [
+        {
+          op: 'setAttendance',
+          memberId: 'm-a',
+          from: '2028-03-01',
+          meals: Array(big).fill(0),
+          value: 'out',
+        } as unknown as HouseholdOp,
+      ],
+      ctx,
+    );
+    expect(issuesOf(meals)).toEqual([
+      { code: 'tooMany', path: 'ops[0].meals', params: { max: 2 } },
+    ]);
+    const members = applyHouseholdOps(
+      defaultHouseholdContext(IDS),
+      [
+        {
+          op: 'putEvent',
+          event: {
+            label: 'x',
+            anchor: '2028-03-01',
+            every: 1,
+            meal: 'lunch',
+            members: Array(big).fill(0),
+            effect: 'out',
+          },
+        } as unknown as HouseholdOp,
+      ],
+      ctx,
+    );
+    expect(issuesOf(members)).toContainEqual({
+      code: 'tooMany',
+      path: 'ops[0].event.members',
+      params: { max: IDS.length },
+    });
+    expect(issuesOf(members).length).toBeLessThan(5);
+    const extra = Object.fromEntries(Array.from({ length: 9000 }, (_, i) => [`k${String(i)}`, 1]));
+    const keysH = applyHouseholdOps(
+      defaultHouseholdContext(IDS),
+      [{ op: 'removeMode', id: 'x', ...extra } as unknown as HouseholdOp],
+      ctx,
+    );
+    const keysP = applyPersonOps(
+      defaultPersonContext(),
+      [{ op: 'removePrivateMode', id: 'x', ...extra } as unknown as PersonOp],
+      pctx,
+    );
+    expect(issuesOf(keysH)).toEqual([{ code: 'badShape', path: 'ops[0]' }]);
+    expect(issuesOf(keysP)).toEqual([{ code: 'badShape', path: 'ops[0]' }]);
+  });
+
+  it('many per-op issues are truncated to MAX_ISSUES with a root tooMany last', () => {
+    const op = { op: 'setBusy', memberId: 'nobody', date: 'x', minutes: 'x' };
+    const r = applyHouseholdOps(
+      defaultHouseholdContext(IDS),
+      Array(CONTEXT_BOUNDS.maxOps).fill(op) as HouseholdOp[],
+      ctx,
+    );
+    const issues = issuesOf(r);
+    expect(issues).toHaveLength(MAX_ISSUES);
+    expect(issues.at(-1)).toEqual({ code: 'tooMany', path: '', params: { max: MAX_ISSUES } });
   });
 });

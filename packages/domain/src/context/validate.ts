@@ -54,7 +54,8 @@ type Spec = Record<string, { opt?: true; check: (v: unknown, p: string) => void 
 
 /** Exact key set: unknown keys and missing required keys are `badShape`; present keys are checked. */
 export function fields(o: Rec, path: string, issues: Issues, spec: Spec): void {
-  for (const k of Object.keys(o)) if (!has(spec, k)) add(issues, 'badShape', path);
+  // One issue per object, however many unknown keys it has (bounded responses, spec 029b AC9).
+  if (Object.keys(o).some((k) => !has(spec, k))) add(issues, 'badShape', path);
   for (const [k, s] of Object.entries(spec)) {
     const v = get(o, k);
     if (v === undefined) {
@@ -336,7 +337,8 @@ export function checkEvent(
         }
         if (x.length === 0) add(issues, 'badShape', q);
         const seen = new Set<unknown>();
-        list(x, q, issues, undefined, (m, mp) => {
+        // More entries than members must repeat or be unknown: one issue, not one per item.
+        list(x, q, issues, memberIds.length, (m, mp) => {
           checkMember(m, mp, issues, memberIds);
           if (seen.has(m)) add(issues, 'duplicateEntry', mp);
           seen.add(m);
@@ -423,11 +425,16 @@ function seenOnce<K>(set: Set<K>, key: K, issues: Issues, code: ContextIssueCode
 
 /** Hard cap on reported issues; the last one is `tooMany` at the root when truncated. */
 export const MAX_ISSUES = 100;
-function result(issues: Issues): { ok: boolean; errors: ContextIssue[] } {
+/** Truncates in place to at most `MAX_ISSUES`, ending with a root `tooMany` when cut. */
+export function capIssues(issues: Issues): Issues {
   if (issues.length > MAX_ISSUES) {
     issues.length = MAX_ISSUES - 1;
     add(issues, 'tooMany', '', { max: MAX_ISSUES });
   }
+  return issues;
+}
+function result(issues: Issues): { ok: boolean; errors: ContextIssue[] } {
+  capIssues(issues);
   return { ok: issues.length === 0, errors: issues };
 }
 
