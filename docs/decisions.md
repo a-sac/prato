@@ -529,3 +529,15 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - No new dependency.
 - **Why**: isolation between household members (CLAUDE.md rule 4, safety 10) has to come from structure: every later person-data table and every 013 MCP tool reuses this layer, and MCP handlers act on model-provided input.
 - **Alternatives**: a `WHERE person_id` per query (one forgotten filter is a leak); Postgres RLS now (untestable on PGlite, per-request cost on Neon); handing `Db` to routes with a review checklist (not enforceable); table-object addressing (lets callers pass any table, including `person`).
+
+## ADR-052: Household invites (implements ADR-020 / ADR-051 "012a")
+- **Date**: 2026-12-01 · **Status**: accepted (spec 012a, owner-approved critical spec)
+- **Decision**:
+  - `household_invite` rows are reachable only through `sdb.invites` (`create`, `revoke`, `current`; each re-checks `can(scope.role, 'invite')` and answers `FORBIDDEN_ROLE` without SQL for a partner) and `onboarding.acceptInvite`, never through `sdb.shared`. Only `server/db/invites.ts` imports the table.
+  - Every invite and person mutation locks the household row first (`SELECT … FOR UPDATE`), which gives one lock order and no deadlocks. Accept reads the invite's `household_id` by `token_hash` without a lock only to learn which household to lock, then re-checks everything in a conditional `UPDATE … RETURNING` inside the transaction.
+  - `GET /api/household` shows the owner only the single not-accepted, not-revoked invite (`open` or `expired`); a partner always gets `null`.
+  - Times come from an injected `clock` in `createApp` (default `() => new Date()`), threaded to invites and onboarding.
+  - A second concurrent accept by the same session user may answer `ALREADY_IN_HOUSEHOLD` instead of `INVITE_INVALID` when the winner commits before the loser's pre-check (AC6 orders that check first); at the transaction level exactly one accept wins and the other is the uniform failure.
+  - No new dependency (`node:crypto` is built in).
+- **Why**: one lock order makes the AC8 races deterministic. Keeping invites out of `sdb.shared` keeps hashes and emails away from generic household reads.
+- **Alternatives**: `SERIALIZABLE` with retry (more code, and pglite cannot exercise it); a separate rate limit (rejected in 012: 256-bit tokens plus a uniform error leave no oracle).

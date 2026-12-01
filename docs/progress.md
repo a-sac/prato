@@ -26,3 +26,4 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 | 2026-11-30 | 030a generateWeek (seeded greedy search, quotas, relaxation, explanations) | in-review | (branch feat/030a-generate-week) | 1 | – |
 | 2026-11-30 | 011c e2e and dev auth harness (synthetic API, per-test IP, never shipped) | in-review | (branch feat/011c-auth-e2e-harness) | 1 | – (PGlite leak marker narrowed to `@electric-sql/pglite`, ADR-049) |
 | 2026-11-30 | 012 household privacy core (scopedDb, requireScope, db boundary lint, household create/read) | in-review | (branch feat/012-household-privacy) | 1 | – |
+| 2026-12-01 | 012a household invites (hashed single-use link, create/revoke/accept, uniform INVITE_INVALID, INVITE_PENDING) | in-review | (branch feat/012a-household-invites) | 1 | – (D joins H2 in the privacy test since seeded H1 is full; ADR-052) |
