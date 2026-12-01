@@ -1,4 +1,5 @@
 import { DAY_TYPES } from '../plan-rules/types';
+import { validatePlanRules } from '../plan-rules/validate';
 import { PORTION_SCALE } from '../planner/bounds';
 import type { PlannedMeal } from '../planner/types';
 import type { Issue, Result } from '../result';
@@ -23,7 +24,8 @@ function scaleIssues(
 /**
  * Checks a profile built by the server for one meal (ADR-017: code, path, numeric params only).
  * A no-plan preference is on the `PORTION_SCALE` grid within [0.5, 2]; a plan serving is 030's for
- * this meal (`keyMismatch` otherwise), on the grid, with finite non-negative gaps.
+ * this meal (`keyMismatch` otherwise), on the grid, with finite non-negative gaps and plan rules
+ * within `validatePlanRules` bounds.
  */
 export function validateEaterProfile(
   profile: EaterProfile,
@@ -35,6 +37,8 @@ export function validateEaterProfile(
     issues.push(...scaleIssues(profile.pref.scale, 'pref.scale', PREF_SCALES, min, max));
   } else {
     const s = profile.serving;
+    // Same net as 030's `validatePlannerInput`: stored or model-provided rules are re-checked.
+    if (!validatePlanRules(profile.rules).ok) issues.push({ code: 'outOfBounds', path: 'rules' });
     if (s.key !== meal.key) issues.push({ code: 'keyMismatch', path: 'serving.key' });
     const grid = PORTION_SCALE;
     issues.push(

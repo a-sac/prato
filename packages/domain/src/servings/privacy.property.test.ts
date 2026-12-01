@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { deepFreeze, markStrings } from '../../test/arbitraries/plan-rules';
+import { deepFreeze } from '../../test/arbitraries/plan-rules';
 import { CATEGORY_OF_FOOD } from '../../test/arbitraries/planner';
 import {
   avoidArb,
@@ -14,6 +14,7 @@ import {
 } from '../../test/arbitraries/servings';
 import { DEFAULT_SHARING, projectForViewer, visibleFacets } from '../household/visibility';
 import * as needs from '../planner/needs';
+import type { PlanRulesContent } from '../plan-rules/types';
 import type { PlannedMeal, PlannerRecipe } from '../planner/types';
 import { privateServingFacetMap, servingFacetMap } from './facets';
 import { servingsForMeal } from './serve';
@@ -65,6 +66,21 @@ function serve(meal: PlannedMeal, recipe: PlannerRecipe, profiles: readonly Eate
   return r.value;
 }
 
+/** Text keeps its length with a `§` first character; ids and slugs get a `zq` prefix. */
+function markInPlace(rules: PlanRulesContent): PlanRulesContent {
+  const TEXT = new Set(['name', 'food', 'measure', 'text', 'notes', 'method', 'foodId']);
+  const ID = new Set(['id', 'groupId']);
+  const go = (v: unknown, key: string): unknown => {
+    if (typeof v === 'string')
+      return ID.has(key) ? `zq${v}` : TEXT.has(key) && v.length > 0 ? `§${v.slice(1)}` : v;
+    if (Array.isArray(v)) return v.map((x) => go(x, key));
+    if (v && typeof v === 'object')
+      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, go(x, k)]));
+    return v;
+  };
+  return go(rules, '') as PlanRulesContent;
+}
+
 const byMember = (xs: readonly MealServing[], id: string) =>
   xs.find((x) => x.household.memberId === id);
 
@@ -106,7 +122,8 @@ describe('servings privacy', () => {
   it('S9: no plan text, bucket or day type reaches the household part', () => {
     fc.assert(
       fc.property(planCaseArb(A), (c) => {
-        const marked = markStrings(c.profile.rules, '§', true);
+        // Marked in place so the rules stay within `validatePlanRules` bounds (length, slug).
+        const marked = markInPlace(c.profile.rules);
         // Food ids are catalog ids (components name them); everything else from the plan is marked.
         const rules = {
           ...marked,
@@ -127,6 +144,7 @@ describe('servings privacy', () => {
         if (!s) throw new Error('serving');
         const json = JSON.stringify(s.household);
         expect(json).not.toContain('§');
+        expect(json).not.toContain('zq');
         for (const k of ['dayType', 'rest', 'training', 'bucket', 'portions', 'compliance', 'why'])
           expect(json).not.toContain(k);
         expect(Object.keys(s.household).sort()).toEqual(
@@ -171,7 +189,17 @@ describe('servings privacy', () => {
         const plan = visibleFacets(B, A, { ...DEFAULT_SHARING, plan: true });
         expect(
           Object.keys(projectForViewer(s.private, privateServingFacetMap, plan)).sort(),
-        ).toEqual(['componentBuckets', 'memberId', 'portions']);
+        ).toEqual(['complianceBuckets', 'componentBuckets', 'memberId', 'portions']);
+        // Goals without plan: only the plan-fit status, never a bucket, need or served amount.
+        const goals = visibleFacets(B, A, { ...DEFAULT_SHARING, goals: true, plan: false });
+        const g = projectForViewer(s.private, privateServingFacetMap, goals);
+        expect(g).toEqual({ memberId: A, compliance: s.private.compliance });
+        for (const k of ['bucket', 'need', 'served', 'portions'])
+          expect(JSON.stringify(g)).not.toContain(k);
+        const planOnly = visibleFacets(B, A, { ...DEFAULT_SHARING, plan: true, goals: false });
+        expect(projectForViewer(s.private, privateServingFacetMap, planOnly)).not.toHaveProperty(
+          'compliance',
+        );
         const all = visibleFacets(B, A, {
           ...DEFAULT_SHARING,
           plan: true,

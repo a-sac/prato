@@ -3,7 +3,10 @@ import { CATEGORY_OF_FOOD, PLAN, recipe } from '../../test/arbitraries/planner';
 import { plannedMeal, serving030 } from '../../test/arbitraries/servings';
 import type { PlanRulesContent } from '../plan-rules/types';
 import { DEFAULT_PORTION_PREF, PREF_SCALES } from './bounds';
+import { deepFreeze } from '../../test/arbitraries/plan-rules';
+import { planBuckets, slotNeeds } from '../planner/needs';
 import { dayCompliance } from './compliance';
+import { fillGaps } from './components';
 import { cookQuantities } from './cook';
 import { servingsForMeal } from './serve';
 import type { EaterProfile } from './types';
@@ -87,13 +90,11 @@ describe('shared rice-and-chicken dinner', () => {
       dayType: 'rest',
       portions: [1, 1],
       componentBuckets: [{ bucket: 0, portions: 1 }],
-      compliance: {
-        status: 'within',
-        buckets: [
-          { bucket: 0, need: 2, served: 2, status: 'within' },
-          { bucket: 1, need: 1, served: 1, status: 'within' },
-        ],
-      },
+      compliance: 'within',
+      complianceBuckets: [
+        { bucket: 0, need: 2, served: 2, status: 'within' },
+        { bucket: 1, need: 1, served: 1, status: 'within' },
+      ],
     });
     expect(b).toEqual({
       household: { mealKey: MEAL.key, memberId: 'm-b', scale: 0.75, components: [] },
@@ -131,10 +132,11 @@ describe('shared rice-and-chicken dinner', () => {
   it('a gap with only avoided equivalents adds nothing and reports below', () => {
     const [a] = serve([planProfile({ avoid: ['f-rice', 'f-bread'] })]);
     expect(a?.household.components).toEqual([]);
-    expect(a?.private?.compliance).toMatchObject({
-      status: 'outside',
-      buckets: [{ bucket: 0, status: 'below' }, { status: 'within' }],
-    });
+    expect(a?.private?.compliance).toBe('outside');
+    expect(a?.private?.complianceBuckets).toMatchObject([
+      { bucket: 0, status: 'below' },
+      { status: 'within' },
+    ]);
   });
 });
 
@@ -146,15 +148,17 @@ describe('fit cases', () => {
     };
     const [a] = serve([planProfile({ rules: lunchOnly })]);
     expect(a?.household.components).toEqual([]);
-    expect(a?.private?.compliance).toEqual({ status: 'noSlot', buckets: [] });
+    expect(a?.private?.compliance).toBe('noSlot');
+    expect(a?.private?.complianceBuckets).toEqual([]);
   });
 
-  it('unverified carries over from 030', () => {
+  it('unverified carries over from 030 and adds no components on unreliable portions', () => {
     const p = planProfile();
     if (p.kind !== 'plan') throw new Error('plan');
     const [a] = serve([{ ...p, serving: { ...p.serving, fit: 'unverified' } }]);
-    expect(a?.private?.compliance.status).toBe('unverified');
-    expect(a?.household.components).toHaveLength(1);
+    expect(a?.private?.compliance).toBe('unverified');
+    expect(a?.household.components).toEqual([]);
+    expect(a?.private?.componentBuckets).toEqual([]);
   });
 
   it('a later 030 serving (039 re-flow) recomputes components; the meal is unchanged', () => {
@@ -182,7 +186,7 @@ describe('fit cases', () => {
       ],
       CATEGORY_OF_FOOD,
     );
-    expect(r.ok && r.value[0]?.private?.compliance.status).toBe('within');
+    expect(r.ok && r.value[0]?.private?.compliance).toBe('within');
     expect(r.ok && r.value[0]?.household.components).toEqual([]);
   });
 });
@@ -262,6 +266,44 @@ describe('validateEaterProfile (AC1)', () => {
       code: 'outOfBounds',
       path: 'serving.scale',
     });
+  });
+
+  it('refuses out-of-bounds plan rules, and fillGaps stays bounded on them', () => {
+    // Synthetic: an equivalent far outside `validatePlanRules` bounds (e.g. a stale stored row).
+    const huge = deepFreeze({
+      ...RULES,
+      groups: RULES.groups.map((g) => ({
+        ...g,
+        equivalents: g.equivalents.map((e) => ({ ...e, grams: 1e308 })),
+      })),
+    });
+    const p = planProfile();
+    if (p.kind !== 'plan') throw new Error('plan');
+    const profile = deepFreeze({ ...p, rules: huge });
+    expect(validateEaterProfile(profile, MEAL)).toMatchObject({
+      ok: false,
+      issues: [{ code: 'outOfBounds', path: 'rules' }],
+    });
+    expect(servingsForMeal(MEAL, RICE_CHICKEN, [profile], CATEGORY_OF_FOOD)).toMatchObject({
+      ok: false,
+      error: 'invalidProfile',
+    });
+    for (const rules of [huge, { ...huge, tolerance: { pct: -0.5 } }]) {
+      const buckets = planBuckets(rules, CATEGORY_OF_FOOD);
+      const needs = slotNeeds(rules, buckets, 'rest', 'dinner');
+      if (!needs) throw new Error('needs');
+      const filled = fillGaps({
+        rules,
+        buckets,
+        needs,
+        portions: [0, 0],
+        scale: 1,
+        avoid: new Set(),
+        recipeFoods: new Set(),
+      });
+      // Terminates; any component it keeps reaches the band.
+      for (const x of filled) expect(x.grams).toBeGreaterThan(0);
+    }
   });
 
   it('servingsForMeal refuses more than 12 eaters', () => {

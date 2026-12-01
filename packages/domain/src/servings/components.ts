@@ -31,6 +31,9 @@ export interface FillInput {
   readonly recipeFoods: ReadonlySet<string>;
 }
 
+/** Kitchen step-ups allowed to reach `band.lo`; past this the bucket gets nothing (`below`). */
+const MAX_STEP_UPS = 8;
+
 interface Choice {
   readonly foodId: string;
   readonly grams: number;
@@ -76,7 +79,10 @@ export function fillGaps(input: FillInput): readonly FilledComponent[] {
     if (!pick) continue;
     const eaten = input.scale * (input.portions[b] ?? 0);
     let grams = kitchenRound((n.need - eaten) * pick.grams, 'g');
-    while (eaten + grams / pick.grams < n.band.lo - FIT_EPSILON) grams = nextKitchenAmount(grams);
+    // Bounded: rounding is at most half a step short, so a few steps always suffice for valid rules.
+    for (let i = 0; i < MAX_STEP_UPS && eaten + grams / pick.grams < n.band.lo - FIT_EPSILON; i++)
+      grams = nextKitchenAmount(grams);
+    if (!(grams > 0) || eaten + grams / pick.grams < n.band.lo - FIT_EPSILON) continue;
     out.push({
       bucket: b,
       foodId: pick.foodId,

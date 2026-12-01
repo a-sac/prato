@@ -39,7 +39,7 @@ describe('personal components (AC4)', () => {
     fc.assert(
       fc.property(planCaseArb(), (c) => {
         const { buckets, r, needs, s, household, priv } = solve(c);
-        if (!needs) {
+        if (!needs || c.profile.serving.fit === 'unverified') {
           expect(household.components).toEqual([]);
           return;
         }

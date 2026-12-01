@@ -2,7 +2,13 @@ import type { Meal } from '../context/types';
 import type { IsoDate } from '../dates';
 import { FIT_EPSILON, TRACE_PORTIONS } from '../planner/bounds';
 import type { SlotNeeds } from '../planner/needs';
-import type { BucketCompliance, BucketStatus, DayCompliance, MealCompliance } from './types';
+import type {
+  BucketCompliance,
+  BucketStatus,
+  DayCompliance,
+  MealCompliance,
+  MealComplianceStatus,
+} from './types';
 
 export interface ComplianceOptions {
   /** 030's fit was `unverified`: carried over as the meal status. */
@@ -48,7 +54,7 @@ export function dayCompliance(
   meals: readonly {
     readonly date: IsoDate;
     readonly meal: Meal;
-    readonly compliance: MealCompliance | null;
+    readonly compliance: MealComplianceStatus | null;
   }[],
   freeMeals: readonly { readonly date: IsoDate; readonly meal: Meal }[],
 ): DayCompliance {
@@ -56,8 +62,8 @@ export function dayCompliance(
   const out = { within: 0, outside: 0, freeMeal: 0, notApplicable: 0 };
   for (const m of meals) {
     if (free.has(`${m.date}:${m.meal}`)) out.freeMeal += 1;
-    else if (m.compliance?.status === 'within') out.within += 1;
-    else if (m.compliance?.status === 'outside') out.outside += 1;
+    else if (m.compliance === 'within') out.within += 1;
+    else if (m.compliance === 'outside') out.outside += 1;
     else out.notApplicable += 1;
   }
   return out;

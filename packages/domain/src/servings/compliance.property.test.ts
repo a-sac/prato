@@ -8,7 +8,7 @@ import { TRACE_PORTIONS } from '../planner/bounds';
 import type { SlotNeeds } from '../planner/needs';
 import { dayCompliance, mealCompliance } from './compliance';
 import { servingsForMeal } from './serve';
-import { MEAL_COMPLIANCE_STATUSES, type MealCompliance } from './types';
+import { MEAL_COMPLIANCE_STATUSES } from './types';
 
 const OPTS = { numRuns: RUNS, seed: 31_008 } as const;
 
@@ -71,10 +71,13 @@ describe('mealCompliance (AC8)', () => {
         const p = r.value[0]?.private;
         if (!p) throw new Error('private');
         const fit = c.profile.serving.fit;
-        if (fit === 'noSlot') expect(p.compliance.status).toBe('noSlot');
-        else if (fit === 'unverified') expect(p.compliance.status).toBe('unverified');
-        else expect(['within', 'outside']).toContain(p.compliance.status);
-        for (const b of p.compliance.buckets) {
+        if (fit === 'noSlot') expect(p.compliance).toBe('noSlot');
+        else if (fit === 'unverified') {
+          expect(p.compliance).toBe('unverified');
+          // No components on top of portions 030 flagged as unreliable.
+          expect(p.componentBuckets).toEqual([]);
+        } else expect(['within', 'outside']).toContain(p.compliance);
+        for (const b of p.complianceBuckets) {
           const extra = p.componentBuckets
             .filter((x) => x.bucket === b.bucket)
             .reduce((a, x) => a + x.portions, 0);
@@ -86,12 +89,7 @@ describe('mealCompliance (AC8)', () => {
   });
 });
 
-const statusArb = fc.option(
-  fc
-    .constantFrom(...MEAL_COMPLIANCE_STATUSES)
-    .map((s): MealCompliance => ({ status: s, buckets: [] })),
-  { nil: null },
-);
+const statusArb = fc.option(fc.constantFrom(...MEAL_COMPLIANCE_STATUSES), { nil: null });
 const slotArb = fc.record({
   date: fc.integer({ min: 0, max: 6 }).map((d) => addDays('2027-01-04', d)),
   meal: fc.constantFrom('lunch' as const, 'dinner' as const),
@@ -112,8 +110,8 @@ describe('dayCompliance (AC8, S8)', () => {
           expect(d.within + d.outside + d.freeMeal + d.notApplicable).toBe(meals.length);
           expect(d.freeMeal).toBe(meals.filter(isFree).length);
           const scored = meals.filter((m) => !isFree(m));
-          expect(d.within).toBe(scored.filter((m) => m.compliance?.status === 'within').length);
-          expect(d.outside).toBe(scored.filter((m) => m.compliance?.status === 'outside').length);
+          expect(d.within).toBe(scored.filter((m) => m.compliance === 'within').length);
+          expect(d.outside).toBe(scored.filter((m) => m.compliance === 'outside').length);
           // No free meals: same meals, same scores.
           const none = dayCompliance(meals, []);
           expect(none.freeMeal).toBe(0);

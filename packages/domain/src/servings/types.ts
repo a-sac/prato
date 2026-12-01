@@ -84,7 +84,10 @@ export interface PrivateServing {
   readonly portions: readonly number[];
   /** The bucket and portions of each component, parallel to `HouseholdServing.components`. */
   readonly componentBuckets: readonly { readonly bucket: number; readonly portions: number }[];
-  readonly compliance: MealCompliance;
+  /** Plan-fit status only (`goals`, ADR-034). */
+  readonly compliance: MealComplianceStatus;
+  /** Per-bucket need and served portions: plan structure (`plan`, ADR-033), never under `goals`. */
+  readonly complianceBuckets: readonly BucketCompliance[];
 }
 
 export interface MealServing {

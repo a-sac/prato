@@ -50,7 +50,7 @@ A person without a plan gets a simple portion preference and never has diet data
   - `groceryLines(...)` returns raw amounts with no `memberId`, so 040 aggregates before rounding to packs.
 - [ ] AC7 Meal servings. `servingsForMeal(meal, recipe, profiles, categoryOfFood)` returns `[]` when `recipeId` is `null`. Otherwise it returns one `{ household: HouseholdServing; private: PrivateServing | null }` per eater, in `meal.eaters` order. A missing profile is a `missingProfile` error.
   - `HouseholdServing = { mealKey; memberId; scale; components: { foodId; qty; unit }[] }`.
-  - `PrivateServing = { memberId; dayType; portions; componentBuckets; compliance }`, built for `plan` eaters only.
+  - `PrivateServing = { memberId; dayType; portions; componentBuckets; compliance; complianceBuckets }` (`compliance` is the status only, under `goals`; `complianceBuckets` carries need/served, under `plan`), built for `plan` eaters only.
   - `meal` is never changed (recipe, eaters, kind), so 039's re-flow of shared meals changes only portions (ADR-022). 039 passes a new 030 `Serving`, and the components are recomputed.
 - [ ] AC8 Compliance (private). `mealCompliance(needs, served)` uses the per-bucket `served = s·r + components`, after rounding. It returns `{ status: 'within' | 'outside' | 'noSlot' | 'unverified'; buckets: { bucket; need; served; status: 'below' | 'within' | 'above' }[] }`, where `unverified` carries over from 030's `fit`.
   - `dayCompliance(meals, freeMeals)` returns counts only: `{ within, outside, freeMeal, notApplicable }`.

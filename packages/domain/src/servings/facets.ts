@@ -13,7 +13,8 @@ export function servingFacetMap(kind: CellKind): FacetMap<HouseholdServing> {
 
 /**
  * 012b facets of the private serving (ADR-033): plan structure under `plan`, the day type under
- * `training`, plan-fit (compliance) under `goals` (ADR-034). Never stored in household rows.
+ * `training`, the plan-fit status under `goals` (ADR-034). Per-bucket need/served is plan structure,
+ * so it stays under `plan`. Never stored in household rows.
  */
 export const privateServingFacetMap: FacetMap<PrivateServing> = Object.freeze({
   memberId: 'household',
@@ -21,4 +22,5 @@ export const privateServingFacetMap: FacetMap<PrivateServing> = Object.freeze({
   portions: 'plan',
   componentBuckets: 'plan',
   compliance: 'goals',
+  complianceBuckets: 'plan',
 });

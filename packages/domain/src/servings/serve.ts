@@ -24,23 +24,27 @@ function planServing(
   const r = recipePortions(recipe, p.rules, buckets, categoryOfFood);
   const needs = slotNeeds(p.rules, buckets, p.dayType, meal.meal);
   const portions = r.portions.map((x) => s * x);
-  const filled = needs
-    ? fillGaps({
-        rules: p.rules,
-        buckets,
-        needs,
-        portions: r.portions,
-        scale: s,
-        avoid: new Set(p.avoid),
-        recipeFoods: new Set(recipe.ingredients.flatMap((i) => i.foodId ?? [])),
-      })
-    : [];
+  // 030 flagged the recipe portions as unreliable: never add components on top of them.
+  const unverified = p.serving.fit === 'unverified';
+  const filled =
+    needs && !unverified
+      ? fillGaps({
+          rules: p.rules,
+          buckets,
+          needs,
+          portions: r.portions,
+          scale: s,
+          avoid: new Set(p.avoid),
+          recipeFoods: new Set(recipe.ingredients.flatMap((i) => i.foodId ?? [])),
+        })
+      : [];
   const served = [...portions];
   const slack = portions.map(() => 0);
   for (const c of filled) {
     served[c.bucket] = (served[c.bucket] ?? 0) + c.portions;
     slack[c.bucket] = Math.max(slack[c.bucket] ?? 0, c.slack);
   }
+  const compliance = mealCompliance(needs, served, { unverified, slack });
   return {
     household: {
       mealKey: meal.key,
@@ -53,10 +57,8 @@ function planServing(
       dayType: p.dayType,
       portions,
       componentBuckets: filled.map((c) => ({ bucket: c.bucket, portions: c.portions })),
-      compliance: mealCompliance(needs, served, {
-        unverified: p.serving.fit === 'unverified',
-        slack,
-      }),
+      compliance: compliance.status,
+      complianceBuckets: compliance.buckets,
     },
   };
 }
