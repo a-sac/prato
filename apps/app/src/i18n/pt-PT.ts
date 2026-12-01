@@ -28,6 +28,32 @@ export const ptPT = {
       retry: 'Tentar outra vez',
     },
   },
+  auth: {
+    signIn: {
+      title: 'Entrar',
+      submit: 'Entrar',
+      pending: 'A entrar…',
+      forgot: 'Esqueceste-te da palavra-passe? Fala com quem gere o Prato.',
+    },
+    fields: {
+      email: 'Email',
+      password: 'Palavra-passe',
+      errors: {
+        emailRequired: 'Escreve o teu email.',
+        emailInvalid: 'Escreve um email válido.',
+        passwordRequired: 'Escreve a tua palavra-passe.',
+      },
+    },
+    password: { show: 'Mostrar palavra-passe' },
+    errors: {
+      invalidCredentials: 'Email ou palavra-passe incorretos.',
+      rateLimited: 'Demasiadas tentativas. Espera um minuto e tenta outra vez.',
+      forbidden: 'Não foi possível confirmar o pedido. Recarrega a página e tenta outra vez.',
+      unavailable: 'Não é possível entrar neste momento. Tenta mais tarde.',
+      offline: 'Sem ligação à internet. Liga-te e tenta outra vez.',
+      generic: 'Algo correu mal. Tenta outra vez.',
+    },
+  },
   notFound: {
     title: 'Página não encontrada',
     body: 'Este endereço não existe ou já não está disponível.',

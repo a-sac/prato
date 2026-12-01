@@ -13,13 +13,26 @@ export const STATE = {
   b: fileURLToPath(new URL('.auth/b.json', import.meta.url)),
 } as const;
 
+/** `auth`: behind the `_app` session guard. `nav`: has the bottom nav. */
 export const ROUTES = [
-  { path: '/hoje', h1: ptPT.nav.today },
-  { path: '/semana', h1: ptPT.nav.week },
-  { path: '/compras', h1: ptPT.nav.shopping },
-  { path: '/eu', h1: ptPT.nav.me },
-  { path: '/qualquer/rota', h1: ptPT.notFound.title },
+  { path: '/hoje', h1: ptPT.nav.today, auth: true, nav: true },
+  { path: '/semana', h1: ptPT.nav.week, auth: true, nav: true },
+  { path: '/compras', h1: ptPT.nav.shopping, auth: true, nav: true },
+  { path: '/eu', h1: ptPT.nav.me, auth: true, nav: true },
+  { path: '/entrar', h1: ptPT.auth.signIn.title, auth: false, nav: false },
+  { path: '/qualquer/rota', h1: ptPT.notFound.title, auth: false, nav: false },
 ] as const;
+
+/** Where the guard sends a signed-out visitor of `path` (no `next` for exactly `/hoje`). */
+export function entrarUrl(path: string): string {
+  return path === '/hoje' ? '/entrar' : `/entrar?next=${encodeURIComponent(path)}`;
+}
+
+/**
+ * Chromium logs every 4xx response as a console error. A signed-out `/api/me` (401) and a rejected
+ * sign-in are expected outcomes, not app errors.
+ */
+const EXPECTED_4XX = [/\/api\/me$/, /\/api\/auth\/sign-in\/email$/];
 
 export const test = base.extend<{ errors: string[] }>({
   // AC5 (011c): every request of a local test (browser context and `request`) comes from its own
@@ -35,7 +48,10 @@ export const test = base.extend<{ errors: string[] }>({
   errors: async ({ page }, use) => {
     const errors: string[] = [];
     page.on('console', (m) => {
-      if (m.type() === 'error') errors.push(`console: ${m.text()}`);
+      if (m.type() !== 'error') return;
+      const url = m.location().url;
+      if (/status of 4\d\d/.test(m.text()) && EXPECTED_4XX.some((r) => r.test(url))) return;
+      errors.push(`console: ${m.text()}`);
     });
     page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
     await use(errors);

@@ -3,6 +3,7 @@
 The bottom nav has **Hoje · Semana · Compras · Eu**. **Despensa** is added in v1.5.
 
 - **Onboarding**: account → household / invite partner → install to home screen → import plan (via Claude) + diff review → repertoire quick-add → household context (lunch pattern, who cooks, equipment) → training days (owner).
+- **Entrar** (`/entrar`, public, no bottom nav): app name header, email and palavra-passe (show/hide toggle), "Entrar", and a static "forgot" line (no reset flow, ADR-019). Signed-out visits to any tab land here with `next`, and a successful sign-in returns there. Already signed in → straight to `next` or Hoje. Criar conta follows in 011d.
 - **Hoje**: today's meals per slot with one-tap log (Comi ✓ / Troquei / Saltei / Comi fora); personal portions; workout card and fuel tip (owner, v1.5); compliance ring (owner); daily card (v1.5).
 - **Semana**:
   - 7-day grid with lunch and dinner shared, and breakfast/snacks per person
