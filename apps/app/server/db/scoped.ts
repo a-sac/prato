@@ -7,6 +7,7 @@
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   getTableColumns,
@@ -139,6 +140,8 @@ export interface TableAccess<Tables extends Readonly<Record<string, PgTable>>> {
     name: N,
     opts?: SelectOptions<Tables[N]>,
   ): Promise<Row<Tables[N]>[]>;
+  /** Rows of the scope matching `where`; reads no columns beyond the count. */
+  count<N extends keyof Tables & string>(name: N, where?: Where<Tables[N]>): Promise<number>;
   insert<N extends keyof Tables & string>(
     name: N,
     values: InsertValues<Tables[N]> | readonly InsertValues<Tables[N]>[],
@@ -281,6 +284,11 @@ function access<Tables extends Readonly<Record<string, PgTable>>>(
         .orderBy(...order);
       const rows = limit === undefined ? await q : await q.limit(limit);
       return rows as Row<Tables[typeof name]>[];
+    },
+    async count(name, where) {
+      const { table, filter } = resolve(name);
+      const [row] = await db.select({ n: count() }).from(table).where(filter(where));
+      return row?.n ?? 0;
     },
     async insert(name, values) {
       const { table } = resolve(name);

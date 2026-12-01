@@ -127,6 +127,28 @@ describe('errors', () => {
     );
   });
 
+  it('PUT 400 INVALID_RECIPE with codes and paths only, never text', async () => {
+    const id = await createOk(a());
+    const res = await api(a().app, 'PUT', `/api/recipes/${id}`, {
+      cookie: a().cookie,
+      body: { content: recipe(MARK, { servings: 0, extra: MARK }), rev: 1 },
+    });
+    expect(res.status).toBe(400);
+    const text = await res.text();
+    expect(text).not.toContain(MARK);
+    expect((JSON.parse(text) as { code: string }).code).toBe('INVALID_RECIPE');
+  });
+
+  it('PUT 413 above the body cap', async () => {
+    const id = await createOk(a());
+    const res = await api(a().app, 'PUT', `/api/recipes/${id}`, {
+      cookie: a().cookie,
+      body: { content: recipe('Grande', { notes: 'x'.repeat(MAX_BODY_BYTES) }), rev: 1 },
+    });
+    expect(res.status).toBe(413);
+    expect(await json(res)).toEqual({ code: 'PAYLOAD_TOO_LARGE' });
+  });
+
   it('400 INVALID_RECIPE for non-object content and bad shapes (total)', async () => {
     for (const content of [null, 5, 'x', [], { ingredients: 'x' }, { ingredients: [1] }]) {
       const res = await create(a(), content);
@@ -203,6 +225,20 @@ describe('errors', () => {
        select '${hid}', '{}'::jsonb, 'r' || g from generate_series(1, ${String(MAX_RECIPES)}) g`,
     );
     const res = await create(a(), recipe('Mais uma'));
+    expect(res.status).toBe(409);
+    expect(await json(res)).toEqual({ code: 'RECIPE_LIMIT' });
+  });
+});
+
+describe('restore limit', () => {
+  it('409 RECIPE_LIMIT restoring with 800 live rows', async () => {
+    const id = await createOk(a(), 'Arquivada');
+    await api(a().app, 'DELETE', `/api/recipes/${id}`, { cookie: a().cookie });
+    await t.query(
+      `insert into recipe (household_id, content, name_key)
+       select '${hh.ids.h1}', '{}'::jsonb, 'r' || g from generate_series(1, ${String(MAX_RECIPES)}) g`,
+    );
+    const res = await api(a().app, 'POST', `/api/recipes/${id}/restore`, { cookie: a().cookie });
     expect(res.status).toBe(409);
     expect(await json(res)).toEqual({ code: 'RECIPE_LIMIT' });
   });
@@ -286,25 +322,57 @@ describe('privacy between households', () => {
       await api(c().app, 'GET', '/api/recipes', { cookie: c().cookie }),
     );
     expect(seenByC.items).toEqual([]);
+  });
 
-    const snap = async () =>
+  it('writes by H1 members leave H2 rows byte-identical and touch only H1 rows', async () => {
+    const cId = await createOk(c(), 'Receita de C');
+    const rowsOf = async (hid: string) =>
+      JSON.stringify(
+        await t.query(`select to_jsonb(r) from recipe r where household_id = '${hid}' order by id`),
+      );
+    const cBefore = await rowsOf(hh.ids.h2);
+    const all = async () =>
       JSON.stringify(await t.query('select to_jsonb(r) from recipe r order by id'));
-    const before = await snap();
+    const allBefore = await all();
+
+    const id = await createOk(a(), 'Receita da casa');
+    const put = (who: Who, name: string, rev: number) =>
+      api(who.app, 'PUT', `/api/recipes/${id}`, {
+        cookie: who.cookie,
+        body: { content: recipe(name), rev },
+      });
+    expect((await put(a(), 'Editada A', 1)).status).toBe(200);
+    expect((await put(b(), 'Editada B', 2)).status).toBe(200);
+    expect(
+      (await api(a().app, 'DELETE', `/api/recipes/${id}`, { cookie: a().cookie })).status,
+    ).toBe(204);
+    expect(
+      (await api(b().app, 'POST', `/api/recipes/${id}/restore`, { cookie: b().cookie })).status,
+    ).toBe(200);
+
+    expect(await rowsOf(hh.ids.h2)).toBe(cBefore);
+    expect(await all()).not.toBe(allBefore);
+    const foreign = await t.query(
+      `select id from recipe where household_id <> '${hh.ids.h2}' and household_id <> '${hh.ids.h1}'`,
+    );
+    expect(foreign).toEqual([]);
+
+    // C's writes against H1 change nothing.
+    const h1Before = await rowsOf(hh.ids.h1);
     for (const [method, path, body] of [
-      ['PUT', `/api/recipes/${id}`, { content: recipe('Roubada'), rev: 1 }],
+      ['PUT', `/api/recipes/${id}`, { content: recipe('Roubada'), rev: 3 }],
       ['DELETE', `/api/recipes/${id}`, undefined],
       ['POST', `/api/recipes/${id}/restore`, undefined],
     ] as const) {
       expect((await api(c().app, method, path, { cookie: c().cookie, body })).status).toBe(404);
     }
-    expect(await snap()).toBe(before);
+    expect(await rowsOf(hh.ids.h1)).toBe(h1Before);
+    expect(await rowsOf(hh.ids.h2)).toBe(cBefore);
+    expect(cId).toBeTruthy();
 
     // B can edit A's recipe.
-    const put = await api(b().app, 'PUT', `/api/recipes/${id}`, {
-      cookie: b().cookie,
-      body: { content: recipe('Editada por B'), rev: 1 },
-    });
-    expect(put.status).toBe(200);
+    const ok = await put(b(), 'Editada por B', 3);
+    expect(ok.status).toBe(200);
   });
 
   it('C can use the same name as H1 (names are per household)', async () => {

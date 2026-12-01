@@ -15,6 +15,7 @@ import {
   matchIngredients,
 } from '@prato/domain';
 import { Hono, type MiddlewareHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { type FoodReference, foodReference } from '../foods/catalog.ts';
 import { linkIngredients, normaliseRecipeInput } from '../foods/recipe-input.ts';
 import { sqlState } from '../http/errors.ts';
@@ -33,30 +34,26 @@ export interface RecipesDeps {
   reference?: () => FoodReference;
 }
 
-const BODY_ERROR = Symbol('body_error');
-interface BodyError {
-  [BODY_ERROR]: 'INVALID_BODY' | 'TOO_LARGE';
-}
-
-async function readBody(req: Request): Promise<Record<string, unknown> | BodyError> {
-  const declared = Number(req.headers.get('content-length') ?? '0');
-  if (declared > MAX_BODY_BYTES) return { [BODY_ERROR]: 'TOO_LARGE' };
-  const text = await req.text();
-  if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) return { [BODY_ERROR]: 'TOO_LARGE' };
+/** The JSON object body, or null when it is not valid JSON or not an object. */
+async function readBody(req: Request): Promise<Record<string, unknown> | null> {
   try {
-    const v: unknown = JSON.parse(text);
+    const v: unknown = JSON.parse(await req.text());
     if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
       return v as Record<string, unknown>;
     }
   } catch {
     // falls through
   }
-  return { [BODY_ERROR]: 'INVALID_BODY' };
+  return null;
 }
 
-function isBodyError(v: Record<string, unknown> | BodyError): v is BodyError {
-  return BODY_ERROR in v;
-}
+const limit = bodyLimit({
+  maxSize: MAX_BODY_BYTES,
+  onError: (c) => {
+    c.header('cache-control', 'no-store');
+    return c.json({ code: 'PAYLOAD_TOO_LARGE' }, 413);
+  },
+});
 
 export function recipeRoutes({ requireScope, reference = foodReference }: RecipesDeps) {
   const app = new Hono<ScopeEnv>();
@@ -133,13 +130,9 @@ export function recipeRoutes({ requireScope, reference = foodReference }: Recipe
     });
   });
 
-  app.post('/', async (c) => {
+  app.post('/', limit, async (c) => {
     const body = await readBody(c.req.raw);
-    if (isBodyError(body)) {
-      return body[BODY_ERROR] === 'TOO_LARGE'
-        ? c.json({ code: 'BODY_TOO_LARGE' }, 413)
-        : c.json({ code: 'INVALID_BODY' }, 400);
-    }
+    if (!body) return c.json({ code: 'INVALID_BODY' }, 400);
     if (!stripKeys(body, ['content']) || !('content' in body)) {
       return c.json({ code: 'INVALID_BODY' }, 400);
     }
@@ -147,10 +140,8 @@ export function recipeRoutes({ requireScope, reference = foodReference }: Recipe
     if (!prepared.ok) return c.json({ code: 'INVALID_RECIPE', issues: prepared.issues }, 400);
     try {
       return await c.var.sdb.transaction(async (sdb) => {
-        const live = await sdb.shared.select('recipe', {
-          where: (t, o) => o.isNull(t.archivedAt),
-        });
-        if (live.length >= MAX_RECIPES) return c.json({ code: 'RECIPE_LIMIT' }, 409);
+        const live = await sdb.shared.count('recipe', (t, o) => o.isNull(t.archivedAt));
+        if (live >= MAX_RECIPES) return c.json({ code: 'RECIPE_LIMIT' }, 409);
         const [row] = await sdb.shared.insert('recipe', {
           content: prepared.content,
           nameKey: prepared.nameKey,
@@ -165,15 +156,11 @@ export function recipeRoutes({ requireScope, reference = foodReference }: Recipe
     }
   });
 
-  app.put('/:id', async (c) => {
+  app.put('/:id', limit, async (c) => {
     const id = c.req.param('id');
     if (!UUID.test(id)) return notFound(c);
     const body = await readBody(c.req.raw);
-    if (isBodyError(body)) {
-      return body[BODY_ERROR] === 'TOO_LARGE'
-        ? c.json({ code: 'BODY_TOO_LARGE' }, 413)
-        : c.json({ code: 'INVALID_BODY' }, 400);
-    }
+    if (!body) return c.json({ code: 'INVALID_BODY' }, 400);
     const { rev } = body;
     if (
       !stripKeys(body, ['content', 'rev']) ||
@@ -231,8 +218,8 @@ export function recipeRoutes({ requireScope, reference = foodReference }: Recipe
         });
         if (!row) return notFound(c);
         if (row.archivedAt === null) return c.json({ rev: row.rev });
-        const live = await sdb.shared.select('recipe', { where: (t, o) => o.isNull(t.archivedAt) });
-        if (live.length >= MAX_RECIPES) return c.json({ code: 'RECIPE_LIMIT' }, 409);
+        const live = await sdb.shared.count('recipe', (t, o) => o.isNull(t.archivedAt));
+        if (live >= MAX_RECIPES) return c.json({ code: 'RECIPE_LIMIT' }, 409);
         await sdb.shared.update('recipe', { archivedAt: null }, (t, o) => o.eq(t.id, id));
         return c.json({ rev: row.rev });
       });
