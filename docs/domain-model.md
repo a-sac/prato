@@ -32,6 +32,8 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 | `household` | root | `name` (≤ 80, nullable) |
 | `person` | household | `household_id` → household (RESTRICT), `role` owner\|partner, `display_name` (1–60 after trim); unique `(household_id, role)`, so ≤ 2 people; `user_id` → auth_user (RESTRICT, nullable, unique `person_user_id_key`, 011a): the identity link, so a user has at most one person and one household. Never projected except through `readMe` |
 | `nutrition_profile` | person | `person_id` → person (CASCADE), unique, so 0..1 per person |
+| `household_context` | household | `household_id` → household (CASCADE), unique, so 0..1 per household; `doc` jsonb (CHECK object), `rev` integer ≥ 0 (029b) |
+| `person_context` | person | `person_id` → person (CASCADE), unique, so 0..1 per person; `doc` jsonb (CHECK object), `rev` integer ≥ 0 (029b) |
 | `deploy_target` | system | `host_sha256` PK (64 lowercase hex), `vercel_env` production\|preview; the deploy guard (010a): one DB host belongs to one Vercel environment. No plaintext host, no person or household data |
 | `auth_user` | system | Better Auth identity (011, ADR-040): `email` text NOT NULL with a unique constraint, `name` text NOT NULL. Lowercasing the email and the 1–60 name length are enforced by the app (Better Auth hooks, spec 011), not by DB CHECK constraints. Read only by Better Auth |
 | `auth_session` | user | `user_id` → auth_user (CASCADE, indexed), unique `token`, `expires_at` timestamptz NOT NULL (the 30-day sliding window is Better Auth configuration, not a DB rule) |
@@ -77,6 +79,23 @@ Route and MCP code reach data only through `ScopedDb` (`server/db/scoped.ts`); t
 - **Write side**: `validateHouseholdContext`/`validatePersonContext` return every issue (code, path, numeric params, never user text); `applyHouseholdOps`/`applyPersonOps` apply idempotent, commuting set/remove ops atomically and return a canonical document; `pruneContext` and `sanitizeHouseholdContext` keep it tidy. Issue/Result types: ADR-017.
 - **Private** (`PersonContext`, own only): `sick` and `freeMeal`. They appear only in `ResolvedWeek.own`, never in `days`, so the shared result cannot depend on them.
 - Subjects are named `memberId`, never `personId`. Monday = 0. Attendance precedence: override, away, recurring `out` event, weekly pattern (a pattern lunch box becomes home on holiday).
+
+### Household context: storage and routes (029b, ADR-054)
+
+- **Storage**: one `household_context` row per household (`sdb.shared`) and one `person_context` row per person (`sdb.own`), each a jsonb `doc` plus a `rev` counter. No row means the defaults with `rev: 0`; GET never writes.
+- **Load** (pure, `loadHouseholdContext(raw, memberIds, today)` / `loadPersonContext(raw, today)`): validate the stored doc against the membership it was written for (its `pattern` keys), sanitize to the current members, prune entries that ended > 14 days ago. A doc that fails is a 500 (`{ error: "internal" }`, logged as `context_doc_invalid:<codes>`) and is never overwritten. This is where a future `v: 2` doc is upgraded.
+- **Write** (`server/context/store.ts`): read → load → `apply*Ops` → compare-and-swap on `rev` (update `where rev = <read rev>`, or insert with `rev: 1`). A lost race (zero rows, or `23505` on insert) re-reads and reapplies the same ops up to `CONTEXT_WRITE_RETRIES = 3` times, then `CONTEXT_CONFLICT`.
+- **Today**: `localIsoDate(clock(), 'Europe/Lisbon')`; the default week starts at `weekStart(today)` (Monday).
+- **Routes** (all behind `requireSession` + `requireScope`, POSTs behind the origin guard, `cache-control: no-store`, bodies ≤ 64 KiB):
+
+| route | response |
+|---|---|
+| `GET /api/household/context[?start=YYYY-MM-DD]` | `{ context, rev, week }`; `week = resolveWeek(…, own: caller's private doc)` |
+| `POST /api/household/context/ops { ops }` | `{ context, rev }` |
+| `GET /api/me/context` | `{ context, rev }` of the caller only |
+| `POST /api/me/context/ops { ops }` | `{ context, rev }` |
+
+- **Errors**: 400 `{ code: "CONTEXT_INVALID", issues }` (codes, paths, numeric params; `badShape` at `ops` for a non-object body or missing `ops`; `badDate` at `start`), 409 `{ code: "CONTEXT_CONFLICT" }`, 413 `{ code: "PAYLOAD_TOO_LARGE" }`. Body keys other than `ops` and any query/header ids are ignored. Responses never carry row ids or timestamps.
 
 ## Planner (030; ADR-042)
 

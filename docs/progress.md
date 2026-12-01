@@ -28,3 +28,4 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 | 2026-11-30 | 012 household privacy core (scopedDb, requireScope, db boundary lint, household create/read) | in-review | (branch feat/012-household-privacy) | 1 | – |
 | 2026-11-30 | 030b personal slots (plan equivalents or tagged recipes, group count rules, no-plan people, checkPersonal) | in-review | (branch feat/030b-personal-slots) | 1 | – |
 | 2026-12-01 | 011b Entrar, auth client, `_app` guard with safe `next` | in-review | (branch feat/011b-sign-in-screens) | 1 | – (ADR-053) |
+| 2026-12-01 | 029b household context persistence + API (jsonb docs, CAS on rev, four routes, privacy contract tests) | in-review | (branch feat/029b-household-context-api) | 1 | – (ADR-054) |
