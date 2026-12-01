@@ -25,4 +25,5 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 | 2026-11-30 | 025a derived targets (pure) | in-review | (branch feat/025a-derived-targets) | 1 | – |
 | 2026-11-30 | 030a generateWeek (seeded greedy search, quotas, relaxation, explanations) | in-review | (branch feat/030a-generate-week) | 1 | – |
 | 2026-11-30 | 011c e2e and dev auth harness (synthetic API, per-test IP, never shipped) | in-review | (branch feat/011c-auth-e2e-harness) | 1 | – (PGlite leak marker narrowed to `@electric-sql/pglite`, ADR-049) |
+| 2026-11-30 | 012 household privacy core (scopedDb, requireScope, db boundary lint, household create/read) | in-review | (branch feat/012-household-privacy) | 1 | – |
 | 2026-11-30 | 030b personal slots (plan equivalents or tagged recipes, group count rules, no-plan people, checkPersonal) | in-review | (branch feat/030b-personal-slots) | 1 | – |

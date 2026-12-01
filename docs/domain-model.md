@@ -45,6 +45,19 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 - `user`: `user_id uuid NOT NULL` → auth_user `ON DELETE CASCADE`; one login's auth rows, read only by Better Auth and session code (011).
 - `system`: neither column; listed in the commented `SYSTEM_TABLES` allowlist (`deploy_target`, `auth_user`, `auth_verification`, `auth_rate_limit`).
 
+## Scoping (012, ADR-051)
+
+Route and MCP code reach data only through `ScopedDb` (`server/db/scoped.ts`); the db import-boundary lint (`eslint/db-boundary.js`) keeps `Db`, tables and drivers out of `server/routes`, `server/http` and `server/mcp`.
+
+- `resolveScope(db, userId)` → branded `Scope { personId, householdId, role }` from `person.user_id`, or null (no household yet → `requireScope` answers `403 no_household`).
+- `sdb.own.{select,insert,update,delete}(name, …)` for `PERSON_TABLES` (`person` scope): filtered and forced on `person_id`.
+- `sdb.shared.{…}` for `SHARED_TABLES` = `household` scope minus `SHARED_EXCLUDED` (`person`; `household_invite` from 012a): filtered and forced on `household_id`.
+- `where` callbacks see only that table's columns and `ops` (`eq ne gt gte lt lte and or not inArray isNull isNotNull like`); the scope filter is ANDed outside them. Values carrying `id`, `personId`, `person_id`, `householdId` or `household_id` throw `ScopeViolation` before any SQL.
+- Fixed projections: `sdb.household()` → `{ id, name }`; `sdb.members()` → `[{ id, displayName, role, isSelf }]`, owner first.
+- `sdb.transaction(fn)` keeps the scope on one transaction.
+- Pre-scope: `server/db/onboarding.ts` (`createHousehold`; 012a adds `acceptInvite`), bound per request as `c.var.onboarding`.
+- `role` (`owner`/`partner`) is household admin only; the creator is `owner`.
+
 ## PlanRules (private, per person)
 
 `packages/domain/src/plan-rules/` holds the dietitian's plan as pure data (ADR-026). Plan rules are diet data: private by default and shared with the other member only if its owner switches on that category (ADR-033).

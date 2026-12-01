@@ -3,6 +3,8 @@
  * normalization and the `/api/auth/*` mount. Everything except `mountAuth` is pure.
  */
 import { Hono } from 'hono';
+import { sqlState } from '../http/errors.ts';
+import { hasUnsafeNameChars } from '../http/text.ts';
 import {
   type AuthConfig,
   type AuthEnv,
@@ -74,6 +76,8 @@ export function validateCredentials(body: unknown, signUp: boolean): Credentials
   // Code points, like Postgres `char_length`.
   const length = Array.from(name).length;
   if (length < 1 || length > MAX_NAME_LENGTH) return { ok: false, code: 'INVALID_NAME' };
+  // It becomes `person.display_name`, which the other household member sees.
+  if (hasUnsafeNameChars(name)) return { ok: false, code: 'INVALID_NAME' };
   return { ok: true, email, password, name };
 }
 
@@ -140,16 +144,10 @@ async function errorCode(res: Response): Promise<string | undefined> {
   return undefined;
 }
 
-const SQLSTATE = /^[0-9A-Z]{5}$/;
-
 /** `auth_internal[:<SQLSTATE>]`: never the error message, which can carry query params. */
 export function internalLogLine(e: unknown): string {
-  const cause: unknown = e instanceof Error ? e.cause : undefined;
-  const code =
-    typeof cause === 'object' && cause !== null && 'code' in cause ? cause.code : undefined;
-  return typeof code === 'string' && SQLSTATE.test(code)
-    ? `auth_internal:${code}`
-    : 'auth_internal';
+  const code = sqlState(e);
+  return code ? `auth_internal:${code}` : 'auth_internal';
 }
 
 async function normalize(path: string, res: Response): Promise<Response> {
