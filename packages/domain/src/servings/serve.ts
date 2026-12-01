@@ -1,15 +1,54 @@
+import type { PersonId } from '../context/types';
 import type { ExchangeCategory } from '../foods/types';
+import { isUnverified } from '../planner/fit';
 import { planBuckets, recipePortions, slotNeeds } from '../planner/needs';
 import type { PlannedMeal, PlannerRecipe } from '../planner/types';
-import type { Issue, Result } from '../result';
+import type { Issue } from '../result';
 import { SERVING_BOUNDS } from './bounds';
 import { mealCompliance } from './compliance';
 import { fillGaps } from './components';
 import type { EaterProfile, MealServing, ServingIssueCode } from './types';
-import { validateEaterProfile } from './validate';
+import { validateEaterProfile, validateServingRecipe } from './validate';
 
 export type ServingsError =
-  'missingProfile' | 'invalidProfile' | 'recipeMismatch' | 'tooManyEaters';
+  'missingProfile' | 'invalidProfile' | 'invalidRecipe' | 'recipeMismatch' | 'tooManyEaters';
+
+/**
+ * A `servingsForMeal` refusal. **Server-only** for `invalidProfile`: `memberId` and `issues` belong
+ * to that member's private profile; project it per viewer with `servingsErrorFor`.
+ */
+export type ServingsFailure =
+  | {
+      readonly ok: false;
+      readonly error: 'invalidProfile';
+      readonly memberId: PersonId;
+      readonly issues: readonly Issue<ServingIssueCode>[];
+    }
+  | {
+      readonly ok: false;
+      readonly error: Exclude<ServingsError, 'invalidProfile'>;
+      readonly issues?: readonly Issue<ServingIssueCode>[];
+    };
+
+export type ServingsResult =
+  { readonly ok: true; readonly value: readonly MealServing[] } | ServingsFailure;
+
+/** Neutral, path-less code: another eater's profile is invalid (no member, path or params). */
+export type ServingsViewerCode = ServingIssueCode | 'othersProfile';
+
+/**
+ * A viewer's projection of a `ServingsFailure` (ADR-042 audience split): the subject sees their own
+ * `invalidProfile` issues; anyone else gets one path-less `othersProfile`. Recipe and shape errors
+ * are household data and pass through.
+ */
+export function servingsErrorFor(
+  r: ServingsFailure,
+  viewer: PersonId,
+): { readonly error: ServingsError; readonly issues: readonly Issue<ServingsViewerCode>[] } {
+  if (r.error === 'invalidProfile' && r.memberId !== viewer)
+    return { error: r.error, issues: [{ code: 'othersProfile', path: '' }] };
+  return { error: r.error, issues: r.issues ?? [] };
+}
 
 type PlanProfile = Extract<EaterProfile, { kind: 'plan' }>;
 
@@ -24,8 +63,10 @@ function planServing(
   const r = recipePortions(recipe, p.rules, buckets, categoryOfFood);
   const needs = slotNeeds(p.rules, buckets, p.dayType, meal.meal);
   const portions = r.portions.map((x) => s * x);
-  // 030 flagged the recipe portions as unreliable: never add components on top of them.
-  const unverified = p.serving.fit === 'unverified';
+  // Unreliable recipe portions (recomputed here; a stale or patched `fit` cannot hide it, and 030's
+  // flag is kept too): never add components on top of them.
+  const unverified =
+    isUnverified(r, needs ?? { unmapped: false }) || p.serving.fit === 'unverified';
   const filled =
     needs && !unverified
       ? fillGaps({
@@ -74,9 +115,11 @@ export function servingsForMeal(
   recipe: PlannerRecipe | null,
   profiles: readonly EaterProfile[],
   categoryOfFood: Readonly<Record<string, ExchangeCategory>>,
-): Result<readonly MealServing[], ServingsError, ServingIssueCode> {
+): ServingsResult {
   if (meal.recipeId === null) return { ok: true, value: [] };
   if (recipe?.id !== meal.recipeId) return { ok: false, error: 'recipeMismatch' };
+  const rv = validateServingRecipe(recipe);
+  if (!rv.ok) return { ok: false, error: 'invalidRecipe', issues: rv.issues ?? [] };
   if (meal.eaters.length > SERVING_BOUNDS.maxEaters) return { ok: false, error: 'tooManyEaters' };
   const out: MealServing[] = [];
   for (const memberId of meal.eaters) {
@@ -85,7 +128,7 @@ export function servingsForMeal(
     const v = validateEaterProfile(p, meal);
     if (!v.ok) {
       const issues: Issue<ServingIssueCode>[] = [...(v.issues ?? [])];
-      return { ok: false, error: 'invalidProfile', issues };
+      return { ok: false, error: 'invalidProfile', memberId, issues };
     }
     out.push(
       p.kind === 'noPlan'

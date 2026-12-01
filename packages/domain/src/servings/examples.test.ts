@@ -5,7 +5,7 @@ import type { PlanRulesContent } from '../plan-rules/types';
 import { DEFAULT_PORTION_PREF, PREF_SCALES } from './bounds';
 import { deepFreeze } from '../../test/arbitraries/plan-rules';
 import { planBuckets, slotNeeds } from '../planner/needs';
-import { dayCompliance } from './compliance';
+import { dayCompliance, mealCompliance } from './compliance';
 import { fillGaps } from './components';
 import { cookQuantities } from './cook';
 import { servingsForMeal } from './serve';
@@ -304,6 +304,74 @@ describe('validateEaterProfile (AC1)', () => {
       // Terminates; any component it keeps reaches the band.
       for (const x of filled) expect(x.grams).toBeGreaterThan(0);
     }
+  });
+
+  it('refuses a recipe outside the planner bounds (invalidRecipe)', () => {
+    const p = planProfile();
+    const bad = (o: Partial<typeof RICE_CHICKEN>) => {
+      const r = servingsForMeal(MEAL, { ...RICE_CHICKEN, ...o }, [p], CATEGORY_OF_FOOD);
+      return r.ok ? [] : [r.error, ...(r.issues ?? []).map((i) => `${i.code}:${i.path}`)];
+    };
+    expect(bad({ servings: 0, ingredients: [{ key: 'a', foodId: 'f-rice', grams: 0 }] })).toEqual([
+      'invalidRecipe',
+      'outOfBounds:servings',
+    ]);
+    expect(bad({ servings: 1.5 })).toEqual(['invalidRecipe', 'badStep:servings']);
+    expect(bad({ servings: Number.NaN })).toEqual(['invalidRecipe', 'notFinite:servings']);
+    expect(bad({ ingredients: [{ key: 'a', foodId: 'f-rice', grams: Number.NaN }] })).toEqual([
+      'invalidRecipe',
+      'notFinite:ingredients.0.grams',
+    ]);
+    expect(
+      bad({
+        ingredients: [
+          { key: 'a', foodId: 'f-rice', grams: 200 },
+          { key: 'b', foodId: 'f-rice', grams: -5000 },
+        ],
+      }),
+    ).toEqual(['invalidRecipe', 'outOfBounds:ingredients.1.grams']);
+    expect(
+      bad({
+        ingredients: Array.from({ length: 61 }, (_, i) => ({ key: `k${String(i)}`, grams: 1 })),
+      }),
+    ).toEqual(['invalidRecipe', 'outOfBounds:ingredients']);
+  });
+
+  it('mealCompliance fails closed: a non-finite served amount is never within', () => {
+    const needs = { needs: [{ need: 1, band: { lo: 0.9, hi: 1.1 } }], unmapped: false };
+    expect(mealCompliance(needs, [Number.NaN]).status).toBe('unverified');
+    expect(mealCompliance(needs, [Infinity]).status).toBe('unverified');
+    expect(mealCompliance(needs, [1]).status).toBe('within');
+  });
+
+  it('recomputes unverified: a stale or unknown serving.fit cannot add components', () => {
+    const p = planProfile();
+    if (p.kind !== 'plan') throw new Error('plan');
+    // Recipe edited after 030 ran: 400 g of unmapped mass makes its portions unreliable.
+    const edited = {
+      ...RICE_CHICKEN,
+      ingredients: [...RICE_CHICKEN.ingredients, { key: 'molho', grams: 400 }],
+    };
+    const r = servingsForMeal(
+      { ...MEAL, eaters: ['m-a'] },
+      edited,
+      [{ ...p, serving: { ...p.serving, fit: 'gaps' } }],
+      CATEGORY_OF_FOOD,
+    );
+    if (!r.ok) throw new Error(r.error);
+    expect(r.value[0]?.household.components).toEqual([]);
+    expect(r.value[0]?.private?.compliance).toBe('unverified');
+    const unknown = { ...p, serving: { ...p.serving, fit: 'zzz' as 'gaps' } };
+    expect(validateEaterProfile(unknown, MEAL)).toMatchObject({
+      ok: false,
+      issues: [{ code: 'outOfBounds', path: 'serving.fit' }],
+    });
+    expect(
+      servingsForMeal({ ...MEAL, eaters: ['m-a'] }, edited, [unknown], CATEGORY_OF_FOOD),
+    ).toMatchObject({
+      ok: false,
+      error: 'invalidProfile',
+    });
   });
 
   it('servingsForMeal refuses more than 12 eaters', () => {

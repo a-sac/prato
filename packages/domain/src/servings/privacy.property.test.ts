@@ -17,7 +17,7 @@ import * as needs from '../planner/needs';
 import type { PlanRulesContent } from '../plan-rules/types';
 import type { PlannedMeal, PlannerRecipe } from '../planner/types';
 import { privateServingFacetMap, servingFacetMap } from './facets';
-import { servingsForMeal } from './serve';
+import { servingsErrorFor, servingsForMeal } from './serve';
 import type { EaterProfile, MealServing } from './types';
 
 // Test-only wrapper: spies that call through to 030's real functions (S6).
@@ -226,6 +226,48 @@ describe('servings privacy', () => {
       }),
       OPTS,
     );
+  });
+});
+
+describe('servingsErrorFor (invalid profile audience split)', () => {
+  it("only the subject sees their profile's issues; the other eater gets a path-less code", () => {
+    fc.assert(
+      fc.property(planCaseArb(A), prefArb, (c: PlanCase, scale) => {
+        const meal = { ...c.meal, eaters: [B, A] };
+        const badA: EaterProfile = {
+          ...c.profile,
+          avoid: Array.from({ length: 5001 }, (_, i) => `f-${String(i)}`),
+          serving: { ...c.profile.serving, scale: 1.1 },
+        };
+        const okB: EaterProfile = { kind: 'noPlan', memberId: B, pref: { scale } };
+        const r = servingsForMeal(meal, c.recipe, [okB, badA], CATEGORY_OF_FOOD);
+        if (r.ok || r.error !== 'invalidProfile') throw new Error('expected invalidProfile');
+        expect(r.memberId).toBe(A);
+        const forA = servingsErrorFor(r, A);
+        expect(forA.issues.map((i) => i.path)).toEqual(['serving.scale', 'avoid']);
+        const forB = servingsErrorFor(r, B);
+        expect(forB).toEqual({
+          error: 'invalidProfile',
+          issues: [{ code: 'othersProfile', path: '' }],
+        });
+        // Nothing of A's profile (paths, params, member id) reaches B.
+        expect(JSON.stringify(forB)).not.toMatch(/serving|avoid|rules|dayType|5000|m-a/);
+      }),
+      { ...OPTS, numRuns: 50 },
+    );
+  });
+
+  it('household errors pass through unchanged for every viewer', () => {
+    const r = {
+      ok: false,
+      error: 'invalidRecipe',
+      issues: [{ code: 'notFinite', path: 'servings' }],
+    } as const;
+    expect(servingsErrorFor(r, A)).toEqual(servingsErrorFor(r, B));
+    expect(servingsErrorFor({ ok: false, error: 'missingProfile' }, B)).toEqual({
+      error: 'missingProfile',
+      issues: [],
+    });
   });
 });
 

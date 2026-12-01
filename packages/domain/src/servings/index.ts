@@ -16,6 +16,13 @@ export {
   type ServedPart,
 } from './cook';
 export { dayCompliance, mealCompliance, type ComplianceOptions } from './compliance';
-export { validateEaterProfile } from './validate';
-export { servingsForMeal, type ServingsError } from './serve';
+export { validateEaterProfile, validateServingRecipe } from './validate';
+export {
+  servingsErrorFor,
+  servingsForMeal,
+  type ServingsError,
+  type ServingsFailure,
+  type ServingsResult,
+  type ServingsViewerCode,
+} from './serve';
 export { privateServingFacetMap, servingFacetMap } from './facets';

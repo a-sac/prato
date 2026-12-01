@@ -36,8 +36,9 @@ export function mealCompliance(
       x < n.band.lo - FIT_EPSILON ? 'below' : x > hi + FIT_EPSILON ? 'above' : 'within';
     buckets.push({ bucket: b, need: n.need, served: x, status });
   });
+  // Fail closed: a non-finite amount compares false both ways and must never read as `within`.
   const status =
-    options.unverified === true
+    options.unverified === true || buckets.some((x) => !Number.isFinite(x.served))
       ? 'unverified'
       : buckets.every((x) => x.status === 'within')
         ? 'within'
