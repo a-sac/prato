@@ -16,6 +16,7 @@ export type TableScope = 'root' | 'household' | 'person' | 'user' | 'system';
 export const TABLE_SCOPE = {
   household: 'root',
   person: 'household',
+  household_invite: 'household',
   nutrition_profile: 'person',
   deploy_target: 'system',
   auth_user: 'system',
@@ -35,6 +36,7 @@ type Scoped<S extends TableScope> = {
  */
 export const SHARED_EXCLUDED = [
   'person', // identity rows (user_id); read only through sdb.members(), written by onboarding.ts
+  'household_invite', // holds secret hashes and an email; only server/db/invites.ts may touch it
 ] as const satisfies readonly Scoped<'household'>[];
 
 /** Person-private tables: `sdb.own` filters and forces `person_id` (012). */

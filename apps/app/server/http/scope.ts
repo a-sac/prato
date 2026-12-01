@@ -42,8 +42,8 @@ export function requireScope(resolve: ScopeResolver | null): MiddlewareHandler<S
 /** Binds the pre-scope operations to the session user. */
 export function provideOnboarding(bind: OnboardingBinder | null): MiddlewareHandler<ScopeEnv> {
   return async (c, next) => {
-    const { id, name } = c.var.user;
-    c.set('onboarding', (bind ?? unconfigured)({ id, name }));
+    const { id, email, name } = c.var.user;
+    c.set('onboarding', (bind ?? unconfigured)({ id, email, name }));
     await next();
   };
 }

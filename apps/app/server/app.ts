@@ -13,6 +13,7 @@ import { originGuard } from './http/origin.ts';
 import { provideOnboarding, requireScope } from './http/scope.ts';
 import { authSessionGate, requireSession, type SessionEnv } from './http/session.ts';
 import { householdRoutes } from './routes/household.ts';
+import { householdInviteRoutes, inviteAcceptRoutes } from './routes/invite.ts';
 import { meRoutes } from './routes/me.ts';
 
 export interface AppOptions {
@@ -27,6 +28,8 @@ export interface AppOptions {
   pool?: ProbePool;
   /** Clock for the probe cache; defaults to `Date.now`. */
   now?: () => number;
+  /** Clock for invites and onboarding (012a); tests inject a fake one. */
+  clock?: () => Date;
 }
 
 const DB_PROBE_TIMEOUT_MS = 3000;
@@ -38,7 +41,15 @@ export const DB_PROBE_TTL_MS = 30_000;
 /** A `down` result (possibly a one-off 3 s timeout) is reused only this long, so a blip does not stick. */
 export const DB_PROBE_DOWN_TTL_MS = 5_000;
 
-export function createApp({ commit, db, auth, authOptions, pool, now = Date.now }: AppOptions) {
+export function createApp({
+  commit,
+  db,
+  auth,
+  authOptions,
+  pool,
+  now = Date.now,
+  clock = () => new Date(),
+}: AppOptions) {
   const app = new Hono<SessionEnv>().basePath('/api');
   // One Better Auth instance per app instance (per serverless instance in production).
   const authInstance = db && auth ? createAuth(db, auth, authOptions) : null;
@@ -100,13 +111,14 @@ export function createApp({ commit, db, auth, authOptions, pool, now = Date.now 
     }),
   );
   // Routes get capabilities (spec 012), never `db`: the scoped data access and onboarding.
+  const scoped = requireScope(db ? scopeResolver(db, clock) : null);
+  const onboarding = provideOnboarding(db ? onboardingFor(db, clock) : null);
   app.route(
-    '/household',
-    householdRoutes({
-      requireScope: requireScope(db ? scopeResolver(db) : null),
-      onboarding: provideOnboarding(db ? onboardingFor(db) : null),
-    }),
+    '/household/invite',
+    householdInviteRoutes({ requireScope: scoped, onboarding, config: authConfig }),
   );
+  app.route('/household', householdRoutes({ requireScope: scoped, onboarding }));
+  app.route('/invites', inviteAcceptRoutes({ onboarding }));
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));
   app.onError((err, c) => {

@@ -1,6 +1,7 @@
 /**
  * `POST /api/household` (create, pre-scope) and `GET /api/household` (behind `requireScope`), spec
- * 012 AC8–AC9. Data access only through `c.var.onboarding` and `c.var.sdb`.
+ * 012 AC8–AC9, plus the owner's current invite (012a AC5). Data access only through
+ * `c.var.onboarding` and `c.var.sdb`.
  */
 import { Hono, type MiddlewareHandler } from 'hono';
 import type { ScopeEnv } from '../http/scope.ts';
@@ -38,9 +39,13 @@ export function householdRoutes({ requireScope, onboarding }: HouseholdDeps) {
 
   app.get('/', requireScope, async (c) => {
     const { sdb } = c.var;
-    const [household, members] = await Promise.all([sdb.household(), sdb.members()]);
+    const [household, members, invite] = await Promise.all([
+      sdb.household(),
+      sdb.members(),
+      sdb.invites.current(),
+    ]);
     c.header('cache-control', 'no-store');
-    return c.json({ household, members });
+    return c.json({ household, members, invite });
   });
 
   return app;

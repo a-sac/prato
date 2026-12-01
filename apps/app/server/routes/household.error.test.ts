@@ -56,6 +56,11 @@ describe('AC10 errors on scoped routes', () => {
       shared: null as never,
       household: () => Promise.reject(make()),
       members: () => Promise.reject(make()),
+      invites: {
+        create: () => Promise.reject(make()),
+        revoke: () => Promise.reject(make()),
+        current: () => Promise.reject(make()),
+      },
       transaction: () => Promise.reject(make()),
     }));
     const spies = spyLogs();
@@ -92,6 +97,11 @@ describe('AC10 errors on scoped routes', () => {
           return { id: '', name: null };
         },
         members: () => Promise.resolve([]),
+        invites: {
+          create: () => Promise.reject(new Error('unused')),
+          revoke: () => Promise.reject(new Error('unused')),
+          current: () => Promise.resolve(null),
+        },
         transaction: () => Promise.reject(new Error('unused')),
       };
     });

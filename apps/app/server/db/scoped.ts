@@ -26,6 +26,7 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
+import { type Clock, inviteOps, type InviteOps } from './invites.ts';
 import { household, nutritionProfile, person } from './schema.ts';
 import type { PersonTableName, SharedTableName } from './scope.ts';
 import type { Db } from './types.ts';
@@ -159,6 +160,8 @@ export interface ScopedDb<R extends Registry = typeof PROD_REGISTRY> {
   household(): Promise<{ id: string; name: string | null }>;
   /** The scope's household members, owner first. Never `userId`, email or timestamps. */
   members(): Promise<Member[]>;
+  /** Household invites (012a), owner-gated by `can(role, 'invite')`; never via `shared`. */
+  readonly invites: InviteOps;
   /** Runs `fn` with a `ScopedDb` of the same scope on one transaction. */
   transaction<T>(fn: (sdb: ScopedDb<R>) => Promise<T>): Promise<T>;
 }
@@ -247,9 +250,17 @@ function access<Tables extends Readonly<Record<string, PgTable>>>(
 }
 
 /** A `ScopedDb` over `registry` (tests add probe tables); production uses `scopedDb`. */
-export function createScopedDb<R extends Registry>(db: Db, scope: Scope, registry: R): ScopedDb<R> {
+const systemClock: Clock = () => new Date();
+
+export function createScopedDb<R extends Registry>(
+  db: Db,
+  scope: Scope,
+  registry: R,
+  clock: Clock = systemClock,
+): ScopedDb<R> {
   return Object.freeze({
     scope,
+    invites: inviteOps(db, scope, clock),
     own: access(db, registry.person, 'personId', scope.personId),
     shared: access(db, registry.shared, 'householdId', scope.householdId),
     async household() {
@@ -275,13 +286,13 @@ export function createScopedDb<R extends Registry>(db: Db, scope: Scope, registr
         }));
     },
     transaction<T>(fn: (sdb: ScopedDb<R>) => Promise<T>): Promise<T> {
-      return db.transaction((tx) => fn(createScopedDb(tx, scope, registry)));
+      return db.transaction((tx) => fn(createScopedDb(tx, scope, registry, clock)));
     },
   });
 }
 
-export function scopedDb(db: Db, scope: Scope): ScopedDb {
-  return createScopedDb(db, scope, PROD_REGISTRY);
+export function scopedDb(db: Db, scope: Scope, clock: Clock = systemClock): ScopedDb {
+  return createScopedDb(db, scope, PROD_REGISTRY, clock);
 }
 
 /** The session user's `ScopedDb`, or null when they have no household yet. */
@@ -291,9 +302,9 @@ export type ScopeResolver = (userId: string) => Promise<ScopedDb | null>;
  * Binds the trusted `Db` into a resolver, so middleware outside `server/db` gets the capability
  * without ever holding the raw handle (ADR-051).
  */
-export function scopeResolver(db: Db): ScopeResolver {
+export function scopeResolver(db: Db, clock: Clock = systemClock): ScopeResolver {
   return async (userId) => {
     const scope = await resolveScope(db, userId);
-    return scope ? scopedDb(db, scope) : null;
+    return scope ? scopedDb(db, scope, clock) : null;
   };
 }
