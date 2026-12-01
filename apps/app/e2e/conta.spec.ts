@@ -123,7 +123,13 @@ test.describe('two people on one phone', () => {
     const encoded = secrets.flatMap((s) => [s, encodeURIComponent(s)]);
     for (const u of urls) for (const s of encoded) expect(u).not.toContain(s);
     for (const c of consoleText) for (const s of secrets) expect(c).not.toContain(s);
-    expect(stored).not.toMatch(/session|token|auth/i);
+    // Nothing auth-related in web storage (Cache Storage holds hashed asset URLs only).
+    const webStorage = await page.evaluate(() =>
+      [localStorage, sessionStorage].flatMap((s) =>
+        Object.keys(s).map((k) => `${k}=${s.getItem(k) ?? ''}`),
+      ),
+    );
+    expect(webStorage.filter((v) => /session|token|auth/i.test(v))).toEqual([]);
     expect(errors).toEqual([]);
   });
 });
