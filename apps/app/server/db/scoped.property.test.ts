@@ -2,6 +2,7 @@
  * Property suite for the scoping capability (spec 012, P1–P7). One PGlite per file; probe rows are
  * truncated between runs. Every property compares the database with an independent JS model.
  */
+import { DEFAULT_SHARING, MEASUREMENT_LEVELS, type SharingPrefs } from '@prato/domain';
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedHouseholds, type SeededHouseholds } from './test/fixtures.ts';
@@ -352,7 +353,8 @@ describe('P5 projections', () => {
         expect(members.map((m) => m.id).sort()).toEqual([...people[who]].sort());
         expect(members[0]?.role).toBe('owner');
         for (const m of members) {
-          expect(Object.keys(m).sort()).toEqual(['displayName', 'id', 'isSelf', 'role']);
+          expect(Object.keys(m).sort()).toEqual(['displayName', 'id', 'isSelf', 'role', 'sharing']);
+          expect(Object.keys(m.sharing).sort()).toEqual(Object.keys(DEFAULT_SHARING).sort());
           expect(m.isSelf).toBe(m.id === scopes[who].personId);
         }
       }),
@@ -431,4 +433,216 @@ describe('P7 every production scoped table', () => {
       );
     },
   );
+});
+
+const arbPatch: fc.Arbitrary<Partial<SharingPrefs>> = fc
+  .record(
+    {
+      personalMeals: fc.boolean(),
+      portions: fc.boolean(),
+      plan: fc.boolean(),
+      goals: fc.boolean(),
+      logs: fc.boolean(),
+      supplements: fc.boolean(),
+      training: fc.boolean(),
+      measurements: fc.constantFrom(...MEASUREMENT_LEVELS),
+    },
+    { requiredKeys: [] },
+  )
+  .filter((p) => Object.keys(p).length > 0);
+
+const SHARING_COLS = [
+  'share_personal_meals',
+  'share_portions',
+  'share_plan',
+  'share_goals',
+  'share_logs',
+  'share_supplements',
+  'share_training',
+  'share_measurements',
+];
+
+/** person and household rows as JSON keyed by id. */
+async function personAndHousehold(): Promise<Map<string, Record<string, unknown>>> {
+  const r = await t.query<{ id: string; r: Record<string, unknown> }>(
+    `select id, to_jsonb(p) as r from person p union all select id, to_jsonb(h) from household h`,
+  );
+  return new Map(r.map((x) => [x.id, x.r]));
+}
+
+function changedCols(
+  before: Map<string, Record<string, unknown>>,
+  after: Map<string, Record<string, unknown>>,
+): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [id, b] of before) {
+    const a = after.get(id) ?? {};
+    const cols = Object.keys(b).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+    if (cols.length > 0) out[id] = cols;
+  }
+  return out;
+}
+
+async function resetSharing() {
+  await t.query(
+    `update person set share_personal_meals = true, share_portions = true, share_plan = false,
+       share_goals = false, share_logs = false, share_supplements = false,
+       share_training = false, share_measurements = 'off'`,
+  );
+  await t.query(
+    `update household set name = case when id = '${ids.h1}' then 'Casa 1' else 'Casa 2' end`,
+  );
+}
+
+const sharingCols = async (personId: string) =>
+  JSON.stringify(
+    await t.query(`select ${SHARING_COLS.join(', ')} from person where id = '${personId}'`),
+  );
+
+describe('P8 own switches only', () => {
+  it('setSharing changes only the actor row, only sharing columns and updated_at', async () => {
+    await fc.assert(
+      fc.asyncProperty(arbWho, arbPatch, async (who, patch) => {
+        await resetSharing();
+        const before = await personAndHousehold();
+        const got = await scopedDb(t.db, scopes[who]).setSharing(patch);
+        expect(got).toEqual({ ...DEFAULT_SHARING, ...patch });
+        const changed = changedCols(before, await personAndHousehold());
+        for (const [id, cols] of Object.entries(changed)) {
+          expect(id).toBe(scopes[who].personId);
+          for (const c of cols) expect([...SHARING_COLS, 'updated_at']).toContain(c);
+        }
+      }),
+      RUNS,
+    );
+  });
+
+  it('setSharing rejects an invalid patch before any SQL', async () => {
+    const sdb = scopedDb(t.db, scopes.a);
+    const before = await personAndHousehold();
+    for (const bad of [{}, { plan: 'yes' }, { measurements: 'all' }]) {
+      await expect(sdb.setSharing(bad as never)).rejects.toBeInstanceOf(ScopeViolation);
+    }
+    expect(changedCols(before, await personAndHousehold())).toEqual({});
+  });
+
+  it("no sequence of another member's ScopedDb calls changes the subject's switches", async () => {
+    const arbOp = fc.oneof(
+      fc.record({ op: fc.constant('setSharing' as const), patch: arbPatch }),
+      fc.record({
+        op: fc.constant('rename' as const),
+        name: fc.option(fc.constantFrom('Nova', ' X ', ''), { nil: null }),
+      }),
+      fc.record({ op: fc.constant('members' as const) }),
+      fc.record({ op: fc.constant('household' as const) }),
+      fc.record({
+        op: fc.constant('insert' as const),
+        kind: fc.constantFrom(...KINDS),
+        row: arbProbeRow,
+      }),
+      fc.record({
+        op: fc.constant('update' as const),
+        kind: fc.constantFrom(...KINDS),
+        pred: arbMaybePred,
+        set: arbSet,
+      }),
+      fc.record({
+        op: fc.constant('delete' as const),
+        kind: fc.constantFrom(...KINDS),
+        pred: arbMaybePred,
+      }),
+    );
+    await fc.assert(
+      fc.asyncProperty(
+        arbWho,
+        arbWho,
+        arbPatch,
+        fc.array(arbOp, { minLength: 1, maxLength: 6 }),
+        fc.boolean(),
+        async (x, y, initial, ops, inTx) => {
+          fc.pre(x !== y);
+          await resetSharing();
+          await truncateProbes(t);
+          await scopedDb(t.db, scopes[x]).setSharing(initial);
+          const before = await sharingCols(scopes[x].personId);
+          const run = async (sdb: ScopedDb<typeof TEST_REGISTRY>) => {
+            for (const o of ops) {
+              if (o.op === 'setSharing') await sdb.setSharing(o.patch);
+              else if (o.op === 'rename') await sdb.renameHousehold(o.name);
+              else if (o.op === 'members') await sdb.members();
+              else if (o.op === 'household') await sdb.household();
+              else if (o.op === 'insert') await probe(sdb, o.kind).insert(o.row);
+              else if (o.op === 'update') await probe(sdb, o.kind).update(o.set, whereOf(o.pred));
+              else await probe(sdb, o.kind).delete(whereOf(o.pred));
+            }
+          };
+          const sdb = createScopedDb(t.db, scopes[y], TEST_REGISTRY);
+          await (inTx ? sdb.transaction(run) : run(sdb));
+          expect(await sharingCols(scopes[x].personId)).toBe(before);
+        },
+      ),
+      RUNS,
+    );
+  });
+});
+
+describe('P9 renameHousehold', () => {
+  it('writes nothing for a partner and only the own household for an owner', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        arbWho,
+        fc.option(fc.constantFrom('Nova', '  Casa  ', '   ', 'x'.repeat(81)), { nil: null }),
+        async (who, name) => {
+          await resetSharing();
+          const before = await personAndHousehold();
+          const r = await scopedDb(t.db, scopes[who]).renameHousehold(name);
+          const changed = changedCols(before, await personAndHousehold());
+          if (scopes[who].role === 'partner') {
+            expect(r).toEqual({ ok: false, code: 'FORBIDDEN_ROLE' });
+            expect(changed).toEqual({});
+            return;
+          }
+          if (name !== null && name.length > 80) {
+            expect(r).toEqual({ ok: false, code: 'INVALID_HOUSEHOLD_NAME' });
+            expect(changed).toEqual({});
+            return;
+          }
+          const expected = name === null || name.trim() === '' ? null : name.trim();
+          expect(r).toEqual({ ok: true, value: { id: scopes[who].householdId, name: expected } });
+          for (const id of Object.keys(changed)) expect(id).toBe(scopes[who].householdId);
+        },
+      ),
+      RUNS,
+    );
+  });
+});
+
+describe('P10 revocation', () => {
+  it("every read of the other member's prefs equals the patches applied so far", async () => {
+    const arbStep = fc.oneof(
+      fc.record({ op: fc.constant('set' as const), patch: arbPatch }),
+      fc.record({ op: fc.constant('read' as const) }),
+    );
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom<[Who, Who]>(['a', 'b'], ['b', 'a']),
+        fc.array(arbStep, { minLength: 1, maxLength: 10 }),
+        async ([x, y], steps) => {
+          await resetSharing();
+          let model: SharingPrefs = { ...DEFAULT_SHARING };
+          for (const s of steps) {
+            if (s.op === 'set') {
+              // A fresh capability per request, as the app builds one per request.
+              await scopedDb(t.db, scopes[x]).setSharing(s.patch);
+              model = { ...model, ...s.patch };
+            } else {
+              const members = await scopedDb(t.db, scopes[y]).members();
+              expect(members.find((m) => m.id === scopes[x].personId)?.sharing).toEqual(model);
+            }
+          }
+        },
+      ),
+      RUNS,
+    );
+  });
 });

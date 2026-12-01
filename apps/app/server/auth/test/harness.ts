@@ -91,10 +91,20 @@ export function sessionCookie(res: Response): string | null {
   return pair && pair !== `${COOKIE_NAME}=` ? pair : null;
 }
 
-export function createTestAuthApp(db: Db, overrides: Partial<AuthConfig> = {}) {
+export function createTestAuthApp(
+  db: Db,
+  overrides: Partial<AuthConfig> = {},
+  { clock }: { clock?: () => Date } = {},
+) {
   const { calls, hasher } = countingHasher();
   const config: AuthConfig = { ...TEST_AUTH_CONFIG, ...overrides };
-  const app = createApp({ commit: 'test', db, auth: config, authOptions: { password: hasher } });
+  const app = createApp({
+    commit: 'test',
+    db,
+    auth: config,
+    authOptions: { password: hasher },
+    ...(clock ? { clock } : {}),
+  });
   return {
     app,
     calls,

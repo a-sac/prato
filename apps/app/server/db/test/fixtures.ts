@@ -1,4 +1,4 @@
-import { household, nutritionProfile, person } from '../schema.ts';
+import { auth_user, household, nutritionProfile, person } from '../schema.ts';
 import type { Db } from '../types.ts';
 
 export interface SeededHouseholds {
@@ -55,4 +55,19 @@ export async function seedHouseholds(
     profileA: pa.id,
     profileB: pb.id,
   };
+}
+
+/** Synthetic user D: allowlisted in invite tests, an auth user with no person. */
+export const USER_D_EMAIL = 'd@example.com';
+
+/**
+ * Inserts a bare auth user (no credentials, no person) for DB-level tests; API tests sign up
+ * through Better Auth instead.
+ */
+export async function seedAuthUser(
+  db: Db,
+  email = USER_D_EMAIL,
+  name = 'Pessoa D',
+): Promise<string> {
+  return one(await db.insert(auth_user).values({ email, name }).returning()).id;
 }

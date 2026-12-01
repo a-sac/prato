@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
+import { DEFAULT_SHARING } from '@prato/domain';
 import { describe, expect, it } from 'vitest';
 import * as schema from './schema.ts';
 import { TABLE_SCOPE } from './scope.ts';
+import { sharingFromRow } from './scoped.ts';
 import { seedHouseholds } from './test/fixtures.ts';
 import { createTestDb, migrationsFolder } from './test/pglite.ts';
 
@@ -115,8 +117,34 @@ describe('migrations (AC3)', () => {
       const people = await db.select().from(schema.person);
       expect(people).toHaveLength(3);
       expect(people.every((p) => p.userId === null)).toBe(true);
+      // 012b: persons created before `sharing_prefs` read the defaults.
+      for (const p of people) expect(sharingFromRow(p)).toEqual(DEFAULT_SHARING);
+      // An unknown measurement level (set by raw SQL; there is no CHECK) reads as 'off'.
+      await pg.exec(`update person set share_measurements = 'Full; drop' where role = 'owner'`);
+      const garbled = await db.select().from(schema.person);
+      for (const p of garbled) expect(sharingFromRow(p).measurements).toBe('off');
     } finally {
       await pg.close();
     }
+  });
+
+  it('0005_sharing_prefs adds the eight sharing columns to person and nothing else (012b AC5)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_sharing_prefs'));
+    if (!entry) throw new Error('sharing_prefs migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim().replace(/;$/, ''))
+      .filter(Boolean);
+    expect(stmts).toEqual([
+      'ALTER TABLE "person" ADD COLUMN "share_personal_meals" boolean DEFAULT true NOT NULL',
+      'ALTER TABLE "person" ADD COLUMN "share_portions" boolean DEFAULT true NOT NULL',
+      'ALTER TABLE "person" ADD COLUMN "share_plan" boolean DEFAULT false NOT NULL',
+      'ALTER TABLE "person" ADD COLUMN "share_goals" boolean DEFAULT false NOT NULL',
+      'ALTER TABLE "person" ADD COLUMN "share_logs" boolean DEFAULT false NOT NULL',
+      'ALTER TABLE "person" ADD COLUMN "share_supplements" boolean DEFAULT false NOT NULL',
+      'ALTER TABLE "person" ADD COLUMN "share_training" boolean DEFAULT false NOT NULL',
+      `ALTER TABLE "person" ADD COLUMN "share_measurements" text DEFAULT 'off' NOT NULL`,
+    ]);
   });
 });
