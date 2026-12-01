@@ -1,0 +1,161 @@
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import {
+  CLAUDE_CALLBACK,
+  isAllowedRedirectUri,
+  isMetadataDocumentUrlAllowed,
+} from './oauth-policy.ts';
+
+const RUNS = { seed: 1013, numRuns: 300 };
+
+const loopbackHost = fc.constantFrom('localhost', '127.0.0.1', '[::1]');
+const port = fc.integer({ min: 1, max: 65535 });
+const segment = fc.stringMatching(/^[A-Za-z0-9._~-]{1,12}$/);
+const path = fc.array(segment, { maxLength: 4 }).map((s) => s.map((x) => `/${x}`).join(''));
+
+describe('isAllowedRedirectUri (013 AC5)', () => {
+  it('accepts exactly the claude.ai callback', () => {
+    expect(CLAUDE_CALLBACK).toBe('https://claude.ai/api/mcp/auth_callback');
+    expect(isAllowedRedirectUri(CLAUDE_CALLBACK)).toBe(true);
+  });
+
+  it('accepts http loopback with any port and path', () => {
+    fc.assert(
+      fc.property(loopbackHost, fc.option(port), path, (host, p, pth) => {
+        const uri = `http://${host}${p === null ? '' : `:${String(p)}`}${pth}`;
+        expect(isAllowedRedirectUri(uri)).toBe(true);
+      }),
+      RUNS,
+    );
+  });
+
+  it('rejects loopback with a query, fragment, credentials or a bad port', () => {
+    fc.assert(
+      fc.property(
+        loopbackHost,
+        path,
+        fc.constantFrom('?a=1', '#f', '?', '#'),
+        (host, pth, suffix) => {
+          expect(isAllowedRedirectUri(`http://${host}:8080${pth}${suffix}`)).toBe(false);
+        },
+      ),
+      RUNS,
+    );
+    for (const uri of [
+      'http://user@localhost/cb',
+      'http://user:pw@127.0.0.1:1234/cb',
+      'http://localhost@evil.example/cb',
+      'http://localhost:80@evil.example/cb',
+      'http://localhost:/cb',
+      'http://localhost:0/cb',
+      'http://localhost:65536/cb',
+      'http://localhost:123456/cb',
+      'http://localhost\\@evil.example/cb',
+      'http://localhost/c b',
+    ]) {
+      expect(isAllowedRedirectUri(uri), uri).toBe(false);
+    }
+  });
+
+  it('rejects lookalikes and near misses', () => {
+    for (const uri of [
+      'https://claude.ai.evil.com/api/mcp/auth_callback',
+      'https://claude.ai/api/mcp/auth_callback/',
+      'https://claude.ai/api/mcp/auth_callback?x=1',
+      'https://claude.ai/api/mcp/auth_callback#x',
+      'http://claude.ai/api/mcp/auth_callback',
+      'https://user@claude.ai/api/mcp/auth_callback',
+      'https://claude.ai:443/api/mcp/auth_callback',
+      'https://CLAUDE.AI/api/mcp/auth_callback',
+      'https://claude.ai/api/mcp/auth_callbacks',
+      'http://127.1/cb',
+      'http://127.0.0.2/cb',
+      'http://0.0.0.0/cb',
+      'https://localhost/cb',
+      'https://127.0.0.1:8080/cb',
+      'HTTP://localhost/cb',
+      'http://LOCALHOST/cb',
+      'http://localhost.evil.example/cb',
+      'http://[::1]x/cb',
+      'http://[0:0:0:0:0:0:0:1]/cb',
+      'javascript:alert(1)',
+      'com.example.app:/cb',
+      '',
+    ]) {
+      expect(isAllowedRedirectUri(uri), uri).toBe(false);
+    }
+  });
+
+  it('rejects every https URL other than the claude.ai callback', () => {
+    fc.assert(
+      fc.property(fc.webUrl({ validSchemes: ['https'], withQueryParameters: true }), (u) => {
+        fc.pre(u !== CLAUDE_CALLBACK);
+        expect(isAllowedRedirectUri(u)).toBe(false);
+      }),
+      RUNS,
+    );
+  });
+});
+
+describe('isMetadataDocumentUrlAllowed (013 AC6)', () => {
+  it('accepts claude.ai paths in every environment', () => {
+    for (const env of ['production', 'preview', 'local'] as const) {
+      expect(isMetadataDocumentUrlAllowed('https://claude.ai/oauth/test-client', env)).toBe(true);
+    }
+  });
+
+  it('accepts only claude.ai outside local', () => {
+    fc.assert(
+      fc.property(
+        fc.webUrl({ validSchemes: ['https'] }),
+        fc.constantFrom<'production' | 'preview'>('production', 'preview'),
+        (u, env) => {
+          fc.pre(new URL(u).hostname !== 'claude.ai');
+          expect(isMetadataDocumentUrlAllowed(u, env)).toBe(false);
+        },
+      ),
+      RUNS,
+    );
+  });
+
+  it('accepts any public https URL with a path locally', () => {
+    expect(isMetadataDocumentUrlAllowed('https://client.example/metadata.json', 'local')).toBe(
+      true,
+    );
+  });
+
+  it('rejects non-https, credentials, fragments, root paths and non-public hosts', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom<'production' | 'preview' | 'local'>('production', 'preview', 'local'),
+        fc.constantFrom(
+          'http://claude.ai/oauth/x',
+          'https://user@claude.ai/oauth/x',
+          'https://u:p@claude.ai/oauth/x',
+          'https://claude.ai/oauth/x#frag',
+          'https://claude.ai/',
+          'https://claude.ai',
+          'https://localhost/oauth/x',
+          'https://127.0.0.1/oauth/x',
+          'https://[::1]/oauth/x',
+          'https://10.0.0.1/oauth/x',
+          'ftp://claude.ai/oauth/x',
+          'not a url',
+        ),
+        (env, u) => {
+          expect(isMetadataDocumentUrlAllowed(u, env)).toBe(false);
+        },
+      ),
+      RUNS,
+    );
+  });
+
+  it('rejects lookalike hosts and a non-default port outside local', () => {
+    for (const u of ['https://claude.ai.evil.com/oauth/x', 'https://evilclaude.ai/oauth/x']) {
+      expect(isMetadataDocumentUrlAllowed(u, 'production'), u).toBe(false);
+    }
+    expect(isMetadataDocumentUrlAllowed('https://claude.ai:8443/oauth/x', 'production')).toBe(
+      false,
+    );
+  });
+});

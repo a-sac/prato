@@ -33,6 +33,7 @@ describe('parseAuthConfig (AC1)', () => {
     expect(parseAuthConfig(env())).toEqual({
       ok: true,
       config: {
+        environment: 'local',
         secret: SECRET,
         allowedEmails: ['a@example.com', 'b@example.com'],
         baseURL: 'http://localhost:5173',
@@ -75,7 +76,8 @@ describe('parseAuthConfig (AC1)', () => {
     const r = parseAuthConfig(
       env({ VERCEL_ENV: 'production', VERCEL_PROJECT_PRODUCTION_URL: 'prato.example' }),
     );
-    expect(r.ok && [r.config.baseURL, r.config.trustedOrigins]).toEqual([
+    expect(r.ok && [r.config.environment, r.config.baseURL, r.config.trustedOrigins]).toEqual([
+      'production',
       'https://prato.example',
       ['https://prato.example'],
     ]);
@@ -89,7 +91,8 @@ describe('parseAuthConfig (AC1)', () => {
         VERCEL_URL: 'prato-abc123-x.vercel.app',
       }),
     );
-    expect(r.ok && [r.config.baseURL, r.config.trustedOrigins]).toEqual([
+    expect(r.ok && [r.config.environment, r.config.baseURL, r.config.trustedOrigins]).toEqual([
+      'preview',
       'https://prato-git-develop-x.vercel.app',
       ['https://prato-git-develop-x.vercel.app', 'https://prato-abc123-x.vercel.app'],
     ]);

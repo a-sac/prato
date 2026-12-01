@@ -108,6 +108,7 @@ describe('createApp', () => {
     const t = await createTestDb();
     try {
       const auth = {
+        environment: 'local' as const,
         secret: 'x'.repeat(32),
         allowedEmails: ['a@example.com'],
         baseURL: 'https://prato.example',

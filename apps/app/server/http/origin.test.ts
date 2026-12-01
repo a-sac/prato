@@ -13,6 +13,7 @@ import {
 const RUNS = { seed: 1011, numRuns: 200 };
 const TRUSTED = ['https://prato.example', 'https://preview.prato.example'] as const;
 const CONFIG: AuthConfig = {
+  environment: 'production',
   secret: 'x'.repeat(32),
   allowedEmails: ['a@example.com'],
   baseURL: TRUSTED[0],

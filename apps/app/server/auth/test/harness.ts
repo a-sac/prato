@@ -16,6 +16,7 @@ export const USER_A = { email: 'a@example.com', name: 'Pessoa A', password: PASS
 export const USER_B = { email: 'b@example.com', name: 'Pessoa B', password: PASSWORD_B };
 
 export const TEST_AUTH_CONFIG: AuthConfig = {
+  environment: 'production',
   secret: 'x'.repeat(32),
   allowedEmails: [USER_A.email, USER_B.email],
   baseURL: ORIGIN,
