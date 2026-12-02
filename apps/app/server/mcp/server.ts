@@ -1,0 +1,27 @@
+/**
+ * The MCP tool surface (spec 013b, CLAUDE.md rule 3): a fresh `McpServer` per request whose tools
+ * close over the caller's capability only. No token, `Db` or user id reaches this directory; the
+ * person comes from the `ScopedDb` the gate resolved from the verified token.
+ */
+import { McpServer } from '@modelcontextprotocol/server';
+import type { ScopedDb } from '../db/scoped.ts';
+import { registerContextTool } from './tools/context.ts';
+
+export interface ToolDeps {
+  /** The caller's capability, or null when they have no household yet. */
+  sdb: ScopedDb | null;
+  clock: () => Date;
+  /** The household calendar zone. */
+  timeZone: string;
+}
+
+export const SERVER_INFO = { name: 'prato', version: '1.0.0' } as const;
+
+/** Every tool name, for content-free logging (`tool` is logged only if it is one of these). */
+export const TOOL_NAMES: readonly string[] = ['context'];
+
+export function buildMcpServer(deps: ToolDeps): McpServer {
+  const server = new McpServer(SERVER_INFO, { capabilities: { tools: {} } });
+  registerContextTool(server, deps);
+  return server;
+}

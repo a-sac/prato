@@ -1,0 +1,81 @@
+/**
+ * The `/mcp` grant check and per-user limit (spec 013b, ADR-061). Trusted zone: the MCP gate
+ * (`server/auth/mcp-gate.ts`) calls these with verified token claims; nothing here reaches
+ * `server/mcp/**`. Logs nothing.
+ */
+import { and, eq, sql } from 'drizzle-orm';
+import { auth_rate_limit, auth_user, oauth_consent } from './auth-schema.ts';
+import type { Db } from './types.ts';
+
+/** The verified claims the grant check needs. */
+export interface McpClaims {
+  sub: string;
+  azp: string;
+  /** Seconds since the epoch. */
+  iat: number;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * True iff the token's user exists, is still allowlisted (`isAllowed(email)`), and holds a consent
+ * for the token's client (`azp`) that includes `prato` and is no newer than the token
+ * (`created_at`, truncated to the second, ≤ `iat`). Deleting the consent (013c) therefore revokes
+ * every access token at once, and a later reconnect never revives tokens issued before it. One
+ * query.
+ */
+export async function resolveMcpPrincipal(
+  db: Db,
+  claims: McpClaims,
+  isAllowed: (email: string) => boolean,
+): Promise<boolean> {
+  if (!UUID.test(claims.sub) || claims.azp === '' || !Number.isSafeInteger(claims.iat)) {
+    return false;
+  }
+  const [row] = await db
+    .select({ email: auth_user.email })
+    .from(auth_user)
+    .innerJoin(oauth_consent, eq(oauth_consent.userId, auth_user.id))
+    .where(
+      and(
+        eq(auth_user.id, claims.sub),
+        eq(oauth_consent.clientId, claims.azp),
+        sql`'prato' = any(${oauth_consent.scopes})`,
+        sql`date_trunc('second', ${oauth_consent.createdAt}) <= to_timestamp(${claims.iat})`,
+      ),
+    )
+    .limit(1);
+  return row !== undefined && isAllowed(row.email);
+}
+
+/** Per-user `/mcp` limit (Claude's egress IPs are shared, so the limit is per user, not per IP). */
+export const MCP_RATE_LIMIT = { windowS: 60, max: 60 } as const;
+
+export type RateLimitResult = { ok: true } | { ok: false; retryAfterS: number };
+
+/**
+ * Counts one `/mcp` request for `userId` in a fixed window, as one atomic upsert on
+ * `auth_rate_limit` (key `mcp:<userId>`, `last_request` = the window start in ms). A row whose
+ * window has passed restarts at 1.
+ */
+export async function hitMcpRateLimit(
+  db: Db,
+  userId: string,
+  nowMs: number,
+): Promise<RateLimitResult> {
+  const windowMs = MCP_RATE_LIMIT.windowS * 1000;
+  const expired = sql`${auth_rate_limit.lastRequest} <= ${nowMs - windowMs}`;
+  const [row] = await db
+    .insert(auth_rate_limit)
+    .values({ key: `mcp:${userId}`, count: 1, lastRequest: nowMs })
+    .onConflictDoUpdate({
+      target: auth_rate_limit.key,
+      set: {
+        count: sql`case when ${expired} then 1 else ${auth_rate_limit.count} + 1 end`,
+        lastRequest: sql`case when ${expired} then ${nowMs} else ${auth_rate_limit.lastRequest} end`,
+      },
+    })
+    .returning({ count: auth_rate_limit.count, start: auth_rate_limit.lastRequest });
+  if (!row || row.count <= MCP_RATE_LIMIT.max) return { ok: true };
+  return { ok: false, retryAfterS: Math.max(1, Math.ceil((row.start + windowMs - nowMs) / 1000)) };
+}

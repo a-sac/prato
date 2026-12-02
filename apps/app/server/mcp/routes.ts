@@ -1,0 +1,141 @@
+/**
+ * `POST /mcp` (spec 013b): Streamable HTTP through the SDK v2 `createMcpHandler`, stateless, JSON
+ * responses, serving both 2026-07-28 and 2025-era clients. Every request passes the injected gate
+ * (origin, bearer token, grant, scope, per-user limit) before the SDK sees it; the gate hands back
+ * only the caller's capability. One content-free log line per request.
+ */
+import { type AuthInfo, createMcpHandler } from '@modelcontextprotocol/server';
+import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import type { ScopedDb } from '../db/scoped.ts';
+import { errorLogLine } from '../http/errors.ts';
+import { buildMcpServer, TOOL_NAMES, type ToolDeps } from './server.ts';
+
+/** What the gate decided: the caller's capability (null without a household) or a response. */
+export type McpGateResult = { ok: true; sdb: ScopedDb | null } | { ok: false; res: Response };
+/** Reads only the request's headers; never its body. */
+export type McpGate = (req: Request) => Promise<McpGateResult>;
+
+export const MAX_MCP_BODY_BYTES = 262_144;
+
+export interface McpRoutesOptions {
+  /** null when auth or the database is unconfigured: every request answers 503. */
+  gate: McpGate | null;
+  clock: () => Date;
+  timeZone: string;
+  /** Monotonic-enough ms source for the log line; defaults to `performance.now`. */
+  now?: () => number;
+}
+
+function rpcError(status: number, message: string, headers: Record<string, string> = {}) {
+  return new Response(
+    JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message }, id: null }),
+    {
+      status,
+      headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers },
+    },
+  );
+}
+
+const RPC_METHOD = /^[a-z][a-z/_]{0,39}$/i;
+
+/** The JSON-RPC method and tool name of a body, for the log: only known shapes, never values. */
+export function logFields(body: unknown): { rpc: string | null; tool: string | null } {
+  if (Array.isArray(body)) return { rpc: 'batch', tool: null };
+  if (typeof body !== 'object' || body === null) return { rpc: null, tool: null };
+  const { method, params } = body as { method?: unknown; params?: unknown };
+  const rpc = typeof method === 'string' && RPC_METHOD.test(method) ? method : null;
+  if (rpc !== 'tools/call') return { rpc, tool: null };
+  const name =
+    typeof params === 'object' && params !== null ? (params as { name?: unknown }).name : undefined;
+  return { rpc, tool: typeof name === 'string' && TOOL_NAMES.includes(name) ? name : 'unknown' };
+}
+
+function parse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+export function mcpRoutes({
+  gate,
+  clock,
+  timeZone,
+  now = () => performance.now(),
+}: McpRoutesOptions): Hono {
+  // Per-request tool deps travel on the `authInfo` object, which the SDK passes through to the
+  // factory untouched on both eras. It carries no token or client id.
+  const deps = new WeakMap<AuthInfo, ToolDeps>();
+  const handler = createMcpHandler(
+    ({ authInfo }) => {
+      const d = authInfo ? deps.get(authInfo) : undefined;
+      if (!d) throw new Error('mcp_deps_missing');
+      return buildMcpServer(d);
+    },
+    {
+      legacy: 'stateless',
+      responseMode: 'json',
+      maxRequestBodySize: MAX_MCP_BODY_BYTES,
+      onerror: (e) => {
+        console.error(JSON.stringify({ evt: 'mcp_error', err: errorLogLine(e) }));
+      },
+    },
+  );
+
+  const app = new Hono();
+  app.post(
+    '/',
+    bodyLimit({
+      maxSize: MAX_MCP_BODY_BYTES,
+      onError: () => rpcError(413, 'request body too large'),
+    }),
+    async (c) => {
+      const started = now();
+      let fields: ReturnType<typeof logFields> = { rpc: null, tool: null };
+      let res: Response;
+      try {
+        if (!gate) {
+          res = rpcError(503, 'unavailable');
+        } else {
+          const verdict = await gate(c.req.raw);
+          if (!verdict.ok) {
+            res = verdict.res;
+          } else {
+            const text = await c.req.text();
+            fields = logFields(parse(text));
+            const authInfo: AuthInfo = { token: '', clientId: '', scopes: ['prato'] };
+            deps.set(authInfo, { sdb: verdict.sdb, clock, timeZone });
+            const headers = new Headers(c.req.raw.headers);
+            headers.delete('content-length');
+            const req = new Request(c.req.url, { method: 'POST', headers, body: text });
+            res = await handler.fetch(req, { authInfo });
+          }
+        }
+      } catch (e) {
+        console.error(errorLogLine(e));
+        res = rpcError(500, 'internal');
+      }
+      console.log(
+        JSON.stringify({
+          evt: 'mcp',
+          rpc: fields.rpc,
+          tool: fields.tool,
+          status: res.status,
+          ms: Math.round(now() - started),
+        }),
+      );
+      const out = new Response(res.body, res);
+      out.headers.set('cache-control', 'no-store');
+      // No CORS (ADR-061): browsers on other origins get nothing readable, not even the challenge.
+      for (const name of [...out.headers.keys()]) {
+        if (name.startsWith('access-control-')) out.headers.delete(name);
+      }
+      return out;
+    },
+  );
+  // Stateless: no SSE stream to open (GET) and no session to end (DELETE).
+  app.all('/', () => rpcError(405, 'method not allowed', { allow: 'POST' }));
+  return app;
+}
