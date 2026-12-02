@@ -25,13 +25,15 @@ export interface ReferenceWeight {
   readonly date: IsoDate;
 }
 
+/** A present value: `null` (a nullable column, a model's optional field) counts as absent. */
+const has = (v: number | null | undefined): v is number => typeof v === 'number';
+
 const round1 = (x: number): number => Math.round(x * 10) / 10;
 
 /** AC3: mean of the weights dated within the 7 days ending at the latest weight entry (0.1 kg). */
 export function referenceWeight(entries: readonly Measurement[]): ReferenceWeight | null {
   const weighed: { readonly date: IsoDate; readonly kg: number }[] = [];
-  for (const e of entries)
-    if (e.weightKg !== undefined) weighed.push({ date: e.date, kg: e.weightKg });
+  for (const e of entries) if (has(e.weightKg)) weighed.push({ date: e.date, kg: e.weightKg });
   if (weighed.length === 0) return null;
   const date = weighed.map((w) => w.date).reduce((a, b) => (b > a ? b : a));
   const window = weighed.filter((w) => daysBetween(w.date, date) < B.referenceWindowDays);
@@ -41,11 +43,11 @@ export function referenceWeight(entries: readonly Measurement[]): ReferenceWeigh
 
 /** The weight recorded with the reading, else the nearest weighing (earlier on ties). */
 function weightAround(entries: readonly Measurement[], at: Measurement): number | undefined {
-  if (at.weightKg !== undefined) return at.weightKg;
+  if (has(at.weightKg)) return at.weightKg;
   let best: Measurement | undefined;
   let bestD = Infinity;
   for (const e of entries) {
-    if (e.weightKg === undefined) continue;
+    if (!has(e.weightKg)) continue;
     const d = Math.abs(daysBetween(e.date, at.date));
     if (d < bestD || (d === bestD && best !== undefined && e.date < best.date)) {
       best = e;
@@ -66,8 +68,8 @@ export function usableBodyFat(
 ): { readonly used: BodyFatBasis | null; readonly present: boolean } {
   let latest: Measurement | undefined;
   for (const e of entries)
-    if (e.bodyFatPct !== undefined && (latest === undefined || e.date > latest.date)) latest = e;
-  if (latest?.bodyFatPct === undefined) return { used: null, present: false };
+    if (has(e.bodyFatPct) && (latest === undefined || e.date > latest.date)) latest = e;
+  if (latest === undefined || !has(latest.bodyFatPct)) return { used: null, present: false };
   const ageDays = Math.max(0, daysBetween(latest.date, ref.date));
   const w = weightAround(entries, latest);
   const moved =
@@ -113,8 +115,12 @@ function boundsIssues(daily: Estimate['daily']): EstimateIssue[] {
 export function estimateTargets(input: EstimateInput): EstimateResult {
   const { profile, entries, review, today } = input;
   const invalid: EstimateIssue[] = [];
-  if (profile) invalid.push(...profileIssues(profile, today, 'profile'));
-  entries.forEach((e, i) => invalid.push(...measurementIssues(e, today, `entries.${String(i)}`)));
+  if (profile !== null && profile !== undefined)
+    invalid.push(...profileIssues(profile, today, 'profile'));
+  if (!Array.isArray(entries)) invalid.push({ code: 'badShape', path: 'entries' });
+  else
+    for (let i = 0; i < entries.length; i += 1)
+      invalid.push(...measurementIssues(entries[i], today, `entries.${String(i)}`));
   if (invalid.length > 0) return { ok: false, error: 'invalid', issues: invalid };
 
   const ref = referenceWeight(entries);

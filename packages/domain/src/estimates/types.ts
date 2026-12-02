@@ -109,5 +109,6 @@ export const ESTIMATE_ISSUE_CODES = [
   'tooMany',
   'inconsistent',
   'missing',
+  'badShape',
 ] as const;
 export type EstimateIssueCode = (typeof ESTIMATE_ISSUE_CODES)[number];

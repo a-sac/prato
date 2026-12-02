@@ -4,6 +4,7 @@ import { dailyTargetsFor } from '../plan-rules/tolerance';
 import type { PlanRulesContent } from '../plan-rules/types';
 import { cunningham, mifflinStJeor, tenHaafWeijs } from './bmr';
 import { bodyFatWiden, estimateTargets, referenceWeight, usableBodyFat } from './estimate';
+import { proteinRange } from './protein';
 import { reviewSnapshot, reviewStatusFor } from './review';
 import type { Estimate, EstimateInput, EstimateProfile, Measurement } from './types';
 import { validateEstimateProfile, validateMeasurement } from './validate';
@@ -171,6 +172,123 @@ describe('AC2 profile validation', () => {
       'inconsistent@trainingDaysPerWeek',
     ]);
     expect(bad({ trainingDaysPerWeek: 8 })).toEqual(['outOfBounds@trainingDaysPerWeek']);
+  });
+});
+
+describe('null values count as absent (review fix)', () => {
+  const nul = (m: object) => m as Measurement;
+  it('a null weight is not averaged into the reference weight', () => {
+    const e = ok({
+      entries: [
+        { date: TODAY, weightKg: 80 },
+        nul({ date: '2026-05-31', weightKg: null, waistCm: 90 }),
+        nul({ date: TODAY, weightKg: null, waistCm: 90 }),
+      ],
+    });
+    expect(e.basis.weightKg).toBe(80);
+    expect(e).toEqual(ok({ entries: [{ date: TODAY, weightKg: 80 }] }));
+  });
+  it('a null body fat does not shadow an earlier reading or run Cunningham at 0 %', () => {
+    const e = ok({
+      entries: [
+        nul({ date: TODAY, weightKg: 80, bodyFatPct: null }),
+        { date: '2026-05-30', weightKg: 80, bodyFatPct: 20 },
+      ],
+    });
+    expect(e.basis.bodyFatUsed).toEqual({ pct: 20, date: '2026-05-30', ageDays: 2 });
+    expect(
+      usableBodyFat([nul({ date: TODAY, weightKg: 80, bodyFatPct: null })], {
+        weightKg: 80,
+        date: TODAY,
+      }),
+    ).toEqual({ used: null, present: false });
+  });
+  it('a body-fat reading next to a null weight uses the nearest real weighing', () => {
+    const ref = { weightKg: 80, date: TODAY };
+    expect(
+      usableBodyFat(
+        [
+          nul({ date: '2026-05-01', bodyFatPct: 20, weightKg: null }),
+          { date: '2026-05-03', weightKg: 85 },
+        ],
+        ref,
+      ).used,
+    ).toBeNull();
+  });
+  it('the validator drops null keys from its value', () => {
+    const r = validateMeasurement({ date: TODAY, weightKg: null, bodyFatPct: 20 }, TODAY);
+    expect(r).toEqual({ ok: true, value: { date: TODAY, bodyFatPct: 20 } });
+    expect(codes(validateMeasurement({ date: TODAY, weightKg: null }, TODAY))).toEqual([
+      'emptyMeasurement@',
+    ]);
+  });
+});
+
+describe('validators take untrusted input (review fix)', () => {
+  it.each<[unknown, string[]]>([
+    [null, ['badShape@']],
+    ['x', ['badShape@']],
+    [[], ['badShape@']],
+    [{ ...G1, trainingDay: [null] }, ['badShape@trainingDay.0']],
+    [{ ...G1, trainingDay: ['run'] }, ['badShape@trainingDay.0']],
+    [{ ...G1, trainingDay: new Array<unknown>(1) }, ['badShape@trainingDay.0']],
+  ])('profile %j → %j', (pr, expected) => {
+    expect(() => validateEstimateProfile(pr, TODAY)).not.toThrow();
+    expect(codes(validateEstimateProfile(pr, TODAY))).toEqual(expected);
+  });
+  it.each<[unknown, string[]]>([
+    [null, ['badShape@']],
+    [42, ['badShape@']],
+    [{ date: 20260601, weightKg: 80 }, ['badDate@date']],
+  ])('measurement %j → %j', (m, expected) => {
+    expect(codes(validateMeasurement(m, TODAY))).toEqual(expected);
+  });
+  it('estimateTargets reports bad entries instead of throwing', () => {
+    const r = estimateTargets({
+      profile: G1,
+      entries: [null, 'x'] as unknown as Measurement[],
+      review: null,
+      today: TODAY,
+    });
+    expect(codes(r)).toEqual(['badShape@entries.0', 'badShape@entries.1']);
+  });
+  it('validated values carry only the spec’d keys', () => {
+    const m = validateMeasurement(
+      { date: TODAY, weightKg: 80, note: 'free text', personId: 'p' },
+      TODAY,
+    );
+    expect(m.ok && Object.keys(m.value).sort()).toEqual(['date', 'weightKg']);
+    const pr = validateEstimateProfile(
+      {
+        ...G1,
+        name: 'x',
+        trainingDay: [{ kind: 'run', minutes: 30, intensity: 'moderate', note: 'free text' }],
+      },
+      TODAY,
+    );
+    if (!pr.ok) throw new Error('expected ok');
+    expect(Object.keys(pr.value).sort()).toEqual([
+      'birthYear',
+      'dailyActivity',
+      'heightCm',
+      'sex',
+      'trainingDay',
+      'trainingDaysPerWeek',
+    ]);
+    expect(pr.value.trainingDay).toEqual([{ kind: 'run', minutes: 30, intensity: 'moderate' }]);
+  });
+});
+
+describe('AC6 protein rounding is tight at round weights (review fix)', () => {
+  it.each<[readonly [number, number], number, [number, number]]>([
+    [[1.6, 2.2], 50, [80, 110]],
+    [[1.6, 2.2], 100, [160, 220]],
+    [[1.6, 2.2], 175, [280, 385]],
+    [[1.4, 2.0], 175, [245, 350]],
+    [[1.6, 2.2], 200, [320, 440]],
+    [[1.6, 2.2], 225, [360, 495]],
+  ])('%j g/kg × %d kg → %j', (g, kg, expected) => {
+    expect(proteinRange(g, kg)).toEqual(expected);
   });
 });
 

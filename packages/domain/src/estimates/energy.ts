@@ -1,4 +1,4 @@
-import { ESTIMATE_BOUNDS as B } from './bounds';
+import { ESTIMATE_BOUNDS as B, snap } from './bounds';
 import type { TrainingSession } from './types';
 
 /** Net session energy band `(MET − 1)·kg·h` summed over the sessions, kcal. */
@@ -49,6 +49,6 @@ export function rawEnergyRange(x: EnergyInput): readonly [number, number] {
 export function energyRange(x: EnergyInput): readonly [number, number] {
   const [min, max] = rawEnergyRange(x);
   const r = B.kcalRound;
-  const floor = Math.ceil(Math.ceil(x.bmrMax) / r) * r;
-  return [Math.max(Math.floor(min / r) * r, floor), Math.ceil(max / r) * r];
+  const floor = Math.ceil(Math.ceil(snap(x.bmrMax)) / r) * r;
+  return [Math.max(Math.floor(snap(min) / r) * r, floor), Math.ceil(snap(max) / r) * r];
 }

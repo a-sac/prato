@@ -1,4 +1,4 @@
-import { ESTIMATE_BOUNDS as B, PROTEIN_G_PER_KG } from './bounds';
+import { ESTIMATE_BOUNDS as B, PROTEIN_G_PER_KG, snap } from './bounds';
 import type { TrainingSession } from './types';
 
 /** AC6: g/kg band by the kind of training. */
@@ -14,5 +14,5 @@ export function proteinRange(
   kg: number,
 ): readonly [number, number] {
   const r = B.proteinRound;
-  return [Math.floor((gPerKg[0] * kg) / r) * r, Math.ceil((gPerKg[1] * kg) / r) * r];
+  return [Math.floor(snap(gPerKg[0] * kg) / r) * r, Math.ceil(snap(gPerKg[1] * kg) / r) * r];
 }

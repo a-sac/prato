@@ -93,6 +93,47 @@ describe('E8 single-fault injection', () => {
   });
 });
 
+describe('E8b malformed shapes never throw', () => {
+  const shapes: readonly unknown[] = [null, undefined, 0, 'x', [], [null], true];
+  it('a malformed root or session yields badShape, not a throw', () => {
+    fc.assert(
+      fc.property(profileArb, fc.constantFrom(...shapes), fc.boolean(), (p, bad, root) => {
+        const input = root ? bad : { ...p, trainingDay: [bad], trainingDaysPerWeek: 3 };
+        const r = validateEstimateProfile(input, TODAY);
+        expect(r.ok ? [] : codes(r.issues)).toContain(
+          root ? 'badShape@' : 'badShape@trainingDay.0',
+        );
+      }),
+      OPTS,
+    );
+  });
+  it('a malformed entry yields badShape, not a throw', () => {
+    fc.assert(
+      fc.property(profileArb, entriesArb, fc.constantFrom(...shapes), (p, entries, bad) => {
+        const es = [bad, ...entries] as unknown as Measurement[];
+        const r = estimateTargets({ profile: p, entries: es, review: null, today: TODAY });
+        expect(r.ok ? [] : codes(r.issues)).toContain('badShape@entries.0');
+      }),
+      OPTS,
+    );
+  });
+  it('validated values never carry a key outside the spec', () => {
+    fc.assert(
+      fc.property(profileArb, entriesArb, (p, entries) => {
+        const ident = { personId: '§p', notes: '§t' };
+        const pr = validateEstimateProfile(
+          { ...p, ...ident, trainingDay: p.trainingDay.map((s) => ({ ...s, ...ident })) },
+          TODAY,
+        );
+        expect(JSON.stringify(pr)).not.toContain('§');
+        for (const m of entries)
+          expect(JSON.stringify(validateMeasurement({ ...m, ...ident }, TODAY))).not.toContain('§');
+      }),
+      OPTS,
+    );
+  });
+});
+
 describe('E9 privacy marker', () => {
   it('no input string (marked with §) and no extra identity field reaches the output', () => {
     fc.assert(

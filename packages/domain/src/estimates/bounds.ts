@@ -61,3 +61,9 @@ export const PROTEIN_G_PER_KG = {
   training: [1.4, 2.0],
   none: [0.83, 1.2],
 } as const satisfies Record<string, readonly [number, number]>;
+
+/**
+ * Snaps a float product to 1e-6 so outward rounding is tight: `2.2 * 50` is
+ * `110.00000000000001`, which `Math.ceil` would otherwise lift a whole step.
+ */
+export const snap = (x: number): number => Math.round(x * 1e6) / 1e6;

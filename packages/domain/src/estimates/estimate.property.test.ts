@@ -159,6 +159,13 @@ describe('estimateTargets properties', () => {
           expect(d.proteinG.min % 5).toBe(0);
           expect(d.proteinG.min).toBeLessThanOrEqual(gLo * kg + 1e-9);
           expect(d.proteinG.max).toBeGreaterThanOrEqual(gHi * kg - 1e-9);
+          // Tight: exact in integer units of 1/1000 g (g/kg has 2 decimals, kg has 1).
+          const lo1000 = Math.round(gLo * 100) * Math.round(kg * 10);
+          const hi1000 = Math.round(gHi * 100) * Math.round(kg * 10);
+          expect(lo1000 - d.proteinG.min * 1000).toBeLessThan(5000);
+          expect(d.proteinG.max * 1000 - hi1000).toBeLessThan(5000);
+          expect(d.proteinG.min * 1000).toBeLessThanOrEqual(lo1000);
+          expect(d.proteinG.max * 1000).toBeGreaterThanOrEqual(hi1000);
         }
       }),
       OPTS,
