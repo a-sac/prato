@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type { APIRequestContext, Page, Route } from '@playwright/test';
+import type { Page, PlaywrightWorkerArgs, Route } from '@playwright/test';
 import { ptPT } from '../src/i18n/pt-PT.ts';
 import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures.ts';
 import { USER_A } from './users.ts';
@@ -11,8 +11,27 @@ test.skip(EXTERNAL, 'needs the synthetic API; never registers clients on a deplo
 
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
 
-async function registerClient(request: APIRequestContext): Promise<string> {
-  const res = await request.post('/api/auth/oauth2/register', {
+/**
+ * Registers like a real DCR client: server to server, with no cookies and no `Origin` (the test's
+ * `request` carries A's session, and Better Auth rejects a cookie without an `Origin`). Keeps the
+ * test's own client IP header.
+ */
+async function registerClient({
+  playwright,
+  baseURL,
+  extraHTTPHeaders,
+}: {
+  playwright: PlaywrightWorkerArgs['playwright'];
+  baseURL: string | undefined;
+  extraHTTPHeaders: Record<string, string> | undefined;
+}): Promise<string> {
+  const client = await playwright.request.newContext({
+    // The test runner would otherwise apply the describe's `storageState` here too.
+    storageState: { cookies: [], origins: [] },
+    ...(baseURL ? { baseURL } : {}),
+    ...(extraHTTPHeaders ? { extraHTTPHeaders } : {}),
+  });
+  const res = await client.post('/api/auth/oauth2/register', {
     data: {
       redirect_uris: [CALLBACK],
       token_endpoint_auth_method: 'none',
@@ -21,7 +40,9 @@ async function registerClient(request: APIRequestContext): Promise<string> {
     },
   });
   expect(res.status()).toBe(201);
-  return ((await res.json()) as { client_id: string }).client_id;
+  const { client_id } = (await res.json()) as { client_id: string };
+  await client.dispose();
+  return client_id;
 }
 
 function authorizePath(clientId: string, redirectUri = CALLBACK): string {
@@ -69,11 +90,12 @@ test.describe('signed in as A', () => {
 
   test('Permitir sends the code and iss to the claude.ai callback; screen is accessible', async ({
     page,
-    request,
+    playwright,
+    extraHTTPHeaders,
     baseURL,
     errors,
   }) => {
-    const clientId = await registerClient(request);
+    const clientId = await registerClient({ playwright, baseURL, extraHTTPHeaders });
     const callback = await captureCallback(page);
     await page.goto(authorizePath(clientId));
     await expect(page).toHaveURL(/\/autorizar\?.*sig=/);
@@ -97,8 +119,8 @@ test.describe('signed in as A', () => {
     expect(errors).toEqual([]);
   });
 
-  test('Recusar sends access_denied', async ({ page, request, baseURL }) => {
-    const clientId = await registerClient(request);
+  test('Recusar sends access_denied', async ({ page, playwright, baseURL, extraHTTPHeaders }) => {
+    const clientId = await registerClient({ playwright, baseURL, extraHTTPHeaders });
     const callback = await captureCallback(page);
     await page.goto(authorizePath(clientId));
     await deny(page).click();
@@ -109,9 +131,11 @@ test.describe('signed in as A', () => {
 
   test('a tampered signed query shows the invalid copy and no buttons', async ({
     page,
-    request,
+    playwright,
+    baseURL,
+    extraHTTPHeaders,
   }) => {
-    const clientId = await registerClient(request);
+    const clientId = await registerClient({ playwright, baseURL, extraHTTPHeaders });
     await page.goto(authorizePath(clientId));
     await expect(allow(page)).toBeVisible();
     const tampered = new URL(page.url());
@@ -124,9 +148,11 @@ test.describe('signed in as A', () => {
 
   test('a redirect_uri the client did not register lands on the invalid copy', async ({
     page,
-    request,
+    playwright,
+    baseURL,
+    extraHTTPHeaders,
   }) => {
-    const clientId = await registerClient(request);
+    const clientId = await registerClient({ playwright, baseURL, extraHTTPHeaders });
     const urls: string[] = [];
     page.on('request', (r) => urls.push(r.url()));
     await page.goto(authorizePath(clientId, 'http://127.0.0.1:9/outro'));
@@ -140,11 +166,12 @@ test.describe('signed in as A', () => {
 
 test('signed out: authorize → Entrar → sign in as A → consent → callback', async ({
   page,
-  request,
+  playwright,
+  extraHTTPHeaders,
   baseURL,
   errors,
 }) => {
-  const clientId = await registerClient(request);
+  const clientId = await registerClient({ playwright, baseURL, extraHTTPHeaders });
   const callback = await captureCallback(page);
   await page.goto(authorizePath(clientId));
   await expect(page).toHaveURL(/\/entrar\?.*sig=/);
