@@ -45,6 +45,17 @@ import {
 
 const TIMEOUT = 60_000;
 
+/**
+ * Fake clocks start at the real time (rounded to the minute), not a fixed date: PGlite's wasm
+ * timers read the faked `Date`, and a jump of more than 24.8 days from the real clock overflows
+ * Node's `setTimeout` into a 1 ms re-arm loop that floods warnings and starves the test run.
+ */
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const T0 = Math.floor(Date.now() / MINUTE) * MINUTE;
+const clockAt = (offsetMs: number) => new Date(T0 + offsetMs);
+
 interface TokenBody {
   access_token: string;
   token_type: string;
@@ -370,13 +381,13 @@ describe('AC6 CIMD fetch budget: disallowed ids never fetch', () => {
   it(
     'after 30 other claude.ai paths and 120 rejected hosts, a refresh on an expired cache still succeeds',
     async () => {
-      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-01T10:00:00Z') });
+      vi.useFakeTimers({ toFake: ['Date'], now: clockAt(0) });
       const { h, stub } = await setup();
       const flow = await authorizeCode(h.app, USER_A);
       const first = (await (await tokenRequest(h.app, codeGrant(flow))).json()) as TokenBody;
 
       // The stub document (max-age=300) is stale: the next resolution of the client fetches it.
-      vi.setSystemTime(new Date('2026-03-01T10:10:00Z'));
+      vi.setSystemTime(clockAt(10 * MINUTE));
       const before = stub.urls.length;
       const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const attack = [
@@ -423,7 +434,7 @@ function pinnedStub(cacheControl: string) {
 
 describe('AC6 CIMD fetch budget: pinned ids fetch a bounded number of times', () => {
   async function run(cacheControl: string, attackId: string, redirectUri: string) {
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-01T10:00:00Z') });
+    vi.useFakeTimers({ toFake: ['Date'], now: clockAt(0) });
     const t = await createTestDb();
     const stub = pinnedStub(cacheControl);
     const h = createTestAuthApp(t.db, {}, { fetchClientMetadata: stub.fetch });
@@ -432,13 +443,13 @@ describe('AC6 CIMD fetch budget: pinned ids fetch a bounded number of times', ()
     const first = (await (await tokenRequest(h.app, codeGrant(flow))).json()) as TokenBody;
 
     // Every cache entry has expired: the real client's next resolution fetches its document.
-    vi.setSystemTime(new Date('2026-03-01T11:30:00Z'));
+    vi.setSystemTime(clockAt(90 * MINUTE));
     const before = stub.urls.length;
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const locations = new Set<string>();
     for (let i = 0; i < 30; i++) {
       // Spaced 1.5 s apart: all 30 within one budget minute.
-      vi.setSystemTime(new Date(Date.parse('2026-03-01T11:30:00Z') + i * 1500));
+      vi.setSystemTime(clockAt(90 * MINUTE + i * 1500));
       const res = await authorize(h.app, { clientId: attackId, redirectUri });
       expect(res.status).toBe(302);
       const location = new URL(res.headers.get('location') ?? '', ORIGIN);
@@ -484,7 +495,7 @@ describe('AC6 CIMD stale-if-error: a stored client survives a transient document
   it(
     'with the document answering 503 after the cache expired, refreshes keep working and fetch once a minute at most',
     async () => {
-      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-01T10:00:00Z') });
+      vi.useFakeTimers({ toFake: ['Date'], now: clockAt(0) });
       const t = await createTestDb();
       const stub = pinnedStub('max-age=300');
       let down = false;
@@ -499,11 +510,11 @@ describe('AC6 CIMD stale-if-error: a stored client survives a transient document
       let token = (await (await tokenRequest(h.app, codeGrant(flow))).json()) as TokenBody;
 
       down = true;
-      vi.setSystemTime(new Date('2026-03-01T11:30:00Z'));
+      vi.setSystemTime(clockAt(90 * MINUTE));
       const before = stub.urls.length;
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       for (let i = 0; i < 3; i++) {
-        vi.setSystemTime(new Date(Date.parse('2026-03-01T11:30:00Z') + i * 10_000));
+        vi.setSystemTime(clockAt(90 * MINUTE + i * 10_000));
         const res = await tokenRequest(
           h.app,
           refreshGrant(flow.clientId, token.refresh_token ?? ''),
@@ -571,11 +582,11 @@ describe('AC6 CIMD fetch budget: policy enforced at client resolution, whatever 
   it.each(cases)(
     '$path, $name: 30 disallowed claude.ai ids fetch nothing and the real refresh still succeeds',
     async ({ path, base, vector }) => {
-      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-01T10:00:00Z') });
+      vi.useFakeTimers({ toFake: ['Date'], now: clockAt(0) });
       const { h, stub } = await setup();
       const flow = await authorizeCode(h.app, USER_A);
       const first = (await (await tokenRequest(h.app, codeGrant(flow))).json()) as TokenBody;
-      vi.setSystemTime(new Date('2026-03-01T10:10:00Z'));
+      vi.setSystemTime(clockAt(10 * MINUTE));
       const before = stub.urls.length;
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
@@ -899,7 +910,7 @@ describe('AC9 refresh (ADR-003: refresh rotation)', () => {
   it(
     'rotates, detects reuse (family revoked), survives sign-out and expires after 30 idle days',
     async () => {
-      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-01T10:00:00Z') });
+      vi.useFakeTimers({ toFake: ['Date'], now: clockAt(0) });
       const { t, h } = await setup();
       const flow = await authorizeCode(h.app, USER_A);
       const first = (await (await tokenRequest(h.app, codeGrant(flow))).json()) as TokenBody;
@@ -908,7 +919,7 @@ describe('AC9 refresh (ADR-003: refresh rotation)', () => {
       const out = await authRequest(h.app, 'POST', '/sign-out', undefined, { cookie: flow.cookie });
       expect(out.status).toBe(200);
 
-      vi.setSystemTime(new Date('2026-03-01T12:00:00Z'));
+      vi.setSystemTime(clockAt(2 * HOUR));
       const r1 = await tokenRequest(h.app, refreshGrant(flow.clientId, first.refresh_token ?? ''));
       expect(r1.status).toBe(200);
       const second = (await r1.json()) as TokenBody;
@@ -922,13 +933,13 @@ describe('AC9 refresh (ADR-003: refresh rotation)', () => {
       expect(payload.aud).toBe(RESOURCE);
 
       // Sliding: 29 days idle is fine and renews the refresh token for another 30 days.
-      vi.setSystemTime(new Date('2026-03-30T12:00:00Z'));
+      vi.setSystemTime(clockAt(29 * DAY + 2 * HOUR));
       const r2 = await tokenRequest(h.app, refreshGrant(flow.clientId, second.refresh_token ?? ''));
       expect(r2.status).toBe(200);
       const third = (await r2.json()) as TokenBody;
 
       // 30 idle days + 1 s: invalid_grant.
-      vi.setSystemTime(new Date('2026-04-29T12:00:01Z'));
+      vi.setSystemTime(clockAt(59 * DAY + 2 * HOUR + 1000));
       const expired = await tokenRequest(
         h.app,
         refreshGrant(flow.clientId, third.refresh_token ?? ''),
