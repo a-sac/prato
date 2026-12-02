@@ -13,6 +13,7 @@ import {
   USER_A,
   USER_B,
 } from '../../auth/test/harness.ts';
+import type { ClientMetadataFetch } from '../../auth/auth.ts';
 import { auth_user } from '../../db/schema.ts';
 import { eq } from 'drizzle-orm';
 
@@ -71,8 +72,10 @@ export interface Household {
 }
 
 export interface LinkedOptions {
-  /** Injected into both app instances (clock, newId). */
-  app?: Pick<AppOptions, 'clock' | 'newId' | 'recipeReference'>;
+  /** Injected into both app instances (clock, newId, a stub CIMD transport). */
+  app?: Pick<AppOptions, 'clock' | 'newId' | 'recipeReference'> & {
+    fetchClientMetadata?: ClientMetadataFetch;
+  };
   fixedIds?: SeedOptions['fixedIds'];
 }
 

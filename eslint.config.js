@@ -5,7 +5,7 @@ import prettier from 'eslint-config-prettier';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
 import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
-import { dbBoundary, dbBoundaryNoDisable } from './eslint/db-boundary.js';
+import { dbBoundary, dbBoundaryNoDisable, mcpNoPeer } from './eslint/db-boundary.js';
 import { domainPurity } from './eslint/domain-purity.js';
 import { i18nLiterals } from './eslint/i18n-literals.js';
 
@@ -94,6 +94,7 @@ export default tseslint.config(
   domainPurity,
   dbBoundary,
   dbBoundaryNoDisable,
+  mcpNoPeer,
   i18nLiterals,
   prettier,
 );

@@ -36,7 +36,7 @@ describe('vercel output', () => {
     expect(ESM_REQUIRE_BANNER).toMatch(/const require = \w+\(import\.meta\.url\);$/);
   });
 
-  it('routes: api and OAuth discovery first, then filesystem, SPA fallback last', () => {
+  it('routes: api, OAuth discovery and /mcp first, then filesystem, SPA fallback last', () => {
     const { version, routes } = buildConfig();
     expect(version).toBe(3);
     expect(routes.slice(3)).toEqual([
@@ -45,6 +45,7 @@ describe('vercel output', () => {
         src: '^/\\.well-known/(?:oauth-(?:authorization-server|protected-resource)|openid-configuration)(?:/.*)?$',
         dest: '/api',
       },
+      { src: '^/mcp$', dest: '/api' },
       { handle: 'filesystem' },
       { src: '^/.*$', dest: '/index.html' },
     ]);
@@ -260,7 +261,7 @@ describe('never shipped (011c AC7)', () => {
         );
       });
     };
-    // Test helpers under a `test/` directory may relay it, but only to tests.
+    // Test helpers under a `test/` or `__tests__/` directory may relay it, but only to tests.
     const seen = new Set<string>();
     const queue = ['server/auth/test/harness.ts'];
     const offenders: string[] = [];
@@ -270,7 +271,7 @@ describe('never shipped (011c AC7)', () => {
         if (seen.has(f)) continue;
         seen.add(f);
         if (f.endsWith('.test.ts')) continue;
-        if (/(^|\/)test\//.test(f)) queue.push(f);
+        if (/(^|\/)(test|__tests__)\//.test(f)) queue.push(f);
         else offenders.push(f);
       }
     }

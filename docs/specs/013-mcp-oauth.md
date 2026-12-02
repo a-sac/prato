@@ -86,7 +86,7 @@ Each member's own Claude (web and mobile, Pro or Free) must connect through OAut
      - No token or a bad token gives 401 `WWW-Authenticate: Bearer resource_metadata="<baseURL>/.well-known/oauth-protected-resource/mcp", scope="prato"`, plus `error="invalid_token"` when a token was sent, with a JSON-RPC error body.
      - A missing scope gives 403 `insufficient_scope`.
   3. `resolveMcpPrincipal(db, claims)` (`server/db/mcp-principal.ts`, one query) requires that the user exists and is allowlisted, and that a consent for (`sub`, `azp`) includes `prato` with `createdAt ≤ iat`. Otherwise it gives 401 `invalid_token`. This makes revocation immediate despite local JWT verification.
-  4. `resolveScope(db, sub)`, then the per-user limit: 60 per minute, as an atomic upsert on `auth_rate_limit` key `mcp:<sub>`. Over it gives 429 with `Retry-After` and JSON-RPC `rate_limited`.
+  4. The per-user limit: 60 per minute, as an atomic upsert on `auth_rate_limit` key `mcp:<sub>`. Over it gives 429 with `Retry-After` and JSON-RPC `rate_limited`. `resolveScope(db, sub)` comes after it and is lazy (memoised, run only by tools that touch data). Only `content-type`, `accept` and `mcp-*` headers are forwarded to the SDK, never `authorization` or `cookie`.
 - **Tools**: a fresh `McpServer` per request; tools close over `{ sdb, clock }` only. No token or `Db` enters `server/mcp/**`, which stays under 012's lint boundary.
   - Inputs are strict zod, so `personId`, `householdId` and `userId` are unknown keys and give invalid params. Headers are ignored.
   - No household gives `isError: true` with `{ error: "no_household" }`, not a 403 (which Claude treats as terminal).

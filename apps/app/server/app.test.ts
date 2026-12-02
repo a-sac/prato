@@ -173,7 +173,7 @@ describe('createApp', () => {
     }
   });
 
-  it('013 AC4: root app serves /api and OAuth discovery; anything else is a JSON 404', async () => {
+  it('013 AC4: root app serves /api, OAuth discovery and /mcp (013b); anything else is a JSON 404', async () => {
     const t = await createTestDb();
     try {
       const h = createTestAuthApp(t.db);
@@ -181,7 +181,8 @@ describe('createApp', () => {
       expect(
         (await h.app.request(`${ORIGIN}/.well-known/oauth-protected-resource/mcp`)).status,
       ).toBe(200);
-      for (const p of ['/.well-known/security.txt', '/.well-known/', '/mcp', '/entrar', '/']) {
+      expect((await h.app.request(`${ORIGIN}/mcp`)).status).toBe(405);
+      for (const p of ['/.well-known/security.txt', '/.well-known/', '/mcp/x', '/entrar', '/']) {
         const res = await h.app.request(`${ORIGIN}${p}`);
         expect(res.status, p).toBe(404);
         expect(await res.json()).toEqual({ error: 'not_found' });

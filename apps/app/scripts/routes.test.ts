@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { devServerExclude, WELL_KNOWN_OAUTH_ROUTE } from './routes.ts';
 
-describe('devServerExclude (013 AC4)', () => {
+describe('devServerExclude (013 AC4, 013b)', () => {
   const exclude = devServerExclude();
   const forwarded = (url: string) => !exclude.test(url);
 
@@ -15,6 +15,8 @@ describe('devServerExclude (013 AC4)', () => {
       '/.well-known/oauth-protected-resource/mcp',
       '/.well-known/openid-configuration',
       '/.well-known/oauth-protected-resource?x=1',
+      '/mcp',
+      '/mcp?x=1',
     ]) {
       expect(forwarded(url), url).toBe(true);
       // Same decision as the Vercel route, query aside.
@@ -34,6 +36,8 @@ describe('devServerExclude (013 AC4)', () => {
       '/.well-known/assetlinks.json',
       '/.well-known/oauth-authorization-serverx',
       '/x/api/health',
+      '/mcpx',
+      '/mcp/x',
     ]) {
       expect(forwarded(url), url).toBe(false);
     }

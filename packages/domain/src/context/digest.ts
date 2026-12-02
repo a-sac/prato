@@ -1,0 +1,121 @@
+/**
+ * The MCP `context` digest (spec 013b): what Claude needs first, in a few hundred tokens. Pure: the
+ * caller reads the clock and passes `now`. Ids never appear in the output; only display names,
+ * the caller's role and the household's calendar date. Later items fill `plan`, `week` and
+ * `pending` (and bump `v` if the shape changes).
+ */
+import { type IsoDate, localIsoDate } from '../dates';
+import { HOUSEHOLD_MAX_MEMBERS } from '../household/invite';
+import { isPlainText, toDigestLine } from '../text';
+
+export const CONTEXT_DIGEST_VERSION = 1;
+/** Same bounds as `person.display_name` and `household.name`. */
+export const MAX_DIGEST_NAME_LENGTH = 60;
+export const MAX_DIGEST_HOUSEHOLD_LENGTH = 80;
+/**
+ * UTF-8 byte caps per string, so worst-case scripts (CJK, emoji, astral) stay within the 500-token
+ * spec: the character caps alone allow ~4 bytes per character.
+ */
+export const MAX_DIGEST_NAME_BYTES = 90;
+export const MAX_DIGEST_HOUSEHOLD_BYTES = 120;
+/** Upper bound on the rendered digest for every input (property-tested). */
+export const MAX_DIGEST_CHARS = 1200;
+
+export type DigestRole = 'owner' | 'partner';
+
+export interface ContextDigestInput {
+  /** Epoch milliseconds (the caller's clock). */
+  readonly now: number;
+  /** IANA zone of the household calendar. */
+  readonly timeZone: string;
+  /** Ids are optional and never rendered (the property tests pass them to prove it). */
+  readonly me: { readonly id?: string; readonly name: string; readonly role: DigestRole };
+  readonly household: { readonly id?: string; readonly name: string | null };
+  /** The other members of the caller's household (never the caller). */
+  readonly others: readonly { readonly id?: string; readonly name: string }[];
+}
+
+export interface ContextDigest {
+  readonly v: typeof CONTEXT_DIGEST_VERSION;
+  readonly today: IsoDate;
+  readonly tz: string;
+  readonly me: { readonly name: string; readonly role: DigestRole };
+  readonly household: { readonly name: string | null; readonly others: readonly string[] };
+  readonly plan: null;
+  readonly week: null;
+  readonly pending: readonly never[];
+}
+
+/** `&` first, so an escaped `<` (`&lt;`) and a literal `&lt;` (`&amp;lt;`) stay distinguishable. */
+const ESCAPES: Readonly<Record<string, string>> = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
+
+/** UTF-8 length of one code point (the domain has no TextEncoder type). */
+function utf8Bytes(ch: string): number {
+  const cp = ch.codePointAt(0) ?? 0;
+  return cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+}
+
+/**
+ * Bytes `piece` adds to the rendered JSON: the UTF-8 length of every emitted code point, plus one
+ * for each `"` or `\\` (JSON escapes them to two bytes).
+ */
+function emittedBytes(piece: string): number {
+  let n = 0;
+  for (const ch of Array.from(piece)) n += utf8Bytes(ch) + (ch === '"' || ch === '\\' ? 1 : 0);
+  return n;
+}
+
+/**
+ * One digest line of at most `max` source code points whose EMITTED form (after `&`/`<`/`>` become
+ * entities, counting JSON's extra byte for `"` and `\\`) is at most `maxBytes` UTF-8 bytes: line
+ * breaks fold and unsafe characters drop, so household-entered text can never close or open a tag
+ * in the host's tool-result framing.
+ */
+function digestText(s: string, max: number, maxBytes: number): string {
+  let out = '';
+  let bytes = 0;
+  let count = 0;
+  for (const raw of Array.from(toDigestLine(s))) {
+    if (!isPlainText(raw)) continue;
+    const ch = ESCAPES[raw] ?? raw;
+    const size = emittedBytes(ch);
+    if (count + 1 > max || bytes + size > maxBytes) break;
+    out += ch;
+    bytes += size;
+    count++;
+  }
+  return out;
+}
+
+export function contextDigest(input: ContextDigestInput): ContextDigest {
+  return {
+    v: CONTEXT_DIGEST_VERSION,
+    today: localIsoDate(input.now, input.timeZone),
+    tz: input.timeZone,
+    me: {
+      name: digestText(input.me.name, MAX_DIGEST_NAME_LENGTH, MAX_DIGEST_NAME_BYTES),
+      role: input.me.role,
+    },
+    household: {
+      name:
+        input.household.name === null
+          ? null
+          : digestText(
+              input.household.name,
+              MAX_DIGEST_HOUSEHOLD_LENGTH,
+              MAX_DIGEST_HOUSEHOLD_BYTES,
+            ),
+      others: input.others
+        .slice(0, HOUSEHOLD_MAX_MEMBERS - 1)
+        .map((o) => digestText(o.name, MAX_DIGEST_NAME_LENGTH, MAX_DIGEST_NAME_BYTES)),
+    },
+    plan: null,
+    week: null,
+    pending: [],
+  };
+}
+
+/** Compact JSON: the one text block the `context` tool returns. */
+export function renderContextDigest(digest: ContextDigest): string {
+  return JSON.stringify(digest);
+}
