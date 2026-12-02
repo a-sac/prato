@@ -675,8 +675,8 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Alternatives**: a gate query followed by a data query, or projecting with prefs from `sdb.members()` (two statements: a revocation can land between them); free `date` / `value` / `where` arguments to `trend` (an oracle); returning full rows and leaving projection to consumers (not enforceable); a lateral `json_agg` subquery (loses Drizzle's column mapping).
 - **Residuals**: the weekly cadence reveals whether at least one entry existed in a completed week (and, with a `by` filter, for that discriminator value); a trend reveals that a weekly mean moved by 1 % or more. Adding, editing or deleting a past-week entry changes the trend immediately, so a polling viewer learns that an edit happened plus one direction bit. Every `by` column must be a coarse type (text, enum, boolean), never an id, date or number.
 
-## ADR-063: Household screens — split, onboarding routes, invite token in the SPA, harness seeding (planner defaults, spec 012c)
-- **Date**: 2026-12-02 · **Status**: proposed (planner defaults in spec 012c; part of the critical spec's owner approval). Implements spec 012 "Decided for 012c", 012a UI notes and 012b labels; re-decides nothing approved in ADR-020/031/033/034.
+## ADR-063: Household screens — split, onboarding routes, invite token in the SPA, harness seeding (spec 012c; owner-approved 2026-12-02)
+- **Date**: 2026-12-02 · **Status**: accepted (owner, 2026-12-02)
 - **Decision**:
   - **Split**: 012c (guards, Criar casa, Aceitar convite, harness), 012e (Eu → Casa: members, invite link, cancel dialog, rename), 012f ("O que partilho"). One spec, ACs tagged by sub-item.
   - **Routes**: `/casa/nova` and `/convite` under a pathless `_onboarding` layout (session only, no bottom nav); the `_app` guard sends a session with `household: null` to `/convite` when a token is pending, else `/casa/nova`; Eu → Casa is `/eu/casa`.
@@ -689,3 +689,4 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - **E2E harness**: allowlist a–f@example.com; A (owner) and B (partner) seeded into one household through the real onboarding and invite functions; D, E, F registered without a household; C unregistered. Household journeys run once per server run (`mobile-360`), like 011d's.
 - **Why**: keeps each PR near 600 lines; the token never reaches a URL, `next`, logs or caches; existing tab e2e keeps working behind the new guard.
 - **Alternatives**: auto-accept on load (joins a household without a deliberate act); holding the token in `next` or the query (leaks to history and logs); a React Aria Switch (DR-41 prefers the native switch); undo instead of confirm for cancel (there is no un-revoke, and a deferred DELETE that never fires would leave the link valid).
+- **Owner decisions (2026-12-02)**: joining needs an explicit tap on "Juntar-me à casa" (nothing on page load); sharing switches save instantly with neutral notes; the other member's shared categories are listed read-only (names only, never data); cancelling an invite asks for confirmation; the 012c/012e/012f split and the planner defaults are approved.
