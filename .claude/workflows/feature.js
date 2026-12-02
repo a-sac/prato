@@ -71,8 +71,9 @@ const FINDINGS = {
         required: ['file', 'severity', 'title', 'scenario', 'fix'],
       },
     },
+    checked: { type: 'string', description: 'What you actually examined (files, paths, probes). Required even when findings is empty.' },
   },
-  required: ['findings'],
+  required: ['findings', 'checked'],
 }
 const VERDICT = {
   type: 'object',
@@ -142,7 +143,12 @@ async function reviewRound(round) {
               { label: `verify:${r.key}:${i}:r${round}`, phase: 'Verify', schema: VERDICT, model: M.verify, effort: 'medium' },
             ).then((v) => (v && v.real ? { ...f, reviewer: r.key, why: v.reason } : null)),
           ),
-      ).then((xs) => ({ reviewer: r.key, confirmed: xs.filter(Boolean), nits: (res?.findings || []).filter((f) => f.severity === 'nit') })),
+      ).then((xs) => ({
+        reviewer: r.key,
+        unreviewed: !res || !(res.checked || '').trim(),
+        confirmed: xs.filter(Boolean),
+        nits: (res?.findings || []).filter((f) => f.severity === 'nit'),
+      })),
   )
   return perReviewer.filter(Boolean)
 }
@@ -175,9 +181,14 @@ if (!checks || !checks.pass) {
 // ---- 2. review → verify → fix loop ----------------------------------------
 let round = 1
 let lastConfirmed = []
+let lastUnreviewed = []
 const allNits = []
 while (true) {
   const results = await reviewRound(round)
+  lastUnreviewed = ACTIVE_REVIEWERS.map((r) => r.key).filter((k) => {
+    const res = results.find((x) => x.reviewer === k)
+    return !res || res.unreviewed
+  })
   const confirmed = results.flatMap((r) => r.confirmed)
   results.forEach((r) => allNits.push(...r.nits))
   log(`Round ${round}: ${confirmed.length} verified finding(s) (${confirmed.filter((f) => f.severity === 'blocking').length} blocking)`)
@@ -207,7 +218,13 @@ phase('Ship')
 const blockingLeft = lastConfirmed.filter((f) => f.severity === 'blocking')
 // Critical items (and any security/privacy finding) never auto-merge with open verified findings:
 // the orchestrator fixes them first. Only 'blocking' ones need the owner.
-const holdLeft = lastConfirmed.filter((f) => CRITICAL || f.reviewer === 'security' || f.severity === 'blocking')
+const holdLeft = [
+  ...lastConfirmed.filter((f) => CRITICAL || f.reviewer === 'security' || f.severity === 'blocking'),
+  // A reviewer that returned nothing (or no `checked` note) did not review: never treat that as clean.
+  ...lastUnreviewed
+    .filter((k) => CRITICAL || k === 'security')
+    .map((k) => ({ severity: 'should-fix', reviewer: k, title: `${k} review returned no result`, file: '-' })),
+]
 const report = [
   `## Summary\n${impl.summary}`,
   `## Acceptance criteria\n${(impl.criteria || []).map((c) => `- ${c.criterion} — ${c.verifiedBy}`).join('\n') || '- see spec'}`,
