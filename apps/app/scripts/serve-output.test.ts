@@ -41,7 +41,7 @@ describe('resolveRoute', () => {
       'no-cache',
     );
   });
-  it('property: always carries CSP; function iff first segment is api or OAuth discovery', () => {
+  it('property: always carries CSP; function iff first segment is api or OAuth/OIDC discovery', () => {
     const wellKnown = new RegExp(WELL_KNOWN_OAUTH_ROUTE);
     const first = fc.oneof(
       seg,
@@ -67,8 +67,18 @@ describe('resolveRoute', () => {
     '/.well-known/oauth-authorization-server/api/auth',
     '/.well-known/oauth-protected-resource',
     '/.well-known/oauth-protected-resource/mcp',
+    '/.well-known/openid-configuration',
+    '/.well-known/openid-configuration/api/auth',
   ])('013 AC4 %s is the function', (p) => {
     expect(resolveRoute(routes, p, has).kind).toBe('function');
+  });
+  it('013 AC2 other /.well-known paths fall back to the SPA', () => {
+    for (const p of ['/.well-known/assetlinks.json', '/.well-known/openid-configurationx']) {
+      expect(resolveRoute(routes, p, has), p).toMatchObject({
+        kind: 'static',
+        path: '/index.html',
+      });
+    }
   });
   it('property: static targets never escape the root', () => {
     fc.assert(

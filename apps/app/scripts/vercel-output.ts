@@ -44,9 +44,12 @@ export function securityHeaders(): Record<string, string> {
   };
 }
 
-/** RFC 8414 / RFC 9728 discovery paths, routed to the function (013 AC4). */
+/**
+ * RFC 8414 / RFC 9728 discovery paths, routed to the function (013 AC4). OIDC discovery goes there
+ * too so the function answers it with a JSON 404 instead of the SPA's 200 `index.html` (AC2).
+ */
 export const WELL_KNOWN_OAUTH_ROUTE =
-  '^/\\.well-known/oauth-(?:authorization-server|protected-resource)(?:/.*)?$';
+  '^/\\.well-known/(?:oauth-(?:authorization-server|protected-resource)|openid-configuration)(?:/.*)?$';
 
 export function buildConfig(): { version: 3; routes: Route[] } {
   return {

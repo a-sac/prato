@@ -42,7 +42,7 @@ describe('vercel output', () => {
     expect(routes.slice(3)).toEqual([
       { src: '^/api(?:/.*)?$', dest: '/api' },
       {
-        src: '^/\\.well-known/oauth-(?:authorization-server|protected-resource)(?:/.*)?$',
+        src: '^/\\.well-known/(?:oauth-(?:authorization-server|protected-resource)|openid-configuration)(?:/.*)?$',
         dest: '/api',
       },
       { handle: 'filesystem' },
@@ -55,19 +55,21 @@ describe('vercel output', () => {
     expect(first?.dest).toBe('/api');
   });
 
-  it('routes OAuth discovery to the function and nothing else under /.well-known (013 AC4)', () => {
+  it('routes OAuth and OIDC discovery to the function and nothing else under /.well-known (013 AC4)', () => {
     const re = new RegExp(WELL_KNOWN_OAUTH_ROUTE);
     for (const p of [
       '/.well-known/oauth-authorization-server',
       '/.well-known/oauth-authorization-server/api/auth',
       '/.well-known/oauth-protected-resource',
       '/.well-known/oauth-protected-resource/mcp',
+      // The function answers OIDC discovery with a JSON 404 (AC2), never the SPA.
+      '/.well-known/openid-configuration',
+      '/.well-known/openid-configuration/api/auth',
     ]) {
       expect(re.test(p), p).toBe(true);
     }
     for (const p of [
-      '/.well-known/openid-configuration',
-      '/.well-known/openid-configuration/api/auth',
+      '/.well-known/openid-configurationx',
       '/.well-known/assetlinks.json',
       '/.well-known/oauth-authorization-serverx',
       '/.well-known/oauth-protected-resourcex/mcp',
