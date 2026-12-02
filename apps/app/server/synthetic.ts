@@ -2,8 +2,9 @@
  * Synthetic in-process API for e2e and `pnpm dev` (spec 011c, ADR-031): the unchanged `createApp`
  * on a fresh in-memory PGlite with synthetic allowlisted users a–f@example.com. A (owner) and B
  * (partner) share one household, seeded through the real onboarding and invite functions (012c,
- * ADR-063); D, E and F are registered with no household; C is left for 011d's sign-up journey. Never shipped: `smoke-output.ts` fails the build if the production
- * function bundle contains PGlite or `SYNTHETIC_MARKER`. Reads no env and logs nothing.
+ * ADR-063); D, E and F are registered with no household; C is left for 011d's sign-up journey.
+ * Never shipped: `smoke-output.ts` fails the build if the production function bundle contains
+ * PGlite or `SYNTHETIC_MARKER`. Reads no env and logs nothing.
  */
 import { SYNTHETIC_SECRET, USER_A, USER_B, USER_C, USER_D, USER_E, USER_F } from '../e2e/users.ts';
 import { createApp } from './app.ts';

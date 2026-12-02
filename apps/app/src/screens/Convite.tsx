@@ -1,5 +1,5 @@
 import { onlineManager, useQueryClient } from '@tanstack/react-query';
-import { Link, getRouteApi, useRouter } from '@tanstack/react-router';
+import { Link, getRouteApi, useLocation, useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { HOME } from '@/auth/continuation';
 import { meQuery } from '@/auth/session';
@@ -12,7 +12,7 @@ import { Screen } from '@/shell/Screen';
 
 const onboardingRoute = getRouteApi('/_onboarding');
 
-type State = 'ready' | 'invalid' | 'already';
+type State = 'ready' | 'invalid' | 'already' | 'joined';
 
 const linkClass = 'inline-flex min-h-11 items-center font-semibold text-primary underline';
 
@@ -22,6 +22,13 @@ const linkClass = 'inline-flex min-h-11 items-center font-semibold text-primary 
  * offline, network or 5xx so the button works again.
  */
 export function Convite() {
+  // A same-document navigation (a hashchange, `router.navigate`) is a new load with a new history
+  // key: remount so the state is derived again from the fresh `me` and the freshly captured token.
+  const key = useLocation({ select: (l) => l.state.__TSR_key ?? l.href });
+  return <ConviteScreen key={key} />;
+}
+
+function ConviteScreen() {
   const { me } = onboardingRoute.useRouteContext();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -31,6 +38,9 @@ export function Convite() {
     return pendingInvite(sessionTokenStorage()) ? 'ready' : 'invalid';
   });
   const [retry, setRetry] = useState(false);
+  // Set once a join tap moves the screen to another state: the focused button is gone by then.
+  const [focusTitle, setFocusTitle] = useState(false);
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const pendingRef = useRef(false);
   const [pending, setPending] = useState(false);
 
@@ -61,17 +71,26 @@ export function Convite() {
       unlock();
       const failure = acceptFailure(res.error);
       if (failure === 'retry') setRetry(true);
-      else setState(failure);
+      else {
+        setFocusTitle(true);
+        setState(failure);
+      }
       return;
     }
     clearPendingInvite(sessionTokenStorage());
+    setState('joined');
+    await refresh();
+  }
+
+  /** Joined; `me` must now carry the household. A failed refetch is retried, never a guard loop. */
+  async function refresh() {
+    setRefreshFailed(false);
     try {
       await queryClient.query({ ...meQuery(auth), staleTime: 0 });
       await router.navigate({ to: HOME, replace: true });
     } catch {
-      // Joined, but `me` could not be refreshed: the household exists, so say so.
       unlock();
-      setState('already');
+      setRefreshFailed(true);
     }
   }
 
@@ -84,7 +103,7 @@ export function Convite() {
   }
 
   return (
-    <Screen title={t('screens.household.accept.title')}>
+    <Screen title={t('screens.household.accept.title')} focusOnMount={focusTitle}>
       {state === 'ready' ? (
         <>
           <p>{t('screens.household.accept.intro')}</p>
@@ -110,6 +129,24 @@ export function Convite() {
             <Link to={HOME} className={linkClass}>
               {t('screens.household.accept.goToday')}
             </Link>
+          </div>
+        ) : null}
+      </Notice>
+      <Notice tone="warning">
+        {refreshFailed ? (
+          <div className="flex flex-col items-start gap-1">
+            <p>{t('screens.household.refreshFailed')}</p>
+            <button
+              type="button"
+              className={`${linkClass} bg-transparent`}
+              onClick={() => {
+                refresh().catch(() => {
+                  setRefreshFailed(true);
+                });
+              }}
+            >
+              {t('states.error.retry')}
+            </button>
           </div>
         ) : null}
       </Notice>

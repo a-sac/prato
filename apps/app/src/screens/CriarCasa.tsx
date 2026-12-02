@@ -29,6 +29,7 @@ export function CriarCasa() {
   const [name, setName] = useState('');
   const [nameError, setNameError] = useState<MessageKey | null>(null);
   const [formError, setFormError] = useState<MessageKey | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const signOut = useSignOut();
 
   function unlock() {
@@ -38,8 +39,16 @@ export function CriarCasa() {
 
   /** `me` now carries the household; the `_app` guard reads it from the cache. */
   async function continueToApp() {
-    await queryClient.query({ ...meQuery(auth), staleTime: 0 });
-    await router.navigate({ to: HOME, replace: true });
+    setRefreshFailed(false);
+    try {
+      await queryClient.query({ ...meQuery(auth), staleTime: 0 });
+      await router.navigate({ to: HOME, replace: true });
+    } catch {
+      // The household exists but `me` could not be refreshed: retry the refetch, never the POST.
+      unlock();
+      setRefreshFailed(true);
+      return;
+    }
     if (router.state.location.pathname === PATH) {
       unlock();
       setFormError(FAILED);
@@ -95,6 +104,24 @@ export function CriarCasa() {
         <p className="text-ink-muted">{t('screens.household.create.inviteHint')}</p>
         <div className="mt-auto flex flex-col gap-3">
           <Notice tone="danger">{formError ? t(formError) : null}</Notice>
+          <Notice tone="warning">
+            {refreshFailed ? (
+              <div className="flex flex-col items-start gap-1">
+                <p>{t('screens.household.refreshFailed')}</p>
+                <button
+                  type="button"
+                  className="inline-flex min-h-11 items-center bg-transparent font-semibold text-primary underline"
+                  onClick={() => {
+                    continueToApp().catch(() => {
+                      setRefreshFailed(true);
+                    });
+                  }}
+                >
+                  {t('states.error.retry')}
+                </button>
+              </div>
+            ) : null}
+          </Notice>
           <Button type="submit" aria-disabled={pending || undefined}>
             {pending ? t('screens.household.create.pending') : t('screens.household.create.submit')}
           </Button>

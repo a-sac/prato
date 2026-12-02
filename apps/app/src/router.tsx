@@ -100,7 +100,9 @@ const onboardingLayoutRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: '_onboarding',
   beforeLoad: async ({ context, location }) => {
-    if (location.pathname === CONVITE && location.hash !== '') {
+    // Case and trailing slashes do not change the route, so they must not skip the capture.
+    const path = location.pathname.toLowerCase().replace(/\/+$/, '');
+    if (path === CONVITE && location.hash !== '') {
       captureInviteToken(location.hash, sessionTokenStorage());
       // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirect contract
       throw redirect({ href: CONVITE, replace: true });

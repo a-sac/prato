@@ -128,6 +128,7 @@ export const ptPT = {
       emptyBody: 'Esta secção ainda não tem conteúdo.',
     },
     household: {
+      refreshFailed: 'Não foi possível atualizar a tua casa. Tenta outra vez.',
       create: {
         title: 'Criar casa',
         name: 'Nome da casa',
@@ -146,7 +147,7 @@ export const ptPT = {
         title: 'Aceitar convite',
         intro: 'Recebeste um convite para te juntares a uma casa no Prato.',
         privacy:
-          'Os teus dados de dieta e saúde continuam privados. Só partilhas o que escolheres em Eu → Casa.',
+          'Os teus dados de dieta e saúde continuam privados. Podes escolher o que partilhas em Eu → Casa.',
         submit: 'Juntar-me à casa',
         pending: 'A juntar-te à casa…',
         invalid: 'Esta ligação já não é válida. Pede uma ligação nova a quem te convidou.',

@@ -152,10 +152,28 @@ test.describe('household onboarding journey', () => {
     expect(await storedToken(ePage)).toBeNull();
     await eWatch.snapshot();
 
-    // P1: outside the link itself (the first navigation of each `goto`), the token is nowhere.
-    for (const s of [...eWatch.seen, ...fWatch.seen]) {
-      if (s.startsWith('nav ') && s.endsWith(`#${token}`)) continue;
-      expect(s).not.toContain(token);
+    // P1: the token appears only in the navigation event(s) of a `goto` of the link, and each is
+    // followed by a navigation to the stripped URL; every other request, log, title and URL is
+    // free of it. The history entries are checked below.
+    for (const seen of [eWatch.seen, fWatch.seen]) {
+      seen.forEach((s, i) => {
+        if (s.startsWith('nav ') && s.endsWith(`#${token}`)) {
+          expect(seen.slice(i + 1).some((n) => n.startsWith('nav ') && !n.includes(token))).toBe(
+            true,
+          );
+        } else {
+          expect(s).not.toContain(token);
+        }
+      });
+    }
+    for (const page of [ePage, fPage]) {
+      // Chromium only: WebKit has no way to list history entries.
+      if (page.context().browser()?.browserType().name() !== 'chromium') continue;
+      const cdp = await page.context().newCDPSession(page);
+      const history = (await cdp.send('Page.getNavigationHistory')) as {
+        entries: { url: string }[];
+      };
+      for (const entry of history.entries) expect(entry.url).not.toContain(token);
     }
     for (const c of contexts) await c.close();
   });

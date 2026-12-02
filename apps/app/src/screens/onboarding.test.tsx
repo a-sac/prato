@@ -550,3 +550,206 @@ describe('Aceitar convite failures (012c AC8)', () => {
     expect(sessionStorage.getItem(INVITE_STORAGE_KEY)).toBe(TOKEN);
   });
 });
+
+describe('same-document invite loads (012c AC4, AC8; review S1, N2)', () => {
+  const push = async (router: Awaited<ReturnType<typeof setup>>['router'], href: string) => {
+    await act(async () => {
+      router.history.push(href);
+      await router.load();
+    });
+  };
+
+  it('a new token after the invalid state shows the ready state', async () => {
+    const household = fakeHousehold();
+    const { router } = await setup('/convite', { household });
+    expect(screen.getByText(t('screens.household.accept.invalid'))).toBeVisible();
+    await push(router, `/convite#${TOKEN}`);
+    await waitFor(() => {
+      expect(joinBtn()).toBeVisible();
+    });
+    expect(router.state.location.href).toBe('/convite');
+    expect(sessionStorage.getItem(INVITE_STORAGE_KEY)).toBe(TOKEN);
+    expect(household.acceptInvite).not.toHaveBeenCalled();
+  });
+
+  it('a new token after the already state (409) shows the ready state', async () => {
+    sessionStorage.setItem(INVITE_STORAGE_KEY, TOKEN);
+    const household = fakeHousehold({
+      ok: false,
+      error: { status: 409, code: 'ALREADY_IN_HOUSEHOLD' },
+    });
+    const { router } = await setup('/convite', { household });
+    await userEvent.click(joinBtn());
+    await screen.findByText(t('screens.household.accept.already'));
+    const next = 'zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA'.slice(0, 43);
+    await push(router, `/convite#${next}`);
+    await waitFor(() => {
+      expect(joinBtn()).toBeVisible();
+    });
+    expect(sessionStorage.getItem(INVITE_STORAGE_KEY)).toBe(next);
+  });
+
+  it('the already state (member) clears a newly captured token', async () => {
+    const { router } = await setup('/convite', { auth: fakeAuth(FAKE_ME) });
+    await screen.findByText(t('screens.household.accept.already'));
+    await push(router, `/convite#${TOKEN}`);
+    await waitFor(() => {
+      expect(sessionStorage.getItem(INVITE_STORAGE_KEY)).toBeNull();
+    });
+    expect(screen.getByText(t('screens.household.accept.already'))).toBeVisible();
+    expect(screen.queryByRole('button', { name: t('screens.household.accept.submit') })).toBeNull();
+  });
+
+  it.each(['/Convite', '/convite/', '/CONVITE/'])(
+    '%s#<t> is captured and stripped before any request',
+    async (path) => {
+      const auth = fakeAuth(null);
+      const seen: (string | null)[] = [];
+      auth.getMe.mockImplementation(() => {
+        seen.push(sessionStorage.getItem(INVITE_STORAGE_KEY));
+        return Promise.resolve(null);
+      });
+      const { router } = await setup(`${path}#${TOKEN}`, { auth });
+      expect(seen.every((v) => v === TOKEN)).toBe(true);
+      expect(router.state.location.href).toBe('/entrar?next=%2Fconvite');
+      expect(router.state.location.href).not.toContain(TOKEN);
+    },
+  );
+
+  it.each(['/Convite', '/convite/'])('signed in: %s#<t> ends on /convite, ready', async (path) => {
+    const { router } = await setup(`${path}#${TOKEN}`);
+    expect(router.state.location.href).toBe('/convite');
+    expect(joinBtn()).toBeVisible();
+    expect(sessionStorage.getItem(INVITE_STORAGE_KEY)).toBe(TOKEN);
+  });
+});
+
+describe('focus after a join tap (012c AC8; review S1)', () => {
+  it.each([
+    ['400', { status: 400, code: 'INVITE_INVALID' }],
+    ['409', { status: 409, code: 'ALREADY_IN_HOUSEHOLD' }],
+  ])('%s: focus moves to the h1', async (_n, error) => {
+    sessionStorage.setItem(INVITE_STORAGE_KEY, TOKEN);
+    await setup('/convite', { household: fakeHousehold({ ok: false, error }) });
+    await userEvent.click(joinBtn());
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('button', { name: t('screens.household.accept.submit') }),
+      ).toBeNull();
+    });
+    expect(document.activeElement).toBe(h1());
+  });
+});
+
+describe('me refetch fails after a successful POST (review S2)', () => {
+  function failingRefetch() {
+    let current: Me | null = FAKE_ME_NO_HOUSEHOLD;
+    let failing = false;
+    const auth = fakeAuth(() =>
+      failing ? Promise.reject(new Error('boom')) : Promise.resolve(current),
+    );
+    return {
+      auth,
+      join: () => {
+        current = { ...FAKE_ME_NO_HOUSEHOLD, household: FAKE_HOUSEHOLD };
+        failing = true;
+      },
+      recover: () => {
+        failing = false;
+      },
+    };
+  }
+
+  it('Aceitar convite: neutral retry notice; retry refetches only and continues', async () => {
+    sessionStorage.setItem(INVITE_STORAGE_KEY, TOKEN);
+    const { auth, join, recover } = failingRefetch();
+    const household = fakeHousehold();
+    household.acceptInvite.mockImplementation(() => {
+      join();
+      return Promise.resolve({ ok: true });
+    });
+    const { router } = await setup('/convite', { auth, household });
+    await userEvent.click(joinBtn());
+    const notice = await screen.findByText(t('screens.household.refreshFailed'));
+    expect(notice.closest('[role]')).toHaveAttribute('role', 'status');
+    expect(router.state.location.pathname).toBe('/convite');
+    expect(screen.queryByRole('button', { name: t('screens.household.accept.submit') })).toBeNull();
+    expect(screen.queryByText(t('screens.household.accept.failed'))).toBeNull();
+    expect(sessionStorage.getItem(INVITE_STORAGE_KEY)).toBeNull();
+    recover();
+    await userEvent.click(screen.getByRole('button', { name: t('states.error.retry') }));
+    await waitFor(() => {
+      expect(router.state.location.href).toBe('/hoje');
+    });
+    expect(household.acceptInvite).toHaveBeenCalledTimes(1);
+  });
+
+  it('Criar casa: neutral retry notice, no failure copy; retry refetches only', async () => {
+    const { auth, join, recover } = failingRefetch();
+    const household = fakeHousehold();
+    household.create.mockImplementation(() => {
+      join();
+      return Promise.resolve({ ok: true });
+    });
+    const { router } = await setup('/casa/nova', { auth, household });
+    await userEvent.click(createBtn());
+    await screen.findByText(t('screens.household.refreshFailed'));
+    expect(router.state.location.pathname).toBe('/casa/nova');
+    expect(screen.queryByText(t('screens.household.create.errors.failed'))).toBeNull();
+    recover();
+    await userEvent.click(screen.getByRole('button', { name: t('states.error.retry') }));
+    await waitFor(() => {
+      expect(router.state.location.href).toBe('/hoje');
+    });
+    expect(household.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('session watch and the invite token (review N2, N3)', () => {
+  it('another user on the same device: the stored token is dropped', async () => {
+    let me: Me | null = FAKE_ME_NO_HOUSEHOLD;
+    const auth = fakeAuth(() => Promise.resolve(me));
+    const { queryClient } = await setup('/casa/nova', { auth });
+    sessionStorage.setItem(INVITE_STORAGE_KEY, TOKEN);
+    me = { ...FAKE_ME_NO_HOUSEHOLD, userId: 'u-other' };
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ['me'] });
+    });
+    await waitFor(() => {
+      expect(sessionStorage.getItem(INVITE_STORAGE_KEY)).toBeNull();
+    });
+  });
+
+  it('signed out then signing in keeps the token (AC5 continuation)', async () => {
+    let me: Me | null = FAKE_ME_NO_HOUSEHOLD;
+    const auth = fakeAuth(() => Promise.resolve(me));
+    const { queryClient, router } = await setup('/casa/nova', { auth });
+    sessionStorage.setItem(INVITE_STORAGE_KEY, TOKEN);
+    me = null;
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ['me'] });
+    });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/entrar');
+    });
+    me = { ...FAKE_ME_NO_HOUSEHOLD, userId: 'u-other' };
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ['me'] });
+    });
+    expect(sessionStorage.getItem(INVITE_STORAGE_KEY)).toBe(TOKEN);
+  });
+
+  it('a session end never carries a fragment into next', async () => {
+    let me: Me | null = FAKE_ME_NO_HOUSEHOLD;
+    const auth = fakeAuth(() => Promise.resolve(me));
+    const { queryClient, router } = await setup('/casa/nova#anything', { auth });
+    me = null;
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ['me'] });
+    });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/entrar');
+    });
+    expect(router.state.location.searchStr).toBe('?next=%2Fcasa%2Fnova');
+  });
+});
