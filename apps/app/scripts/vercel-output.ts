@@ -44,6 +44,10 @@ export function securityHeaders(): Record<string, string> {
   };
 }
 
+/** RFC 8414 / RFC 9728 discovery paths, routed to the function (013 AC4). */
+export const WELL_KNOWN_OAUTH_ROUTE =
+  '^/\\.well-known/oauth-(?:authorization-server|protected-resource)(?:/.*)?$';
+
 export function buildConfig(): { version: 3; routes: Route[] } {
   return {
     version: 3,
@@ -56,6 +60,8 @@ export function buildConfig(): { version: 3; routes: Route[] } {
         continue: true,
       },
       { src: '^/api(?:/.*)?$', dest: '/api' },
+      // OAuth discovery (013 AC4): AS and protected-resource metadata are served by the function.
+      { src: WELL_KNOWN_OAUTH_ROUTE, dest: '/api' },
       { handle: 'filesystem' },
       { src: '^/.*$', dest: '/index.html' },
     ],
