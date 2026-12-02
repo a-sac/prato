@@ -31,6 +31,14 @@ export const TABLE_SCOPE = {
   auth_account: 'user',
   auth_verification: 'system',
   auth_rate_limit: 'system',
+  auth_jwks: 'system',
+  oauth_client: 'system',
+  oauth_resource: 'system',
+  oauth_client_resource: 'system',
+  oauth_client_assertion: 'system',
+  oauth_access_token: 'system',
+  oauth_consent: 'user',
+  oauth_refresh_token: 'user',
 } as const satisfies Record<TableName, TableScope>;
 
 type Scoped<S extends TableScope> = {
@@ -143,4 +151,19 @@ export const SYSTEM_TABLES: readonly TableName[] = [
   'auth_user', // identity, read only by Better Auth
   'auth_verification', // unused until email flows
   'auth_rate_limit', // per-IP counters
+  'auth_jwks', // signing keys for MCP access tokens; private key encrypted with BETTER_AUTH_SECRET
+  'oauth_client', // OAuth clients (CIMD/DCR); user_id is unused: Prato never registers user-owned clients
+  'oauth_resource', // the one protected resource (`<baseURL>/mcp`) and its token policy
+  'oauth_client_resource', // client ↔ resource links
+  'oauth_client_assertion', // private_key_jwt replay ids; unused (public clients only)
+  'oauth_access_token', // opaque access tokens; unused, MCP tokens are resource-bound JWTs
+];
+
+/**
+ * `system` tables that still carry a nullable `user_id` from Better Auth's schema, each with a
+ * reason. Prato writes no user-owned rows to them (013).
+ */
+export const SYSTEM_TABLES_WITH_OPTIONAL_USER: readonly TableName[] = [
+  'oauth_client', // owner of a session-registered client; registration here is unauthenticated
+  'oauth_access_token', // opaque tokens are never issued: every MCP token is a JWT
 ];
