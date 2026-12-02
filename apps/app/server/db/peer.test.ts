@@ -49,7 +49,8 @@ beforeAll(async () => {
   scopes.a = await scopeForPerson(t.db, ids.personA);
   scopes.b = await scopeForPerson(t.db, ids.personB);
   scopes.c = await scopeForPerson(t.db, ids.personC);
-});
+  // PGlite cold start plus probe tables and seeding can exceed the default under full-suite load.
+}, 120_000);
 afterAll(async () => {
   await t.close();
 });

@@ -63,7 +63,8 @@ beforeAll(async () => {
   t = await createTestDb();
   h = createTestAuthApp(t.db);
   cookie = sessionCookie(await h.signUp(USER_A)) ?? '';
-});
+  // PGlite cold start plus a sign-up can exceed the default hook timeout under full-suite load.
+}, 120_000);
 afterAll(async () => {
   await t.close();
 });
