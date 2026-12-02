@@ -73,6 +73,17 @@ describe('Autorizar: invalid requests', () => {
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
   });
 
+  it('a real signed query (repeated ba_param, +, digits, base64 sig) reaches the server unchanged', async () => {
+    const real =
+      'response_type=code&scope=prato+offline_access&state=1e3&client_id=abc&exp=1796214169' +
+      '&ba_param=client_id&ba_param=exp&ba_param=scope&ba_param=state&sig=a%2Bb%2Fc%3D';
+    const auth = fakeAuth(FAKE_ME);
+    const { router } = await setup(`/autorizar?${real}`, auth);
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(t('oauth.title'));
+    expect(auth.consentInfo).toHaveBeenCalledWith(real);
+    expect(router.state.location.searchStr).toBe(`?${real}`);
+  });
+
   it('a 400 from consent-info shows the invalid state', async () => {
     await setup(`/autorizar?${SIGNED}`, withInfo({ kind: 'invalid' }));
     expect(await screen.findByText(t('oauth.invalid.body'))).toBeInTheDocument();

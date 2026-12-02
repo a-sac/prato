@@ -11,6 +11,7 @@ import type { AuthApi } from '@/auth/api';
 import { HOME, afterAuth, entrarRedirect } from '@/auth/continuation';
 import { meQuery } from '@/auth/session';
 import { LoadingState, RouteError } from '@/components/states';
+import { parseSearch, stringifySearch } from '@/lib/search';
 import { Autorizar } from '@/screens/Autorizar';
 import { CriarConta } from '@/screens/CriarConta';
 import { Entrar } from '@/screens/Entrar';
@@ -148,6 +149,9 @@ export const routerDefaults = {
   defaultPreload: 'intent',
   defaultPreloadStaleTime: 0,
   scrollRestoration: true,
+  // 013a: keep the signed OAuth query byte-for-byte (see `@/lib/search`).
+  parseSearch,
+  stringifySearch,
 } as const;
 
 export function createAppRouter({

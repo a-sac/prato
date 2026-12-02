@@ -338,7 +338,7 @@ describe('Links and signed-in redirect (011d AC5)', () => {
     await userEvent.click(link);
     await screen.findByRole('heading', { level: 1, name: t('auth.signUp.title') });
     expect(router.state.location.searchStr).toBe('?next=%2Fcompras&x=1');
-    expect(router.state.location.search).toMatchObject({ next: '/compras', x: 1 });
+    expect(router.state.location.search).toMatchObject({ next: '/compras', x: '1' });
   });
 
   it.each([

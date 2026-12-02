@@ -424,6 +424,18 @@ describe('Entrar: OAuth continuation (013a)', () => {
     expect(emailInput()).toBeInTheDocument();
   });
 
+  it('keeps a real signed query (repeated ba_param, +, digits, base64 sig) unchanged', async () => {
+    const real =
+      'response_type=code&scope=prato+offline_access&state=1e3&exp=1796214169' +
+      '&ba_param=exp&ba_param=scope&ba_param=state&sig=a%2Bb%2Fc%3D';
+    const { router } = await setup(`/entrar?${real}`);
+    expect(router.state.location.searchStr).toBe(`?${real}`);
+    expect(screen.getByRole('link', { name: t('auth.signUp.title') })).toHaveAttribute(
+      'href',
+      `/criar-conta?${real}`,
+    );
+  });
+
   it('the Criar conta link keeps the signed query', async () => {
     await setup(`/entrar?${SIGNED}`);
     expect(screen.getByRole('link', { name: t('auth.signUp.title') })).toHaveAttribute(
