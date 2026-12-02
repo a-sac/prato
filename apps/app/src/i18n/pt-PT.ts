@@ -68,6 +68,34 @@ export const ptPT = {
       generic: 'Algo correu mal. Tenta outra vez.',
       signUpUnavailable: 'Não foi possível criar conta com estes dados. Se já tens conta, entra.',
       signUpRateLimited: 'Demasiadas tentativas. Espera um pouco e tenta outra vez.',
+      oauthRequestInvalid:
+        'Este pedido de ligação expirou ou não é válido. Volta ao Claude e tenta ligar de novo.',
+    },
+  },
+  oauth: {
+    title: 'Dar acesso ao Prato?',
+    requestFrom: 'Pedido de {host}',
+    knownClient: 'Claude (claude.ai)',
+    identifiesAs: 'Identifica-se como «{name}»',
+    redirectTo: 'A resposta vai para {host}.',
+    access:
+      'Vai poder ver e alterar, em teu nome, o que vês na app: planos, refeições, registos e lista de compras.',
+    privacy: 'Os dados de saúde da outra pessoa da casa nunca são partilhados.',
+    onlyYou: 'Só aceites se foste tu que acabaste de pedir esta ligação.',
+    loopback:
+      'Esta ligação entrega o acesso a um programa neste dispositivo. Só aceites se o abriste tu.',
+    allow: 'Permitir',
+    deny: 'Recusar',
+    pending: 'A enviar…',
+    footnote: 'Podes desligar quando quiseres em Eu → Ligar ao Claude.',
+    invalid: {
+      title: 'Pedido não válido',
+      body: 'Este pedido expirou ou não é válido. Volta ao Claude e tenta ligar de novo.',
+    },
+    errors: {
+      offline: 'Sem ligação à internet. Liga-te e tenta outra vez.',
+      rateLimited: 'Demasiadas tentativas. Espera um minuto e tenta outra vez.',
+      generic: 'Não foi possível enviar a resposta. Tenta outra vez.',
     },
   },
   notFound: {
