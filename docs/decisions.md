@@ -625,7 +625,26 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Why**: one validated shape; allergens derived on read; no fs access in the serverless bundle.
 - **Alternatives**: reading JSON from disk at runtime (not bundled on Vercel); a transaction-wide advisory lock for the limit (the 800 cap is a guard, not a security boundary).
 
-## ADR-060: MCP OAuth — Better Auth `mcp()` + `cimd()` + `jwt()`, no OIDC, consent every time
+## ADR-060: Estimated targets — methods, ranges and review (025b)
+- **Date**: 2026-12-02 · **Status**: accepted (spec 025b's proposed ADR, owner-approved in ADR-038)
+- **Decision**: maintenance-only estimates (no deficit/surplus goal; that is the dietitian's call), pure in `packages/domain/src/estimates/`.
+  - BMR = hull of Mifflin-St Jeor (always), ten Haaf & Weijs weight-based (if the person trains) and Cunningham (if a usable body-fat reading exists).
+  - TEE = BMR × non-exercise PAL band + net session energy `(MET − 1)·kg·h` from the 2024 Compendium.
+  - Range = interval hull, widened to ≥ ±10 % around the midpoint, floored at the highest BMR, rounded outward to 10 kcal. Protein 1.6–2.2 g/kg for strength/CrossFit, 1.4–2.0 for other training, 0.83–1.2 untrained (5 g outward rounding), same on both day types.
+  - Review is a person claim stored as a snapshot (`estimate-v1` + profile key, weight, body fat) and stays valid across ±2 kg/±2 pt changes.
+  - Every target is `source: 'estimated'`, `method: 'estimate-v1'`, a strict range; outside `PLAN_BOUNDS` the result is `unavailable`, never clamped. The module never imports plan versioning (AC10 test).
+  - **Loop defaults beyond the spec's letter** (ADR-038 Q5 amends AC3/AC8):
+    - Body fat is usable up to 90 days before the reference weight date (not 30). It is stale when the weight recorded with the reading (or the nearest weighing, earlier on ties) differs from the reference weight by more than 3 kg. Stale or older readings raise `bodyFatIgnored`.
+    - A reading older than 30 days adds an extra half-width of `0.05 × (age − 30) / 60` of the midpoint (up to ±5 % at 90 days) to both ends, after the ±10 % minimum and before the BMR floor; flag `bodyFatWidened`. `basis.bodyFatUsed` carries `{ pct, date, ageDays }` so the UI can show "composição corporal de há N dias".
+    - When the BMR floor binds, `min` is the highest BMR rounded **up** to 10 kcal (rounding down would break "never below BMR").
+    - The reference weight is rounded to 0.1 kg. Age 18–100 uses the AC3 age (`year − birthYear − 0.5`), so the youngest accepted birth year is `year − 19`.
+    - The person's stated goal (ADR-038 Q1) is not an equation input; it is stored with the profile in 025b1 and read by 025c.
+  - No new dependency.
+- **Sources**: Mifflin et al., Am J Clin Nutr 1990;51:241–7. Frankenfield et al., J Am Diet Assoc 2005;105:775–89. ten Haaf & Weijs, PLoS One 2014;9:e108460. Martinho et al., Biol Sport 2023;40(3). FAO/WHO/UNU 2004, Human energy requirements. Herrmann et al., J Sport Health Sci 2024;13:6–12. Jäger et al., JISSN 2017;14:20. Morton et al., Br J Sports Med 2018;52:376–84. Thomas et al., Med Sci Sports Exerc 2016;48:543–68. EFSA 2012 protein DRV.
+- **Why**: MSJ alone under-reads trained people; a hull of validated equations plus an explicit ±10 % floor shows the real uncertainty (safety 5) instead of false precision. Session METs fit CrossFit-style days better than one whole-day PAL multiplier.
+- **Alternatives**: single PAL multiplier (hides the training/rest difference); Katch-McArdle (near-identical to Cunningham); Harris-Benedict (less accurate); per-kg lean-mass protein (needs reliable body fat).
+
+## ADR-061: MCP OAuth — Better Auth `mcp()` + `cimd()` + `jwt()`, no OIDC, consent every time
 - **Date**: 2026-12-02 · **Status**: accepted (spec 013, owner-approved; implements ADR-003)
 - **Decision**:
   - The authorization server is 011's Better Auth instance with `jwt({ disableSettingJwtHeader })`, `mcp()` (the OAuth 2.1 provider configured for MCP; `oauthProvider()` is never registered separately) and `cimd({ metadataProfile: 'mcp-2026-07-28' })`. The JWT plugin's session `/token` is disabled. No OIDC: no `openid`/`profile`/`email` scopes, ID tokens, UserInfo or OIDC discovery. Scopes are `prato` plus `offline_access`.
@@ -641,4 +660,3 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Why**: Better Auth already owns sessions (ADR-040); its MCP plugins implement CIMD, PKCE S256, RFC 8707 audiences, RFC 9207 `iss` and rotation, so Prato writes only policy. Pure discovery keeps claude.ai's 10 s budget on a cold Neon.
 - **Alternatives**: a separate OAuth server or hosted IdP (more moving parts, a second identity store); opaque tokens with introspection (a DB round-trip per MCP call; 013b's one-query grant gate gives immediate revocation anyway); remembered consent (silent approvals on a shared client id).
 - **Consequences**: a new production domain or a rotated `BETTER_AUTH_SECRET` invalidates every token and both members reconnect. Better Auth's `/api/auth/error` page stays behind the path allowlist (JSON 404); `onAPIError.errorURL` is `/autorizar`, so a rejected redirect never reaches the client and lands on the SPA route whose invalid state 013a builds.
-

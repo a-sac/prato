@@ -41,7 +41,7 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 | `auth_account` | user | `user_id` → auth_user (CASCADE, indexed), `provider_id` text NOT NULL (`credential` for email+password, app-level), nullable `password` (scrypt hash written by Better Auth); no DB CHECK on either |
 | `auth_verification` | system | unused until email flows; `identifier` indexed |
 | `auth_rate_limit` | system | per-IP counters (unique `key`, `count`, `last_request` epoch ms bigint) |
-| `auth_jwks` | system | 013, ADR-060: signing keys for MCP access tokens; `private_key` encrypted with `BETTER_AUTH_SECRET` |
+| `auth_jwks` | system | 013, ADR-061: signing keys for MCP access tokens; `private_key` encrypted with `BETTER_AUTH_SECRET` |
 | `oauth_client` | system | OAuth clients: CIMD (`client_id` = metadata URL) or DCR (random id, capped at 50); nullable `user_id` unused (no user-owned clients) |
 | `oauth_resource` | system | the one protected resource `<baseURL>/mcp` and its allowed scopes, seeded at boot |
 | `oauth_client_resource` | system | client ↔ resource links (`client_id` → oauth_client, `resource_id` → oauth_resource, CASCADE) |

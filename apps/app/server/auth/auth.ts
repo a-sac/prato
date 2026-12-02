@@ -1,6 +1,6 @@
 /**
  * Better Auth instance (spec 011, ADR-040): email + password, gated by the 1–2 email allowlist,
- * DB-backed rate limiting, 30-day sliding sessions without a cookie cache. 013 (ADR-060) adds the
+ * DB-backed rate limiting, 30-day sliding sessions without a cookie cache. 013 (ADR-061) adds the
  * OAuth 2.1 authorization server for MCP: `jwt()` + `mcp()` + `cimd()`, with no OIDC.
  */
 import { cimd } from '@better-auth/cimd';

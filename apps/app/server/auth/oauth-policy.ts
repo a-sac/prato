@@ -61,7 +61,7 @@ export function urlHost(raw: string): string {
 }
 
 /**
- * Consent on every authorization (ADR-060): returns `search` with `prompt` forced to include
+ * Consent on every authorization (ADR-061): returns `search` with `prompt` forced to include
  * `consent` (and never `none`). claude.ai's CIMD client id is shared by every claude.ai user, so a
  * remembered consent would let anyone who sends a member an authorize link get a code for that
  * member's account without seeing the consent screen and its warning copy.
@@ -76,7 +76,7 @@ export function withConsentPrompt(search: string): string {
 }
 
 /**
- * RFC 8707 resource on every authorization (ADR-060): returns `search` with `resource` set to the
+ * RFC 8707 resource on every authorization (ADR-061): returns `search` with `resource` set to the
  * MCP URL when the client sent none. The stored code and refresh token then carry it, so every
  * token is an audience-bound JWT and no opaque access token (an `oauth_access_token` row) is ever
  * issued. A `resource` that is present is left as is (a wrong one gets `invalid_target`).

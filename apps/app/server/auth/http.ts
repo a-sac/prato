@@ -168,7 +168,7 @@ export const DCR_CAP_WINDOW_S = 24 * 60 * 60;
 export const MAX_REGISTER_BODY_BYTES = 8 * 1024;
 
 /**
- * The only client metadata a DCR registration may set (ADR-060). Anything else (`client_uri`,
+ * The only client metadata a DCR registration may set (ADR-061). Anything else (`client_uri`,
  * `logo_uri`, `policy_uri`, `tos_uri`, `contacts`, `jwks`, `jwks_uri`, `backchannel_logout_uri`,
  * `post_logout_redirect_uris`, `software_*`, `metadata`, …) is dropped before Better Auth sees the
  * body, so an anonymous caller can never store a URI the server calls or the app links to.
@@ -285,7 +285,7 @@ async function normalize(path: string, res: Response): Promise<Response> {
 
 /**
  * `GET /oauth2/authorize` always asks for consent and always names the MCP resource
- * (`withConsentPrompt`, `withDefaultResource`, ADR-060).
+ * (`withConsentPrompt`, `withDefaultResource`, ADR-061).
  */
 function authorizeRequest(req: Request, resource: string): Request {
   const url = new URL(req.url);

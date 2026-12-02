@@ -162,7 +162,7 @@ describe('isMetadataDocumentUrlAllowed (013 AC6)', () => {
   });
 });
 
-describe('withConsentPrompt (ADR-060)', () => {
+describe('withConsentPrompt (ADR-061)', () => {
   it('always asks for consent and never passes prompt=none through', () => {
     for (const [input, prompt] of [
       ['client_id=x', 'consent'],
@@ -196,7 +196,7 @@ describe('withConsentPrompt (ADR-060)', () => {
   });
 });
 
-describe('withDefaultResource (ADR-060)', () => {
+describe('withDefaultResource (ADR-061)', () => {
   const MCP = 'https://prato.example/mcp';
 
   it('adds the MCP resource when absent and keeps one that is present', () => {
