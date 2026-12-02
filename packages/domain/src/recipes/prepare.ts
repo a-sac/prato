@@ -47,8 +47,14 @@ export function linkIngredients(
   foods: RecipeFoods,
 ): unknown {
   if (!isObj(input) || !Array.isArray(input.ingredients)) return input;
-  if (!input.ingredients.every((i: unknown) => isObj(i) && typeof i.name === 'string'))
-    return input;
+  // `contains` is only ever merged when it is absent or a list of strings; otherwise the validator
+  // reports it (badShape / unknownValue) and nothing is rewritten.
+  const linkable = (i: unknown): boolean =>
+    isObj(i) &&
+    typeof i.name === 'string' &&
+    (i.contains === undefined ||
+      (Array.isArray(i.contains) && i.contains.every((x: unknown) => typeof x === 'string')));
+  if (!input.ingredients.every(linkable)) return input;
   return matchIngredients(input as unknown as RecipeContent, catalog, foods).content;
 }
 

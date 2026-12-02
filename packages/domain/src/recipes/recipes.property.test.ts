@@ -262,6 +262,62 @@ describe('prepareRecipeInput', () => {
     );
   });
 
+  it('exact catalog names with arbitrary contains: never throws, idempotent', () => {
+    const ingArb = fc.record({
+      key: fc.constant('k'),
+      name: fc.constantFrom('Farinha sintetica', 'Leite sintetico', 'sal', 'Livre'),
+      qty: fc.oneof(fc.constant(null), fc.integer({ min: 1, max: 5 })),
+      unit: fc.constantFrom('g', 'unit'),
+      contains: fc.oneof(
+        fc.constant(undefined),
+        fc.anything(),
+        fc.array(fc.constantFrom('gluten', 'milk', 'bogus')),
+      ),
+    });
+    fc.assert(
+      fc.property(fc.array(ingArb, { minLength: 1, maxLength: 3 }), (ingredients) => {
+        const once = prepareRecipeInput({ ingredients }, CATALOG, FOODS);
+        expect(prepareRecipeInput(once, CATALOG, FOODS)).toEqual(once);
+      }),
+      cfg,
+    );
+  });
+
+  it.each([5, {}, 'x', null, ['bogus']])(
+    'contains = %j on an exact name that cannot link is reported, not rewritten or thrown on',
+    (contains) => {
+      const base = {
+        key: 'f',
+        name: 'Farinha sintetica',
+        qty: 2,
+        unit: 'unit',
+        contains,
+      };
+      const out = prepareRecipeInput({ ingredients: [base] }, CATALOG, FOODS) as {
+        ingredients: { contains: unknown }[];
+      };
+      expect(out.ingredients[0]?.contains).toEqual(contains);
+      const doc = {
+        v: 1,
+        name: 'Receita sintetica r-001',
+        servings: 2,
+        meals: ['lunch'],
+        totalMinutes: 30,
+        activeMinutes: 10,
+        effort: 'easy',
+        equipment: [],
+        protein: 'none',
+        tags: [],
+        ingredients: out.ingredients,
+        steps: ['Misturar.'],
+      };
+      const v = validateRecipe(doc, FOODS);
+      expect(v.ok).toBe(false);
+      const issue = v.errors.find((e) => e.path.startsWith('ingredients[0].contains'));
+      expect(issue?.code).toBe(Array.isArray(contains) ? 'unknownValue' : 'badShape');
+    },
+  );
+
   it('normalises CRLF and trims text fields', () => {
     const out = prepareRecipeInput({ name: '  a  ', steps: [' x\r\ny '] }, CATALOG, FOODS);
     expect(out).toEqual({ name: 'a', steps: ['x\ny'] });

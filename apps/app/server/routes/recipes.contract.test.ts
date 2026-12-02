@@ -401,6 +401,20 @@ describe('allergens', () => {
     expect(body.issues.map((i) => i.code)).toContain('missingContains');
   });
 
+  it.each([5, {}, 'x', null])(
+    '400 INVALID_RECIPE (not 500) for contains = %j on a catalog name that cannot link',
+    async (contains) => {
+      const res = await create(
+        a(),
+        recipe('Massa de ovos', {
+          ingredients: [{ key: 'massa', name: 'Massa cozida', qty: 2, unit: 'unit', contains }],
+        }),
+      );
+      expect(res.status).toBe(400);
+      expect((await json<{ code: string }>(res)).code).toBe('INVALID_RECIPE');
+    },
+  );
+
   it('derived contains follows the linked food', async () => {
     const res = await create(
       a(),
