@@ -1,13 +1,11 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { ptPT } from '../src/i18n/pt-PT.ts';
 import { EXTERNAL, expect, expectNoAxeViolations, test } from './fixtures.ts';
-import { USER_A, USER_C } from './users.ts';
+import { NOT_ALLOWED, USER_A, USER_C } from './users.ts';
 
 // Criar conta, Eu → Conta and sign-out (spec 011d). Local only: on a real deployment this would
 // create accounts. Tests that sign out use their own fresh sign-in, never 011c's stored sessions.
 test.skip(EXTERNAL, 'needs the synthetic API; never creates accounts on a deployment');
-
-const NON_ALLOWLISTED = { name: 'Pessoa D', email: 'd@example.com', password: 'senha-e2e-D-0004' };
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true });
 const signUpButton = (page: Page) =>
@@ -83,16 +81,10 @@ test.describe('two people on one phone', () => {
     await page.goto('/criar-conta');
     await expect(page.locator('h1')).toHaveText(ptPT.auth.signUp.title);
     expect((await signUp(page, USER_C)).status()).toBe(200);
-    await expect(page).toHaveURL(/\/hoje$/);
-    await expect(page.locator('h1')).toHaveText(ptPT.nav.today);
-
-    await nav(page).getByRole('link', { name: ptPT.nav.me }).click();
-    await expect(page.locator('h1')).toHaveText(ptPT.nav.me);
-    const conta = page.getByRole('region', { name: ptPT.screens.me.account.title });
-    await expect(conta).toContainText(
-      ptPT.screens.me.account.signedInAs.replace('{name}', USER_C.name),
-    );
-    await expect(conta).toContainText(USER_C.email);
+    // 012c: no household yet, so the guard lands on Criar casa, which has its own sign-out.
+    await expect(page).toHaveURL(/\/casa\/nova$/);
+    await expect(page.locator('h1')).toHaveText(ptPT.screens.household.create.title);
+    await expect(nav(page)).toHaveCount(0);
 
     await signOutButton(page).click();
     await expect(page).toHaveURL(/\/entrar$/);
@@ -144,7 +136,7 @@ test('taken and non-allowlisted sign-ups look identical: copy, URL, no cookie', 
   const url = page.url();
   const alert = page.getByRole('alert');
   const texts: string[] = [];
-  for (const user of [{ ...USER_A, name: 'Outra Pessoa' }, NON_ALLOWLISTED]) {
+  for (const user of [{ ...USER_A, name: 'Outra Pessoa' }, NOT_ALLOWED]) {
     const res = await signUp(page, user);
     expect(res.status()).toBe(400);
     await expect(alert).toHaveText(ptPT.auth.errors.signUpUnavailable);
@@ -213,8 +205,8 @@ for (const scheme of ['light', 'dark'] as const) {
     await expectNoAxeViolations(page);
     await page.route('**/api/auth/sign-up/email', () => undefined);
     await field(page, ptPT.auth.fields.name).fill(USER_C.name);
-    await field(page, ptPT.auth.fields.email).fill('d@example.com');
-    await field(page, ptPT.auth.fields.password).fill('senha-e2e-D-0004');
+    await field(page, ptPT.auth.fields.email).fill(NOT_ALLOWED.email);
+    await field(page, ptPT.auth.fields.password).fill(NOT_ALLOWED.password);
     await signUpButton(page).click();
     await expect(page.getByRole('button', { name: ptPT.auth.signUp.pending })).toHaveAttribute(
       'aria-disabled',
@@ -239,7 +231,10 @@ test('a long email wraps at 360px', async ({ page }, info) => {
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ user: { id: 'u-x', name: 'Pessoa X', email: long } }),
+      body: JSON.stringify({
+        user: { id: 'u-x', name: 'Pessoa X', email: long },
+        household: { id: 'h-x', name: null, role: 'owner' },
+      }),
     }),
   );
   await page.goto('/eu');
