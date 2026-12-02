@@ -62,6 +62,7 @@ describe('AC10 errors on scoped routes', () => {
         scope,
         own: null as never,
         shared: null as never,
+        peer: null as never,
         household: () => Promise.reject(make()),
         members: () => Promise.reject(make()),
         setSharing: () => Promise.reject(make()),
@@ -110,6 +111,7 @@ describe('AC10 errors on scoped routes', () => {
         scope,
         own: null as never,
         shared: null as never,
+        peer: null as never,
         household: async () => {
           // A real Postgres error (22P02) whose message carries a row value.
           await db.execute(`select 'Pessoa B'::int`);
