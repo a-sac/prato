@@ -151,25 +151,31 @@ export interface AuthHandler {
   handler: (req: Request) => Promise<Response>;
   /** Allowlist cut-off on the request's session, run before `handler` (`authSessionGate`). */
   gate: (headers: Headers) => Promise<void>;
-  /** Number of DCR clients (non-URL `client_id`), for the registration cap (013 AC6). */
-  countDcrClients: () => Promise<number>;
 }
 
-/** DCR fallback cap: registration answers 503 once this many DCR clients exist (013 AC6). */
+/**
+ * DCR fallback cap (013 AC6): registration answers 503 once this many DCR clients were created in
+ * the last `DCR_CAP_WINDOW_S`. Best effort: a rolling window so anonymous registrations can never
+ * lock DCR for good, checked in Better Auth's `before` hook (after its per-IP rate limiter) and
+ * not atomic with the insert, so concurrent requests may overshoot slightly. CIMD is the primary
+ * path and is never capped.
+ */
 export const MAX_DCR_CLIENTS = 50;
+export const DCR_CAP_WINDOW_S = 24 * 60 * 60;
+/** Registration bodies above this size are rejected before they are parsed. */
+export const MAX_REGISTER_BODY_BYTES = 8 * 1024;
 
 export type RegisterPrecheck =
   | { ok: true }
-  | { ok: false; status: 400 | 503; error: 'invalid_redirect_uri' | 'temporarily_unavailable' };
+  | { ok: false; status: 400; error: 'invalid_redirect_uri' | 'invalid_client_metadata' };
 
 /**
  * Pure part of the `POST /oauth2/register` pre-check: every `redirect_uris` entry must pass the
- * redirect policy (AC5), then the DCR cap applies. A body that is not an object with a string
- * array is left to Better Auth's own validation (`invalid_client_metadata`).
+ * redirect policy (AC5). A body that is not an object with a string array is left to Better
+ * Auth's own validation (`invalid_client_metadata`). No DB access: the DCR cap runs later.
  */
 export function registerPrecheck(
   body: unknown,
-  dcrClients: number,
   isAllowedRedirect: (uri: string) => boolean,
 ): RegisterPrecheck {
   const uris =
@@ -178,9 +184,6 @@ export function registerPrecheck(
       : undefined;
   if (Array.isArray(uris) && uris.some((u) => typeof u !== 'string' || !isAllowedRedirect(u))) {
     return { ok: false, status: 400, error: 'invalid_redirect_uri' };
-  }
-  if (dcrClients >= MAX_DCR_CLIENTS) {
-    return { ok: false, status: 503, error: 'temporarily_unavailable' };
   }
   return { ok: true };
 }
@@ -217,7 +220,9 @@ export function internalLogLine(e: unknown): string {
 }
 
 async function normalize(path: string, res: Response): Promise<Response> {
-  if (res.status >= 500) {
+  // The DCR cap's own 503 `temporarily_unavailable` (auth.ts) is not an internal error.
+  const dcrCap = path === REGISTER_PATH && res.status === 503;
+  if (res.status >= 500 && !dcrCap) {
     console.error('auth_internal');
     return json({ error: 'internal' }, 500);
   }
@@ -246,16 +251,52 @@ function forceConsent(req: Request): Request {
   return new Request(url, req);
 }
 
-async function precheckRegister(req: Request, auth: AuthHandler): Promise<RegisterPrecheck> {
+/** Consumes the body, or returns `null` once it exceeds `max` bytes (declared or actual). */
+async function readBounded(req: Request, max: number): Promise<Uint8Array<ArrayBuffer> | null> {
+  const declared = Number(req.headers.get('content-length') ?? '0');
+  if (!Number.isFinite(declared) || declared > max) return null;
+  const stream = req.body;
+  if (!stream) return new Uint8Array();
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const c of chunks) {
+    bytes.set(c, offset);
+    offset += c.byteLength;
+  }
+  return bytes;
+}
+
+/** The register pre-check; on success, a copy of the request whose body was read once. */
+async function precheckRegister(
+  req: Request,
+): Promise<{ ok: true; req: Request } | Extract<RegisterPrecheck, { ok: false }>> {
+  const bytes = await readBounded(req, MAX_REGISTER_BODY_BYTES);
+  if (bytes === null) return { ok: false, status: 400, error: 'invalid_client_metadata' };
   let body: unknown;
   try {
-    body = await req.clone().json();
+    body = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     body = undefined;
   }
-  const shape = registerPrecheck(body, 0, isAllowedRedirectUri);
-  if (!shape.ok) return shape;
-  return registerPrecheck(body, await auth.countDcrClients(), isAllowedRedirectUri);
+  const pre = registerPrecheck(body, isAllowedRedirectUri);
+  if (!pre.ok) return pre;
+  return {
+    ok: true,
+    req: new Request(req.url, { method: req.method, headers: req.headers, body: bytes }),
+  };
 }
 
 /**
@@ -274,13 +315,15 @@ export function mountAuth(auth: AuthHandler | null): Hono {
       : '';
     if (!isAuthPath(c.req.method, path)) return json({ error: 'not_found' }, 404);
     let res: Response;
+    let req = c.req.raw;
     try {
       if (path === REGISTER_PATH) {
-        const pre = await precheckRegister(c.req.raw, auth);
+        const pre = await precheckRegister(req);
         if (!pre.ok) return json({ error: pre.error }, pre.status);
+        req = pre.req;
       }
-      await auth.gate(c.req.raw.headers);
-      res = await auth.handler(path === AUTHORIZE_PATH ? forceConsent(c.req.raw) : c.req.raw);
+      await auth.gate(req.headers);
+      res = await auth.handler(path === AUTHORIZE_PATH ? forceConsent(req) : req);
     } catch (e) {
       // Includes DB-backed rate-limiter failures, which run outside Better Auth's error hook.
       console.error(internalLogLine(e));

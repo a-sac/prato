@@ -6,7 +6,6 @@ import { mountAuth } from './auth/http.ts';
 import { wellKnownRoutes } from './auth/well-known.ts';
 import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './db/health.ts';
 import { type Me, readMe } from './db/me.ts';
-import { countDcrClients } from './db/oauth-clients.ts';
 import { onboardingFor } from './db/onboarding.ts';
 import { scopeResolver } from './db/scoped.ts';
 import type { Db } from './db/types.ts';
@@ -119,7 +118,6 @@ export function createApp({
         ? {
             handler: authInstance.handler,
             gate: authSessionGate(authInstance, authConfig),
-            countDcrClients: () => (db ? countDcrClients(db) : Promise.resolve(0)),
           }
         : null,
     ),

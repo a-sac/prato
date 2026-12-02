@@ -11,12 +11,16 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { jwt } from 'better-auth/plugins';
 import * as authSchema from '../db/auth-schema.ts';
+import { countDcrClients } from '../db/oauth-clients.ts';
 import type { Db } from '../db/types.ts';
 import { type AuthConfig, isAllowedEmail } from './config.ts';
 import {
   AUTH_BASE_PATH,
+  DCR_CAP_WINDOW_S,
+  MAX_DCR_CLIENTS,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
+  REGISTER_PATH,
   SIGN_IN_PATH,
   SIGN_UP_PATH,
   validateCredentials,
@@ -39,6 +43,8 @@ export interface CreateAuthOptions {
   password?: PasswordHasher;
   /** Test seam (stub CIMD documents, no network); production uses the SSRF-safe transport. */
   fetchClientMetadata?: ClientMetadataFetch;
+  /** Test seam (counts calls); production counts recent DCR clients in `oauth_client`. */
+  countDcrClients?: () => Promise<number>;
 }
 
 const DAY_S = 24 * 60 * 60;
@@ -51,6 +57,8 @@ export const RATE_LIMIT_RULES = {
   customRules: {
     [SIGN_IN_PATH]: { window: 60, max: 5 },
     [SIGN_UP_PATH]: { window: 3600, max: 3 },
+    // Unauthenticated DCR (013 AC6); the cap's COUNT runs only once this limiter has passed.
+    [REGISTER_PATH]: { window: 60, max: 5 },
   },
 } as const;
 
@@ -87,6 +95,7 @@ export function authOptions(
   opts: CreateAuthOptions = {},
 ) {
   const allowed = (email: string) => isAllowedEmail(config, email);
+  const countDcr = opts.countDcrClients ?? (() => countDcrClients(db, DCR_CAP_WINDOW_S));
 
   return {
     appName: 'Prato',
@@ -142,6 +151,14 @@ export function authOptions(
     plugins: oauthPlugins(config, opts.fetchClientMetadata ?? fetchClientMetadataResource),
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === REGISTER_PATH) {
+          // DCR cap (013 AC6): hooks run after Better Auth's rate limiter, so a throttled caller
+          // never reaches this COUNT.
+          if ((await countDcr()) >= MAX_DCR_CLIENTS) {
+            throw new APIError('SERVICE_UNAVAILABLE', { error: 'temporarily_unavailable' });
+          }
+          return;
+        }
         const signUp = ctx.path === SIGN_UP_PATH;
         if (!signUp && ctx.path !== SIGN_IN_PATH) return;
         const v = validateCredentials(ctx.body, signUp);

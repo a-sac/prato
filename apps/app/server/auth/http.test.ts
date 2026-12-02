@@ -3,9 +3,11 @@ import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AUTH_PATHS,
+  DCR_CAP_WINDOW_S,
   isAuthPath,
   mountAuth,
   MAX_DCR_CLIENTS,
+  MAX_REGISTER_BODY_BYTES,
   PUBLIC_AUTH_CODES,
   publicAuthError,
   registerPrecheck,
@@ -18,7 +20,6 @@ const RUNS = { seed: 7, numRuns: 200 };
 const SIGN_UP = '/sign-up/email';
 const SIGN_IN = '/sign-in/email';
 const noGate = () => Promise.resolve();
-const noDcr = () => Promise.resolve(0);
 
 describe('AUTH_PATHS (AC8)', () => {
   it("is exactly the four routes 011 exposes plus 013's seven OAuth routes", () => {
@@ -95,9 +96,7 @@ describe('AUTH_PATHS (AC8)', () => {
 
   it('property: mountAuth answers JSON 404 for anything outside AUTH_PATHS', async () => {
     const handler = vi.fn(() => Promise.resolve(new Response('null')));
-    const app = new Hono()
-      .basePath('/api')
-      .route('/auth', mountAuth({ handler, gate: noGate, countDcrClients: noDcr }));
+    const app = new Hono().basePath('/api').route('/auth', mountAuth({ handler, gate: noGate }));
     const method = fc.constantFrom('GET', 'POST', 'PUT', 'DELETE', 'PATCH');
     const seg = fc.stringMatching(/^[a-z-]{0,12}$/);
     await fc.assert(
@@ -287,7 +286,6 @@ describe('mountAuth (AC2)', () => {
       '/auth',
       mountAuth({
         gate: noGate,
-        countDcrClients: noDcr,
         handler: () =>
           Promise.resolve(new Response('{"message":"secret detail"}', { status: 500 })),
       }),
@@ -309,9 +307,7 @@ describe('mountAuth (AC2)', () => {
       order.push('gate');
       return Promise.resolve();
     });
-    const app = new Hono()
-      .basePath('/api')
-      .route('/auth', mountAuth({ handler, gate, countDcrClients: noDcr }));
+    const app = new Hono().basePath('/api').route('/auth', mountAuth({ handler, gate }));
     expect((await app.request('/api/auth/get-session')).status).toBe(200);
     expect(order).toEqual(['gate', 'handler']);
     expect((await app.request('/api/auth/nope')).status).toBe(404);
@@ -323,7 +319,6 @@ describe('mountAuth (AC2)', () => {
       mountAuth({
         handler,
         gate: () => Promise.reject(new Error('db down a@example.com')),
-        countDcrClients: noDcr,
       }),
     );
     const res = await failing.request('/api/auth/get-session');
@@ -339,32 +334,71 @@ describe('registerPrecheck (013 AC6)', () => {
 
   it('rejects any disallowed or non-string redirect URI with invalid_redirect_uri', () => {
     for (const uris of [['https://evil.example/cb'], ['http://127.0.0.1/cb', 'x'], [1]]) {
-      expect(registerPrecheck({ redirect_uris: uris }, 0, allow)).toEqual({
+      expect(registerPrecheck({ redirect_uris: uris }, allow)).toEqual({
         ok: false,
         status: 400,
         error: 'invalid_redirect_uri',
       });
     }
+    expect(registerPrecheck({ redirect_uris: ['http://127.0.0.1/cb'] }, allow)).toEqual({
+      ok: true,
+    });
   });
 
-  it('caps DCR clients at 50, after the redirect check', () => {
+  it('caps DCR at 50 clients per rolling day (the count runs in auth.ts, not here)', () => {
     expect(MAX_DCR_CLIENTS).toBe(50);
-    const body = { redirect_uris: ['http://127.0.0.1/cb'] };
-    expect(registerPrecheck(body, 49, allow)).toEqual({ ok: true });
-    expect(registerPrecheck(body, 50, allow)).toEqual({
-      ok: false,
-      status: 503,
-      error: 'temporarily_unavailable',
-    });
-    expect(registerPrecheck({ redirect_uris: ['https://evil.example'] }, 50, allow)).toMatchObject({
-      status: 400,
-    });
+    expect(DCR_CAP_WINDOW_S).toBe(86_400);
   });
 
   it('leaves malformed bodies to Better Auth', () => {
     for (const body of [undefined, null, 'x', {}, { redirect_uris: 'http://127.0.0.1/cb' }]) {
-      expect(registerPrecheck(body, 0, allow)).toEqual({ ok: true });
+      expect(registerPrecheck(body, allow)).toEqual({ ok: true });
     }
+  });
+});
+
+describe('mountAuth: register body cap (013 AC6)', () => {
+  const handler = vi.fn(() => Promise.resolve(new Response('{}', { status: 201 })));
+  const app = new Hono().basePath('/api').route('/auth', mountAuth({ handler, gate: noGate }));
+  const big = JSON.stringify({
+    redirect_uris: ['http://127.0.0.1/cb'],
+    client_name: 'x'.repeat(MAX_REGISTER_BODY_BYTES),
+  });
+
+  it('rejects a body over 8 KB with 400 before Better Auth, declared or streamed', async () => {
+    expect(MAX_REGISTER_BODY_BYTES).toBe(8192);
+    const declared = await app.request('/api/auth/oauth2/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: big,
+    });
+    const bytes = new TextEncoder().encode(big);
+    const streamed = await app.request('/api/auth/oauth2/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: new ReadableStream<Uint8Array>({
+        start(c) {
+          for (let i = 0; i < bytes.length; i += 1024) c.enqueue(bytes.slice(i, i + 1024));
+          c.close();
+        },
+      }),
+      duplex: 'half',
+    } as RequestInit);
+    for (const res of [declared, streamed]) {
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'invalid_client_metadata' });
+    }
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('passes a small body through to Better Auth', async () => {
+    const res = await app.request('/api/auth/oauth2/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ redirect_uris: ['http://127.0.0.1/cb'] }),
+    });
+    expect(res.status).toBe(201);
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 });
 

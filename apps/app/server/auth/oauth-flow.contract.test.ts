@@ -289,31 +289,52 @@ describe('AC6 clients', () => {
   });
 
   it(
-    'DCR: answers 503 temporarily_unavailable once 50 DCR clients exist (CIMD clients do not count)',
+    'DCR: answers 503 temporarily_unavailable once 50 DCR clients were created in the last day (CIMD and older clients do not count)',
     async () => {
       const c = await setup();
       await c.t.query(
-        `insert into oauth_client (client_id, redirect_uris)
-         select 'dcr-' || g, array['http://127.0.0.1/callback'] from generate_series(1, 49) g`,
+        `insert into oauth_client (client_id, redirect_uris, created_at)
+         select 'dcr-' || g, array['http://127.0.0.1/callback'], now() from generate_series(1, 49) g`,
       );
       await c.t.query(
-        `insert into oauth_client (client_id, redirect_uris)
-         values ('https://claude.ai/oauth/other', array['${CLAUDE_CALLBACK}'])`,
+        `insert into oauth_client (client_id, redirect_uris, created_at)
+         select 'old-' || g, array['http://127.0.0.1/callback'], now() - interval '25 hours'
+         from generate_series(1, 60) g`,
+      );
+      await c.t.query(
+        `insert into oauth_client (client_id, redirect_uris, created_at)
+         values ('https://claude.ai/oauth/other', array['${CLAUDE_CALLBACK}'], now())`,
       );
       expect((await register(c.h.app, dcrBody())).status).toBe(201);
       const res = await register(c.h.app, dcrBody());
       expect(res.status).toBe(503);
       expect(await res.json()).toEqual({ error: 'temporarily_unavailable' });
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      // A day later the oldest registrations age out and DCR opens again.
+      await c.t.query(`update oauth_client set created_at = now() - interval '25 hours'
+                       where client_id like 'dcr-%'`);
+      expect((await register(c.h.app, dcrBody())).status).toBe(201);
     },
     TIMEOUT,
   );
 
-  it('DCR: at most 5 registrations per 60 s per IP', async () => {
-    const ip = nextIp();
-    const statuses = [];
-    for (let i = 0; i < 6; i++) statuses.push((await register(ctx.h.app, dcrBody(), ip)).status);
-    expect(statuses).toEqual([201, 201, 201, 201, 201, 429]);
-  });
+  it(
+    'DCR: at most 5 registrations per 60 s per IP, and throttled requests never run the cap COUNT',
+    async () => {
+      const counts: string[] = [];
+      const c = await setup({
+        onQuery: (q) => {
+          if (/count\(/i.test(q) && q.includes('"oauth_client"')) counts.push(q);
+        },
+      });
+      const ip = nextIp();
+      const statuses = [];
+      for (let i = 0; i < 7; i++) statuses.push((await register(c.h.app, dcrBody(), ip)).status);
+      expect(statuses).toEqual([201, 201, 201, 201, 201, 429, 429]);
+      expect(counts).toHaveLength(5);
+    },
+    TIMEOUT,
+  );
 });
 
 function dcrBody() {

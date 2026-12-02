@@ -44,7 +44,7 @@ Change `plan: max` to `plan: pro` in `docs/progress.md`. The workflow then uses 
 - No new env vars. The issuer is `<baseURL>/api/auth` and the MCP resource `<baseURL>/mcp`, both from the same origins as auth. Check discovery with `curl https://<host>/.well-known/oauth-protected-resource/mcp` and `curl https://<host>/.well-known/oauth-authorization-server/api/auth`.
 - Changing the production domain or rotating `BETTER_AUTH_SECRET` (which encrypts the token signing key) invalidates every Claude connection: both members reconnect.
 - Previews sit behind Deployment Protection, so claude.ai cannot reach them; connect Claude only to production (after the `develop → main` merge). Each member adds a custom connector in claude.ai (Customize → Connectors → Add custom connector) with `https://<production host>/mcp` once 013b ships `/mcp`.
-- Logs: `{"code":"cimd_host_rejected","host":…}` means a client's metadata URL is not on `claude.ai`. If claude.ai moved its CIMD host, extend the list with an ADR-060 amendment. Registration answering 503 `temporarily_unavailable` means 50 DCR test clients exist; cleanup of stale clients is out of scope for 013.
+- Logs: `{"code":"cimd_host_rejected","host":…}` means a client's metadata URL is not on `claude.ai`. If claude.ai moved its CIMD host, extend the list with an ADR-060 amendment. Registration answering 503 `temporarily_unavailable` means 50 DCR clients were registered in the last 24 h; it reopens as they age out (cleanup of stale clients is out of scope for 013).
 
 ## Refreshing food sources
 Offline tooling in `apps/app/scripts/foods/` (spec 021a). Run from `apps/app`; nothing here runs in CI.
