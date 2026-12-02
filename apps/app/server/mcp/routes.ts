@@ -59,31 +59,39 @@ function parse(text: string): unknown {
   }
 }
 
+/**
+ * Per-request tool deps travel on the `authInfo` object, which the SDK passes through to the
+ * factory untouched on both eras. It carries no token or client id.
+ */
+const deps = new WeakMap<AuthInfo, ToolDeps>();
+
+/**
+ * One stateless SDK handler per process, built at import: the SDK prints a `responseMode: 'json'`
+ * warning on every construction, so building it per app (or per request) would add that line to
+ * request logs. It holds nothing per caller.
+ */
+const handler = createMcpHandler(
+  ({ authInfo }) => {
+    const d = authInfo ? deps.get(authInfo) : undefined;
+    if (!d) throw new Error('mcp_deps_missing');
+    return buildMcpServer(d);
+  },
+  {
+    legacy: 'stateless',
+    responseMode: 'json',
+    maxRequestBodySize: MAX_MCP_BODY_BYTES,
+    onerror: (e) => {
+      console.error(JSON.stringify({ evt: 'mcp_error', err: errorLogLine(e) }));
+    },
+  },
+);
+
 export function mcpRoutes({
   gate,
   clock,
   timeZone,
   now = () => performance.now(),
 }: McpRoutesOptions): Hono {
-  // Per-request tool deps travel on the `authInfo` object, which the SDK passes through to the
-  // factory untouched on both eras. It carries no token or client id.
-  const deps = new WeakMap<AuthInfo, ToolDeps>();
-  const handler = createMcpHandler(
-    ({ authInfo }) => {
-      const d = authInfo ? deps.get(authInfo) : undefined;
-      if (!d) throw new Error('mcp_deps_missing');
-      return buildMcpServer(d);
-    },
-    {
-      legacy: 'stateless',
-      responseMode: 'json',
-      maxRequestBodySize: MAX_MCP_BODY_BYTES,
-      onerror: (e) => {
-        console.error(JSON.stringify({ evt: 'mcp_error', err: errorLogLine(e) }));
-      },
-    },
-  );
-
   const app = new Hono();
   app.post(
     '/',
