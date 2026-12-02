@@ -15,7 +15,7 @@ const banned = [
 
 /** Trusted-zone functions whose first parameter is the raw `Db`. */
 const DB_TAKERS =
-  '/^(resolveScope|createScopedDb|scopedDb|scopeResolver|createHousehold|onboardingFor|readMe)$/';
+  '/^(resolveScope|createScopedDb|scopedDb|scopeResolver|createHousehold|onboardingFor|grantsFor|readMe)$/';
 
 /** esquery regex literals cannot contain `/`, so it is written as `\x2F` in selectors. */
 const selectorRegex = (regex) => `/${regex.replaceAll('/', '\\x2F')}/`;
