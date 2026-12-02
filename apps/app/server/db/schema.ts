@@ -221,12 +221,20 @@ export const deployTarget = pgTable(
   ],
 );
 
-// Better Auth tables (spec 011), generated into auth-schema.ts by `pnpm auth:schema`. Only the
+// Better Auth tables (spec 011; OAuth and JWKS tables from 013), generated into auth-schema.ts by `pnpm auth:schema`. Only the
 // tables are re-exported; relations stay in auth-schema.ts.
 export {
   auth_account,
+  auth_jwks,
   auth_rate_limit,
   auth_session,
   auth_user,
   auth_verification,
+  oauth_access_token,
+  oauth_client,
+  oauth_client_assertion,
+  oauth_client_resource,
+  oauth_consent,
+  oauth_refresh_token,
+  oauth_resource,
 } from './auth-schema.ts';

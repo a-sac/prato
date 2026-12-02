@@ -1,11 +1,15 @@
 /**
  * Better Auth instance (spec 011, ADR-040): email + password, gated by the 1–2 email allowlist,
- * DB-backed rate limiting, 30-day sliding sessions without a cookie cache. 013 only appends
- * `plugins` and extends `AUTH_PATHS`.
+ * DB-backed rate limiting, 30-day sliding sessions without a cookie cache. 013 (ADR-059) adds the
+ * OAuth 2.1 authorization server for MCP: `jwt()` + `mcp()` + `cimd()`, with no OIDC.
  */
+import { cimd } from '@better-auth/cimd';
+import { fetchClientMetadataResource } from '@better-auth/cimd/node';
+import { mcp } from '@better-auth/mcp';
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { jwt } from 'better-auth/plugins';
 import * as authSchema from '../db/auth-schema.ts';
 import type { Db } from '../db/types.ts';
 import { type AuthConfig, isAllowedEmail } from './config.ts';
@@ -17,15 +21,24 @@ import {
   SIGN_UP_PATH,
   validateCredentials,
 } from './http.ts';
+import { isAllowedRedirectUri, isMetadataDocumentUrlAllowed, urlHost } from './oauth-policy.ts';
 
 export interface PasswordHasher {
   hash: (password: string) => Promise<string>;
   verify: (data: { hash: string; password: string }) => Promise<boolean>;
 }
 
+/** Fetches a Client ID Metadata Document (`@better-auth/cimd/node` in production). */
+export type ClientMetadataFetch = (
+  input: RequestInfo | URL,
+  init?: RequestInit,
+) => Response | Promise<Response>;
+
 export interface CreateAuthOptions {
   /** Test seam (counting hasher); production uses Better Auth's default scrypt. */
   password?: PasswordHasher;
+  /** Test seam (stub CIMD documents, no network); production uses the SSRF-safe transport. */
+  fetchClientMetadata?: ClientMetadataFetch;
 }
 
 const DAY_S = 24 * 60 * 60;
@@ -40,6 +53,22 @@ export const RATE_LIMIT_RULES = {
     [SIGN_UP_PATH]: { window: 3600, max: 3 },
   },
 } as const;
+
+/** OAuth scopes (013 AC1): one app scope plus `offline_access`; no OIDC scopes, no identity. */
+export const OAUTH_SCOPES = ['prato', 'offline_access'] as const;
+export const ACCESS_TOKEN_EXPIRES_IN_S = 3600;
+export const REFRESH_TOKEN_EXPIRES_IN_S = 30 * DAY_S;
+export const CODE_EXPIRES_IN_S = 600;
+export const LOGIN_PAGE = '/entrar';
+export const CONSENT_PAGE = '/autorizar';
+
+/** The MCP resource (RFC 8707 audience) and the issuer, both from 011's static `baseURL`. */
+export function mcpResource(config: Pick<AuthConfig, 'baseURL'>): string {
+  return `${config.baseURL}/mcp`;
+}
+export function oauthIssuer(config: Pick<AuthConfig, 'baseURL'>): string {
+  return `${config.baseURL}${AUTH_BASE_PATH}`;
+}
 
 /** Logs only the level and, for errors, the error class or SQLSTATE: never messages or values. */
 function codeOnlyLog(level: string, _message: string, ...args: unknown[]): void {
@@ -106,7 +135,9 @@ export function authOptions(
     // prints the whole error (a DrizzleQueryError's message carries the query params: emails,
     // session tokens, IPs). APIErrors still become responses inside better-call.
     onAPIError: { throw: true },
-    plugins: [],
+    // `/token` is the JWT plugin's session-to-JWT endpoint: never exposed (013 AC11).
+    disabledPaths: ['/token'],
+    plugins: oauthPlugins(config, opts.fetchClientMetadata ?? fetchClientMetadataResource),
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         const signUp = ctx.path === SIGN_UP_PATH;
@@ -151,6 +182,50 @@ export function authOptions(
       },
     },
   } satisfies BetterAuthOptions;
+}
+
+function oauthPlugins(config: AuthConfig, fetchMetadata: ClientMetadataFetch) {
+  const resource = mcpResource(config);
+  return [
+    jwt({ disableSettingJwtHeader: true, schema: { jwks: { modelName: 'auth_jwks' } } }),
+    mcp({
+      resource,
+      scopes: [...OAUTH_SCOPES],
+      grantTypes: ['authorization_code', 'refresh_token'],
+      resources: [{ identifier: resource, allowedScopes: [...OAUTH_SCOPES] }],
+      loginPage: LOGIN_PAGE,
+      consentPage: CONSENT_PAGE,
+      accessTokenExpiresIn: ACCESS_TOKEN_EXPIRES_IN_S,
+      refreshTokenExpiresIn: REFRESH_TOKEN_EXPIRES_IN_S,
+      codeExpiresIn: CODE_EXPIRES_IN_S,
+      refreshTokenReuseInterval: 0,
+      validateRedirectUri: (uri, _registered, ok) => ok && isAllowedRedirectUri(uri),
+      allowDynamicClientRegistration: true,
+      allowUnauthenticatedClientRegistration: true,
+      clientRegistrationDefaultApplicationType: 'infer',
+      clientRegistrationDefaultScopes: [...OAUTH_SCOPES],
+      clientRegistrationAllowedScopes: [...OAUTH_SCOPES],
+      // Table names match the Drizzle exports (schema-parity test).
+      schema: {
+        oauthClient: { modelName: 'oauth_client' },
+        oauthResource: { modelName: 'oauth_resource' },
+        oauthClientResource: { modelName: 'oauth_client_resource' },
+        oauthRefreshToken: { modelName: 'oauth_refresh_token' },
+        oauthAccessToken: { modelName: 'oauth_access_token' },
+        oauthConsent: { modelName: 'oauth_consent' },
+        oauthClientAssertion: { modelName: 'oauth_client_assertion' },
+      },
+    }),
+    cimd({
+      fetchClientMetadataResource: fetchMetadata,
+      metadataProfile: 'mcp-2026-07-28',
+      isMetadataDocumentUrlAllowed: (url) => {
+        if (isMetadataDocumentUrlAllowed(url, config.environment)) return true;
+        console.error(JSON.stringify({ code: 'cimd_host_rejected', host: urlHost(url) }));
+        return false;
+      },
+    }),
+  ];
 }
 
 export function createAuth(db: Db, config: AuthConfig, opts: CreateAuthOptions = {}) {

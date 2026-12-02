@@ -42,8 +42,9 @@ describe('core schema defaults', () => {
          and table_name <> 'deploy_target'`,
     );
     // 18 core (12 + household_context, person_context) + 13 Better Auth (auth_rate_limit has an
-    // id only).
-    expect(cols).toHaveLength(31);
+    // id only) + 18 OAuth/JWKS (013: jwks 2, client 3, resource 3, client_resource 2,
+    // refresh 2, access 2, consent 3, assertion 1).
+    expect(cols).toHaveLength(49);
     for (const c of cols) {
       expect(c.data_type).toBe(c.column_name === 'id' ? 'uuid' : 'timestamp with time zone');
     }

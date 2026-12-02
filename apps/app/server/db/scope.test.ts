@@ -11,7 +11,9 @@ import {
   SHARED_TABLES,
   type SharedTableName,
   SYSTEM_TABLES,
+  SYSTEM_TABLES_WITH_OPTIONAL_USER,
   TABLE_SCOPE,
+  type TableName,
 } from './scope.ts';
 
 const exported = Object.values(schema);
@@ -53,6 +55,14 @@ describe('TABLE_SCOPE registry', () => {
       auth_account: 'user',
       auth_verification: 'system',
       auth_rate_limit: 'system',
+      auth_jwks: 'system',
+      oauth_client: 'system',
+      oauth_resource: 'system',
+      oauth_client_resource: 'system',
+      oauth_client_assertion: 'system',
+      oauth_access_token: 'system',
+      oauth_consent: 'user',
+      oauth_refresh_token: 'user',
     });
   });
 
@@ -92,13 +102,13 @@ describe('TABLE_SCOPE registry', () => {
     },
   );
 
-  it('user scope covers exactly the auth session and account tables', () => {
+  it('user scope covers exactly the auth session, account, OAuth consent and refresh tables', () => {
     expect(
       Object.entries(TABLE_SCOPE)
         .filter(([, s]) => s === 'user')
         .map(([t]) => t)
         .sort(),
-    ).toEqual(['auth_account', 'auth_session']);
+    ).toEqual(['auth_account', 'auth_session', 'oauth_consent', 'oauth_refresh_token']);
   });
 
   it('system tables carry neither scope column and are allowlisted', () => {
@@ -109,7 +119,12 @@ describe('TABLE_SCOPE registry', () => {
     for (const cfg of system) {
       expect(column(cfg, 'person_id')).toBeUndefined();
       expect(column(cfg, 'household_id')).toBeUndefined();
-      expect(column(cfg, 'user_id')).toBeUndefined();
+      const userId = column(cfg, 'user_id');
+      if (SYSTEM_TABLES_WITH_OPTIONAL_USER.includes(cfg.name as TableName)) {
+        expect(userId?.notNull).toBe(false);
+      } else {
+        expect(userId).toBeUndefined();
+      }
     }
   });
 });
