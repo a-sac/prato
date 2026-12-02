@@ -78,7 +78,9 @@ test.describe('two people on one phone', () => {
     page.on('request', (r) => urls.push(r.url()));
     page.on('console', (m) => consoleText.push(m.text()));
 
-    await page.goto('/criar-conta');
+    // From Entrar through its link, so Back after sign-out has an earlier in-app entry.
+    await page.goto('/entrar');
+    await page.getByRole('link', { name: ptPT.auth.signUp.title }).click();
     await expect(page.locator('h1')).toHaveText(ptPT.auth.signUp.title);
     expect((await signUp(page, USER_C)).status()).toBe(200);
     // 012c: no household yet, so the guard lands on Criar casa, which has its own sign-out.
