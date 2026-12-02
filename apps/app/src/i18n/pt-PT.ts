@@ -127,6 +127,36 @@ export const ptPT = {
       emptyTitle: 'A lista de compras está vazia',
       emptyBody: 'Esta secção ainda não tem conteúdo.',
     },
+    household: {
+      refreshFailed: 'Não foi possível atualizar a tua casa. Tenta outra vez.',
+      create: {
+        title: 'Criar casa',
+        name: 'Nome da casa',
+        nameHint: 'Opcional.',
+        submit: 'Criar casa',
+        pending: 'A criar casa…',
+        inviteHint: 'Recebeste um convite? Abre a ligação que te enviaram.',
+        errors: {
+          invitePending:
+            'Tens um convite à espera. Abre a ligação que recebeste para te juntares a essa casa.',
+          nameTooLong: 'O nome pode ter até 80 caracteres.',
+          failed: 'Não foi possível criar a casa. Tenta outra vez.',
+        },
+      },
+      accept: {
+        title: 'Aceitar convite',
+        intro: 'Recebeste um convite para te juntares a uma casa no Prato.',
+        privacy:
+          'Os teus dados de dieta e saúde continuam privados. Podes escolher o que partilhas em Eu → Casa.',
+        submit: 'Juntar-me à casa',
+        pending: 'A juntar-te à casa…',
+        invalid: 'Esta ligação já não é válida. Pede uma ligação nova a quem te convidou.',
+        createHousehold: 'Criar casa',
+        already: 'Já fazes parte de uma casa.',
+        goToday: 'Ir para Hoje',
+        failed: 'Não foi possível aceitar o convite. Tenta outra vez.',
+      },
+    },
     me: {
       account: {
         title: 'Conta',

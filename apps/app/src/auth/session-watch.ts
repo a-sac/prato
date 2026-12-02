@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
+import { clearPendingInvite, sessionTokenStorage } from '../household/invite-token.ts';
 import { entrarRedirect } from './continuation.ts';
 import { meKey, meQuery } from './session.ts';
 
@@ -29,13 +30,17 @@ export function useSessionWatch() {
       clearOtherQueries(queryClient);
       // Read once: the pending location changes while this navigation runs.
       const { resolvedLocation, location } = router.state;
-      void router.navigate(entrarRedirect((resolvedLocation ?? location).href));
+      const at = resolvedLocation ?? location;
+      // Never the fragment: `next` is a path and a query only.
+      void router.navigate(entrarRedirect(at.pathname + at.searchStr));
       return;
     }
     const previous = lastUserId.current;
     lastUserId.current = data.userId;
     if (previous !== undefined && previous !== data.userId) {
       clearOtherQueries(queryClient);
+      // A token captured for the previous identity must not be offered to the new one.
+      clearPendingInvite(sessionTokenStorage());
       // Re-run the guard and loaders so the route context carries the new `me`.
       void router.invalidate();
     }

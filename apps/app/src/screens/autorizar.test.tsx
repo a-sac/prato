@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AuthApi, ConsentInfoResult } from '@/auth/api';
+import type { AuthApi, ConsentInfoResult, Me } from '@/auth/api';
 import { NetworkError } from '@/auth/api';
 import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
@@ -12,7 +12,7 @@ import { leavePage } from '@/lib/location';
 import { createAppRouter } from '@/router';
 import { FAKE_CALLBACK, FAKE_ME, fakeAuth } from '@/test/fake-auth';
 
-const PERSON_B = { userId: 'u-b', name: 'Pessoa B', email: 'b@example.com' };
+const PERSON_B: Me = { userId: 'u-b', name: 'Pessoa B', email: 'b@example.com', household: null };
 
 vi.mock('@/lib/location', () => ({ leavePage: vi.fn() }));
 
