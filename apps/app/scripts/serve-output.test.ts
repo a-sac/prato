@@ -41,13 +41,14 @@ describe('resolveRoute', () => {
       'no-cache',
     );
   });
-  it('property: always carries CSP; function iff first segment is api or OAuth/OIDC discovery', () => {
+  it('property: always carries CSP; function iff first segment is api, OAuth/OIDC discovery or exactly /mcp', () => {
     const wellKnown = new RegExp(WELL_KNOWN_OAUTH_ROUTE);
     const first = fc.oneof(
       seg,
       fc.constantFrom(
         '.well-known',
         'api',
+        'mcp',
         '.well-known/oauth-authorization-server',
         '.well-known/oauth-protected-resource',
         '.well-known/openid-configuration',
@@ -58,7 +59,9 @@ describe('resolveRoute', () => {
         const path = `/${[head, ...segs].join('/')}`;
         const r = resolveRoute(routes, path, has);
         expect(r.headers['Content-Security-Policy']).toBeTruthy();
-        expect(r.kind === 'function').toBe(head === 'api' || wellKnown.test(path));
+        expect(r.kind === 'function').toBe(
+          head === 'api' || wellKnown.test(path) || path === '/mcp',
+        );
       }),
       { seed: 1013, numRuns: 300 },
     );
@@ -71,6 +74,15 @@ describe('resolveRoute', () => {
     '/.well-known/openid-configuration/api/auth',
   ])('013 AC4 %s is the function', (p) => {
     expect(resolveRoute(routes, p, has).kind).toBe('function');
+  });
+  it('013b /mcp is the function; /mcp/x and /mcpx are the SPA', () => {
+    expect(resolveRoute(routes, '/mcp', has).kind).toBe('function');
+    for (const p of ['/mcp/x', '/mcpx', '/x/mcp']) {
+      expect(resolveRoute(routes, p, has), p).toMatchObject({
+        kind: 'static',
+        path: '/index.html',
+      });
+    }
   });
   it('013 AC2 other /.well-known paths fall back to the SPA', () => {
     for (const p of ['/.well-known/assetlinks.json', '/.well-known/openid-configurationx']) {
