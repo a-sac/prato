@@ -9,7 +9,7 @@ import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './
 import { hitMcpRateLimit, resolveMcpPrincipal } from './db/mcp-principal.ts';
 import { type Me, readMe } from './db/me.ts';
 import { onboardingFor } from './db/onboarding.ts';
-import { HOUSEHOLD_TIME_ZONE, scopeResolver } from './db/scoped.ts';
+import { HOUSEHOLD_TIME_ZONE, mcpScopeResolver, scopeResolver } from './db/scoped.ts';
 import type { Db } from './db/types.ts';
 import { errorLogLine } from './http/errors.ts';
 import { originGuard } from './http/origin.ts';
@@ -174,7 +174,7 @@ export function createApp({
       ? mcpGate(authInstance, authConfig, {
           principal: (claims) =>
             resolveMcpPrincipal(db, claims, (email) => isAllowedEmail(authConfig, email)),
-          scope: scopeResolver(db, clock),
+          scope: mcpScopeResolver(db, clock),
           limit: (userId) => hitMcpRateLimit(db, userId, clock().getTime()),
         })
       : null;

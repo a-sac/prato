@@ -14,8 +14,11 @@ describe('logFields (013b content-free logging)', () => {
       tool: 'unknown',
     });
     expect(logFields([{ method: 'tools/list' }])).toEqual({ rpc: 'batch', tool: null });
-    expect(logFields({ method: 'x'.repeat(41) })).toEqual({ rpc: null, tool: null });
-    expect(logFields({ method: 'a b' })).toEqual({ rpc: null, tool: null });
+    expect(logFields({ method: 'x'.repeat(41) })).toEqual({ rpc: 'other', tool: null });
+    expect(logFields({ method: 'a b' })).toEqual({ rpc: 'other', tool: null });
+    expect(logFields({ method: 'secret@example.com' })).toEqual({ rpc: 'other', tool: null });
+    expect(logFields({ method: 'tools/call/extra' })).toEqual({ rpc: 'other', tool: null });
+    expect(logFields({ method: 5 })).toEqual({ rpc: null, tool: null });
     expect(logFields(undefined)).toEqual({ rpc: null, tool: null });
   });
 

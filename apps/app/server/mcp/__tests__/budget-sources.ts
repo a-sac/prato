@@ -19,23 +19,32 @@ for (const [s, n] of [
   if (Array.from(s).length !== n) throw new Error('fixture size');
 }
 
-let world: Promise<{ w: McpWorld }> | undefined;
+/** Worst-case scripts for a token count (spec 013b N5): astral CJK, emoji, CJK and markup. */
+const WORST_NAME = '𠮷'.repeat(60);
+const WORST_OTHER = '😀'.repeat(60);
+const WORST_HOUSEHOLD = '漢<'.repeat(40);
 
-function maxSizeWorld(): Promise<{ w: McpWorld }> {
-  world ??= (async () => {
-    const t = await createTestDb();
-    const w = await seedMcpWorld(t.db, {}, async (ids) => {
-      await t.query(`update person set display_name = '${NAME}' where id = '${ids.personA}'`);
-      await t.query(`update person set display_name = '${OTHER}' where id = '${ids.personB}'`);
-      await t.query(`update household set name = '${HOUSEHOLD}' where id = '${ids.h1}'`);
-    });
-    return { w };
-  })();
-  return world;
+async function seedNames(names: [string, string, string]): Promise<{ w: McpWorld }> {
+  const t = await createTestDb();
+  const w = await seedMcpWorld(t.db, {}, async (ids) => {
+    await t.query(`update person set display_name = '${names[0]}' where id = '${ids.personA}'`);
+    await t.query(`update person set display_name = '${names[1]}' where id = '${ids.personB}'`);
+    await t.query(`update household set name = '${names[2]}' where id = '${ids.h1}'`);
+  });
+  return { w };
 }
 
-async function client() {
-  const { w } = await maxSizeWorld();
+let world: Promise<{ w: McpWorld }> | undefined;
+let worstWorld: Promise<{ w: McpWorld }> | undefined;
+
+function maxSizeWorld(): Promise<{ w: McpWorld }> {
+  return (world ??= seedNames([NAME, OTHER, HOUSEHOLD]));
+}
+
+async function client(worst = false) {
+  const { w } = await (worst
+    ? (worstWorld ??= seedNames([WORST_NAME, WORST_OTHER, WORST_HOUSEHOLD]))
+    : maxSizeWorld());
   return connectMcp(w.h.app, w.tokens.a);
 }
 
@@ -61,7 +70,18 @@ export async function briefSamples(): Promise<BriefSample[]> {
     const res = await c.callTool({ name: 'context', arguments: {} });
     const text = res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
     if (!text.includes(NAME) || !text.includes(HOUSEHOLD)) throw new Error('fixture not applied');
-    return [{ label: 'context', text }];
+    const worst = await client(true);
+    try {
+      const res2 = await worst.callTool({ name: 'context', arguments: {} });
+      const text2 = res2.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+      if (!text2.includes('𠮷') || !text2.includes('😀')) throw new Error('fixture not applied');
+      return [
+        { label: 'context', text },
+        { label: 'context.worst-case', text: text2 },
+      ];
+    } finally {
+      await worst.close();
+    }
   } finally {
     await c.close();
   }

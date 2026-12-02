@@ -4,7 +4,7 @@
  * `server/mcp/**`. Logs nothing.
  */
 import { and, eq, sql } from 'drizzle-orm';
-import { auth_rate_limit, auth_user, oauth_consent } from './auth-schema.ts';
+import { auth_rate_limit, auth_user, oauth_client, oauth_consent } from './auth-schema.ts';
 import type { Db } from './types.ts';
 
 /** The verified claims the grant check needs. */
@@ -18,8 +18,9 @@ export interface McpClaims {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * True iff the token's user exists, is still allowlisted (`isAllowed(email)`), and holds a consent
- * for the token's client (`azp`) that includes `prato` and is no newer than the token
+ * The verified user id (`auth_user.id`, what the limit and scope are keyed on, never the raw token
+ * `sub`) iff the token's user exists, is still allowlisted (`isAllowed(email)`), and holds a consent
+ * for the token's client (`azp`), which is not disabled, that includes `prato` and is no newer than the token
  * (`created_at`, truncated to the second, ≤ `iat`). Deleting the consent (013c) therefore revokes
  * every access token at once, and a later reconnect never revives tokens issued before it. One
  * query.
@@ -28,24 +29,26 @@ export async function resolveMcpPrincipal(
   db: Db,
   claims: McpClaims,
   isAllowed: (email: string) => boolean,
-): Promise<boolean> {
+): Promise<string | null> {
   if (!UUID.test(claims.sub) || claims.azp === '' || !Number.isSafeInteger(claims.iat)) {
-    return false;
+    return null;
   }
   const [row] = await db
-    .select({ email: auth_user.email })
+    .select({ id: auth_user.id, email: auth_user.email })
     .from(auth_user)
     .innerJoin(oauth_consent, eq(oauth_consent.userId, auth_user.id))
+    .innerJoin(oauth_client, eq(oauth_client.clientId, oauth_consent.clientId))
     .where(
       and(
         eq(auth_user.id, claims.sub),
         eq(oauth_consent.clientId, claims.azp),
+        sql`${oauth_client.disabled} is not true`,
         sql`'prato' = any(${oauth_consent.scopes})`,
         sql`date_trunc('second', ${oauth_consent.createdAt}) <= to_timestamp(${claims.iat})`,
       ),
     )
     .limit(1);
-  return row !== undefined && isAllowed(row.email);
+  return row !== undefined && isAllowed(row.email) ? row.id : null;
 }
 
 /** Per-user `/mcp` limit (Claude's egress IPs are shared, so the limit is per user, not per IP). */

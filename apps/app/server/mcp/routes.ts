@@ -7,8 +7,9 @@
 import { type AuthInfo, createMcpHandler } from '@modelcontextprotocol/server';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import type { ScopedDb } from '../db/scoped.ts';
+import type { McpScopedDb } from '../db/scoped.ts';
 import { errorLogLine } from '../http/errors.ts';
+import { rpcError } from '../http/rpc-error.ts';
 import { buildMcpServer, TOOL_NAMES, type ToolDeps } from './server.ts';
 
 /**
@@ -16,7 +17,7 @@ import { buildMcpServer, TOOL_NAMES, type ToolDeps } from './server.ts';
  * called only by tools that touch data, or a response.
  */
 export type McpGateResult =
-  { ok: true; sdb: () => Promise<ScopedDb | null> } | { ok: false; res: Response };
+  { ok: true; sdb: () => Promise<McpScopedDb | null> } | { ok: false; res: Response };
 /** Reads only the request's headers; never its body. */
 export type McpGate = (req: Request) => Promise<McpGateResult>;
 
@@ -46,26 +47,24 @@ export interface McpRoutesOptions {
   now?: () => number;
 }
 
-function rpcError(
-  status: number,
-  message: string,
-  headers: Record<string, string> = {},
-  code = -32000,
-) {
-  return new Response(JSON.stringify({ jsonrpc: '2.0', error: { code, message }, id: null }), {
-    status,
-    headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers },
-  });
-}
-
-const RPC_METHOD = /^[a-z][a-z/_]{0,39}$/i;
+/** The only JSON-RPC methods logged by name; anything else (caller-chosen text) logs as `other`. */
+const LOGGED_RPC_METHODS: readonly string[] = [
+  'initialize',
+  'notifications/initialized',
+  'ping',
+  'tools/list',
+  'tools/call',
+  'server/discover',
+  'subscriptions/listen',
+];
 
 /** The JSON-RPC method and tool name of a body, for the log: only known shapes, never values. */
 export function logFields(body: unknown): { rpc: string | null; tool: string | null } {
   if (Array.isArray(body)) return { rpc: 'batch', tool: null };
   if (typeof body !== 'object' || body === null) return { rpc: null, tool: null };
   const { method, params } = body as { method?: unknown; params?: unknown };
-  const rpc = typeof method === 'string' && RPC_METHOD.test(method) ? method : null;
+  const rpc =
+    typeof method === 'string' ? (LOGGED_RPC_METHODS.includes(method) ? method : 'other') : null;
   if (rpc !== 'tools/call') return { rpc, tool: null };
   const name =
     typeof params === 'object' && params !== null ? (params as { name?: unknown }).name : undefined;

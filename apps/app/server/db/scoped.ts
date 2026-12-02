@@ -858,3 +858,23 @@ export function scopeResolver(db: Db, clock: Clock = systemClock): ScopeResolver
     return scope ? scopedDb(db, scope, clock) : null;
   };
 }
+
+/**
+ * The capability MCP tools get (spec 013b): the caller's own data and household-shared data only.
+ * No `peer` (the other member's data is never shared with Claude, 013a) and no `transaction`
+ * (its callback would hand back a full `ScopedDb`). Removed at runtime as well as in the type.
+ */
+export type McpScopedDb = Omit<ScopedDb, 'peer' | 'transaction'>;
+
+export type McpScopeResolver = (userId: string) => Promise<McpScopedDb | null>;
+
+export function mcpScopeResolver(db: Db, clock: Clock = systemClock): McpScopeResolver {
+  return async (userId) => {
+    const scope = await resolveScope(db, userId);
+    if (!scope) return null;
+    const entries = Object.entries(scopedDb(db, scope, clock)).filter(
+      ([key]) => key !== 'peer' && key !== 'transaction',
+    );
+    return Object.freeze(Object.fromEntries(entries) as McpScopedDb);
+  };
+}

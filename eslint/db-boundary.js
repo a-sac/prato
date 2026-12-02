@@ -90,6 +90,28 @@ export const dbBoundary = {
   },
 };
 
+/**
+ * MCP tools never read the other member's data (013a consent promise, spec 013b): `.peer` is banned
+ * under `server/mcp/**`, on top of every boundary syntax rule (a later `no-restricted-syntax`
+ * replaces the earlier one, so the list is repeated). The `McpScopedDb` type has no `peer` either.
+ */
+export const mcpNoPeer = {
+  files: ['apps/app/server/mcp/**/*.ts'],
+  ignores: dbBoundary.ignores,
+  linterOptions: { noInlineConfig: true },
+  rules: {
+    'no-restricted-syntax': [
+      'error',
+      ...bannedSyntax,
+      {
+        selector: "MemberExpression[property.name='peer'], MemberExpression[property.value='peer']",
+        message:
+          'MCP tools must not read peer data (013b): the other member is never shared with Claude.',
+      },
+    ],
+  },
+};
+
 /** The boundary rules cannot be switched off with an eslint-disable comment in the boundary zone. */
 export const dbBoundaryNoDisable = {
   files: dbBoundary.files,

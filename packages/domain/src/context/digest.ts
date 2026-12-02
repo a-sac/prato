@@ -12,6 +12,12 @@ export const CONTEXT_DIGEST_VERSION = 1;
 /** Same bounds as `person.display_name` and `household.name`. */
 export const MAX_DIGEST_NAME_LENGTH = 60;
 export const MAX_DIGEST_HOUSEHOLD_LENGTH = 80;
+/**
+ * UTF-8 byte caps per string, so worst-case scripts (CJK, emoji, astral) stay within the 500-token
+ * spec: the character caps alone allow ~4 bytes per character.
+ */
+export const MAX_DIGEST_NAME_BYTES = 90;
+export const MAX_DIGEST_HOUSEHOLD_BYTES = 120;
 /** Upper bound on the rendered digest for every input (property-tested). */
 export const MAX_DIGEST_CHARS = 1200;
 
@@ -39,12 +45,34 @@ export interface ContextDigest {
   readonly pending: readonly never[];
 }
 
-/** One digest line of at most `max` code points: line breaks fold, unsafe characters drop. */
-function digestText(s: string, max: number): string {
-  return Array.from(toDigestLine(s))
-    .filter((ch) => isPlainText(ch))
-    .slice(0, max)
-    .join('');
+const ESCAPES: Readonly<Record<string, string>> = { '<': '&lt;', '>': '&gt;' };
+
+/** UTF-8 length of one code point (the domain has no TextEncoder type). */
+function utf8Bytes(ch: string): number {
+  const cp = ch.codePointAt(0) ?? 0;
+  return cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+}
+
+/**
+ * One digest line of at most `max` code points and `maxBytes` UTF-8 bytes (escapes included):
+ * line breaks fold, unsafe characters drop and `<`/`>` become entities, so household-entered text
+ * can never close or open a tag in the host's tool-result framing.
+ */
+function digestText(s: string, max: number, maxBytes: number): string {
+  let out = '';
+  let bytes = 0;
+  let count = 0;
+  for (const raw of Array.from(toDigestLine(s))) {
+    if (!isPlainText(raw)) continue;
+    const ch = ESCAPES[raw] ?? raw;
+    // JSON escapes `"` and `\\` to two bytes, so the cap bounds the rendered digest.
+    const size = utf8Bytes(ch) + (ch === '"' || ch === '\\' ? 1 : 0);
+    if (count + 1 > max || bytes + size > maxBytes) break;
+    out += ch;
+    bytes += size;
+    count++;
+  }
+  return out;
 }
 
 export function contextDigest(input: ContextDigestInput): ContextDigest {
@@ -52,15 +80,22 @@ export function contextDigest(input: ContextDigestInput): ContextDigest {
     v: CONTEXT_DIGEST_VERSION,
     today: localIsoDate(input.now, input.timeZone),
     tz: input.timeZone,
-    me: { name: digestText(input.me.name, MAX_DIGEST_NAME_LENGTH), role: input.me.role },
+    me: {
+      name: digestText(input.me.name, MAX_DIGEST_NAME_LENGTH, MAX_DIGEST_NAME_BYTES),
+      role: input.me.role,
+    },
     household: {
       name:
         input.household.name === null
           ? null
-          : digestText(input.household.name, MAX_DIGEST_HOUSEHOLD_LENGTH),
+          : digestText(
+              input.household.name,
+              MAX_DIGEST_HOUSEHOLD_LENGTH,
+              MAX_DIGEST_HOUSEHOLD_BYTES,
+            ),
       others: input.others
         .slice(0, HOUSEHOLD_MAX_MEMBERS - 1)
-        .map((o) => digestText(o.name, MAX_DIGEST_NAME_LENGTH)),
+        .map((o) => digestText(o.name, MAX_DIGEST_NAME_LENGTH, MAX_DIGEST_NAME_BYTES)),
     },
     plan: null,
     week: null,

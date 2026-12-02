@@ -8,7 +8,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import type { McpServer } from '@modelcontextprotocol/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as z from 'zod';
-import type { ScopedDb } from '../db/scoped.ts';
+import type { McpScopedDb } from '../db/scoped.ts';
 import { forwardedHeaders, mcpRoutes } from './routes.ts';
 import type { ToolDeps } from './server.ts';
 
@@ -48,7 +48,7 @@ afterEach(() => {
 });
 
 function world() {
-  const scope = vi.fn(() => Promise.resolve(null as ScopedDb | null));
+  const scope = vi.fn(() => Promise.resolve(null as McpScopedDb | null));
   const app = mcpRoutes({
     gate: () => Promise.resolve({ ok: true, sdb: scope }),
     clock: () => new Date('2026-12-02T12:00:00Z'),

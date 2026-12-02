@@ -38,6 +38,12 @@ describe('MCP token budget (CLAUDE.md rule 3)', () => {
     expect(estimateTokens(context?.text ?? '')).toBeLessThanOrEqual(CONTEXT_BRIEF_BUDGET);
   });
 
+  it('the worst-case-script context digest (astral CJK, emoji, markup) stays within 500 tokens (013b)', async () => {
+    const worst = (await briefSamples()).find((s) => s.label === 'context.worst-case');
+    expect(worst).toBeDefined();
+    expect(estimateTokens(worst?.text ?? '')).toBeLessThanOrEqual(CONTEXT_BRIEF_BUDGET);
+  });
+
   it('every tool and action has a brief sample', async () => {
     expect(missingBriefSamples(await listToolDefinitions(), await briefSamples())).toEqual([]);
   });
