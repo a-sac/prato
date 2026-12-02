@@ -13,7 +13,7 @@ import {
   trendOf,
   visibleFacets,
 } from '@prato/domain';
-import { type SQL, sql } from 'drizzle-orm';
+import { entityKind, Param, type SQL, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import fc from 'fast-check';
 import { afterAll, afterEach, beforeAll, describe, expect, expectTypeOf, it, vi } from 'vitest';
@@ -1219,12 +1219,79 @@ describe('peer.select: column gates and where hardening', () => {
       // An identifier or a whole table.
       () => sql`${sql.identifier('secret')} = 'hidden'`,
       () => sql`exists (select 1 from ${person})`,
+      // Raw and plain template text naming a self column.
+      () => sql.raw(`secret = 'hidden'`),
+      () => sql`secret = 'hidden'`,
+      // A Param wrapping SQL that carries a self column.
+      (c) => sql`${new Param(sql`${c.secret}`, c.kind)} = 'hidden'`,
+      // Forged chunks claiming to be drizzle entities.
+      () => {
+        const forgedText = { value: ['secret'], [Symbol.for('drizzle:entityKind')]: 'StringChunk' };
+        return { queryChunks: [forgedText], [Symbol.for('drizzle:entityKind')]: 'SQL' } as never;
+      },
+      () => {
+        class Fake {
+          static readonly [entityKind] = 'StringChunk';
+          value = ['secret = 1'];
+        }
+        return sql`${new Fake()}`;
+      },
+      () => sql`${{ value: ['x'], [Symbol.for('drizzle:entityKind')]: 'StringChunk' }}`,
+      // A non-plain Param value.
+      (c) => sql`${new Param({ toString: () => 'x' }, c.kind)}`,
     ];
     for (const where of bypasses) {
       await expect(b.peer.select('peer_logs', { where })).rejects.toMatchObject({
         code: 'invalid_query',
       });
     }
+    await resetPrefs();
+  });
+
+  it('every OPS shape still passes the where walk', async () => {
+    await seedRows([{ owner: 'a', table: 'peer_logs', day: '2026-01-05', value: 1, kind: 'a' }]);
+    await sdb('a').setSharing({ logs: true });
+    const b = sdb('b');
+    const K = (c: Record<string, PgColumn>, k: string): PgColumn => {
+      const col = c[k];
+      if (!col) throw new Error(k);
+      return col;
+    };
+    const wheres: ((c: Record<string, PgColumn>, o: typeof OPS) => SQL | undefined)[] = [
+      (c, o) =>
+        o.and(
+          o.eq(K(c, 'kind'), 'a'),
+          o.or(o.ne(K(c, 'kind'), 'z'), o.not(o.eq(K(c, 'kind'), 'q'))),
+        ),
+      (c, o) => o.inArray(K(c, 'kind'), []),
+      (c, o) => o.inArray(K(c, 'kind'), ['a', 'b']),
+      (c, o) => o.eq(K(c, 'day'), new Date('2026-01-05')),
+      (c, o) => o.like(K(c, 'kind'), 'a%'),
+      (c, o) => o.isNull(K(c, 'kind')),
+      (c, o) => o.isNotNull(K(c, 'kind')),
+      (c, o) =>
+        o.and(
+          o.gt(K(c, 'value'), 0),
+          o.gte(K(c, 'value'), 0),
+          o.lt(K(c, 'value'), 9),
+          o.lte(K(c, 'value'), 9),
+        ),
+    ];
+    for (const where of wheres) {
+      expect((await b.peer.select('peer_logs', { where })).shared).toBe(true);
+    }
+    await resetPrefs();
+  });
+
+  it('a by column must be a coarse discriminator type', async () => {
+    const reg = measurementsWith(
+      { personId: 'household' },
+      { weight: { date: 'day', value: 'value', by: ['personId'] } },
+    );
+    await sdb('a').setSharing({ measurements: 'trend' });
+    await expect(sdb('b', reg).peer.trend('peer_measurements', WEIGHT)).rejects.toMatchObject({
+      code: 'invalid_query',
+    });
     await resetPrefs();
   });
 

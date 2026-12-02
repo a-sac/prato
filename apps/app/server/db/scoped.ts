@@ -514,10 +514,31 @@ function tagOf(facets: FacetMap<Record<string, unknown>>, key: string): Facet | 
   return Object.hasOwn(facets, key) ? (facets[key] ?? 'self') : 'self';
 }
 
+/** Every literal SQL text the `OPS` helpers emit (drizzle-orm 0.45); anything else is rejected. */
+const OPS_TEXT: ReadonlySet<string> = new Set([
+  '',
+  ' = ',
+  ' <> ',
+  ' > ',
+  ' >= ',
+  ' < ',
+  ' <= ',
+  '(',
+  ')',
+  ' and ',
+  ' or ',
+  'not ',
+  ' in ',
+  'false',
+  ' is null',
+  ' is not null',
+  ' like ',
+]);
+
 /**
  * Every column a `where` expression references, found by walking its SQL chunks (not by watching
- * property reads, which a cast or a property descriptor can bypass). Only string chunks, bound
- * parameters, primitives and columns are accepted; tables, subqueries, views, identifiers and
+ * property reads, which a cast or a property descriptor can bypass). Only `OPS` text chunks,
+ * bound primitive or Date parameters, primitives and columns are accepted; tables, subqueries, views, identifiers and
  * placeholders are `invalid_query`.
  */
 function columnsIn(chunk: unknown, out: Set<unknown>, name: string, depth = 0): void {
@@ -534,7 +555,25 @@ function columnsIn(chunk: unknown, out: Set<unknown>, name: string, depth = 0): 
     out.add(chunk);
     return;
   }
-  if (is(chunk, StringChunk) || is(chunk, Param)) return;
+  // Fail closed: only the literal text the `OPS` helpers emit and plain bound values pass, so raw
+  // SQL (`sql.raw`, template text, Param-wrapped SQL, forged chunks) can never smuggle a column.
+  if (chunk instanceof StringChunk) {
+    if (!OPS_TEXT.has(chunk.value.join(''))) throw new ScopeViolation('invalid_query', name);
+    return;
+  }
+  if (chunk instanceof Param) {
+    const v: unknown = chunk.value;
+    const tv = typeof v;
+    const plain =
+      v === null ||
+      tv === 'string' ||
+      tv === 'number' ||
+      tv === 'boolean' ||
+      tv === 'bigint' ||
+      (v instanceof Date && Object.getPrototypeOf(v) === Date.prototype);
+    if (!plain) throw new ScopeViolation('invalid_query', name);
+    return;
+  }
   if (chunk === null || chunk === undefined) return;
   const t = typeof chunk;
   if (t === 'string' || t === 'number' || t === 'boolean' || t === 'bigint') return;
@@ -666,6 +705,12 @@ function peerAccess<Tables extends Readonly<Record<string, PgTable>>>(
         SERIES_DATE_FACETS.includes(dateTag) ? undefined : facetGate(dateTag, name),
       ];
       const by: readonly string[] = series.by ?? [];
+      // Every `by` column is a coarse discriminator (text, enum, boolean), never an id, date or number.
+      for (const k of by) {
+        if (!TREND_TAG_COLUMN_TYPES.has(column(k).columnType)) {
+          throw new ScopeViolation('invalid_query', name);
+        }
+      }
       const filters: SQL[] = [];
       const filter: unknown = opts.filter ?? {};
       if (typeof filter !== 'object' || filter === null || Array.isArray(filter)) {
