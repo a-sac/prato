@@ -224,10 +224,15 @@ for (const scheme of ['light', 'dark'] as const) {
   });
 }
 
-test('the Criar conta link keeps next, and a long email wraps at 360px', async ({ page }, info) => {
+test('the Criar conta link keeps next', async ({ page }) => {
   await page.goto('/entrar?next=%2Fcompras&x=1');
   await page.getByRole('link', { name: ptPT.auth.signUp.title }).click();
   await expect(page).toHaveURL(/\/criar-conta\?next=%2Fcompras&x=1$/);
+});
+
+// Its own test (a single navigation, route registered first): chained after the link click above,
+// `goto` interrupted the previous page's in-flight `/api/me` and WebKit sometimes dropped the mock.
+test('a long email wraps at 360px', async ({ page }, info) => {
   test.skip(info.project.name === 'desktop', '360px projects only');
   const long = `${'a'.repeat(64)}@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(58)}.pt`;
   await page.route('**/api/me', (route) =>
@@ -238,6 +243,7 @@ test('the Criar conta link keeps next, and a long email wraps at 360px', async (
     }),
   );
   await page.goto('/eu');
+  await expect(page.getByRole('heading', { level: 1, name: ptPT.nav.me })).toBeVisible();
   await expect(page.getByText(long)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
