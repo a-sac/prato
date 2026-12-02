@@ -12,9 +12,10 @@ import {
   CODE_EXPIRES_IN_S,
   CONSENT_PAGE,
   LOGIN_PAGE,
+  type ClientMetadataFetch,
   REFRESH_TOKEN_EXPIRES_IN_S,
 } from './auth.ts';
-import { CLAUDE_CALLBACK } from './oauth-policy.ts';
+import { CLAUDE_CALLBACK, CLAUDE_CODE_CIMD_CLIENT_ID } from './oauth-policy.ts';
 import {
   authRequest,
   createTestAuthApp,
@@ -27,6 +28,7 @@ import {
   authorize,
   authorizeCode,
   CIMD_CLIENT_ID,
+  cimdDocument,
   consent,
   ISSUER,
   LOOPBACK_REDIRECT,
@@ -364,7 +366,7 @@ function dcrBody() {
   };
 }
 
-describe('AC6 CIMD fetch budget (anonymous requests cannot starve the real client)', () => {
+describe('AC6 CIMD fetch budget: disallowed ids never fetch', () => {
   it(
     'after 30 other claude.ai paths and 120 rejected hosts, a refresh on an expired cache still succeeds',
     async () => {
@@ -396,6 +398,120 @@ describe('AC6 CIMD fetch budget (anonymous requests cannot starve the real clien
       expect(new Set(errors)).toEqual(new Set(['302 invalid_client']));
       expect(fetchedDuringAttack).toEqual([]);
       expect(spy).toHaveBeenCalledTimes(attack.length);
+    },
+    TIMEOUT,
+  );
+});
+
+/** Scenario A/B transport: the real client's document with `cacheControl`; Claude Code's 404s. */
+function pinnedStub(cacheControl: string) {
+  const urls: string[] = [];
+  const fetch: ClientMetadataFetch = (input) => {
+    const url = input instanceof Request ? input.url : String(input);
+    urls.push(url);
+    return Promise.resolve(
+      url === CIMD_CLIENT_ID
+        ? new Response(JSON.stringify(cimdDocument()), {
+            status: 200,
+            headers: { 'content-type': 'application/json', 'cache-control': cacheControl },
+          })
+        : new Response('not found', { status: 404 }),
+    );
+  };
+  return { fetch, urls };
+}
+
+describe('AC6 CIMD fetch budget: pinned ids fetch a bounded number of times', () => {
+  async function run(cacheControl: string, attackId: string, redirectUri: string) {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-01T10:00:00Z') });
+    const t = await createTestDb();
+    const stub = pinnedStub(cacheControl);
+    const h = createTestAuthApp(t.db, {}, { fetchClientMetadata: stub.fetch });
+    if ((await h.signUp(USER_A)).status !== 200) throw new Error('sign-up failed');
+    const flow = await authorizeCode(h.app, USER_A);
+    const first = (await (await tokenRequest(h.app, codeGrant(flow))).json()) as TokenBody;
+
+    // Every cache entry has expired: the real client's next resolution fetches its document.
+    vi.setSystemTime(new Date('2026-03-01T11:30:00Z'));
+    const before = stub.urls.length;
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const locations = new Set<string>();
+    for (let i = 0; i < 30; i++) {
+      // Spaced 1.5 s apart: all 30 within one budget minute.
+      vi.setSystemTime(new Date(Date.parse('2026-03-01T11:30:00Z') + i * 1500));
+      const res = await authorize(h.app, { clientId: attackId, redirectUri });
+      expect(res.status).toBe(302);
+      const location = new URL(res.headers.get('location') ?? '', ORIGIN);
+      locations.add(`${location.pathname}?${location.searchParams.get('error') ?? ''}`);
+    }
+    const fetchedDuringAttack = stub.urls.slice(before);
+    const res = await tokenRequest(h.app, refreshGrant(flow.clientId, first.refresh_token ?? ''));
+    return { res, fetchedDuringAttack, locations, all: stub.urls.slice(before) };
+  }
+
+  it(
+    "A: 30 authorizes naming Claude Code's (failing) document fetch it once; the real refresh succeeds",
+    async () => {
+      const { res, fetchedDuringAttack, locations } = await run(
+        'max-age=300',
+        CLAUDE_CODE_CIMD_CLIENT_ID,
+        LOOPBACK_REDIRECT,
+      );
+      expect(fetchedDuringAttack).toEqual([CLAUDE_CODE_CIMD_CLIENT_ID]);
+      expect([...locations].every((l) => l.startsWith(`${CONSENT_PAGE}?`))).toBe(true);
+      expect(res.status).toBe(200);
+    },
+    TIMEOUT,
+  );
+
+  it.each(['no-store', 'no-cache', 'private, max-age=600', 'max-age=0'])(
+    'B: the real document served "%s": 30 anonymous authorizes fetch it once; the refresh succeeds',
+    async (cacheControl) => {
+      const { res, fetchedDuringAttack, all } = await run(
+        cacheControl,
+        CIMD_CLIENT_ID,
+        CLAUDE_CALLBACK,
+      );
+      expect(fetchedDuringAttack).toEqual([CIMD_CLIENT_ID]);
+      expect(res.status).toBe(200);
+      expect(all).toEqual([CIMD_CLIENT_ID]);
+    },
+    TIMEOUT,
+  );
+});
+
+describe('AC6 CIMD stale-if-error: a stored client survives a transient document failure', () => {
+  it(
+    'with the document answering 503 after the cache expired, refreshes keep working and fetch once a minute at most',
+    async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-01T10:00:00Z') });
+      const t = await createTestDb();
+      const stub = pinnedStub('max-age=300');
+      let down = false;
+      const fetch: ClientMetadataFetch = (input, init) =>
+        down
+          ? (stub.urls.push(input instanceof Request ? input.url : input.toString()),
+            new Response('down', { status: 503 }))
+          : stub.fetch(input, init);
+      const h = createTestAuthApp(t.db, {}, { fetchClientMetadata: fetch });
+      if ((await h.signUp(USER_A)).status !== 200) throw new Error('sign-up failed');
+      const flow = await authorizeCode(h.app, USER_A);
+      let token = (await (await tokenRequest(h.app, codeGrant(flow))).json()) as TokenBody;
+
+      down = true;
+      vi.setSystemTime(new Date('2026-03-01T11:30:00Z'));
+      const before = stub.urls.length;
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      for (let i = 0; i < 3; i++) {
+        vi.setSystemTime(new Date(Date.parse('2026-03-01T11:30:00Z') + i * 10_000));
+        const res = await tokenRequest(
+          h.app,
+          refreshGrant(flow.clientId, token.refresh_token ?? ''),
+        );
+        expect(res.status).toBe(200);
+        token = (await res.json()) as TokenBody;
+      }
+      expect(stub.urls.slice(before)).toEqual([CIMD_CLIENT_ID]);
     },
     TIMEOUT,
   );

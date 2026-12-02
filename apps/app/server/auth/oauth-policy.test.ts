@@ -1,5 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { flooredCacheHeaders, withPinnedCacheFloor } from './auth.ts';
 import {
   CLAUDE_CALLBACK,
   CLAUDE_CIMD_CLIENT_ID,
@@ -251,5 +252,81 @@ describe('withDefaultResource (ADR-061)', () => {
       ),
       RUNS,
     );
+  });
+});
+
+describe('flooredCacheHeaders (013 AC6, ADR-061)', () => {
+  const floor = (h: Record<string, string>) => flooredCacheHeaders(new Headers(h), 300);
+
+  it.each([
+    [{ 'cache-control': 'no-store' }, 'max-age=300'],
+    [{ 'cache-control': 'no-cache' }, 'max-age=300'],
+    [{ 'cache-control': 'private, max-age=900' }, 'max-age=300'],
+    [{ 'cache-control': 'max-age=0' }, 'max-age=300'],
+    [{ 'cache-control': 'max-age=abc' }, 'max-age=300'],
+    [{}, 'max-age=300'],
+    [{ 'cache-control': 'max-age=900' }, 'max-age=900'],
+    [{ 'cache-control': 'max-age=900', age: '800' }, 'max-age=300'],
+    [{ 'cache-control': 'public, s-maxage=1200, max-age=60' }, 'max-age=1200'],
+  ])('%o gives %s', (headers, expected) => {
+    expect(floor(headers).get('cache-control')).toBe(expected);
+  });
+
+  it('drops age, date, expires and vary: *, and keeps validators and other headers', () => {
+    const out = floor({
+      'cache-control': 'max-age=0',
+      age: '5',
+      date: 'Sun, 01 Mar 2026 09:00:00 GMT',
+      expires: 'Sun, 01 Mar 2026 09:00:00 GMT',
+      vary: 'accept, *',
+      etag: '"v1"',
+      'last-modified': 'Sun, 01 Mar 2026 08:00:00 GMT',
+      'content-type': 'application/json',
+    });
+    expect([...out.keys()].sort()).toEqual([
+      'cache-control',
+      'content-type',
+      'etag',
+      'last-modified',
+    ]);
+    expect(floor({ vary: 'accept' }).get('vary')).toBe('accept');
+  });
+});
+
+describe('withPinnedCacheFloor (013 AC6, ADR-061)', () => {
+  const serve = (status: number, init: ResponseInit & { redirected?: boolean } = {}) => {
+    const res = new Response(status === 304 ? null : '{"a":1}', {
+      status,
+      headers: { 'cache-control': 'no-store', ...(init.headers as Record<string, string>) },
+    });
+    if (init.redirected) Object.defineProperty(res, 'redirected', { value: true });
+    return () => res;
+  };
+  const wrap = (f: ReturnType<typeof serve>) =>
+    withPinnedCacheFloor(f, [CLAUDE_CIMD_CLIENT_ID], 300);
+
+  it('floors a pinned 200 and 304, body and status intact', async () => {
+    const ok = await wrap(serve(200))(CLAUDE_CIMD_CLIENT_ID);
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('cache-control')).toBe('max-age=300');
+    expect(await ok.text()).toBe('{"a":1}');
+    const nm = await wrap(serve(304, { headers: { etag: '"v1"' } }))(CLAUDE_CIMD_CLIENT_ID);
+    expect(nm.status).toBe(304);
+    expect(nm.headers.get('cache-control')).toBe('max-age=300');
+    expect(nm.headers.get('etag')).toBe('"v1"');
+  });
+
+  it('passes errors, redirects and other URLs through untouched', async () => {
+    for (const [f, url] of [
+      [serve(404), CLAUDE_CIMD_CLIENT_ID],
+      [serve(503), CLAUDE_CIMD_CLIENT_ID],
+      [serve(200, { redirected: true }), CLAUDE_CIMD_CLIENT_ID],
+      [serve(200), CLAUDE_CODE_CIMD_CLIENT_ID],
+      [serve(200), 'https://claude.ai/x'],
+    ] as const) {
+      const res = await wrap(f)(url);
+      expect(res).toBe(f());
+      expect(res.headers.get('cache-control')).toBe('no-store');
+    }
   });
 });

@@ -596,3 +596,85 @@ describe('mountAuth: body cap on every other POST (013 AC6)', () => {
     expect(forwarded).toBe(body);
   });
 });
+
+describe('mountAuth: body cap on 011 routes keeps the { code } contract (013 AC6)', () => {
+  const handler = vi.fn(() => Promise.resolve(new Response('{}', { status: 200 })));
+  const app = new Hono()
+    .basePath('/api')
+    .route('/auth', mountAuth({ handler, gate: noGate, mcpResource: MCP }));
+  const big = JSON.stringify({ email: 'a@example.com', password: 'p'.repeat(MAX_AUTH_BODY_BYTES) });
+
+  it.each([
+    [SIGN_IN, 401, 'INVALID_EMAIL_OR_PASSWORD'],
+    [SIGN_UP, 400, 'SIGN_UP_UNAVAILABLE'],
+    ['/sign-out', 401, 'INVALID_EMAIL_OR_PASSWORD'],
+  ])('%s over 16 KB answers %i { code: %s } before Better Auth', async (path, status, code) => {
+    const res = await app.request(`/api/auth${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: big,
+    });
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ code });
+    expect(PUBLIC_AUTH_CODES).toContain(code);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+describe('mountAuth: authorize failures redirect to the consent page (013a)', () => {
+  const upstream = (status: number) =>
+    new Hono().basePath('/api').route(
+      '/auth',
+      mountAuth({
+        gate: noGate,
+        mcpResource: MCP,
+        handler: () =>
+          Promise.resolve(
+            new Response(
+              JSON.stringify({ error: 'x', error_description: 'upstream <b>detail</b>' }),
+              { status, headers: { 'content-type': 'application/json' } },
+            ),
+          ),
+      }),
+    );
+
+  it.each([
+    [400, 'invalid_client'],
+    [401, 'invalid_client'],
+    [404, 'invalid_client'],
+    [429, 'temporarily_unavailable'],
+    [500, 'temporarily_unavailable'],
+    [503, 'temporarily_unavailable'],
+  ])('%i becomes a 302 to /autorizar?error=%s, never the upstream text', async (status, error) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const res = await upstream(status).request(
+      '/api/auth/oauth2/authorize?client_id=https%3A%2F%2Fclaude.ai%2Fx',
+      { method: 'GET', redirect: 'manual' },
+    );
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe(`https://prato.example/autorizar?error=${error}`);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.text()).toBe('');
+  });
+
+  it('keeps a Better Auth redirect as is', async () => {
+    const app = new Hono().basePath('/api').route(
+      '/auth',
+      mountAuth({
+        gate: noGate,
+        mcpResource: MCP,
+        handler: () =>
+          Promise.resolve(
+            new Response(null, {
+              status: 302,
+              headers: { location: 'https://prato.example/entrar' },
+            }),
+          ),
+      }),
+    );
+    const res = await app.request('/api/auth/oauth2/authorize', { method: 'GET' });
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('https://prato.example/entrar');
+  });
+});

@@ -38,6 +38,8 @@ export const OAUTH_PATHS: readonly AuthPath[] = [
 
 export const REGISTER_PATH = '/oauth2/register';
 export const AUTHORIZE_PATH = '/oauth2/authorize';
+/** The SPA's consent page; OAuth errors with no usable redirect land on it (013a). */
+export const CONSENT_PAGE = '/autorizar';
 
 /** The only routes that reach Better Auth: 011's email + password routes and 013's OAuth ones. */
 export const AUTH_PATHS: readonly AuthPath[] = [
@@ -340,8 +342,15 @@ export function mountAuth(auth: AuthHandler | null): Hono {
   });
   const authLimit = bodyLimit({
     maxSize: MAX_AUTH_BODY_BYTES,
-    onError: () =>
-      json({ error: 'invalid_request', error_description: 'request body too large' }, 400),
+    onError: (c) => {
+      const path = relativeAuthPath(c.req.url);
+      if (isOAuthPath(path)) {
+        return json({ error: 'invalid_request', error_description: 'request body too large' }, 400);
+      }
+      // 011's `{ code }` contract on sign-in, sign-up and sign-out, like any other 400 there.
+      const pub = publicAuthError(path, 400, undefined);
+      return json(pub.body, pub.status);
+    },
   });
   app.use('/*', (c: Context<Env, string>, next) => {
     if (c.req.method !== 'POST') return next();
@@ -370,7 +379,27 @@ export function mountAuth(auth: AuthHandler | null): Hono {
       console.error(internalLogLine(e));
       return json({ error: 'internal' }, 500);
     }
+    if (path === AUTHORIZE_PATH && res.status >= 400) {
+      return authorizeErrorRedirect(res, auth.mcpResource);
+    }
     return normalize(path, res);
   });
   return app;
+}
+
+/**
+ * A `GET /oauth2/authorize` failure that Better Auth answered without a redirect (a document
+ * fetch that failed, a spent fetch budget's 429, a 5xx) becomes a 302 to the SPA's consent page
+ * with a fixed `error`, never the upstream text: `temporarily_unavailable` for 429 and 5xx,
+ * `invalid_client` otherwise. `resource` is `${baseURL}/mcp`.
+ */
+function authorizeErrorRedirect(res: Response, resource: string): Response {
+  if (res.status >= 500) console.error('auth_internal');
+  const error =
+    res.status === 429 || res.status >= 500 ? 'temporarily_unavailable' : 'invalid_client';
+  const base = resource.slice(0, -'/mcp'.length);
+  return new Response(null, {
+    status: 302,
+    headers: { location: `${base}${CONSENT_PAGE}?error=${error}`, 'cache-control': NO_STORE },
+  });
 }

@@ -17,6 +17,7 @@ import type { Db } from '../db/types.ts';
 import { type AuthConfig, isAllowedEmail } from './config.ts';
 import {
   AUTH_BASE_PATH,
+  CONSENT_PAGE,
   DCR_CAP_WINDOW_S,
   MAX_DCR_CLIENTS,
   MAX_PASSWORD_LENGTH,
@@ -26,7 +27,12 @@ import {
   SIGN_UP_PATH,
   validateCredentials,
 } from './http.ts';
-import { isAllowedRedirectUri, isMetadataDocumentUrlAllowed, urlHost } from './oauth-policy.ts';
+import {
+  CLAUDE_CIMD_CLIENT_IDS,
+  isAllowedRedirectUri,
+  isMetadataDocumentUrlAllowed,
+  urlHost,
+} from './oauth-policy.ts';
 
 export interface PasswordHasher {
   hash: (password: string) => Promise<string>;
@@ -69,7 +75,7 @@ export const ACCESS_TOKEN_EXPIRES_IN_S = 3600;
 export const REFRESH_TOKEN_EXPIRES_IN_S = 30 * DAY_S;
 export const CODE_EXPIRES_IN_S = 600;
 export const LOGIN_PAGE = '/entrar';
-export const CONSENT_PAGE = '/autorizar';
+export { CONSENT_PAGE };
 
 /** The MCP resource (RFC 8707 audience) and the issuer, both from 011's static `baseURL`. */
 export function mcpResource(config: Pick<AuthConfig, 'baseURL'>): string {
@@ -208,10 +214,81 @@ export function authOptions(
  * How long a stored CIMD client keeps working after its last successful validation
  * (`metadataStaleIfError`). It only covers a transient fetch failure (claude.ai down, a timeout,
  * a 5xx): a refusal because the fetch budget is spent is served from the stored client only
- * within 5 minutes of such a transient failure. Keeping the budget for the real client is
- * `cimdWithPolicy`'s job.
+ * within 5 minutes of such a transient failure. Keeping the budget for the real client is the job
+ * of `cimdWithPolicy`, `CIMD_MIN_FETCH_INTERVAL_S` and `withPinnedCacheFloor`.
  */
 export const CIMD_STALE_IF_ERROR = '12h';
+
+/**
+ * After a failed fetch of one client id, `@better-auth/cimd` refuses to fetch it again for this
+ * long (`metadataFetchPolicy.minimumFetchInterval`, failed fetches only). A pinned claude.ai URL
+ * whose document fails (a 404, an invalid document) and was never stored is then fetched at most
+ * once a minute however many anonymous requests name it, instead of spending the per-origin budget
+ * (30/min, shared by both pinned URLs) the real client's refresh needs.
+ */
+export const CIMD_MIN_FETCH_INTERVAL_S = 60;
+
+/**
+ * The shortest time a pinned claude.ai document stays cached (`withPinnedCacheFloor`). Still
+ * capped by `metadataRevalidationInterval` (60 min).
+ */
+export const PINNED_CIMD_MIN_CACHE_S = 300;
+
+const DIGITS = /^\d+$/;
+
+/**
+ * The freshness headers of a pinned document's 200 or 304 with a lifetime of at least `floorS`:
+ * `cache-control: max-age=<max(floorS, origin lifetime)>`, without `age`, `date`, `expires` or a
+ * `vary: *`. `no-store`, `no-cache`, `private`, a malformed max-age or an `Expires`-only lifetime
+ * count as 0 s. Validators (`etag`, `last-modified`) and every other header are kept.
+ */
+export function flooredCacheHeaders(headers: Headers, floorS: number): Headers {
+  const directives = new Map<string, string>();
+  for (const raw of (headers.get('cache-control') ?? '').split(',')) {
+    const [name = '', ...value] = raw.trim().split('=');
+    if (name !== '')
+      directives.set(name.toLowerCase(), value.join('=').trim().replace(/^"|"$/g, ''));
+  }
+  const uncacheable = ['no-store', 'no-cache', 'private'].some((d) => directives.has(d));
+  const maxAge = directives.get('s-maxage') ?? directives.get('max-age');
+  const age = headers.get('age') ?? '0';
+  const lifetime =
+    !uncacheable && maxAge !== undefined && DIGITS.test(maxAge) && DIGITS.test(age)
+      ? Number(maxAge) - Number(age)
+      : 0;
+  const out = new Headers(headers);
+  out.set('cache-control', `max-age=${String(Math.max(floorS, lifetime))}`);
+  for (const name of ['age', 'date', 'expires']) out.delete(name);
+  if ((out.get('vary') ?? '').split(',').some((f) => f.trim() === '*')) out.delete('vary');
+  return out;
+}
+
+/**
+ * The CIMD transport with a cache-lifetime floor for the pinned claude.ai URLs (ADR-061): a pinned
+ * document served uncacheable (`no-store`, `no-cache`, `private`, `max-age=0`, `vary: *`) would
+ * otherwise be fetched again on every anonymous request naming it, spending the per-origin budget
+ * the real client needs. Only freshness headers change: the body, status, validators and every
+ * check `@better-auth/cimd` runs on the document are untouched. Redirects, errors and other URLs
+ * pass through as is.
+ */
+export function withPinnedCacheFloor(
+  fetchMetadata: ClientMetadataFetch,
+  pinned: readonly string[],
+  floorS: number,
+): ClientMetadataFetch {
+  return async (input, init) => {
+    const res = await fetchMetadata(input, init);
+    const url = input instanceof Request ? input.url : String(input);
+    if (!pinned.includes(url) || res.redirected || (res.status !== 200 && res.status !== 304)) {
+      return res;
+    }
+    return new Response(res.status === 304 ? null : res.body, {
+      status: res.status,
+      statusText: res.statusText,
+      headers: flooredCacheHeaders(res.headers, floorS),
+    });
+  };
+}
 
 /** A DNS name is at most 253 characters: longer logged hosts are attacker padding. */
 const MAX_LOGGED_HOST_LENGTH = 253;
@@ -232,10 +309,12 @@ export function cimdUrlPolicy(config: Pick<AuthConfig, 'environment'>): (url: st
 /**
  * `cimd()` with Prato's URL policy enforced at client resolution (013 AC6, ADR-061). The
  * oauth-provider's `getClient` asks `matches(clientId)` before `resolve`, wherever the request
- * carried the id (query, form or JSON body, signed query, Basic credentials, client assertion),
- * so a disallowed URL is an unknown client before `@better-auth/cimd` takes a fetch permit: such
- * requests can never spend the per-origin or global fetch budget the real client needs. Same
- * wiring as `cimd()`'s own `init`.
+ * carried the id (authorize query, form body, the signed `oauth_query` of consent and sign-in,
+ * Basic credentials, client assertion), so a disallowed URL is an unknown client before
+ * `@better-auth/cimd` takes a fetch permit: such requests never spend the per-origin or global
+ * fetch budget. Requests naming an allowed (pinned) URL still can; that spend is bounded by
+ * `CIMD_MIN_FETCH_INTERVAL_S` (failing documents) and `withPinnedCacheFloor` (uncacheable ones),
+ * not prevented (ADR-061 residual). Same wiring as `cimd()`'s own `init`.
  */
 export function cimdWithPolicy(
   options: CimdOptions,
@@ -290,9 +369,14 @@ function oauthPlugins(config: AuthConfig, fetchMetadata: ClientMetadataFetch) {
     }),
     cimdWithPolicy(
       {
-        fetchClientMetadataResource: fetchMetadata,
+        fetchClientMetadataResource: withPinnedCacheFloor(
+          fetchMetadata,
+          CLAUDE_CIMD_CLIENT_IDS,
+          PINNED_CIMD_MIN_CACHE_S,
+        ),
         metadataProfile: 'mcp-2026-07-28',
         metadataStaleIfError: CIMD_STALE_IF_ERROR,
+        metadataFetchPolicy: { minimumFetchInterval: CIMD_MIN_FETCH_INTERVAL_S },
         // Defence in depth only (no log): `matches` already refused every disallowed URL.
         isMetadataDocumentUrlAllowed: (url) =>
           isMetadataDocumentUrlAllowed(url, config.environment),
