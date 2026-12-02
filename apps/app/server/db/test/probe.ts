@@ -25,6 +25,7 @@ export const probeHouseholdItem = pgTable('probe_household_item', {
 export const TEST_REGISTRY = {
   person: { ...PROD_REGISTRY.person, probe_person_item: probePersonItem },
   shared: { ...PROD_REGISTRY.shared, probe_household_item: probeHouseholdItem },
+  peer: PROD_REGISTRY.peer,
 };
 
 export async function createProbeTables(t: TestDb): Promise<void> {
