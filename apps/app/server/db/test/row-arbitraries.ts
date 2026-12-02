@@ -37,6 +37,16 @@ export const ROW_ARBITRARIES: { [N in ScopedTableName]: ArbitraryFor<N> } = {
       .map((createdAt) => ({ createdAt })),
     maxPerScope: 1,
   },
+  recipe: {
+    // Unique name_key per household (partial index), so one row per scope; the update leaves the
+    // unique columns alone so it cannot collide.
+    insert: fc.record({
+      content: fc.constant({ v: 1, name: 'Receita sintetica' }),
+      nameKey: fc.constant('receita sintetica'),
+    }),
+    update: fc.integer({ min: 1, max: 1000 }).map((rev) => ({ rev })),
+    maxPerScope: 1,
+  },
   // 029b: one context document per scope key; `doc` from the synthetic domain defaults.
   person_context: {
     insert: fc.record({ doc: fc.constant(defaultPersonContext()), rev: fc.nat({ max: 1000 }) }),

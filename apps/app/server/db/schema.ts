@@ -204,6 +204,44 @@ export const personContext = pgTable(
 );
 
 /**
+ * Household recipe repertoire (spec 026a, ADR-059): one validated jsonb document per recipe.
+ * `content` is always `validateRecipe`-clean (checked by the route before any write); `name_key`
+ * is the normalised name for uniqueness; `rev` is the compare-and-swap counter; archiving is soft
+ * (`archived_at`) so old weeks and logs still resolve. Household scope, reached only via `sdb.shared`.
+ */
+export const recipe = pgTable(
+  'recipe',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    content: jsonb('content').notNull(),
+    nameKey: text('name_key').notNull(),
+    origin: text('origin', { enum: ['own', 'bank', 'claude'] })
+      .notNull()
+      .default('own'),
+    bankId: text('bank_id'),
+    rev: integer('rev').notNull().default(1),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'recipe_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    check('recipe_origin_check', sql`${t.origin} IN ('own', 'bank', 'claude')`),
+    check('recipe_bank_id_check', sql`${t.bankId} IS NULL OR ${t.origin} = 'bank'`),
+    uniqueIndex('recipe_household_name_key')
+      .on(t.householdId, t.nameKey)
+      .where(sql`${t.archivedAt} IS NULL`),
+    uniqueIndex('recipe_household_bank_key')
+      .on(t.householdId, t.bankId)
+      .where(sql`${t.archivedAt} IS NULL`),
+  ],
+);
+
+/**
  * Deploy guard (spec 010a, `system` scope): which Vercel environment owns this database host. The
  * primary key ties one host hash to exactly one environment. Stores no plaintext host and no person
  * or household data; written only by `scripts/db-migrate.ts`.

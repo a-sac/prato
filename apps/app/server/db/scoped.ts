@@ -7,6 +7,7 @@
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   getTableColumns,
@@ -29,7 +30,14 @@ import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { can, parseSharingPatch, type SharingPrefs, toMeasurementLevel } from '@prato/domain';
 import { type Clock, inviteOps, type InviteOps } from './invites.ts';
 import { parseHouseholdName } from './onboarding.ts';
-import { household, householdContext, nutritionProfile, person, personContext } from './schema.ts';
+import {
+  household,
+  householdContext,
+  nutritionProfile,
+  person,
+  personContext,
+  recipe,
+} from './schema.ts';
 import type { PersonTableName, SharedTableName } from './scope.ts';
 import type { Db } from './types.ts';
 
@@ -106,7 +114,7 @@ type TablesNamed<N extends string> = Readonly<Record<N, PgTable>> &
 /** Production tables by name; `scope.test.ts` asserts the keys equal PERSON/SHARED_TABLES. */
 export const PROD_REGISTRY = {
   person: { nutrition_profile: nutritionProfile, person_context: personContext },
-  shared: { household_context: householdContext },
+  shared: { recipe, household_context: householdContext },
 } as const satisfies {
   person: TablesNamed<PersonTableName>;
   shared: TablesNamed<SharedTableName>;
@@ -132,6 +140,8 @@ export interface TableAccess<Tables extends Readonly<Record<string, PgTable>>> {
     name: N,
     opts?: SelectOptions<Tables[N]>,
   ): Promise<Row<Tables[N]>[]>;
+  /** Rows of the scope matching `where`; reads no columns beyond the count. */
+  count<N extends keyof Tables & string>(name: N, where?: Where<Tables[N]>): Promise<number>;
   insert<N extends keyof Tables & string>(
     name: N,
     values: InsertValues<Tables[N]> | readonly InsertValues<Tables[N]>[],
@@ -274,6 +284,11 @@ function access<Tables extends Readonly<Record<string, PgTable>>>(
         .orderBy(...order);
       const rows = limit === undefined ? await q : await q.limit(limit);
       return rows as Row<Tables[typeof name]>[];
+    },
+    async count(name, where) {
+      const { table, filter } = resolve(name);
+      const [row] = await db.select({ n: count() }).from(table).where(filter(where));
+      return row?.n ?? 0;
     },
     async insert(name, values) {
       const { table } = resolve(name);

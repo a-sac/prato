@@ -37,10 +37,20 @@ export function matchIngredients(
       else if (only !== undefined) {
         // Allergens follow the food identity, never the grams: an exact-name match that cannot be
         // linked (unit/grams) still carries the food's allergens. Only ever adds.
+        // A `contains` that is not an array of known values is left for the validator to report.
         const add = foods.get(only)?.contains ?? [];
-        const have = new Set(ing.contains ?? []);
-        if (add.some((s) => !have.has(s)))
-          out = { ...ing, contains: SENSITIVITIES.filter((s) => have.has(s) || add.includes(s)) };
+        const own: unknown = ing.contains;
+        const valid =
+          own === undefined ||
+          (Array.isArray(own) && own.every((s) => SENSITIVITIES.some((k) => k === s)));
+        if (valid) {
+          const have = new Set<string>(own ?? []);
+          if (add.some((s) => !have.has(s)))
+            out = {
+              ...ing,
+              contains: SENSITIVITIES.filter((s) => have.has(s) || add.includes(s)),
+            };
+        }
       }
     }
     if (out.foodId !== undefined && foods.has(out.foodId)) mapped += 1;

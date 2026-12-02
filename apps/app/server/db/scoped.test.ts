@@ -151,9 +151,9 @@ describe('AC6 registry', () => {
     expectTypeOf<Parameters<ScopedDb['own']['select']>[0]>().toEqualTypeOf<
       'nutrition_profile' | 'person_context'
     >();
-    expectTypeOf<
-      Parameters<ScopedDb['shared']['select']>[0]
-    >().toEqualTypeOf<'household_context'>();
+    expectTypeOf<Parameters<ScopedDb['shared']['select']>[0]>().toEqualTypeOf<
+      'recipe' | 'household_context'
+    >();
   });
 });
 
