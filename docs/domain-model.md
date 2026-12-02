@@ -41,12 +41,20 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 | `auth_account` | user | `user_id` → auth_user (CASCADE, indexed), `provider_id` text NOT NULL (`credential` for email+password, app-level), nullable `password` (scrypt hash written by Better Auth); no DB CHECK on either |
 | `auth_verification` | system | unused until email flows; `identifier` indexed |
 | `auth_rate_limit` | system | per-IP counters (unique `key`, `count`, `last_request` epoch ms bigint) |
+| `auth_jwks` | system | 013, ADR-059: signing keys for MCP access tokens; `private_key` encrypted with `BETTER_AUTH_SECRET` |
+| `oauth_client` | system | OAuth clients: CIMD (`client_id` = metadata URL) or DCR (random id, capped at 50); nullable `user_id` unused (no user-owned clients) |
+| `oauth_resource` | system | the one protected resource `<baseURL>/mcp` and its allowed scopes, seeded at boot |
+| `oauth_client_resource` | system | client ↔ resource links (`client_id` → oauth_client, `resource_id` → oauth_resource, CASCADE) |
+| `oauth_client_assertion` | system | `private_key_jwt` replay ids; unused (public clients only) |
+| `oauth_access_token` | system | opaque access tokens; unused (MCP tokens are JWTs); nullable `user_id` |
+| `oauth_consent` | user | per-user consent to a client: `user_id` → auth_user (CASCADE, NOT NULL), `client_id` → oauth_client, `scopes`, `resources`, `created_at` (013b's grant gate) |
+| `oauth_refresh_token` | user | `user_id` → auth_user (CASCADE), `client_id`, hashed `token`, `expires_at` (30 days sliding), `revoked`/`rotated_at`; `session_id` → auth_session (SET NULL, so app sign-out keeps the grant) |
 
 - `root`: only `household`, the tenant boundary.
 - `household`: `household_id uuid NOT NULL` → household.
 - `person`: `person_id uuid NOT NULL` → person `ON DELETE CASCADE`; read only through `scopedDb` (012).
 - `user`: `user_id uuid NOT NULL` → auth_user `ON DELETE CASCADE`; one login's auth rows, read only by Better Auth and session code (011).
-- `system`: neither column; listed in the commented `SYSTEM_TABLES` allowlist (`deploy_target`, `auth_user`, `auth_verification`, `auth_rate_limit`).
+- `system`: no `person_id` or `household_id`; listed in the commented `SYSTEM_TABLES` allowlist (`deploy_target`, `auth_user`, `auth_verification`, `auth_rate_limit`, `auth_jwks` and the `oauth_*` system tables). No `user_id` either, except the nullable, unused one Better Auth puts on `oauth_client` and `oauth_access_token` (`SYSTEM_TABLES_WITH_OPTIONAL_USER`).
 
 ## Scoping (012, ADR-051)
 

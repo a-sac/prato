@@ -33,3 +33,4 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 | 2026-12-01 | 029b household context persistence + API (jsonb docs, CAS on rev, four routes, privacy contract tests) | in-review | (branch feat/029b-household-context-api) | 1 | – (ADR-056) |
 | 2026-12-01 | 011d Criar conta, Eu → Conta, sign-out | in-review | (branch feat/011d-create-account-sign-out) | 1 | – |
 | 2026-12-01 | 031 per-person servings (components from plan equivalents, kitchen rounding, cook totals, private compliance, facet maps) | in-review | (branch feat/031-per-person-servings) | 1 | – (ADR-058) |
+| 2026-12-02 | 013 MCP OAuth authorization server (jwt + mcp + cimd, PKCE S256, redirect allowlist, DCR cap, discovery, oauth_* tables, scripted-flow harness) | in-review | (branch feat/013-mcp-oauth) | 1 | – (ADR-059; consent forced on every authorization) |
