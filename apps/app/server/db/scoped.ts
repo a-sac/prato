@@ -25,16 +25,22 @@ import {
   not,
   or,
   type SQL,
+  sql,
 } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import {
   can,
+  DIET_CATEGORIES,
   type DietCategory,
+  type Facet,
+  type FacetMap,
   parseSharingPatch,
+  projectForViewer,
   type SharingPrefs,
   toMeasurementLevel,
   type Trend,
   trendOf,
+  visibleFacets,
 } from '@prato/domain';
 import { type Clock, inviteOps, type InviteOps } from './invites.ts';
 import { parseHouseholdName } from './onboarding.ts';
@@ -48,7 +54,7 @@ import {
 } from './schema.ts';
 import {
   PEER_CATEGORY,
-  type PeerCategory,
+  type AnyPeerSpec,
   type PersonTableName,
   type SharedTableName,
 } from './scope.ts';
@@ -118,8 +124,8 @@ export type Ops = typeof OPS;
 export interface Registry {
   person: Readonly<Record<string, PgTable>>;
   shared: Readonly<Record<string, PgTable>>;
-  /** Peer category per person table (012d); a table missing here is `'self'` (fail closed). */
-  peer: Readonly<Record<string, PeerCategory>>;
+  /** Peer spec per person table (012d); a table missing here is `'self'` (fail closed). */
+  peer: Readonly<Record<string, AnyPeerSpec>>;
 }
 
 /** Requires one table per name, so a newly classified table without an entry fails typecheck. */
@@ -134,7 +140,7 @@ export const PROD_REGISTRY = {
 } as const satisfies {
   person: TablesNamed<PersonTableName>;
   shared: TablesNamed<SharedTableName>;
-  peer: Readonly<Record<PersonTableName, PeerCategory>>;
+  peer: Readonly<Record<PersonTableName, AnyPeerSpec>>;
 };
 
 type Cols<T extends PgTable> = T['_']['columns'];
@@ -174,18 +180,28 @@ export interface TableAccess<Tables extends Readonly<Record<string, PgTable>>> {
   ): Promise<Row<Tables[N]>[]>;
 }
 
-/** A peer read: `{ shared: false }` is the whole answer when the category is off (012d). */
+/** Default and maximum `limit` of a peer read (012d). */
+export const PEER_DEFAULT_LIMIT = 100;
+export const PEER_MAX_LIMIT = 500;
+
+/**
+ * A peer read: `{ shared: false }` is the whole answer when the category is off (012d). Rows are
+ * already projected with the table's `FacetMap` under the subject's prefs as read by the same
+ * statement; `visible` is that facet set, for projecting anything derived from the rows.
+ */
 export type PeerRows<T extends PgTable> =
-  { shared: false } | { shared: true; subjectId: string; rows: Row<T>[] };
+  | { shared: false }
+  | { shared: true; subjectId: string; visible: readonly Facet[]; rows: Partial<Row<T>>[] };
 export type PeerTrend =
   { shared: false } | { shared: true; subjectId: string; trend: Trend | null };
 
-export interface PeerTrendOptions<T extends PgTable> {
-  /** The `date` column (ISO day) of the series. */
-  date: keyof Cols<T> & string;
-  /** The numeric column of the series. */
-  value: keyof Cols<T> & string;
-  where?: Where<T>;
+/**
+ * A trend picks a series declared in the table's peer entry. `filter` matches the series' `by`
+ * columns by equality; nothing else (no `where`, no date or value predicate) is accepted.
+ */
+export interface PeerTrendOptions {
+  series: string;
+  filter?: Readonly<Record<string, string | number | boolean>>;
 }
 
 /**
@@ -194,19 +210,20 @@ export interface PeerTrendOptions<T extends PgTable> {
  * gated by the subject's sharing switch at that instant; nothing is cached.
  */
 export interface PeerAccess<Tables extends Readonly<Record<string, PgTable>>> {
-  /** The subject's rows when they share the table's category (`measurements` only at `full`). */
+  /**
+   * The subject's rows, projected, when they share the table's category (`measurements` only at
+   * `full`). A `where` or `orderBy` column also requires its own facet to be shared; a `self` or
+   * unmapped column throws `invalid_query`. `limit` defaults to 100, at most 500.
+   */
   select<N extends keyof Tables & string>(
     name: N,
     opts?: SelectOptions<Tables[N]>,
   ): Promise<PeerRows<Tables[N]>>;
   /**
-   * The subject's `Trend` for a `measurements` table at level `trend` or `full`. Values stay in
-   * the trusted zone; only direction and week Mondays leave it.
+   * The subject's `Trend` of a declared series at level `trend` or `full`. Values stay in the
+   * trusted zone; only direction and week Mondays leave it.
    */
-  trend<N extends keyof Tables & string>(
-    name: N,
-    opts: PeerTrendOptions<Tables[N]>,
-  ): Promise<PeerTrend>;
+  trend(name: keyof Tables & string, opts: PeerTrendOptions): Promise<PeerTrend>;
 }
 
 export interface Member {
@@ -286,27 +303,46 @@ export interface ScopedDb<R extends Registry = typeof PROD_REGISTRY> {
   transaction<T>(fn: (sdb: ScopedDb<R>) => Promise<T>): Promise<T>;
 }
 
+/**
+ * A registry table by name with its scope column (`person_id` or `household_id`), or
+ * `unknown_table`; `column(c)` is an own column or `invalid_query`. Shared by `own`, `shared` and
+ * `peer`.
+ */
+function resolveTable(
+  tables: Readonly<Record<string, PgTable>>,
+  name: string,
+  key: 'personId' | 'householdId',
+) {
+  if (!Object.hasOwn(tables, name)) throw new ScopeViolation('unknown_table', name);
+  const table = tables[name];
+  if (!table) throw new ScopeViolation('unknown_table', name);
+  const cols: Record<string, PgColumn> = getTableColumns(table);
+  const scopeCol = cols[key];
+  if (scopeCol?.name !== (key === 'personId' ? 'person_id' : 'household_id')) {
+    throw new ScopeViolation('unknown_table', name);
+  }
+  const column = (c: string): PgColumn => {
+    const col = Object.hasOwn(cols, c) ? cols[c] : undefined;
+    if (!col) throw new ScopeViolation('invalid_query', name);
+    return col;
+  };
+  return { table, cols, scopeCol, column };
+}
+
 function access<Tables extends Readonly<Record<string, PgTable>>>(
   db: Db,
   tables: Tables,
   key: 'personId' | 'householdId',
   value: string,
 ): TableAccess<Tables> {
-  const sqlKey = key === 'personId' ? 'person_id' : 'household_id';
-
   function resolve(name: string) {
-    if (!Object.hasOwn(tables, name)) throw new ScopeViolation('unknown_table', name);
-    const table = tables[name];
-    if (!table) throw new ScopeViolation('unknown_table', name);
-    const cols: Record<string, PgColumn> = getTableColumns(table);
-    const scopeCol = cols[key];
-    if (scopeCol?.name !== sqlKey) throw new ScopeViolation('unknown_table', name);
+    const { table, cols, scopeCol, column } = resolveTable(tables, name, key);
     const filter = (where: ((c: never, o: Ops) => SQL | undefined) | undefined): SQL => {
       const own = eq(scopeCol, value);
       const extra = where?.(Object.freeze({ ...cols }) as never, OPS);
       return (extra && and(own, extra)) ?? own;
     };
-    return { table, cols, filter };
+    return { table, cols, column, filter };
   }
 
   function checkValues(name: string, v: unknown): Record<string, unknown> {
@@ -321,12 +357,10 @@ function access<Tables extends Readonly<Record<string, PgTable>>>(
   // public `TableAccess` signature, so results are narrowed once here.
   return {
     async select(name, opts = {}) {
-      const { table, cols, filter } = resolve(name);
-      const order = (opts.orderBy ?? []).map(({ column, dir }) => {
-        const col = Object.hasOwn(cols, column) ? cols[column] : undefined;
-        if (!col) throw new ScopeViolation('invalid_query', name);
-        return dir === 'desc' ? desc(col) : asc(col);
-      });
+      const { table, column, filter } = resolve(name);
+      const order = (opts.orderBy ?? []).map(({ column: c, dir }) =>
+        dir === 'desc' ? desc(column(c)) : asc(column(c)),
+      );
       const { limit } = opts;
       if (limit !== undefined && !(Number.isSafeInteger(limit) && limit >= 0)) {
         throw new ScopeViolation('invalid_query', name);
@@ -374,112 +408,227 @@ function access<Tables extends Readonly<Record<string, PgTable>>>(
   };
 }
 
-/** Boolean switch per non-measurement diet category. */
-const SWITCH_OF = {
-  plan: person.sharePlan,
-  goals: person.shareGoals,
-  logs: person.shareLogs,
-  supplements: person.shareSupplements,
-  training: person.shareTraining,
-} as const satisfies Record<Exclude<DietCategory, 'measurements'>, PgColumn>;
+/** The SQL gate per diet category on the subject's `person` row: exact matches (fail closed). */
+const CATEGORY_GATE = {
+  plan: () => eq(person.sharePlan, true),
+  goals: () => eq(person.shareGoals, true),
+  logs: () => eq(person.shareLogs, true),
+  supplements: () => eq(person.shareSupplements, true),
+  training: () => eq(person.shareTraining, true),
+  measurements: () => eq(person.shareMeasurements, 'full'),
+} as const satisfies Record<DietCategory, () => SQL>;
 
-function categoriesOf(cat: PeerCategory | undefined): readonly DietCategory[] {
-  if (cat === undefined || cat === 'self') return [];
-  return typeof cat === 'string' ? [cat] : cat;
+/** The SQL gate per facet, mirroring the domain `visibleFacets` (`undefined`: always visible). */
+function facetGate(tag: Facet | 'household'): SQL | undefined {
+  switch (tag) {
+    case 'household':
+      return undefined;
+    case 'mealName':
+      return eq(person.sharePersonalMeals, true);
+    case 'portion':
+      return eq(person.sharePortions, true);
+    case 'measurementsTrend':
+      return inArray(person.shareMeasurements, ['trend', 'full']);
+    case 'self':
+      return sql`false`;
+    default:
+      return CATEGORY_GATE[tag]();
+  }
 }
 
-/** The SQL gate on the subject's `person` row: exact matches, so a garbage level is closed. */
-function rowsGate(cats: readonly DietCategory[]): SQL | undefined {
-  return or(
-    ...cats.map((c) =>
-      c === 'measurements' ? eq(person.shareMeasurements, 'full') : eq(SWITCH_OF[c], true),
-    ),
-  );
+const NUMERIC_COLUMN_TYPES: ReadonlySet<string> = new Set([
+  'PgDoublePrecision',
+  'PgReal',
+  'PgInteger',
+  'PgSmallInt',
+  'PgNumeric',
+  'PgBigInt53',
+]);
+const SERIES_VALUE_FACETS: readonly (Facet | 'household')[] = ['measurements', 'measurementsTrend'];
+const SERIES_BY_FACETS: readonly (Facet | 'household')[] = [
+  'household',
+  'measurements',
+  'measurementsTrend',
+];
+const TREND_OPTION_KEYS: ReadonlySet<string> = new Set(['series', 'filter']);
+
+type AnyPeerEntry = Exclude<AnyPeerSpec, 'self'>;
+
+/**
+ * The table's peer entry and its categories, or null (`'self'`, missing, malformed, or naming a
+ * category outside `DIET_CATEGORIES`): fail closed.
+ */
+function peerEntryOf(
+  peer: Readonly<Record<string, AnyPeerSpec>>,
+  name: string,
+): { entry: AnyPeerEntry; cats: readonly DietCategory[] } | null {
+  const spec: unknown = Object.hasOwn(peer, name) ? peer[name] : undefined;
+  if (typeof spec !== 'object' || spec === null) return null;
+  const entry = spec as AnyPeerEntry;
+  const raw: unknown = entry.category;
+  const list: readonly unknown[] = typeof raw === 'string' ? [raw] : Array.isArray(raw) ? raw : [];
+  const known = DIET_CATEGORIES as readonly unknown[];
+  if (list.length === 0 || !list.every((c) => known.includes(c))) return null;
+  const facets: unknown = entry.facets;
+  if (typeof facets !== 'object' || facets === null) return null;
+  return { entry, cats: list as readonly DietCategory[] };
+}
+
+/** A column's facet tag; an unmapped column is `self` (fail closed). */
+function tagOf(facets: FacetMap<Record<string, unknown>>, key: string): Facet | 'household' {
+  return Object.hasOwn(facets, key) ? (facets[key] ?? 'self') : 'self';
 }
 
 function peerAccess<Tables extends Readonly<Record<string, PgTable>>>(
   db: Db,
   scope: Scope,
   tables: Tables,
-  categories: Readonly<Record<string, PeerCategory>>,
+  peer: Readonly<Record<string, AnyPeerSpec>>,
 ): PeerAccess<Tables> {
-  function resolve(name: string) {
-    if (!Object.hasOwn(tables, name)) throw new ScopeViolation('unknown_table', name);
-    const table = tables[name];
-    if (!table) throw new ScopeViolation('unknown_table', name);
-    const cols: Record<string, PgColumn> = getTableColumns(table);
-    const personCol = cols.personId;
-    if (personCol?.name !== 'person_id') throw new ScopeViolation('unknown_table', name);
-    const column = (c: string): PgColumn => {
-      const col = Object.hasOwn(cols, c) ? cols[c] : undefined;
-      if (!col) throw new ScopeViolation('invalid_query', name);
-      return col;
-    };
-    const on = (where: ((c: never, o: Ops) => SQL | undefined) | undefined): SQL => {
-      const own = eq(personCol, person.id);
-      const extra = where?.(Object.freeze({ ...cols }) as never, OPS);
-      return (extra && and(own, extra)) ?? own;
-    };
-    const cats = categoriesOf(Object.hasOwn(categories, name) ? categories[name] : undefined);
-    return { table, cols, column, on, cats };
-  }
-
-  /** The other member of the scope's household whose `person` row passes `gate`. */
-  const subject = (gate: SQL): SQL =>
-    and(eq(person.householdId, scope.householdId), ne(person.id, scope.personId), gate) ?? gate;
-
   /**
-   * Exactly one subject, or none. `person_household_role_key` already allows one partner per
-   * owner; this keeps a future schema change from mixing two people's rows (fail closed).
+   * The other member of the scope's household whose `person` row passes `gate`, only while the
+   * household has exactly one other member (enforced in SQL, independent of any `limit`).
    */
+  const subject = (gate: SQL | undefined): SQL => {
+    const onlyOne = sql`(select count(*) from ${person} as peer_other where peer_other.household_id = ${scope.householdId} and peer_other.id <> ${scope.personId}) = 1`;
+    return (
+      and(
+        eq(person.householdId, scope.householdId),
+        ne(person.id, scope.personId),
+        onlyOne,
+        gate,
+      ) ?? sql`false`
+    );
+  };
+
+  /** Exactly one subject id in the result, or null (defence in depth over the SQL guard). */
   function single(rows: readonly { subjectId: string }[]): string | null {
     const ids = new Set(rows.map((r) => r.subjectId));
     const [only] = ids;
     return ids.size === 1 && only !== undefined ? only : null;
   }
 
-  // One statement per read: the subject's `person` row LEFT JOIN its rows, so "shared, no rows"
-  // and "not shared" stay distinct without a second query.
+  // One statement per read: the subject's `person` row (with its sharing columns) LEFT JOIN its
+  // rows, so "shared, no rows" and "not shared" stay distinct and the projection uses the prefs
+  // the gate saw.
   return Object.freeze({
     async select(name, opts = {}) {
-      const { table, cols, column, on, cats } = resolve(name);
-      const order = (opts.orderBy ?? []).map(({ column: c, dir }) =>
-        dir === 'desc' ? desc(column(c)) : asc(column(c)),
-      );
-      const { limit } = opts;
-      if (limit !== undefined && !(Number.isSafeInteger(limit) && limit >= 1)) {
+      const { table, cols, scopeCol, column } = resolveTable(tables, name, 'personId');
+      const used = new Set<string>();
+      const order = (opts.orderBy ?? []).map(({ column: c, dir }) => {
+        const col = column(c);
+        used.add(c);
+        return dir === 'desc' ? desc(col) : asc(col);
+      });
+      const limit = opts.limit ?? PEER_DEFAULT_LIMIT;
+      if (!(Number.isSafeInteger(limit) && limit >= 1 && limit <= PEER_MAX_LIMIT)) {
         throw new ScopeViolation('invalid_query', name);
       }
-      const gate = rowsGate(cats);
-      if (!gate) return { shared: false };
-      const q = db
-        .select({ subjectId: person.id, row: cols })
+      const found = peerEntryOf(peer, name);
+      if (!found) return { shared: false };
+      const { entry, cats } = found;
+      const frozen = Object.freeze({ ...cols });
+      // The caller's `where` sees a view that records which columns it names.
+      const tracked = new Proxy(frozen, {
+        get(target, key, receiver) {
+          if (typeof key === 'string' && Object.hasOwn(target, key)) used.add(key);
+          return Reflect.get(target, key, receiver) as unknown;
+        },
+      });
+      const extra = opts.where?.(tracked, OPS);
+      const facets = entry.facets as FacetMap<Record<string, unknown>>;
+      const columnGates = [...used].map((c) => {
+        const tag = tagOf(facets, c);
+        if (tag === 'self') throw new ScopeViolation('invalid_query', name);
+        return facetGate(tag);
+      });
+      const own = eq(scopeCol, person.id);
+      const on = and(own, entry.rows?.(frozen as never, OPS), extra) ?? own;
+      const gate = and(or(...cats.map((c) => CATEGORY_GATE[c]())), ...columnGates);
+      const rows = await db
+        .select({ subjectId: person.id, prefs: SHARING_FIELDS, row: cols })
         .from(person)
-        .leftJoin(table, on(opts.where))
+        .leftJoin(table, on)
         .where(subject(gate))
-        .orderBy(...order);
-      const found = limit === undefined ? await q : await q.limit(limit);
-      const subjectId = single(found);
-      if (subjectId === null) return { shared: false };
-      const rows = found.flatMap((r) => (r.row ? [r.row] : []));
-      return { shared: true, subjectId, rows: rows as Row<Tables[typeof name]>[] };
+        .orderBy(...order)
+        .limit(limit);
+      const subjectId = single(rows);
+      const [first] = rows;
+      if (subjectId === null || !first) return { shared: false };
+      const visible = visibleFacets(scope.personId, subjectId, sharingFromRow(first.prefs));
+      const projected = rows.flatMap((r) =>
+        r.row ? [projectForViewer(r.row as Record<string, unknown>, facets, visible)] : [],
+      );
+      return {
+        shared: true,
+        subjectId,
+        visible,
+        rows: projected as Partial<Row<Tables[typeof name]>>[],
+      };
     },
     async trend(name, opts) {
-      const { table, column, on, cats } = resolve(name);
-      const dateCol = column(opts.date);
-      const valueCol = column(opts.value);
-      if (!cats.includes('measurements')) return { shared: false };
-      const found = await db
-        .select({ subjectId: person.id, date: dateCol, value: valueCol })
+      const { table, cols, scopeCol, column } = resolveTable(tables, name, 'personId');
+      const rawOpts: unknown = opts;
+      if (typeof rawOpts !== 'object' || rawOpts === null) {
+        throw new ScopeViolation('invalid_query', name);
+      }
+      for (const k of Object.keys(opts)) {
+        if (!TREND_OPTION_KEYS.has(k)) throw new ScopeViolation('invalid_query', name);
+      }
+      const found = peerEntryOf(peer, name);
+      if (!found?.cats.includes('measurements')) return { shared: false };
+      const { entry } = found;
+      const facets = entry.facets as FacetMap<Record<string, unknown>>;
+      const declared = entry.series ?? {};
+      const series = Object.hasOwn(declared, opts.series) ? declared[opts.series] : undefined;
+      if (!series) throw new ScopeViolation('invalid_query', name);
+      const dateCol = column(series.date);
+      const valueCol = column(series.value);
+      if (
+        dateCol.columnType !== 'PgDateString' ||
+        !NUMERIC_COLUMN_TYPES.has(valueCol.columnType) ||
+        !SERIES_VALUE_FACETS.includes(tagOf(facets, series.value))
+      ) {
+        throw new ScopeViolation('invalid_query', name);
+      }
+      const by: readonly string[] = series.by ?? [];
+      const filters: SQL[] = [];
+      const filter: unknown = opts.filter ?? {};
+      if (typeof filter !== 'object' || filter === null || Array.isArray(filter)) {
+        throw new ScopeViolation('invalid_query', name);
+      }
+      for (const [k, v] of Object.entries(filter)) {
+        const ok =
+          by.includes(k) &&
+          k !== series.date &&
+          k !== series.value &&
+          SERIES_BY_FACETS.includes(tagOf(facets, k)) &&
+          (typeof v === 'string' ||
+            typeof v === 'boolean' ||
+            (typeof v === 'number' && Number.isFinite(v)));
+        if (!ok) throw new ScopeViolation('invalid_query', name);
+        filters.push(eq(column(k), v));
+      }
+      const frozen = Object.freeze({ ...cols });
+      const own = eq(scopeCol, person.id);
+      const on = and(own, entry.rows?.(frozen as never, OPS), ...filters) ?? own;
+      // Weekly means of the two latest ISO weeks (Monday start, as `trendOf`): the read is bounded
+      // to two rows and no raw value or day leaves SQL.
+      const week = sql<string | null>`to_char(date_trunc('week', ${dateCol}), 'YYYY-MM-DD')`;
+      const mean = sql<number | null>`avg(${valueCol})::float8`.mapWith(Number);
+      const rows = await db
+        .select({ subjectId: person.id, week, mean })
         .from(person)
-        .leftJoin(table, on(opts.where))
-        .where(subject(inArray(person.shareMeasurements, ['trend', 'full'])));
-      const subjectId = single(found);
+        .leftJoin(table, on)
+        .where(subject(inArray(person.shareMeasurements, ['trend', 'full'])))
+        .groupBy(person.id, week)
+        .orderBy(sql`${week} desc nulls last`)
+        .limit(2);
+      const subjectId = single(rows);
       if (subjectId === null) return { shared: false };
-      const points = found.flatMap(({ date, value }) => {
-        const v = typeof value === 'string' ? Number(value) : value;
-        return typeof date === 'string' && typeof v === 'number' ? [{ date, value: v }] : [];
-      });
+      const points = rows.flatMap(({ week: w, mean: m }) =>
+        typeof w === 'string' && typeof m === 'number' ? [{ date: w, value: m }] : [],
+      );
       return { shared: true, subjectId, trend: trendOf(points) };
     },
   } satisfies PeerAccess<Tables>);

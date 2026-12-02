@@ -84,34 +84,46 @@ export const DIET_FACETS = [
   'training',
 ] as const satisfies readonly Facet[];
 
-function facetOn(f: Facet, s: SharingPrefs): boolean {
+/** Strict reads of possibly un-normalized prefs: only exact `true` / exact levels open (fail closed). */
+function facetOn(f: Facet, s: Readonly<Record<string, unknown>>): boolean {
   switch (f) {
     case 'mealName':
-      return s.personalMeals;
+      return s.personalMeals === true;
     case 'portion':
-      return s.portions;
+      return s.portions === true;
     case 'measurementsTrend':
-      return s.measurements !== 'off';
+      return s.measurements === 'trend' || s.measurements === 'full';
     case 'measurements':
       return s.measurements === 'full';
     case 'self':
       return false;
     default:
-      return s[f];
+      return s[f] === true;
   }
+}
+
+/** A usable person id: a non-empty string. */
+function isId(id: unknown): id is string {
+  return typeof id === 'string' && id.length > 0;
 }
 
 /**
  * The facets of the subject's data that the viewer may see, in `FACETS` order. `sharing` is the
- * subject's prefs. The subject sees everything; another viewer never sees `self`.
+ * subject's prefs. The subject sees everything; another viewer never sees `self`. Fails closed on
+ * un-normalized input: only exact `true` and the exact levels open a facet, an invalid or empty id
+ * is never "self", and a non-object `sharing` opens nothing.
  */
 export function visibleFacets(
   viewerId: string,
   subjectId: string,
   sharing: SharingPrefs,
 ): readonly Facet[] {
+  if (!isId(viewerId) || !isId(subjectId)) return [];
   if (viewerId === subjectId) return FACETS;
-  return FACETS.filter((f) => facetOn(f, sharing));
+  const raw: unknown = sharing;
+  if (typeof raw !== 'object' || raw === null) return [];
+  const s = raw as Readonly<Record<string, unknown>>;
+  return FACETS.filter((f) => facetOn(f, s));
 }
 
 /** Classifies every field of a row: a facet, or `'household'` for data always visible. */

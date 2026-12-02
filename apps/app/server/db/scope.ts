@@ -1,5 +1,8 @@
-import type { DietCategory } from '@prato/domain';
+import type { DietCategory, Facet, FacetMap } from '@prato/domain';
+import type { InferSelectModel, SQL } from 'drizzle-orm';
+import type { PgTable } from 'drizzle-orm/pg-core';
 import type * as schema from './schema.ts';
+import type { Ops } from './scoped.ts';
 
 export type TableName = (typeof schema)[keyof typeof schema]['_']['name'];
 
@@ -52,6 +55,56 @@ export type PersonTableName = Scoped<'person'>;
  */
 export type PeerCategory = DietCategory | readonly DietCategory[] | 'self';
 
+type PeerCols<T extends PgTable> = T['_']['columns'];
+type PeerColName<T extends PgTable> = keyof PeerCols<T> & string;
+
+/**
+ * A declared measurement series of a person table (012d). `peer.trend` reads only declared series:
+ * `date` must be a `date` column (string mode), `value` a numeric column tagged `measurements` or
+ * `measurementsTrend`. `by` lists the only columns a trend may filter on, by equality (for
+ * example a metric kind); never the date or value column.
+ */
+export interface PeerSeries<T extends PgTable> {
+  readonly date: PeerColName<T>;
+  readonly value: PeerColName<T>;
+  readonly by?: readonly PeerColName<T>[];
+}
+
+/**
+ * A person table the other member may read (012d). `facets` classifies every column
+ * (typecheck-forced); `peer.select` returns rows already projected with it. `rows` is a mandatory
+ * row predicate (for example "no drafts") ANDed into every peer read of the table.
+ */
+export interface PeerEntry<T extends PgTable> {
+  readonly category: DietCategory | readonly DietCategory[];
+  readonly facets: FacetMap<InferSelectModel<T>>;
+  rows?(cols: PeerCols<T>, ops: Ops): SQL | undefined;
+  readonly series?: Readonly<Record<string, PeerSeries<T>>>;
+}
+
+/** `'self'` (never readable by the other member) or a full peer entry. */
+export type PeerSpec<T extends PgTable> = 'self' | PeerEntry<T>;
+
+/** Any table's `PeerSpec`, as the scoping registry holds them (checked per table where declared). */
+export type AnyPeerSpec =
+  | 'self'
+  | {
+      readonly category: DietCategory | readonly DietCategory[];
+      readonly facets: Readonly<Record<string, Facet | 'household'>>;
+      rows?(cols: never, ops: Ops): SQL | undefined;
+      readonly series?: Readonly<
+        Record<
+          string,
+          { readonly date: string; readonly value: string; readonly by?: readonly string[] }
+        >
+      >;
+    };
+
+type SchemaTable<N extends string> = Extract<
+  (typeof schema)[keyof typeof schema],
+  PgTable & { _: { name: N } }
+>;
+
 /**
  * Every person table, classified. A new person table fails typecheck until it is listed here.
  * When in doubt, `'self'` (ADR-033).
@@ -59,7 +112,7 @@ export type PeerCategory = DietCategory | readonly DietCategory[] | 'self';
 export const PEER_CATEGORY = {
   nutrition_profile: 'self', // fixed by spec 012b
   person_context: 'self', // 029 private modes (sick, freeMeal), ADR-016
-} as const satisfies Record<PersonTableName, PeerCategory>;
+} as const satisfies { readonly [N in PersonTableName]: PeerSpec<SchemaTable<N>> };
 
 /** Household-shared tables: `sdb.shared` filters and forces `household_id` (012). */
 export type SharedTableName = Exclude<Scoped<'household'>, (typeof SHARED_EXCLUDED)[number]>;

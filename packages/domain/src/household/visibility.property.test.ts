@@ -148,6 +148,65 @@ describe('visibleFacets (AC1)', () => {
       RUNS,
     );
   });
+
+  it('V3b fails closed on un-normalized prefs: only exact true and exact levels open', () => {
+    const junkValue = fc.oneof(
+      fc.constantFrom<unknown>(
+        'true',
+        1,
+        'on',
+        'yes',
+        'FULL',
+        'full ',
+        ' full',
+        'Trend',
+        'TREND',
+        '',
+        null,
+        undefined,
+        {},
+        [],
+      ),
+      fc.jsonValue(),
+    );
+    const junkPrefs = fc.dictionary(fc.constantFrom(...KEYS), junkValue);
+    fc.assert(
+      fc.property(arbId, arbId, junkPrefs, (v, s, raw) => {
+        fc.pre(v !== s);
+        const r = visibleFacets(v, s, raw as unknown as SharingPrefs);
+        const on = (k: string) => raw[k] === true;
+        const exp: Record<Facet, boolean> = {
+          mealName: on('personalMeals'),
+          portion: on('portions'),
+          plan: on('plan'),
+          goals: on('goals'),
+          logs: on('logs'),
+          measurementsTrend: raw.measurements === 'trend' || raw.measurements === 'full',
+          measurements: raw.measurements === 'full',
+          supplements: on('supplements'),
+          training: on('training'),
+          self: false,
+        };
+        expect(r).toEqual(FACETS.filter((f) => exp[f]));
+      }),
+      RUNS,
+    );
+  });
+
+  it('V3c junk ids and junk prefs never grant the subject view or any facet by default', () => {
+    const junkId = fc.constantFrom<unknown>('', null, undefined, 0, {}, []);
+    fc.assert(
+      fc.property(junkId, arbPrefs, (id, prefs) => {
+        expect(visibleFacets(id as string, id as string, prefs)).toEqual([]);
+        expect(visibleFacets(id as string, 'p1', prefs)).toEqual([]);
+        expect(visibleFacets('p1', id as string, prefs)).toEqual([]);
+      }),
+      RUNS,
+    );
+    for (const junk of [null, undefined, 'full', 1, true]) {
+      expect(visibleFacets('p1', 'p2', junk as unknown as SharingPrefs)).toEqual([]);
+    }
+  });
 });
 
 describe('projectForViewer (AC2)', () => {
