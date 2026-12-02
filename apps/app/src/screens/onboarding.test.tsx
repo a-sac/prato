@@ -122,6 +122,7 @@ describe('household guard (012c AC2)', () => {
         signIn: { email: () => Promise.reject(new Error('unused')) },
         signUp: { email: () => Promise.reject(new Error('unused')) },
         signOut: () => Promise.reject(new Error('unused')),
+        oauth2: { consent: () => Promise.reject(new Error('unused')) },
       },
       () => Promise.resolve(new Response(JSON.stringify(body), { status: 200 })),
     );

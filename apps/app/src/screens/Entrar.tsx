@@ -1,7 +1,7 @@
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import type { SubmitEvent } from 'react';
-import { ENTRAR } from '@/auth/continuation';
+import { ENTRAR, signedOAuthQuery } from '@/auth/continuation';
 import { signInErrorKey } from '@/auth/errors';
 import { validateCredentials } from '@/auth/fields';
 import type { FieldErrors } from '@/auth/fields';
@@ -45,7 +45,7 @@ export function Entrar() {
       (errors.email ? emailRef : passwordRef).current?.focus();
       return;
     }
-    await run(() => auth.signIn(trimmed, password));
+    await run(() => auth.signIn(trimmed, password, signedOAuthQuery(searchStr)));
   }
 
   function onSubmit(e: SubmitEvent<HTMLFormElement>) {

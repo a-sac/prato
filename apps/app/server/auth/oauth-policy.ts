@@ -40,6 +40,11 @@ export function isAllowedRedirectUri(uri: string): boolean {
   return n >= 1 && n <= 65535;
 }
 
+/** An allowed redirect that hands the code to a program on this device (013a's warning). */
+export function isLoopbackRedirectUri(uri: string): boolean {
+  return uri !== CLAUDE_CALLBACK && isAllowedRedirectUri(uri);
+}
+
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 
 /**
