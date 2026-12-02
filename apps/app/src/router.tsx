@@ -11,6 +11,8 @@ import type { AuthApi } from '@/auth/api';
 import { HOME, afterAuth, entrarRedirect } from '@/auth/continuation';
 import { meQuery } from '@/auth/session';
 import { LoadingState, RouteError } from '@/components/states';
+import { parseSearch, stringifySearch } from '@/lib/search';
+import { Autorizar } from '@/screens/Autorizar';
 import { CriarConta } from '@/screens/CriarConta';
 import { Entrar } from '@/screens/Entrar';
 import { Compras } from '@/screens/Compras';
@@ -114,12 +116,23 @@ const criarContaRoute = createRoute({
   component: CriarConta,
 });
 
+/**
+ * OAuth consent (spec 013a): public route (the screen asks the server, which requires a session),
+ * no bottom nav. Every search param is the signed OAuth query and is kept unchanged.
+ */
+const autorizarRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: '/autorizar',
+  validateSearch: (search: Record<string, unknown>): Record<string, unknown> => search,
+  component: Autorizar,
+});
+
 const tab = <P extends string>(path: P, component: () => ReactElement) =>
   createRoute({ getParentRoute: () => appLayoutRoute, path, component });
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  authLayoutRoute.addChildren([entrarRoute, criarContaRoute]),
+  authLayoutRoute.addChildren([entrarRoute, criarContaRoute, autorizarRoute]),
   appLayoutRoute.addChildren([
     tab('/hoje', Hoje),
     tab('/semana', Semana),
@@ -136,6 +149,9 @@ export const routerDefaults = {
   defaultPreload: 'intent',
   defaultPreloadStaleTime: 0,
   scrollRestoration: true,
+  // 013a: keep the signed OAuth query byte-for-byte (see `@/lib/search`).
+  parseSearch,
+  stringifySearch,
 } as const;
 
 export function createAppRouter({

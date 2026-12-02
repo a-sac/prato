@@ -2,9 +2,23 @@ import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import type { MessageKey } from '@/i18n';
+import { leavePage } from '@/lib/location';
 import type { AuthResult } from './api.ts';
 import { afterAuth } from './continuation.ts';
 import type { SignInError } from './errors.ts';
+
+/** `url` resolved against this page, when it stays on this origin; else null. */
+export function sameOrigin(url: string): string | null {
+  try {
+    const u = new URL(url, window.location.origin);
+    if (u.origin !== window.location.origin) return null;
+    // Dot-segment collapse can leave `//host` (protocol-relative) or a backslash in the path.
+    if (u.pathname.startsWith('//') || u.pathname.includes('\\')) return null;
+    return `${u.pathname}${u.search}${u.hash}`;
+  } catch {
+    return null;
+  }
+}
 
 interface Options {
   /** The form's own pathname: still there after a successful continuation means it was bounced. */
@@ -55,8 +69,13 @@ export function useAuthSubmit({ path, onSuccess, onError }: Options) {
     router.clearCache();
     onSuccess();
     const next = afterAuth(router.state.location.searchStr);
-    if (next.kind !== 'app') {
-      unlock();
+    if (next.kind === 'server') {
+      // 013a: the server continues the OAuth authorization; the form stays locked while the
+      // page leaves. No continuation URL means the signed query was not honoured; the consent page
+      // is ours, so a continuation to any other origin is refused.
+      const target = res.redirect ? sameOrigin(res.redirect) : null;
+      if (target) leavePage(target);
+      else fail('auth.errors.generic');
       return;
     }
     try {

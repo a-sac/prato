@@ -33,7 +33,12 @@ export function entrarUrl(path: string): string {
  * Chromium logs every 4xx response as a console error. A signed-out `/api/me` (401) and a rejected
  * sign-in or sign-up are expected outcomes, not app errors.
  */
-const EXPECTED_4XX = [/\/api\/me$/, /\/api\/auth\/sign-(in|up)\/email$/];
+const EXPECTED_4XX = [
+  /\/api\/me$/,
+  /\/api\/auth\/sign-(in|up)\/email$/,
+  // 013a: a tampered or expired signed query is a 400, shown as the invalid state.
+  /\/api\/oauth\/consent-info\?/,
+];
 
 export const test = base.extend<{ errors: string[] }>({
   // AC5 (011c): every request of a local test (browser context and `request`) comes from its own

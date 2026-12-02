@@ -124,13 +124,22 @@ export async function signInWithQuery(
   return { res, cookie: sessionCookie(res), body: await res.clone().json() };
 }
 
-export function consent(
+async function sessionUserId(app: TestApp, cookie: string): Promise<string | null> {
+  const res = await authRequest(app, 'GET', '/get-session', undefined, { cookie });
+  const body = (await res.json()) as { user?: { id: string } } | null;
+  return body?.user?.id ?? null;
+}
+
+export async function consent(
   app: TestApp,
   cookie: string,
   oauthQuery: string,
   accept = true,
   origin: string | null = ORIGIN,
+  /** `x-prato-consent-user`: undefined = the cookie's own user (as Autorizar sends); null = none. */
+  userHeader?: string | null,
 ): Promise<Response> {
+  const user = userHeader === undefined ? await sessionUserId(app, cookie) : userHeader;
   return authRequest(
     app,
     'POST',
@@ -139,6 +148,7 @@ export function consent(
     {
       cookie,
       origin,
+      headers: user === null ? {} : { 'x-prato-consent-user': user },
     },
   );
 }

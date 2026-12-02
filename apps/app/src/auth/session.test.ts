@@ -1,6 +1,13 @@
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
-import { NetworkError, createAuthApi, parseMe } from './api.ts';
+import {
+  ConsentInfoError,
+  NetworkError,
+  createAuthApi,
+  parseConsentInfo,
+  parseMe,
+  safeRedirect,
+} from './api.ts';
 import type { AuthClientLike } from './api.ts';
 import { meKey, meQuery } from './session.ts';
 
@@ -20,6 +27,7 @@ const noClient: AuthClientLike = {
   signIn: { email: unused },
   signUp: { email: unused },
   signOut: unused,
+  oauth2: { consent: unused },
 };
 
 describe('parseMe', () => {
@@ -88,6 +96,13 @@ describe('createAuthApi', () => {
     email.mockResolvedValueOnce({ data: { token: 'x' }, error: null });
     expect(await auth.signIn('a@example.com', 'pw')).toEqual({ ok: true });
     expect(email).toHaveBeenLastCalledWith({ email: 'a@example.com', password: 'pw' });
+    email.mockResolvedValueOnce({ data: {}, error: null });
+    await auth.signIn('a@example.com', 'pw', 'sig=s&ba_param=sig');
+    expect(email).toHaveBeenLastCalledWith({
+      email: 'a@example.com',
+      password: 'pw',
+      oauth_query: 'sig=s&ba_param=sig',
+    });
     email.mockResolvedValueOnce({
       data: null,
       error: { status: 401, code: 'INVALID_EMAIL_OR_PASSWORD', message: 'segredo-xyz' },
@@ -107,6 +122,14 @@ describe('createAuthApi', () => {
       name: 'Pessoa C',
       email: 'c@example.com',
       password: 'pw',
+    });
+    email.mockResolvedValueOnce({ data: {}, error: null });
+    await auth.signUp('Pessoa C', 'c@example.com', 'pw', 'sig=s&ba_param=sig');
+    expect(email).toHaveBeenLastCalledWith({
+      name: 'Pessoa C',
+      email: 'c@example.com',
+      password: 'pw',
+      oauth_query: 'sig=s&ba_param=sig',
     });
     email.mockResolvedValueOnce({
       data: null,
@@ -139,6 +162,8 @@ describe('meQuery', () => {
       signIn: () => Promise.resolve({ ok: true }),
       signUp: () => Promise.resolve({ ok: true }),
       signOut: () => Promise.resolve({ ok: true }),
+      consentInfo: unused,
+      consent: unused,
     });
     expect(q.queryKey).toEqual(meKey);
     expect(q.staleTime).toBe(5 * 60_000);
@@ -161,8 +186,134 @@ describe('meQuery', () => {
         signIn: () => Promise.resolve({ ok: true }),
         signUp: () => Promise.resolve({ ok: true }),
         signOut: () => Promise.resolve({ ok: true }),
+        consentInfo: unused,
+        consent: unused,
       }),
     );
     expect(qc.getQueryData(meKey)).toEqual(ME);
+  });
+});
+
+describe('013a: continuation URLs and consent', () => {
+  const INFO = {
+    client: 'claude' as const,
+    redirectHost: 'claude.ai',
+    loopback: false,
+  };
+
+  it('safeRedirect keeps same-origin paths and http(s) URLs only', () => {
+    expect(safeRedirect('/autorizar?a=1')).toBe('/autorizar?a=1');
+    expect(safeRedirect('https://claude.ai/api/mcp/auth_callback?code=c')).toBe(
+      'https://claude.ai/api/mcp/auth_callback?code=c',
+    );
+    expect(safeRedirect('http://127.0.0.1:51234/callback?code=c')).toBe(
+      'http://127.0.0.1:51234/callback?code=c',
+    );
+    for (const bad of [
+      'javascript:alert(1)',
+      'data:text/html,x',
+      '//evil.example/x',
+      '/\t/evil.example',
+      '/ /evil.example',
+      'https://claude.ai/cb?x=a b',
+      'https://claude.ai\\@evil.example/',
+      '/autorizar\u0000',
+      '/autorizar\u007f',
+      '\n/autorizar',
+      '/\\evil.example',
+      '/.//evil.example',
+      '/a/..//evil.example',
+      '/%2e//evil.example',
+      '',
+      'nada',
+      42,
+      null,
+      `/${'x'.repeat(5000)}`,
+    ]) {
+      expect(safeRedirect(bad)).toBeNull();
+    }
+  });
+
+  it('signIn returns the server continuation only when redirect is true and the URL is safe', async () => {
+    const email = vi.fn();
+    const auth = createAuthApi({ ...noClient, signIn: { email } }, unused);
+    email.mockResolvedValueOnce({ data: { redirect: true, url: '/autorizar?sig=x' }, error: null });
+    expect(await auth.signIn('a@example.com', 'pw')).toEqual({
+      ok: true,
+      redirect: '/autorizar?sig=x',
+    });
+    email.mockResolvedValueOnce({ data: { redirect: false, token: 'tok' }, error: null });
+    expect(await auth.signIn('a@example.com', 'pw')).toEqual({ ok: true });
+    email.mockResolvedValueOnce({ data: { redirect: true, url: 'javascript:x' }, error: null });
+    expect(await auth.signIn('a@example.com', 'pw')).toEqual({ ok: true });
+  });
+
+  it('consent: accept is forwarded; a success without a URL is an error', async () => {
+    const consent = vi.fn();
+    const auth = createAuthApi({ ...noClient, oauth2: { consent } }, unused);
+    consent.mockResolvedValueOnce({
+      data: { redirect: true, url: 'https://claude.ai/api/mcp/auth_callback?code=c' },
+      error: null,
+    });
+    expect(await auth.consent(true, 'a=1&sig=x', 'u-1')).toEqual({
+      ok: true,
+      redirect: 'https://claude.ai/api/mcp/auth_callback?code=c',
+    });
+    expect(consent).toHaveBeenCalledWith({
+      accept: true,
+      oauth_query: 'a=1&sig=x',
+      fetchOptions: { headers: { 'x-prato-consent-user': 'u-1' } },
+    });
+    consent.mockResolvedValueOnce({ data: {}, error: null });
+    expect(await auth.consent(false, 'q', 'u-1')).toEqual({ ok: false, error: { status: 0 } });
+    consent.mockResolvedValueOnce({
+      data: null,
+      error: { status: 400, code: undefined, message: 'invalid_signature' },
+    });
+    expect(await auth.consent(true, 'q', 'u-1')).toEqual({
+      ok: false,
+      error: { status: 400, code: undefined },
+    });
+    consent.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    expect(await auth.consent(true, 'q', 'u-1')).toEqual({ ok: false, error: 'network' });
+  });
+
+  it('parseConsentInfo: 200 strict shape, 400 invalid, 401 signed out, anything else throws', () => {
+    expect(parseConsentInfo(200, { ...INFO, scopes: ['prato'], extra: 'x' })).toEqual({
+      kind: 'ok',
+      info: INFO,
+    });
+    expect(parseConsentInfo(400, { code: 'OAUTH_REQUEST_INVALID' })).toEqual({ kind: 'invalid' });
+    expect(parseConsentInfo(401, null)).toEqual({ kind: 'signedOut' });
+    expect(() => parseConsentInfo(500, null)).toThrow(ConsentInfoError);
+    for (const bad of [
+      null,
+      { ...INFO, client: 'known' },
+      { ...INFO, client: { host: 'claude.ai', name: 'Claude', known: true } },
+      { ...INFO, client: 'toString' },
+      { ...INFO, loopback: 'no' },
+      { ...INFO, redirectHost: 1 },
+    ]) {
+      expect(() => parseConsentInfo(200, bad)).toThrow(ConsentInfoError);
+    }
+  });
+
+  it('consentInfo fetches same-origin with the raw signed query; offline is a NetworkError', async () => {
+    const fetchImpl = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() =>
+      Promise.resolve(json(200, INFO)),
+    );
+    const auth = createAuthApi(noClient, fetchImpl);
+    expect(await auth.consentInfo('a=1&sig=x')).toEqual({ kind: 'ok', info: INFO });
+    const [url, init] = fetchImpl.mock.calls[0] ?? [];
+    expect(url).toBe('/api/oauth/consent-info?a=1&sig=x');
+    expect(init?.credentials).toBe('same-origin');
+    await expect(
+      createAuthApi(noClient, () => Promise.reject(new TypeError('x'))).consentInfo('a'),
+    ).rejects.toBeInstanceOf(NetworkError);
+    expect(
+      await createAuthApi(noClient, () =>
+        Promise.resolve(new Response('no', { status: 401 })),
+      ).consentInfo('a'),
+    ).toEqual({ kind: 'signedOut' });
   });
 });
