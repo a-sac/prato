@@ -177,20 +177,11 @@ test.describe('signed in as A', () => {
 
   test('authorize answering 429/5xx lands on the unavailable state, not the invalid one', async ({
     page,
-    playwright,
-    baseURL,
-    extraHTTPHeaders,
   }) => {
-    const clientId = await registerClient({ playwright, baseURL, extraHTTPHeaders });
-    // The server maps an upstream 429/5xx to this exact redirect (`authorizeErrorRedirect`,
-    // covered by its contract test); here the browser follows it.
-    await page.route(/\/api\/auth\/oauth2\/authorize\?/, (route: Route) =>
-      route.fulfill({
-        status: 302,
-        headers: { location: '/autorizar?error=temporarily_unavailable&error_description=x_y' },
-      }),
-    );
-    await page.goto(authorizePath(clientId));
+    // The server maps an upstream 429/5xx on authorize to exactly this redirect
+    // (`authorizeErrorRedirect`, covered by its contract test in http.test.ts). WebKit cannot
+    // fulfil a mocked 302, so the browser opens the redirect target directly.
+    await page.goto('/autorizar?error=temporarily_unavailable&error_description=x_y');
     await expect(page).toHaveURL(/\/autorizar\?error=temporarily_unavailable/);
     await expect(page.locator('h1')).toHaveText(ptPT.oauth.unavailable.title);
     await expect(page.getByText(ptPT.oauth.unavailable.body)).toBeVisible();
