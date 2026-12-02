@@ -1,7 +1,18 @@
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { SYNTHETIC_MARKER, SYNTHETIC_SECRET, USER_A, USER_B, USER_C } from '../e2e/users.ts';
+import {
+  NOT_ALLOWED,
+  SYNTHETIC_MARKER,
+  SYNTHETIC_SECRET,
+  USER_A,
+  USER_B,
+  USER_C,
+  USER_D,
+  USER_E,
+  USER_F,
+} from '../e2e/users.ts';
 import type { AppOptions } from './app.ts';
-import { auth_account, auth_user, household, person } from './db/schema.ts';
+import { auth_account, auth_user, household, householdInvite, person } from './db/schema.ts';
 import { migrationsFolder } from './db/test/pglite.ts';
 import { createSyntheticApi } from './synthetic.ts';
 
@@ -79,26 +90,52 @@ describe('createSyntheticApi (011c AC1)', () => {
       secret: SYNTHETIC_SECRET,
       baseURL: ORIGIN,
       trustedOrigins: [ORIGIN],
-      allowedEmails: ['a@example.com', 'b@example.com', 'c@example.com'],
+      allowedEmails: [
+        'a@example.com',
+        'b@example.com',
+        'c@example.com',
+        'd@example.com',
+        'e@example.com',
+        'f@example.com',
+      ],
     });
     expect(SYNTHETIC_SECRET.length).toBeGreaterThanOrEqual(32);
     expect(SYNTHETIC_SECRET).toContain(SYNTHETIC_MARKER);
   });
 
-  it('registers A and B only (default scrypt), with no household or person rows', async () => {
+  it('registers A, B, D, E and F (default scrypt); C is left for sign-up', async () => {
     const db = opts.db;
     if (!db) throw new Error('no db');
     const users = await db.select({ email: auth_user.email, name: auth_user.name }).from(auth_user);
-    expect(users.map((u) => u.email).sort()).toEqual([USER_A.email, USER_B.email]);
-    expect(users.map((u) => u.name).sort()).toEqual([USER_A.name, USER_B.name]);
+    const registered = [USER_A, USER_B, USER_D, USER_E, USER_F];
+    expect(users.map((u) => u.email).sort()).toEqual(registered.map((u) => u.email).sort());
+    expect(users.map((u) => u.name).sort()).toEqual(registered.map((u) => u.name).sort());
     const accounts = await db.select({ password: auth_account.password }).from(auth_account);
-    expect(accounts).toHaveLength(2);
+    expect(accounts).toHaveLength(registered.length);
     for (const a of accounts) {
       // Better Auth's scrypt format is `salt:key` in hex; the fast test hasher writes `test$…`.
       expect(a.password).toMatch(/^[0-9a-f]+:[0-9a-f]+$/);
     }
-    expect(await db.select().from(household)).toEqual([]);
-    expect(await db.select().from(person)).toEqual([]);
+  });
+
+  it('seeds A (owner) and B (partner) into one unnamed household; D, E, F have none (012c)', async () => {
+    const db = opts.db;
+    if (!db) throw new Error('no db');
+    const homes = await db.select().from(household);
+    expect(homes).toHaveLength(1);
+    expect(homes[0]?.name).toBeNull();
+    const people = await db
+      .select({ email: auth_user.email, role: person.role, householdId: person.householdId })
+      .from(person)
+      .innerJoin(auth_user, eq(auth_user.id, person.userId));
+    expect(people.map((p) => [p.email, p.role]).sort()).toEqual([
+      [USER_A.email, 'owner'],
+      [USER_B.email, 'partner'],
+    ]);
+    expect(people.every((p) => p.householdId === homes[0]?.id)).toBe(true);
+    const invites = await db.select().from(householdInvite);
+    expect(invites).toHaveLength(1);
+    expect(invites[0]?.acceptedAt).not.toBeNull();
   });
 
   it('health reports db and auth ok', async () => {
@@ -133,7 +170,7 @@ describe('real auth, nothing relaxed (011c AC2)', () => {
     expect(me.status).toBe(200);
     const body = JSON.stringify(await me.json());
     expect(body).toContain(u.email);
-    for (const other of [USER_A, USER_B, USER_C].filter((x) => x !== u)) {
+    for (const other of [USER_A, USER_B, USER_C, USER_D].filter((x) => x !== u)) {
       expect(body).not.toContain(other.email);
       expect(body).not.toContain(other.name);
     }
@@ -144,7 +181,7 @@ describe('real auth, nothing relaxed (011c AC2)', () => {
     const foreign = ids.filter((r) => r.email !== u.email);
     expect(self?.id).toBeTruthy();
     expect(body).toContain(self?.id);
-    expect(foreign).toHaveLength(1);
+    expect(foreign).toHaveLength(4);
     for (const f of foreign) expect(body).not.toContain(f.id);
   });
 
@@ -152,13 +189,13 @@ describe('real auth, nothing relaxed (011c AC2)', () => {
     expect((await app.request(`${ORIGIN}/api/me`)).status).toBe(401);
   });
 
-  it('C cannot sign in before signing up, then can sign up; D cannot', async () => {
+  it('C cannot sign in before signing up, then can sign up; a non-allowlisted email cannot', async () => {
     const c = await signIn(app, USER_C);
     expect(c.status).toBe(401);
     expect(await c.json()).toMatchObject({ code: 'INVALID_EMAIL_OR_PASSWORD' });
     const fresh = await createSyntheticApi({ origin: ORIGIN, migrationsFolder });
     expect((await post(fresh, '/auth/sign-up/email', USER_C)).status).toBe(200);
-    const d = await post(fresh, '/auth/sign-up/email', { ...USER_C, email: 'd@example.com' });
+    const d = await post(fresh, '/auth/sign-up/email', { ...USER_C, email: NOT_ALLOWED.email });
     expect(d.status).toBe(400);
     expect(await d.json()).toMatchObject({ code: 'SIGN_UP_UNAVAILABLE' });
   });
@@ -188,10 +225,37 @@ describe('real auth, nothing relaxed (011c AC2)', () => {
   });
 });
 
+// Loaded by URL: the SPA module imports `@/…` types the server tsconfig does not map.
+interface ClientMe {
+  userId: string;
+  name: string;
+  email: string;
+  household: { id: string; name: string | null; role: string } | null;
+}
+const { parseMe } = (await import(new URL('../src/auth/api.ts', import.meta.url).href)) as {
+  parseMe: (status: number, body: unknown) => ClientMe | null;
+};
+
+describe('client contract: real /api/me through the SPA parser (012c AC1)', () => {
+  it.each([
+    [USER_A, 'owner'],
+    [USER_B, 'partner'],
+    [USER_D, null],
+  ] as const)('$email → household role %s', async (u, role) => {
+    const { pair } = cookieOf(await signIn(app, u));
+    const res = await app.request(`${ORIGIN}/api/me`, { headers: { cookie: pair } });
+    const me = parseMe(res.status, await res.json());
+    expect(me?.email).toBe(u.email);
+    expect(me?.name).toBe(u.name);
+    expect(me?.household?.role ?? null).toBe(role);
+    if (me?.household) expect(Object.keys(me.household).sort()).toEqual(['id', 'name', 'role']);
+  });
+});
+
 describe('privacy (011c)', () => {
   it('logs no email, name, password, cookie or IP', () => {
     const all = logged.join('\n');
-    for (const u of [USER_A, USER_B, USER_C]) {
+    for (const u of [USER_A, USER_B, USER_C, USER_D, USER_E, USER_F]) {
       expect(all).not.toContain(u.email);
       expect(all).not.toContain(u.name);
       expect(all).not.toContain(u.password);

@@ -426,7 +426,7 @@ describe('session guard (011b AC3)', () => {
       focusManager.setFocused(true);
     });
   };
-  const OTHER = { userId: 'u-b', name: 'Pessoa B', email: 'b@example.com' };
+  const OTHER = { ...FAKE_ME, userId: 'u-b', name: 'Pessoa B', email: 'b@example.com' };
 
   it('a different user on a focus refetch clears every other query and re-runs the guard', async () => {
     let me: typeof FAKE_ME = FAKE_ME;

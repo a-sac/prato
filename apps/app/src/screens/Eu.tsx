@@ -1,7 +1,5 @@
-import { useQueryClient } from '@tanstack/react-query';
-import { getRouteApi, useRouter } from '@tanstack/react-router';
-import { useRef, useState } from 'react';
-import { ENTRAR, markSignedOut } from '@/auth/continuation';
+import { getRouteApi } from '@tanstack/react-router';
+import { useSignOut } from '@/auth/use-sign-out';
 import { Button } from '@/components/form';
 import { Notice } from '@/components/notice';
 import { t } from '@/i18n';
@@ -15,45 +13,7 @@ const appRoute = getRouteApi('/_app');
  */
 export function Eu() {
   const { me } = appRoute.useRouteContext();
-  const router = useRouter();
-  const queryClient = useQueryClient();
-  const { auth } = router.options.context;
-  const pendingRef = useRef(false);
-  const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  async function signOut() {
-    pendingRef.current = true;
-    setPending(true);
-    setFailed(false);
-    const res = await auth.signOut();
-    if (!res.ok) {
-      // The HttpOnly cookie cannot be cleared here: never fake a local sign-out.
-      pendingRef.current = false;
-      setPending(false);
-      setFailed(true);
-      return;
-    }
-    // The next person on this phone must never see this person's cached data.
-    markSignedOut();
-    queryClient.clear();
-    router.clearCache();
-    await router.navigate({ to: ENTRAR, search: {}, replace: true });
-    // The guard's `me` refetch can race the clear and add `?next=…`: the final URL is exactly
-    // Entrar, so the next person never lands on this person's last screen.
-    if (router.state.location.href !== ENTRAR) {
-      await router.navigate({ to: ENTRAR, search: {}, replace: true });
-    }
-  }
-
-  function onClick() {
-    if (pendingRef.current) return;
-    signOut().catch(() => {
-      pendingRef.current = false;
-      setPending(false);
-      setFailed(true);
-    });
-  }
+  const { pending, failed, onSignOut } = useSignOut();
 
   return (
     <Screen title={t('nav.me')}>
@@ -68,7 +28,7 @@ export function Eu() {
         <Notice tone="danger">{failed ? t('screens.me.account.signOutFailed') : null}</Notice>
         <Button
           aria-disabled={pending || undefined}
-          onClick={onClick}
+          onClick={onSignOut}
           className="self-start border border-line bg-surface font-semibold text-ink"
         >
           {pending ? t('screens.me.account.signingOut') : t('screens.me.account.signOut')}

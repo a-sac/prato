@@ -1,7 +1,9 @@
 import { QueryClient } from '@tanstack/react-query';
+import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ConsentInfoError,
+  MeError,
   NetworkError,
   createAuthApi,
   parseConsentInfo,
@@ -11,10 +13,12 @@ import {
 import type { AuthClientLike } from './api.ts';
 import { meKey, meQuery } from './session.ts';
 
-const ME = { userId: 'u1', name: 'Pessoa A', email: 'a@example.com' };
+const HOUSEHOLD = { id: 'h1', name: null, role: 'owner' } as const;
+const ME = { userId: 'u1', name: 'Pessoa A', email: 'a@example.com', household: HOUSEHOLD };
 const body = {
   user: { id: 'u1', name: 'Pessoa A', email: 'a@example.com', image: null },
   person: { id: 'p1' },
+  household: { ...HOUSEHOLD, userId: 'u1', email: 'b@example.com' },
   token: 'tok-secret',
   session: { token: 'tok-secret' },
 };
@@ -31,8 +35,58 @@ const noClient: AuthClientLike = {
 };
 
 describe('parseMe', () => {
-  it('keeps only userId, name and email', () => {
+  it('keeps only userId, name, email and household {id, name, role}', () => {
     expect(parseMe(200, body)).toEqual(ME);
+  });
+  it('household: null and named households pass (012c AC1)', () => {
+    expect(parseMe(200, { ...body, household: null })).toEqual({ ...ME, household: null });
+    const named = { id: 'h1', name: 'Casa', role: 'partner' };
+    expect(parseMe(200, { ...body, household: named })).toEqual({ ...ME, household: named });
+  });
+  it.each([
+    ['missing', undefined],
+    ['a string', 'h1'],
+    ['an array', []],
+    ['an unknown role', { id: 'h1', name: null, role: 'admin' }],
+    ['no role', { id: 'h1', name: null }],
+    ['an empty id', { id: '', name: null, role: 'owner' }],
+    ['a numeric name', { id: 'h1', name: 1, role: 'owner' }],
+    ['a missing name', { id: 'h1', role: 'owner' }],
+  ])('a household that is %s throws MeError (012c AC1, fail closed)', (_n, household) => {
+    expect(() => parseMe(200, { ...body, household })).toThrow(MeError);
+  });
+  it('T2: never throws anything but MeError on any JSON; exact key sets; no injected keys', () => {
+    const inject = { email: 'x@example.com', userId: 'u-x', token: 'tok-x' };
+    const record = fc.record({
+      id: fc.string(),
+      name: fc.option(fc.string(), { nil: null }),
+      role: fc.constantFrom('owner', 'partner', 'admin'),
+    });
+    const household = fc.oneof(fc.constant(null), record, fc.jsonValue());
+    const user = fc.record({ id: fc.string(), name: fc.string(), email: fc.string() });
+    const anyBody = fc.oneof(
+      fc.jsonValue(),
+      fc.record({ user, household }),
+      fc.record({ user, household: record.map((h) => ({ ...inject, ...h })) }),
+    );
+    fc.assert(
+      fc.property(fc.constantFrom(200, 401, 500), anyBody, (status, b) => {
+        let me;
+        try {
+          me = parseMe(status, b);
+        } catch (e) {
+          expect(e).toBeInstanceOf(MeError);
+          return;
+        }
+        if (me === null) return;
+        expect(Object.keys(me).sort()).toEqual(['email', 'household', 'name', 'userId']);
+        if (me.household !== null) {
+          expect(Object.keys(me.household).sort()).toEqual(['id', 'name', 'role']);
+          expect(JSON.stringify(me.household)).not.toContain('tok-x');
+        }
+      }),
+      { numRuns: 300, seed: 12_032 },
+    );
   });
   it('401 is null', () => {
     expect(parseMe(401, { code: 'unauthenticated' })).toBeNull();

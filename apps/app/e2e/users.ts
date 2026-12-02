@@ -13,3 +13,14 @@ export const USER_A = { name: 'Pessoa A', email: 'a@example.com', password: 'sen
 export const USER_B = { name: 'Pessoa B', email: 'b@example.com', password: 'senha-e2e-B-0002' };
 /** Allowlisted but unregistered: 011d's sign-up journey. */
 export const USER_C = { name: 'Pessoa C', email: 'c@example.com', password: 'senha-e2e-C-0003' };
+/** Registered without a household (012c): D creates one in the UI and invites E. */
+export const USER_D = { name: 'Pessoa D', email: 'd@example.com', password: 'senha-e2e-D-0004' };
+export const USER_E = { name: 'Pessoa E', email: 'e@example.com', password: 'senha-e2e-E-0005' };
+/** Registered and never in a household: guard, axe and invalid-link checks (012c). */
+export const USER_F = { name: 'Pessoa F', email: 'f@example.com', password: 'senha-e2e-F-0006' };
+/** Never allowlisted. */
+export const NOT_ALLOWED = {
+  name: 'Pessoa G',
+  email: 'g@example.com',
+  password: 'senha-e2e-G-0007',
+};

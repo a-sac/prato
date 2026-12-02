@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
 import { createAppRouter } from '@/router';
-import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
+import { FAKE_HOUSEHOLD, FAKE_ME, fakeAuth } from '@/test/fake-auth';
 import type { AuthApi, Me, AuthResult } from './api.ts';
 
 afterEach(() => {
@@ -208,7 +208,12 @@ describe('Criar conta submit (011d AC3)', () => {
 
   it('success clears the cache, then continues to next (replace); the guard asks the server', async () => {
     let me: Me | null = null;
-    const C: Me = { userId: 'u-c', name: 'Pessoa C', email: 'c@example.com' };
+    const C: Me = {
+      userId: 'u-c',
+      name: 'Pessoa C',
+      email: 'c@example.com',
+      household: FAKE_HOUSEHOLD,
+    };
     const auth = fakeAuth(() => Promise.resolve(me));
     auth.signUp.mockImplementation(() => {
       me = C;
