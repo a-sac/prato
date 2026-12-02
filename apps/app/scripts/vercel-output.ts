@@ -2,6 +2,7 @@ import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { SYNTHETIC_MARKER } from '../e2e/users.ts';
+import { API_ROUTE, WELL_KNOWN_OAUTH_ROUTE } from './routes.ts';
 
 export interface Route {
   src?: string;
@@ -44,12 +45,7 @@ export function securityHeaders(): Record<string, string> {
   };
 }
 
-/**
- * RFC 8414 / RFC 9728 discovery paths, routed to the function (013 AC4). OIDC discovery goes there
- * too so the function answers it with a JSON 404 instead of the SPA's 200 `index.html` (AC2).
- */
-export const WELL_KNOWN_OAUTH_ROUTE =
-  '^/\\.well-known/(?:oauth-(?:authorization-server|protected-resource)|openid-configuration)(?:/.*)?$';
+export { WELL_KNOWN_OAUTH_ROUTE };
 
 export function buildConfig(): { version: 3; routes: Route[] } {
   return {
@@ -62,7 +58,7 @@ export function buildConfig(): { version: 3; routes: Route[] } {
         headers: { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-cache' },
         continue: true,
       },
-      { src: '^/api(?:/.*)?$', dest: '/api' },
+      { src: API_ROUTE, dest: '/api' },
       // OAuth discovery (013 AC4): AS and protected-resource metadata are served by the function.
       { src: WELL_KNOWN_OAUTH_ROUTE, dest: '/api' },
       { handle: 'filesystem' },
