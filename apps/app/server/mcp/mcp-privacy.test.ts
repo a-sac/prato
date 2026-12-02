@@ -4,7 +4,7 @@
  * never cross allowlists, and revoking A's grant leaves B working. Synthetic data only.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mcpScopeResolver } from '../db/scoped.ts';
+import { MCP_CAPABILITY_KEYS, mcpScopeResolver } from '../db/scoped.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import {
   connectMcp,
@@ -123,14 +123,49 @@ describe('013b privacy: each digest is its caller’s', () => {
     }
   });
 
-  it('the MCP capability has no peer and no transaction, at runtime (S2)', async () => {
+  it('the MCP capability is exactly the allow-list, frozen, at runtime (S2)', async () => {
     const sdb = await mcpScopeResolver(t.db)(w.users.a);
     expect(sdb).not.toBeNull();
-    expect('peer' in (sdb ?? {})).toBe(false);
-    expect('transaction' in (sdb ?? {})).toBe(false);
-    expect((sdb as unknown as { peer?: unknown }).peer).toBeUndefined();
-    expect(Object.keys(sdb ?? {})).toContain('members');
+    expect(Object.keys(sdb ?? {}).sort()).toEqual([...MCP_CAPABILITY_KEYS].sort());
+    expect(Object.keys(sdb ?? {}).sort()).toEqual([
+      'household',
+      'members',
+      'own',
+      'scope',
+      'shared',
+    ]);
+    for (const k of ['peer', 'transaction', 'setSharing', 'renameHousehold', 'invites']) {
+      expect(k in (sdb ?? {}), k).toBe(false);
+    }
+    expect(Object.isFrozen(sdb)).toBe(true);
     expect(await mcpScopeResolver(t.db)('00000000-0000-4000-8000-000000000000')).toBeNull();
+  });
+
+  it('members() for A carries only displayName/role/isSelf of B, even when B shares everything', async () => {
+    await t.query(
+      `update person set share_personal_meals = true, share_portions = true, share_plan = true,
+         share_goals = true, share_logs = true, share_supplements = true, share_training = true,
+         share_measurements = 'full' where id = '${w.ids.personB}'`,
+    );
+    try {
+      const sdb = await mcpScopeResolver(t.db)(w.users.a);
+      const members = (await sdb?.members()) ?? [];
+      expect(members).toHaveLength(2);
+      for (const m of members)
+        expect(Object.keys(m).sort()).toEqual(['displayName', 'isSelf', 'role']);
+      const b = members.find((m) => !m.isSelf);
+      expect(b).toEqual({ displayName: 'Pessoa B', role: 'partner', isSelf: false });
+      const text = JSON.stringify(members);
+      expect(text).not.toContain(w.ids.personB);
+      expect(text).not.toContain(w.ids.personA);
+      expect(text).not.toMatch(/share|sharing|measure|"id"/i);
+    } finally {
+      await t.query(
+        `update person set share_plan = false, share_goals = false, share_logs = false,
+           share_supplements = false, share_training = false, share_measurements = 'off'
+         where id = '${w.ids.personB}'`,
+      );
+    }
   });
 
   it('injection-shaped names reach Claude escaped and bounded (S3)', async () => {

@@ -28,10 +28,11 @@ export interface ContextDigestInput {
   readonly now: number;
   /** IANA zone of the household calendar. */
   readonly timeZone: string;
-  readonly me: { readonly id: string; readonly name: string; readonly role: DigestRole };
-  readonly household: { readonly id: string; readonly name: string | null };
+  /** Ids are optional and never rendered (the property tests pass them to prove it). */
+  readonly me: { readonly id?: string; readonly name: string; readonly role: DigestRole };
+  readonly household: { readonly id?: string; readonly name: string | null };
   /** The other members of the caller's household (never the caller). */
-  readonly others: readonly { readonly id: string; readonly name: string }[];
+  readonly others: readonly { readonly id?: string; readonly name: string }[];
 }
 
 export interface ContextDigest {
@@ -45,7 +46,8 @@ export interface ContextDigest {
   readonly pending: readonly never[];
 }
 
-const ESCAPES: Readonly<Record<string, string>> = { '<': '&lt;', '>': '&gt;' };
+/** `&` first, so an escaped `<` (`&lt;`) and a literal `&lt;` (`&amp;lt;`) stay distinguishable. */
+const ESCAPES: Readonly<Record<string, string>> = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
 
 /** UTF-8 length of one code point (the domain has no TextEncoder type). */
 function utf8Bytes(ch: string): number {
@@ -54,9 +56,20 @@ function utf8Bytes(ch: string): number {
 }
 
 /**
- * One digest line of at most `max` code points and `maxBytes` UTF-8 bytes (escapes included):
- * line breaks fold, unsafe characters drop and `<`/`>` become entities, so household-entered text
- * can never close or open a tag in the host's tool-result framing.
+ * Bytes `piece` adds to the rendered JSON: the UTF-8 length of every emitted code point, plus one
+ * for each `"` or `\\` (JSON escapes them to two bytes).
+ */
+function emittedBytes(piece: string): number {
+  let n = 0;
+  for (const ch of Array.from(piece)) n += utf8Bytes(ch) + (ch === '"' || ch === '\\' ? 1 : 0);
+  return n;
+}
+
+/**
+ * One digest line of at most `max` source code points whose EMITTED form (after `&`/`<`/`>` become
+ * entities, counting JSON's extra byte for `"` and `\\`) is at most `maxBytes` UTF-8 bytes: line
+ * breaks fold and unsafe characters drop, so household-entered text can never close or open a tag
+ * in the host's tool-result framing.
  */
 function digestText(s: string, max: number, maxBytes: number): string {
   let out = '';
@@ -65,8 +78,7 @@ function digestText(s: string, max: number, maxBytes: number): string {
   for (const raw of Array.from(toDigestLine(s))) {
     if (!isPlainText(raw)) continue;
     const ch = ESCAPES[raw] ?? raw;
-    // JSON escapes `"` and `\\` to two bytes, so the cap bounds the rendered digest.
-    const size = utf8Bytes(ch) + (ch === '"' || ch === '\\' ? 1 : 0);
+    const size = emittedBytes(ch);
     if (count + 1 > max || bytes + size > maxBytes) break;
     out += ch;
     bytes += size;

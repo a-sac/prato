@@ -28,9 +28,9 @@ export async function contextResult(deps: ToolDeps): Promise<CallToolResult> {
   const digest = contextDigest({
     now: clock().getTime(),
     timeZone,
-    me: { id: me.id, name: me.displayName, role: me.role },
-    household: { id: household.id, name: household.name },
-    others: members.filter((m) => !m.isSelf).map((m) => ({ id: m.id, name: m.displayName })),
+    me: { name: me.displayName, role: me.role },
+    household: { name: household.name },
+    others: members.filter((m) => !m.isSelf).map((m) => ({ name: m.displayName })),
   });
   return { content: [{ type: 'text', text: renderContextDigest(digest) }] };
 }

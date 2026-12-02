@@ -32,7 +32,10 @@ const text = (max: number) =>
   fc.oneof(
     fc.string({ maxLength: max, unit: 'grapheme' }),
     fc.string({ maxLength: max, unit: 'binary' }),
-    fc.string({ maxLength: max, unit: fc.constantFrom('"', '\\', '\n', '\u0000', '‮', 'á') }),
+    fc.string({
+      maxLength: max,
+      unit: fc.constantFrom('"', '\\', '\n', '\u0000', '‮', 'á', '<', '>', '&'),
+    }),
     fc.string({ minLength: max, maxLength: max * 4 }),
   );
 const inputArb: fc.Arbitrary<ContextDigestInput> = fc.record({
@@ -119,18 +122,43 @@ describe('contextDigest (013b)', () => {
     expect(d.me.name).not.toContain('\uFFFD');
   });
 
-  it('worst-case rendered size stays bounded (quotes, backslashes, astral, CJK)', () => {
-    for (const unit of ['"', '\\', '😀', '漢']) {
-      const out = renderContextDigest(
-        contextDigest({
-          ...base,
-          me: { ...base.me, name: unit.repeat(60) },
-          household: { ...base.household, name: unit.repeat(80) },
-          others: [{ id: 'o', name: unit.repeat(60) }],
-        }),
-      );
-      expect(byteLength(out)).toBeLessThanOrEqual(520);
+  it('worst-case rendered size stays bounded (quotes, backslashes, entities, astral, CJK)', () => {
+    /** Bytes a field adds to the rendered JSON (its JSON string literal minus the two quotes). */
+    const emitted = (x: string): number => byteLength(JSON.stringify(x)) - 2;
+    for (const unit of ['"', '\\', '<', '>', '&', '😀', '漢']) {
+      const d = contextDigest({
+        ...base,
+        me: { ...base.me, name: unit.repeat(60) },
+        household: { ...base.household, name: unit.repeat(80) },
+        others: [{ id: 'o', name: unit.repeat(60) }],
+      });
+      expect(emitted(d.me.name), unit).toBeLessThanOrEqual(MAX_DIGEST_NAME_BYTES);
+      expect(emitted(d.household.name ?? ''), unit).toBeLessThanOrEqual(MAX_DIGEST_HOUSEHOLD_BYTES);
+      expect(emitted(d.household.others[0] ?? ''), unit).toBeLessThanOrEqual(MAX_DIGEST_NAME_BYTES);
+      expect(byteLength(renderContextDigest(d)), unit).toBeLessThanOrEqual(520);
     }
+  });
+
+  it('sizes entities by their emitted bytes (60 "<" fit 22 entities in 90 bytes)', () => {
+    const d = contextDigest({
+      ...base,
+      me: { ...base.me, name: '<'.repeat(60) },
+      household: { ...base.household, name: '>'.repeat(80) },
+      others: [{ id: 'o', name: '&'.repeat(60) }],
+    });
+    expect(d.me.name).toBe('&lt;'.repeat(22));
+    expect(d.household.name).toBe('&gt;'.repeat(30));
+    expect(d.household.others).toEqual(['&amp;'.repeat(18)]);
+  });
+
+  it('escapes & before < and > so escaped and literal entities stay distinguishable', () => {
+    const d = contextDigest({
+      ...base,
+      me: { ...base.me, name: '&lt;' },
+      others: [{ id: 'o', name: '<' }],
+    });
+    expect(d.me.name).toBe('&amp;lt;');
+    expect(d.household.others).toEqual(['&lt;']);
   });
 
   it('escapes < and > so household text cannot open or close a tag (injection-shaped names)', () => {
@@ -174,6 +202,12 @@ describe('contextDigest (013b)', () => {
         expect(parsed.today).toBe(lisbon);
         expect(a).not.toMatch(/[\n\r<>]/);
         expect(byteLength(a)).toBeLessThanOrEqual(520);
+        const d = contextDigest(input);
+        const emitted = (x: string): number => byteLength(JSON.stringify(x)) - 2;
+        for (const n of [d.me.name, ...d.household.others]) {
+          expect(emitted(n)).toBeLessThanOrEqual(MAX_DIGEST_NAME_BYTES);
+        }
+        expect(emitted(d.household.name ?? '')).toBeLessThanOrEqual(MAX_DIGEST_HOUSEHOLD_BYTES);
       }),
       RUNS,
     );

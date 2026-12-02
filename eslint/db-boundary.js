@@ -90,23 +90,58 @@ export const dbBoundary = {
   },
 };
 
+/** The `db/scoped` module, however it is spelled (`../db/scoped.ts`, `../../db/scoped`). */
+const SCOPED_MODULE = '(^|/)db/scoped(\\.[cm]?[jt]s)?$';
+/** Full-capability names MCP code must not import: it gets only `McpScopedDb` (013b). */
+const MCP_BANNED_SCOPED_NAMES = ['ScopedDb', 'scopedDb', 'createScopedDb', 'scopeResolver'];
+const MCP_MESSAGE =
+  'MCP tools get only the McpScopedDb allow-list (013b): no peer data and no full ScopedDb.';
+
 /**
- * MCP tools never read the other member's data (013a consent promise, spec 013b): `.peer` is banned
- * under `server/mcp/**`, on top of every boundary syntax rule (a later `no-restricted-syntax`
- * replaces the earlier one, so the list is repeated). The `McpScopedDb` type has no `peer` either.
+ * MCP tools never read the other member's data (013a consent promise, spec 013b): `peer` is banned
+ * under `server/mcp/**` in every spelling (member access, destructuring, string and template
+ * literals), and so are the full-capability names from `db/scoped`, on top of every boundary rule
+ * (a later rule entry replaces the earlier one, so both lists are repeated). The `McpScopedDb`
+ * type is an allow-list without `peer` either.
  */
 export const mcpNoPeer = {
   files: ['apps/app/server/mcp/**/*.ts'],
   ignores: dbBoundary.ignores,
   linterOptions: { noInlineConfig: true },
   rules: {
+    'no-restricted-imports': [
+      'error',
+      {
+        patterns: [
+          ...banned.map(({ regex, what }) => ({
+            regex,
+            message: `${RULE} Importing ${what} is forbidden here.`,
+          })),
+          { regex: SCOPED_MODULE, importNames: MCP_BANNED_SCOPED_NAMES, message: MCP_MESSAGE },
+        ],
+      },
+    ],
     'no-restricted-syntax': [
       'error',
       ...bannedSyntax,
-      {
-        selector: "MemberExpression[property.name='peer'], MemberExpression[property.value='peer']",
+      ...[
+        "MemberExpression[property.name='peer']",
+        "ObjectPattern > Property[key.name='peer']",
+        "Literal[value='peer']",
+        "TemplateLiteral[expressions.length=0][quasis.0.value.cooked='peer']",
+      ].map((selector) => ({
+        selector,
         message:
           'MCP tools must not read peer data (013b): the other member is never shared with Claude.',
+      })),
+      // Type-only and dynamic routes to the same module bypass `no-restricted-imports`.
+      {
+        selector: `TSImportType[source.value=${selectorRegex(SCOPED_MODULE)}][qualifier.name=/^(${MCP_BANNED_SCOPED_NAMES.join('|')})$/]`,
+        message: MCP_MESSAGE,
+      },
+      {
+        selector: `ImportExpression[source.value=${selectorRegex(SCOPED_MODULE)}]`,
+        message: MCP_MESSAGE,
       },
     ],
   },

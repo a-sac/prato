@@ -23,6 +23,9 @@ for (const [s, n] of [
 const WORST_NAME = '𠮷'.repeat(60);
 const WORST_OTHER = '😀'.repeat(60);
 const WORST_HOUSEHOLD = '漢<'.repeat(40);
+/** Worst case for entity escaping: every character becomes `&lt;` (spec 013b, byte caps). */
+const MARKUP_NAME = '<'.repeat(60);
+const MARKUP_HOUSEHOLD = '<'.repeat(80);
 
 async function seedNames(names: [string, string, string]): Promise<{ w: McpWorld }> {
   const t = await createTestDb();
@@ -36,16 +39,29 @@ async function seedNames(names: [string, string, string]): Promise<{ w: McpWorld
 
 let world: Promise<{ w: McpWorld }> | undefined;
 let worstWorld: Promise<{ w: McpWorld }> | undefined;
+let markupWorld: Promise<{ w: McpWorld }> | undefined;
 
 function maxSizeWorld(): Promise<{ w: McpWorld }> {
   return (world ??= seedNames([NAME, OTHER, HOUSEHOLD]));
 }
 
-async function client(worst = false) {
-  const { w } = await (worst
+async function client(kind: 'max' | 'worst' | 'markup' = 'max') {
+  const { w } = await (kind === 'worst'
     ? (worstWorld ??= seedNames([WORST_NAME, WORST_OTHER, WORST_HOUSEHOLD]))
-    : maxSizeWorld());
+    : kind === 'markup'
+      ? (markupWorld ??= seedNames([MARKUP_NAME, MARKUP_NAME, MARKUP_HOUSEHOLD]))
+      : maxSizeWorld());
   return connectMcp(w.h.app, w.tokens.a);
+}
+
+async function contextText(kind: 'max' | 'worst' | 'markup'): Promise<string> {
+  const c = await client(kind);
+  try {
+    const res = await c.callTool({ name: 'context', arguments: {} });
+    return res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+  } finally {
+    await c.close();
+  }
 }
 
 export async function listToolDefinitions(): Promise<ToolDefinition[]> {
@@ -65,24 +81,15 @@ export async function listToolDefinitions(): Promise<ToolDefinition[]> {
 }
 
 export async function briefSamples(): Promise<BriefSample[]> {
-  const c = await client();
-  try {
-    const res = await c.callTool({ name: 'context', arguments: {} });
-    const text = res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
-    if (!text.includes(NAME) || !text.includes(HOUSEHOLD)) throw new Error('fixture not applied');
-    const worst = await client(true);
-    try {
-      const res2 = await worst.callTool({ name: 'context', arguments: {} });
-      const text2 = res2.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
-      if (!text2.includes('𠮷') || !text2.includes('😀')) throw new Error('fixture not applied');
-      return [
-        { label: 'context', text },
-        { label: 'context.worst-case', text: text2 },
-      ];
-    } finally {
-      await worst.close();
-    }
-  } finally {
-    await c.close();
-  }
+  const text = await contextText('max');
+  if (!text.includes(NAME) || !text.includes(HOUSEHOLD)) throw new Error('fixture not applied');
+  const worst = await contextText('worst');
+  if (!worst.includes('𠮷') || !worst.includes('😀')) throw new Error('fixture not applied');
+  const markup = await contextText('markup');
+  if (!markup.includes('&lt;') || markup.includes('<')) throw new Error('fixture not applied');
+  return [
+    { label: 'context', text },
+    { label: 'context.worst-case', text: worst },
+    { label: 'context.worst-case-markup', text: markup },
+  ];
 }

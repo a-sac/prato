@@ -343,10 +343,19 @@ function access<Tables extends Readonly<Record<string, PgTable>>>(
 ): TableAccess<Tables> {
   function resolve(name: string) {
     const { table, cols, scopeCol, column } = resolveTable(tables, name, key);
+    const tableCols = new Set<unknown>(Object.values(cols));
     const filter = (where: ((c: never, o: Ops) => SQL | undefined) | undefined): SQL => {
       const own = eq(scopeCol, value);
       const extra = where?.(Object.freeze({ ...cols }) as never, OPS);
-      return (extra && and(own, extra)) ?? own;
+      if (extra === undefined) return own;
+      // The same fail-closed walk as `peer.select`: only `OPS` text, plain bound values and this
+      // table's columns, so a forged chunk or a foreign column cannot widen the scope (ADR-051).
+      const seen = new Set<unknown>();
+      columnsIn(extra, seen, name);
+      for (const col of seen) {
+        if (!tableCols.has(col)) throw new ScopeViolation('invalid_query', name);
+      }
+      return and(own, extra) ?? own;
     };
     return { table, cols, column, filter };
   }
@@ -859,12 +868,32 @@ export function scopeResolver(db: Db, clock: Clock = systemClock): ScopeResolver
   };
 }
 
+/** A household member as MCP tools see them: no person id and no sharing switches. */
+export interface McpMember {
+  displayName: string;
+  role: Role;
+  isSelf: boolean;
+}
+
 /**
- * The capability MCP tools get (spec 013b): the caller's own data and household-shared data only.
- * No `peer` (the other member's data is never shared with Claude, 013a) and no `transaction`
- * (its callback would hand back a full `ScopedDb`). Removed at runtime as well as in the type.
+ * The capability MCP tools get (spec 013b): an ALLOW-LIST of the caller's own data, household-shared
+ * data, the household and a reduced member list. Nothing else of `ScopedDb` (no `peer`, the other
+ * member's data is never shared with Claude, 013a; no `transaction`, `setSharing`,
+ * `renameHousehold` or `invites`). A new `ScopedDb` method is never exposed by default.
  */
-export type McpScopedDb = Omit<ScopedDb, 'peer' | 'transaction'>;
+export type McpScopedDb = Pick<ScopedDb, 'scope' | 'own' | 'shared' | 'household'> & {
+  /** The scope's household members, owner first: display name, role and `isSelf` only. */
+  members(): Promise<McpMember[]>;
+};
+
+/** The one key list the MCP capability is built from (and tested against). */
+export const MCP_CAPABILITY_KEYS = [
+  'scope',
+  'own',
+  'shared',
+  'household',
+  'members',
+] as const satisfies readonly (keyof McpScopedDb)[];
 
 export type McpScopeResolver = (userId: string) => Promise<McpScopedDb | null>;
 
@@ -872,9 +901,28 @@ export function mcpScopeResolver(db: Db, clock: Clock = systemClock): McpScopeRe
   return async (userId) => {
     const scope = await resolveScope(db, userId);
     if (!scope) return null;
-    const entries = Object.entries(scopedDb(db, scope, clock)).filter(
-      ([key]) => key !== 'peer' && key !== 'transaction',
+    const full = scopedDb(db, scope, clock);
+    const source = {
+      scope: full.scope,
+      own: full.own,
+      shared: full.shared,
+      household: () => full.household(),
+      members: async () => {
+        const rows = await db
+          .select({ id: person.id, displayName: person.displayName, role: person.role })
+          .from(person)
+          .where(eq(person.householdId, scope.householdId));
+        return rows
+          .sort((a, b) => (a.role === b.role ? 0 : a.role === 'owner' ? -1 : 1))
+          .map((r) => ({
+            displayName: r.displayName,
+            role: r.role,
+            isSelf: r.id === scope.personId,
+          }));
+      },
+    } satisfies McpScopedDb;
+    return Object.freeze(
+      Object.fromEntries(MCP_CAPABILITY_KEYS.map((k) => [k, source[k]])) as McpScopedDb,
     );
-    return Object.freeze(Object.fromEntries(entries) as McpScopedDb);
   };
 }
