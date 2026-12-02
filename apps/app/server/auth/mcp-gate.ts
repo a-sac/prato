@@ -5,8 +5,9 @@
  *     `exp`, `azp`, scope `prato`), and Prato also requires the header `typ: at+jwt`;
  *  3. the grant check (`resolveMcpPrincipal`, one query): the user is allowlisted and still holds
  *     a consent for this client no newer than the token, so revocation is immediate;
- *  4. the caller's scope, then the per-user rate limit.
- * It returns only the caller's `ScopedDb`: no token, claim or `Db` reaches `server/mcp/**`.
+ *  4. the per-user rate limit (before any other lookup, so rejected callers stop early).
+ * It returns only a lazy, memoised resolver of the caller's `ScopedDb`, so `initialize` and
+ * `tools/list` never pay for the scope query: no token, claim or `Db` reaches `server/mcp/**`.
  * Logs nothing but code-only internal errors.
  */
 import { requireMcpAuth } from '@better-auth/mcp';
@@ -99,12 +100,12 @@ export function mcpGate(auth: Auth, config: AuthConfig, ports: McpGatePorts): Mc
         ) {
           return invalidTokenChallenge(config);
         }
-        const sdb = await ports.scope(sub);
         const limited = await ports.limit(sub);
         if (!limited.ok) {
           return rpcError(429, 'rate_limited', { 'retry-after': String(limited.retryAfterS) });
         }
-        passed.verdict = { ok: true, sdb };
+        let scoped: Promise<ScopedDb | null> | undefined;
+        passed.verdict = { ok: true, sdb: () => (scoped ??= ports.scope(sub)) };
         return PASSED;
       })(req);
       if (res === PASSED && passed.verdict) return passed.verdict;

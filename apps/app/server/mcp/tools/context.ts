@@ -18,7 +18,9 @@ export function toolError(error: string): CallToolResult {
   return { isError: true, content: [{ type: 'text', text: JSON.stringify({ error }) }] };
 }
 
-export async function contextResult({ sdb, clock, timeZone }: ToolDeps): Promise<CallToolResult> {
+export async function contextResult(deps: ToolDeps): Promise<CallToolResult> {
+  const { clock, timeZone } = deps;
+  const sdb = await deps.sdb();
   if (!sdb) return toolError('no_household');
   const [household, members] = await Promise.all([sdb.household(), sdb.members()]);
   const me = members.find((m) => m.isSelf);

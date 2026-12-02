@@ -8,8 +8,11 @@ import type { ScopedDb } from '../db/scoped.ts';
 import { registerContextTool } from './tools/context.ts';
 
 export interface ToolDeps {
-  /** The caller's capability, or null when they have no household yet. */
-  sdb: ScopedDb | null;
+  /**
+   * Resolves the caller's capability, or null when they have no household yet. Memoised and lazy:
+   * only tools that touch data pay for the lookup.
+   */
+  sdb: () => Promise<ScopedDb | null>;
   clock: () => Date;
   /** The household calendar zone. */
   timeZone: string;

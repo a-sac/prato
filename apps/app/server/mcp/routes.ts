@@ -11,12 +11,31 @@ import type { ScopedDb } from '../db/scoped.ts';
 import { errorLogLine } from '../http/errors.ts';
 import { buildMcpServer, TOOL_NAMES, type ToolDeps } from './server.ts';
 
-/** What the gate decided: the caller's capability (null without a household) or a response. */
-export type McpGateResult = { ok: true; sdb: ScopedDb | null } | { ok: false; res: Response };
+/**
+ * What the gate decided: a memoised resolver of the caller's capability (null without a household),
+ * called only by tools that touch data, or a response.
+ */
+export type McpGateResult =
+  { ok: true; sdb: () => Promise<ScopedDb | null> } | { ok: false; res: Response };
 /** Reads only the request's headers; never its body. */
 export type McpGate = (req: Request) => Promise<McpGateResult>;
 
 export const MAX_MCP_BODY_BYTES = 262_144;
+
+/**
+ * The only inbound headers the SDK sees. The SDK hands the request to every tool (`ctx.http.req`),
+ * so `authorization`, `cookie`, `dpop` and anything else stay behind (ADR-061: no token reaches
+ * `server/mcp/**`).
+ */
+const FORWARDED_HEADERS = ['content-type', 'accept'];
+
+export function forwardedHeaders(inbound: Headers): Headers {
+  const out = new Headers();
+  for (const [name, value] of inbound) {
+    if (FORWARDED_HEADERS.includes(name) || name.startsWith('mcp-')) out.set(name, value);
+  }
+  return out;
+}
 
 export interface McpRoutesOptions {
   /** null when auth or the database is unconfigured: every request answers 503. */
@@ -123,11 +142,9 @@ export function mcpRoutes({
             } else {
               const authInfo: AuthInfo = { token: '', clientId: '', scopes: ['prato'] };
               deps.set(authInfo, { sdb: verdict.sdb, clock, timeZone });
-              const headers = new Headers(c.req.raw.headers);
-              headers.delete('content-length');
               const req = new Request(c.req.url, {
                 method: 'POST',
-                headers,
+                headers: forwardedHeaders(c.req.raw.headers),
                 body: text,
                 signal: c.req.raw.signal,
               });
