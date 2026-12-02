@@ -68,9 +68,10 @@ type PeerColName<T extends PgTable> = keyof PeerCols<T> & string;
 
 /**
  * A declared measurement series of a person table (012d). `peer.trend` reads only declared series:
- * `date` must be a `date` column (string mode), `value` a numeric column tagged `measurements` or
- * `measurementsTrend`. `by` lists the only columns a trend may filter on, by equality (for
- * example a metric kind); never the date or value column.
+ * `date` must be a `date` column (string mode) not tagged `self`, `value` a numeric column tagged
+ * exactly `measurements` (ADR-062). `by` lists the only columns a trend may filter on, by equality:
+ * coarse discriminators tagged `household` or `measurementsTrend` (for example a metric kind);
+ * never the date or value column.
  */
 export interface PeerSeries<T extends PgTable> {
   readonly date: PeerColName<T>;

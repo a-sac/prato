@@ -52,6 +52,8 @@ function single(category: DietCategory): PeerSpec<Probe> {
     ...(category === 'measurements' ? { series: SERIES } : {}),
     // A mandatory row predicate: negative plan values stand for drafts (never readable).
     ...(category === 'plan' ? { rows: (c, o) => o.gte(c.value, 0) } : {}),
+    // Measurement rows of kind `z` stand for excluded rows (never in a select or a trend).
+    ...(category === 'measurements' ? { rows: (c, o) => o.ne(c.kind, 'z') } : {}),
   };
 }
 

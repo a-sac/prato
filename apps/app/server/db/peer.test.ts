@@ -13,6 +13,8 @@ import {
   trendOf,
   visibleFacets,
 } from '@prato/domain';
+import { type SQL, sql } from 'drizzle-orm';
+import type { PgColumn } from 'drizzle-orm/pg-core';
 import fc from 'fast-check';
 import { afterAll, afterEach, beforeAll, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { seedHouseholds, type SeededHouseholds } from './test/fixtures.ts';
@@ -26,9 +28,11 @@ import {
 } from './test/peer-probe.ts';
 import { createTestDb, type TestDb } from './test/pglite.ts';
 import { scopeForPerson } from './test/scope.ts';
+import { person } from './schema.ts';
 import { PEER_CATEGORY, type PeerCategory, type PeerSpec, PERSON_TABLES } from './scope.ts';
 import {
   createScopedDb,
+  OPS,
   PEER_DEFAULT_LIMIT,
   PEER_MAX_LIMIT,
   type PeerAccess,
@@ -59,8 +63,11 @@ let t: TestDb;
 let ids: SeededHouseholds;
 const scopes = {} as Record<Who, Scope>;
 
+/** Statements drizzle sends while `capture` is set (to inspect the trend SQL). */
+let capture: string[] | null = null;
+
 beforeAll(async () => {
-  t = await createTestDb();
+  t = await createTestDb({ onQuery: (q) => capture?.push(q) });
   await createPeerProbeTables(t);
   ids = await seedHouseholds(t.db);
   scopes.a = await scopeForPerson(t.db, ids.personA);
@@ -75,8 +82,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function sdb(who: Who) {
-  return createScopedDb(t.db, scopes[who], PEER_REGISTRY);
+/** A fixed "now" well after every seeded day (all seeded weeks are completed). */
+const NOW = new Date('2026-06-03T10:00:00Z');
+
+function sdb(who: Who, registry: typeof PEER_REGISTRY = PEER_REGISTRY, now: Date = NOW) {
+  return createScopedDb(t.db, scopes[who], registry, () => now);
 }
 
 function personOf(who: Who): string {
@@ -137,9 +147,15 @@ function rowsShared(category: PeerCategory, p: SharingPrefs): boolean {
   return list.some((c) => (c === 'measurements' ? p.measurements === 'full' : p[c]));
 }
 
-function trendShared(category: PeerCategory, p: SharingPrefs): boolean {
+/** The model: whether a trend answers. A series date tagged with another category needs it too. */
+function trendShared(table: PeerProbeName, p: SharingPrefs): boolean {
+  const category = PEER_PROBES[table].category;
   const list: readonly string[] = typeof category === 'string' ? [category] : category;
-  return list.includes('measurements') && p.measurements !== 'off';
+  if (!list.includes('measurements') || p.measurements === 'off') return false;
+  const dayTag = facetsOf(table).day;
+  return (
+    dayTag === 'household' || dayTag === 'measurements' || rowsShared(dayTag as DietCategory, p)
+  );
 }
 
 function facetsOf(table: PeerProbeName): Record<string, Facet | 'household'> {
@@ -470,7 +486,7 @@ describe('peer.trend', () => {
         const got = await sdb(viewer).peer.trend(table, WEIGHT);
         const statements = spy.mock.calls.length;
         spy.mockRestore();
-        if (!subject || !trendShared(PEER_PROBES[table].category, prefs)) {
+        if (!subject || !trendShared(table, prefs)) {
           expect(got).toEqual({ shared: false });
           return;
         }
@@ -689,7 +705,7 @@ describe('revocation and isolation', () => {
             const open =
               subject !== null &&
               (op.trend
-                ? trendShared(category, model[subject])
+                ? trendShared(op.table, model[subject])
                 : rowsShared(category, model[subject]));
             expect(got.shared).toBe(open);
             if (got.shared && 'rows' in got && subject) {
@@ -804,6 +820,429 @@ describe('revocation and isolation', () => {
       );
     }
     expect((await sdb('b').peer.select('peer_plan', { limit: 1 })).shared).toBe(true);
+    await resetPrefs();
+  });
+});
+
+/** The probe registry with one table's peer entry replaced (a malformed or alternative entry). */
+function withEntry(table: PeerProbeName, entry: unknown): typeof PEER_REGISTRY {
+  const peer: Record<string, unknown> = { ...PEER_REGISTRY.peer, [table]: entry };
+  return { ...PEER_REGISTRY, peer } as unknown as typeof PEER_REGISTRY;
+}
+
+/** The measurements probe's entry with some facets retagged and, optionally, other series. */
+function measurementsWith(
+  facets: Record<string, string>,
+  series?: Record<string, { date: string; value: string; by?: readonly string[] }>,
+): typeof PEER_REGISTRY {
+  const base = PEER_PROBES.peer_measurements.spec as object;
+  return withEntry('peer_measurements', {
+    ...base,
+    facets: { ...facetsOf('peer_measurements'), ...facets },
+    ...(series ? { series } : {}),
+  });
+}
+
+async function insertRaw(owner: Who, table: PeerProbeName, day: string, value: string, kind = 'a') {
+  await t.query(
+    `insert into ${table} (person_id, day, value, kind) values ('${personOf(owner)}', '${day}', ${value}::float8, '${kind}')`,
+  );
+}
+
+describe('peer.trend: series facets (ADR-062)', () => {
+  it('a series value must be tagged measurements: measurementsTrend on a numeric column is invalid_query', async () => {
+    const reg = measurementsWith({ value: 'measurementsTrend' });
+    await seedRows([
+      { owner: 'a', table: 'peer_measurements', day: '2026-01-05', value: 80 },
+      { owner: 'a', table: 'peer_measurements', day: '2026-01-12', value: 70 },
+    ]);
+    for (const level of ['trend', 'full'] as const) {
+      await sdb('a').setSharing({ measurements: level });
+      const b = sdb('b', reg);
+      await expect(b.peer.trend('peer_measurements', WEIGHT)).rejects.toMatchObject({
+        code: 'invalid_query',
+      });
+      // No select at level trend can filter, order or project a raw value tagged that way.
+      await expect(
+        b.peer.select('peer_measurements', { where: (c, o) => o.gt(c.value, 75) }),
+      ).rejects.toMatchObject({ code: 'invalid_query' });
+      await expect(
+        b.peer.select('peer_measurements', { orderBy: [{ column: 'value' }], limit: 1 }),
+      ).rejects.toMatchObject({ code: 'invalid_query' });
+      await expect(b.peer.select('peer_measurements')).rejects.toMatchObject({
+        code: 'invalid_query',
+      });
+    }
+    await resetPrefs();
+  });
+
+  it('measurementsTrend may tag only coarse discriminators, never a date column', async () => {
+    await sdb('a').setSharing({ measurements: 'trend', training: true });
+    await expect(
+      sdb(
+        'b',
+        withEntry('peer_estimate', {
+          ...PEER_PROBES.peer_estimate.spec,
+          facets: { ...PEER_PROBES.peer_estimate.spec.facets, day: 'measurementsTrend' },
+        }),
+      ).peer.select('peer_estimate'),
+    ).rejects.toMatchObject({ code: 'invalid_query' });
+    // A text discriminator tagged measurementsTrend is accepted and visible at level trend.
+    const ok = await sdb(
+      'b',
+      withEntry('peer_estimate', {
+        ...PEER_PROBES.peer_estimate.spec,
+        facets: { ...PEER_PROBES.peer_estimate.spec.facets, kind: 'measurementsTrend' },
+      }),
+    ).peer.select('peer_estimate');
+    expect(ok.shared).toBe(true);
+    await resetPrefs();
+  });
+
+  it('a self-tagged series date is invalid_query', async () => {
+    await sdb('a').setSharing({ measurements: 'full' });
+    await expect(
+      sdb('b', measurementsWith({ day: 'self' })).peer.trend('peer_measurements', WEIGHT),
+    ).rejects.toMatchObject({ code: 'invalid_query' });
+    await resetPrefs();
+  });
+
+  it('a series date tagged with another category needs that category shared (no weeks otherwise)', async () => {
+    await seedRows([
+      { owner: 'a', table: 'peer_estimate', day: '2026-01-05', value: 80 },
+      { owner: 'a', table: 'peer_estimate', day: '2026-01-12', value: 70 },
+    ]);
+    await sdb('a').setSharing({ measurements: 'trend', training: false });
+    expect(await sdb('b').peer.trend('peer_estimate', WEIGHT)).toEqual({ shared: false });
+    await sdb('a').setSharing({ training: true });
+    expect(await sdb('b').peer.trend('peer_estimate', WEIGHT)).toEqual({
+      shared: true,
+      subjectId: ids.personA,
+      trend: { direction: 'down', fromWeek: '2026-01-05', toWeek: '2026-01-12' },
+    });
+    await resetPrefs();
+  });
+
+  it('a by column tagged with a full-only facet is rejected at every level (no existence oracle)', async () => {
+    const reg = measurementsWith({ kind: 'measurements' });
+    await seedRows([
+      { owner: 'a', table: 'peer_measurements', day: '2026-01-05', value: 80, kind: 'a' },
+      { owner: 'a', table: 'peer_measurements', day: '2026-01-12', value: 70, kind: 'a' },
+    ]);
+    for (const level of ['trend', 'full'] as const) {
+      await sdb('a').setSharing({ measurements: level });
+      for (const kind of ['a', 'missing']) {
+        await expect(
+          sdb('b', reg).peer.trend('peer_measurements', { ...WEIGHT, filter: { kind } }),
+        ).rejects.toMatchObject({ code: 'invalid_query' });
+      }
+    }
+    // A by column tagged with another diet facet is rejected too.
+    await expect(
+      sdb('b', measurementsWith({ kind: 'training' })).peer.trend('peer_measurements', {
+        ...WEIGHT,
+        filter: { kind: 'a' },
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_query' });
+    // A measurementsTrend discriminator is allowed at level trend.
+    await sdb('a').setSharing({ measurements: 'trend' });
+    expect(
+      await sdb('b', measurementsWith({ kind: 'measurementsTrend' })).peer.trend(
+        'peer_measurements',
+        { ...WEIGHT, filter: { kind: 'a' } },
+      ),
+    ).toMatchObject({ shared: true, trend: { direction: 'down' } });
+    await resetPrefs();
+  });
+
+  it('the series date column is never a by filter, even when tagged household', async () => {
+    const reg = measurementsWith(
+      { day: 'household' },
+      { weight: { date: 'day', value: 'value', by: ['kind', 'day'] } },
+    );
+    await sdb('a').setSharing({ measurements: 'trend' });
+    await expect(
+      sdb('b', reg).peer.trend('peer_measurements', { ...WEIGHT, filter: { day: '2026-01-05' } }),
+    ).rejects.toMatchObject({ code: 'invalid_query' });
+    await resetPrefs();
+  });
+
+  it('a numeric series value tagged household or goals is invalid_query', async () => {
+    await sdb('a').setSharing({ measurements: 'full', goals: true });
+    for (const tag of ['household', 'goals']) {
+      await expect(
+        sdb('b', measurementsWith({ value: tag })).peer.trend('peer_measurements', WEIGHT),
+      ).rejects.toMatchObject({ code: 'invalid_query' });
+    }
+    await resetPrefs();
+  });
+
+  it('a non-numeric series value is invalid_query even when tagged measurements', async () => {
+    const reg = measurementsWith(
+      { kind: 'measurements' },
+      { weight: { date: 'day', value: 'kind' } },
+    );
+    await sdb('a').setSharing({ measurements: 'full' });
+    await expect(sdb('b', reg).peer.trend('peer_measurements', WEIGHT)).rejects.toMatchObject({
+      code: 'invalid_query',
+    });
+    await resetPrefs();
+  });
+
+  it('the trend statement returns at most two weekly rows', async () => {
+    await seedRows(
+      [0, 1, 2, 3].map((w) => ({
+        owner: 'a' as const,
+        table: 'peer_measurements' as const,
+        day: new Date(Date.UTC(2026, 0, 5 + 7 * w)).toISOString().slice(0, 10),
+        value: 80 - w,
+      })),
+    );
+    await sdb('a').setSharing({ measurements: 'trend' });
+    capture = [];
+    try {
+      await sdb('b').peer.trend('peer_measurements', WEIGHT);
+      const trendSql = capture.filter((q) => q.includes('date_trunc'));
+      expect(trendSql).toHaveLength(1);
+      expect(trendSql[0]).toMatch(/limit \$\d+$/);
+      expect(trendSql[0]).toContain('::timestamp');
+    } finally {
+      capture = null;
+    }
+    await resetPrefs();
+  });
+});
+
+describe('peer.trend: completed weeks only (ADR-062)', () => {
+  // The household week of 2026-06-01 (Monday) to 2026-06-07 is the current one.
+  const at = (iso: string) => new Date(iso);
+  const DOWN = {
+    shared: true,
+    subjectId: '',
+    trend: { direction: 'down', fromWeek: '2026-05-18', toWeek: '2026-05-25' },
+  };
+
+  async function seedCompleted(): Promise<void> {
+    await seedRows([
+      { owner: 'a', table: 'peer_measurements', day: '2026-05-18', value: 80 },
+      { owner: 'a', table: 'peer_measurements', day: '2026-05-25', value: 70 },
+    ]);
+  }
+
+  it('entries in the current week never change the output while it runs, polled any day', async () => {
+    await sdb('a').setSharing({ measurements: 'trend' });
+    const expected = { ...DOWN, subjectId: ids.personA };
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(
+          fc.record({
+            day: fc.integer({ min: 0, max: 6 }),
+            value: fc.integer({ min: 1, max: 9_999_999 }),
+          }),
+          { maxLength: 6 },
+        ),
+        async (current) => {
+          await seedCompleted();
+          for (const e of current) {
+            const day = new Date(Date.UTC(2026, 5, 1 + e.day)).toISOString().slice(0, 10);
+            await insertRaw('a', 'peer_measurements', day, String(e.value));
+          }
+          for (let d = 0; d < 7; d++) {
+            for (const hour of ['00:30', '12:00', '21:59']) {
+              const now = at(`2026-06-0${String(1 + d)}T${hour}:00Z`);
+              expect(
+                await sdb('b', PEER_REGISTRY, now).peer.trend('peer_measurements', WEIGHT),
+              ).toEqual(expected);
+            }
+          }
+        },
+      ),
+      { ...RUNS, numRuns: 15 },
+    );
+    await resetPrefs();
+  });
+
+  it('the week boundary is the household (Lisbon) Monday, not UTC', async () => {
+    await seedCompleted();
+    await insertRaw('a', 'peer_measurements', '2026-06-01', '200');
+    await sdb('a').setSharing({ measurements: 'trend' });
+    // Sunday 23:30 in Lisbon (summer time, UTC+1): the week of 06-01 is still running.
+    expect(
+      await sdb('b', PEER_REGISTRY, at('2026-06-07T22:30:00Z')).peer.trend(
+        'peer_measurements',
+        WEIGHT,
+      ),
+    ).toEqual({ ...DOWN, subjectId: ids.personA });
+    // Monday 00:30 in Lisbon, still Sunday in UTC: the week of 06-01 is now completed.
+    expect(
+      await sdb('b', PEER_REGISTRY, at('2026-06-07T23:30:00Z')).peer.trend(
+        'peer_measurements',
+        WEIGHT,
+      ),
+    ).toEqual({
+      shared: true,
+      subjectId: ids.personA,
+      trend: { direction: 'up', fromWeek: '2026-05-25', toWeek: '2026-06-01' },
+    });
+    await resetPrefs();
+  });
+});
+
+describe('peer.trend: excluded and non-finite rows', () => {
+  it('rows excluded by the registry predicate never affect a trend', async () => {
+    const base: Seed[] = [
+      { owner: 'a', table: 'peer_measurements', day: '2026-01-05', value: 80 },
+      { owner: 'a', table: 'peer_measurements', day: '2026-01-12', value: 70 },
+    ];
+    await sdb('a').setSharing({ measurements: 'full' });
+    await seedRows(base);
+    const clean = await sdb('b').peer.trend('peer_measurements', WEIGHT);
+    expect(clean).toMatchObject({ shared: true, trend: { direction: 'down' } });
+    // Excluded rows (kind z) at extreme values, in the same and in later weeks.
+    await seedRows([
+      ...base,
+      { owner: 'a', table: 'peer_measurements', day: '2026-01-12', value: 9_000_000, kind: 'z' },
+      { owner: 'a', table: 'peer_measurements', day: '2026-01-19', value: 1, kind: 'z' },
+      { owner: 'a', table: 'peer_measurements', day: '2026-01-26', value: 9_000_000, kind: 'z' },
+    ]);
+    expect(await sdb('b').peer.trend('peer_measurements', WEIGHT)).toEqual(clean);
+    expect(
+      await sdb('b').peer.trend('peer_measurements', { ...WEIGHT, filter: { kind: 'z' } }),
+    ).toEqual({ shared: true, subjectId: ids.personA, trend: null });
+    const rows = await sdb('b').peer.select('peer_measurements');
+    expect(rows.shared && rows.rows.map((r) => r.kind)).toEqual(['a', 'a']);
+    await resetPrefs();
+  });
+
+  it('weekly means ignore NaN and infinite values, as trendOf does', async () => {
+    await truncatePeerProbes(t);
+    await insertRaw('a', 'peer_measurements', '2026-01-05', '80');
+    await insertRaw('a', 'peer_measurements', '2026-01-12', '70');
+    await insertRaw('a', 'peer_measurements', '2026-01-13', "'Infinity'");
+    await insertRaw('a', 'peer_measurements', '2026-01-14', "'-Infinity'");
+    await insertRaw('a', 'peer_measurements', '2026-01-19', "'NaN'");
+    await sdb('a').setSharing({ measurements: 'trend' });
+    const points = (await rowsOf('peer_measurements')).map((r) => ({
+      date: r.day,
+      value: r.value,
+    }));
+    const expected = trendOf(points);
+    expect(expected).toEqual({ direction: 'down', fromWeek: '2026-01-05', toWeek: '2026-01-12' });
+    expect(await sdb('b').peer.trend('peer_measurements', WEIGHT)).toEqual({
+      shared: true,
+      subjectId: ids.personA,
+      trend: expected,
+    });
+    await resetPrefs();
+  });
+
+  it('weeks do not depend on the session time zone', async () => {
+    await seedRows([
+      { owner: 'a', table: 'peer_measurements', day: '2026-01-05', value: 80 },
+      { owner: 'a', table: 'peer_measurements', day: '2026-01-12', value: 70 },
+    ]);
+    await sdb('a').setSharing({ measurements: 'trend' });
+    const utc = await sdb('b').peer.trend('peer_measurements', WEIGHT);
+    try {
+      for (const zone of ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+        await t.query(`set time zone '${zone}'`);
+        expect(await sdb('b').peer.trend('peer_measurements', WEIGHT)).toEqual(utc);
+      }
+    } finally {
+      await t.query(`set time zone 'UTC'`);
+    }
+    await resetPrefs();
+  });
+});
+
+describe('peer.select: column gates and where hardening', () => {
+  /** peer_logs with `kind` retagged, logs shared: a `kind` predicate needs `tag` visible too. */
+  function logsWithKind(tag: string): typeof PEER_REGISTRY {
+    return withEntry('peer_logs', {
+      ...(PEER_PROBES.peer_logs.spec as object),
+      facets: { ...facetsOf('peer_logs'), kind: tag },
+    });
+  }
+
+  const GATED: readonly [string, Partial<SharingPrefs>, Partial<SharingPrefs>][] = [
+    ['mealName', { personalMeals: false }, { personalMeals: true }],
+    ['portion', { portions: false }, { portions: true }],
+    ['measurementsTrend', { measurements: 'off' }, { measurements: 'trend' }],
+  ];
+
+  it('a where or orderBy column tagged mealName, portion or measurementsTrend needs its switch', async () => {
+    await seedRows([{ owner: 'a', table: 'peer_logs', day: '2026-01-05', value: 1, kind: 'a' }]);
+    for (const [tag, off, on] of GATED) {
+      const b = sdb('b', logsWithKind(tag));
+      await sdb('a').setSharing({ logs: true, ...off });
+      expect(await b.peer.select('peer_logs', { where: (c, o) => o.eq(c.kind, 'a') })).toEqual({
+        shared: false,
+      });
+      expect(await b.peer.select('peer_logs', { orderBy: [{ column: 'kind' }] })).toEqual({
+        shared: false,
+      });
+      // Without the column the category alone answers.
+      expect((await b.peer.select('peer_logs')).shared).toBe(true);
+      await sdb('a').setSharing(on);
+      expect(
+        await b.peer.select('peer_logs', { where: (c, o) => o.eq(c.kind, 'a') }),
+      ).toMatchObject({ shared: true, rows: [{ kind: 'a' }] });
+      expect(await b.peer.select('peer_logs', { orderBy: [{ column: 'kind' }] })).toMatchObject({
+        shared: true,
+        rows: [{ kind: 'a' }],
+      });
+      await resetPrefs();
+    }
+  });
+
+  it('a tag outside the facet set is invalid_query, never ungated', async () => {
+    await sdb('a').setSharing({ logs: true });
+    await expect(
+      sdb('b', logsWithKind('bogus')).peer.select('peer_logs', {
+        where: (c, o) => o.eq(c.kind, 'a'),
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_query' });
+    await resetPrefs();
+  });
+
+  it('columns reached around the where view are found and rejected', async () => {
+    await seedRows([{ owner: 'a', table: 'peer_logs', day: '2026-01-05', value: 1 }]);
+    await sdb('a').setSharing({ logs: true });
+    const b = sdb('b');
+    const bypasses: ((c: Record<string, PgColumn>, o: typeof OPS) => SQL | undefined)[] = [
+      // Through the column's table object.
+      (c, o) => o.eq(Reflect.get(c.kind?.table ?? {}, 'secret') as PgColumn, 'hidden'),
+      // Through a property descriptor (no property read on the view).
+      (c, o) => o.eq(Object.getOwnPropertyDescriptor(c, 'secret')?.value as PgColumn, 'hidden'),
+      // Another table's column.
+      (_c, o) => o.eq(person.shareMeasurements, 'full'),
+      // An identifier or a whole table.
+      () => sql`${sql.identifier('secret')} = 'hidden'`,
+      () => sql`exists (select 1 from ${person})`,
+    ];
+    for (const where of bypasses) {
+      await expect(b.peer.select('peer_logs', { where })).rejects.toMatchObject({
+        code: 'invalid_query',
+      });
+    }
+    await resetPrefs();
+  });
+
+  it('without orderBy rows come back by id, not by insertion order', async () => {
+    await seedRows(
+      [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({
+        owner: 'a' as const,
+        table: 'peer_logs' as const,
+        day: `2026-01-0${String(n)}`,
+        value: n,
+      })),
+    );
+    await sdb('a').setSharing({ logs: true });
+    const got = await sdb('b').peer.select('peer_logs');
+    if (!got.shared) throw new Error('expected rows');
+    const gotIds = got.rows.map((r) => String(r.id));
+    expect(gotIds).toEqual([...gotIds].sort());
+    expect(gotIds).toHaveLength(8);
     await resetPrefs();
   });
 });

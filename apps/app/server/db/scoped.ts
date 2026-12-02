@@ -7,6 +7,7 @@
 import {
   and,
   asc,
+  Column,
   count,
   desc,
   eq,
@@ -16,6 +17,7 @@ import {
   inArray,
   type InferInsertModel,
   type InferSelectModel,
+  is,
   isNotNull,
   isNull,
   like,
@@ -24,8 +26,10 @@ import {
   ne,
   not,
   or,
-  type SQL,
+  Param,
+  SQL,
   sql,
+  StringChunk,
 } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import {
@@ -34,6 +38,7 @@ import {
   type DietCategory,
   type Facet,
   type FacetMap,
+  localIsoDate,
   parseSharingPatch,
   projectForViewer,
   type SharingPrefs,
@@ -41,6 +46,7 @@ import {
   type Trend,
   trendOf,
   visibleFacets,
+  weekStart,
 } from '@prato/domain';
 import { type Clock, inviteOps, type InviteOps } from './invites.ts';
 import { parseHouseholdName } from './onboarding.ts';
@@ -419,7 +425,7 @@ const CATEGORY_GATE = {
 } as const satisfies Record<DietCategory, () => SQL>;
 
 /** The SQL gate per facet, mirroring the domain `visibleFacets` (`undefined`: always visible). */
-function facetGate(tag: Facet | 'household'): SQL | undefined {
+function facetGate(tag: Facet | 'household', name: string): SQL | undefined {
   switch (tag) {
     case 'household':
       return undefined;
@@ -431,8 +437,11 @@ function facetGate(tag: Facet | 'household'): SQL | undefined {
       return inArray(person.shareMeasurements, ['trend', 'full']);
     case 'self':
       return sql`false`;
-    default:
+    default: {
+      // A tag outside the closed facet set (a malformed registry) is rejected, never ungated.
+      if (!Object.hasOwn(CATEGORY_GATE, tag)) throw new ScopeViolation('invalid_query', name);
       return CATEGORY_GATE[tag]();
+    }
   }
 }
 
@@ -444,23 +453,42 @@ const NUMERIC_COLUMN_TYPES: ReadonlySet<string> = new Set([
   'PgNumeric',
   'PgBigInt53',
 ]);
-const SERIES_VALUE_FACETS: readonly (Facet | 'household')[] = ['measurements', 'measurementsTrend'];
-const SERIES_BY_FACETS: readonly (Facet | 'household')[] = [
-  'household',
-  'measurements',
-  'measurementsTrend',
-];
+/**
+ * Column types that may carry `measurementsTrend` (ADR-062): coarse discriminators only. That
+ * facet is visible at level `trend`, so a numeric or date column tagged with it would hand out
+ * raw values or days (by projection, or as a `where` / `orderBy` bisection oracle).
+ */
+const TREND_TAG_COLUMN_TYPES: ReadonlySet<string> = new Set([
+  'PgText',
+  'PgVarchar',
+  'PgChar',
+  'PgEnumColumn',
+  'PgBoolean',
+]);
+/** A series value is raw data: only `measurements` (level `full`) may tag it. */
+const SERIES_VALUE_FACETS: readonly (Facet | 'household')[] = ['measurements'];
+/**
+ * Series date tags that need no gate beyond the trend level itself (only week Mondays leave SQL).
+ * Any other diet tag adds its own switch to the statement gate; `self` is `invalid_query`.
+ */
+const SERIES_DATE_FACETS: readonly (Facet | 'household')[] = ['household', 'measurements'];
+/** `by` columns are coarse discriminators visible at level `trend` (no existence oracle). */
+const SERIES_BY_FACETS: readonly (Facet | 'household')[] = ['household', 'measurementsTrend'];
 const TREND_OPTION_KEYS: ReadonlySet<string> = new Set(['series', 'filter']);
+/** The household's calendar zone: "today" and week boundaries are Lisbon dates (029b AC5). */
+export const HOUSEHOLD_TIME_ZONE = 'Europe/Lisbon';
 
 type AnyPeerEntry = Exclude<AnyPeerSpec, 'self'>;
 
 /**
  * The table's peer entry and its categories, or null (`'self'`, missing, malformed, or naming a
- * category outside `DIET_CATEGORIES`): fail closed.
+ * category outside `DIET_CATEGORIES`): fail closed. A `measurementsTrend` tag on a column that is
+ * not a coarse discriminator is a registry error (`invalid_query`).
  */
 function peerEntryOf(
   peer: Readonly<Record<string, AnyPeerSpec>>,
   name: string,
+  cols: Readonly<Record<string, PgColumn>>,
 ): { entry: AnyPeerEntry; cats: readonly DietCategory[] } | null {
   const spec: unknown = Object.hasOwn(peer, name) ? peer[name] : undefined;
   if (typeof spec !== 'object' || spec === null) return null;
@@ -471,6 +499,13 @@ function peerEntryOf(
   if (list.length === 0 || !list.every((c) => known.includes(c))) return null;
   const facets: unknown = entry.facets;
   if (typeof facets !== 'object' || facets === null) return null;
+  for (const [k, tag] of Object.entries(facets as Record<string, unknown>)) {
+    if (tag !== 'measurementsTrend') continue;
+    const col = Object.hasOwn(cols, k) ? cols[k] : undefined;
+    if (!col || !TREND_TAG_COLUMN_TYPES.has(col.columnType)) {
+      throw new ScopeViolation('invalid_query', name);
+    }
+  }
   return { entry, cats: list as readonly DietCategory[] };
 }
 
@@ -479,11 +514,39 @@ function tagOf(facets: FacetMap<Record<string, unknown>>, key: string): Facet | 
   return Object.hasOwn(facets, key) ? (facets[key] ?? 'self') : 'self';
 }
 
+/**
+ * Every column a `where` expression references, found by walking its SQL chunks (not by watching
+ * property reads, which a cast or a property descriptor can bypass). Only string chunks, bound
+ * parameters, primitives and columns are accepted; tables, subqueries, views, identifiers and
+ * placeholders are `invalid_query`.
+ */
+function columnsIn(chunk: unknown, out: Set<unknown>, name: string, depth = 0): void {
+  if (depth > 256) throw new ScopeViolation('invalid_query', name);
+  if (is(chunk, SQL)) {
+    for (const c of chunk.queryChunks) columnsIn(c, out, name, depth + 1);
+    return;
+  }
+  if (Array.isArray(chunk)) {
+    for (const c of chunk as unknown[]) columnsIn(c, out, name, depth + 1);
+    return;
+  }
+  if (is(chunk, Column)) {
+    out.add(chunk);
+    return;
+  }
+  if (is(chunk, StringChunk) || is(chunk, Param)) return;
+  if (chunk === null || chunk === undefined) return;
+  const t = typeof chunk;
+  if (t === 'string' || t === 'number' || t === 'boolean' || t === 'bigint') return;
+  throw new ScopeViolation('invalid_query', name);
+}
+
 function peerAccess<Tables extends Readonly<Record<string, PgTable>>>(
   db: Db,
   scope: Scope,
   tables: Tables,
   peer: Readonly<Record<string, AnyPeerSpec>>,
+  clock: Clock,
 ): PeerAccess<Tables> {
   /**
    * The other member of the scope's household whose `person` row passes `gate`, only while the
@@ -520,27 +583,32 @@ function peerAccess<Tables extends Readonly<Record<string, PgTable>>>(
         used.add(c);
         return dir === 'desc' ? desc(col) : asc(col);
       });
+      // No order given: by id (random), never insertion order, which would leak chronology when
+      // the date facet is hidden.
+      if (order.length === 0 && Object.hasOwn(cols, 'id')) order.push(asc(column('id')));
       const limit = opts.limit ?? PEER_DEFAULT_LIMIT;
       if (!(Number.isSafeInteger(limit) && limit >= 1 && limit <= PEER_MAX_LIMIT)) {
         throw new ScopeViolation('invalid_query', name);
       }
-      const found = peerEntryOf(peer, name);
+      const found = peerEntryOf(peer, name, cols);
       if (!found) return { shared: false };
       const { entry, cats } = found;
       const frozen = Object.freeze({ ...cols });
-      // The caller's `where` sees a view that records which columns it names.
-      const tracked = new Proxy(frozen, {
-        get(target, key, receiver) {
-          if (typeof key === 'string' && Object.hasOwn(target, key)) used.add(key);
-          return Reflect.get(target, key, receiver) as unknown;
-        },
-      });
-      const extra = opts.where?.(tracked, OPS);
+      const extra = opts.where?.(frozen, OPS);
+      if (extra !== undefined) {
+        const seen = new Set<unknown>();
+        columnsIn(extra, seen, name);
+        for (const col of seen) {
+          const key = Object.keys(cols).find((k) => cols[k] === col);
+          if (key === undefined) throw new ScopeViolation('invalid_query', name);
+          used.add(key);
+        }
+      }
       const facets = entry.facets as FacetMap<Record<string, unknown>>;
       const columnGates = [...used].map((c) => {
         const tag = tagOf(facets, c);
         if (tag === 'self') throw new ScopeViolation('invalid_query', name);
-        return facetGate(tag);
+        return facetGate(tag, name);
       });
       const own = eq(scopeCol, person.id);
       const on = and(own, entry.rows?.(frozen as never, OPS), extra) ?? own;
@@ -575,7 +643,7 @@ function peerAccess<Tables extends Readonly<Record<string, PgTable>>>(
       for (const k of Object.keys(opts)) {
         if (!TREND_OPTION_KEYS.has(k)) throw new ScopeViolation('invalid_query', name);
       }
-      const found = peerEntryOf(peer, name);
+      const found = peerEntryOf(peer, name, cols);
       if (!found?.cats.includes('measurements')) return { shared: false };
       const { entry } = found;
       const facets = entry.facets as FacetMap<Record<string, unknown>>;
@@ -584,13 +652,19 @@ function peerAccess<Tables extends Readonly<Record<string, PgTable>>>(
       if (!series) throw new ScopeViolation('invalid_query', name);
       const dateCol = column(series.date);
       const valueCol = column(series.value);
+      const dateTag = tagOf(facets, series.date);
       if (
         dateCol.columnType !== 'PgDateString' ||
+        dateTag === 'self' ||
         !NUMERIC_COLUMN_TYPES.has(valueCol.columnType) ||
         !SERIES_VALUE_FACETS.includes(tagOf(facets, series.value))
       ) {
         throw new ScopeViolation('invalid_query', name);
       }
+      const gates: (SQL | undefined)[] = [
+        inArray(person.shareMeasurements, ['trend', 'full']),
+        SERIES_DATE_FACETS.includes(dateTag) ? undefined : facetGate(dateTag, name),
+      ];
       const by: readonly string[] = series.by ?? [];
       const filters: SQL[] = [];
       const filter: unknown = opts.filter ?? {};
@@ -598,29 +672,40 @@ function peerAccess<Tables extends Readonly<Record<string, PgTable>>>(
         throw new ScopeViolation('invalid_query', name);
       }
       for (const [k, v] of Object.entries(filter)) {
+        const tag = tagOf(facets, k);
+        // The value column is tagged `measurements`, so the facet check already excludes it.
         const ok =
           by.includes(k) &&
           k !== series.date &&
-          k !== series.value &&
-          SERIES_BY_FACETS.includes(tagOf(facets, k)) &&
+          SERIES_BY_FACETS.includes(tag) &&
           (typeof v === 'string' ||
             typeof v === 'boolean' ||
             (typeof v === 'number' && Number.isFinite(v)));
         if (!ok) throw new ScopeViolation('invalid_query', name);
+        gates.push(facetGate(tag, name));
         filters.push(eq(column(k), v));
       }
+      // Completed ISO weeks only (ADR-062): rows before the Monday of the household's current
+      // week, so entries made this week cannot be observed day by day while it runs.
+      const currentMonday = weekStart(localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE));
+      const completed = lt(dateCol, currentMonday);
+      // Non-finite values are ignored, as `trendOf` does.
+      const finite = sql`${valueCol}::float8 not in ('NaN'::float8, 'Infinity'::float8, '-Infinity'::float8)`;
       const frozen = Object.freeze({ ...cols });
       const own = eq(scopeCol, person.id);
-      const on = and(own, entry.rows?.(frozen as never, OPS), ...filters) ?? own;
-      // Weekly means of the two latest ISO weeks (Monday start, as `trendOf`): the read is bounded
-      // to two rows and no raw value or day leaves SQL.
-      const week = sql<string | null>`to_char(date_trunc('week', ${dateCol}), 'YYYY-MM-DD')`;
-      const mean = sql<number | null>`avg(${valueCol})::float8`.mapWith(Number);
+      const on = and(own, entry.rows?.(frozen as never, OPS), completed, finite, ...filters) ?? own;
+      // Weekly means of the two latest completed ISO weeks (Monday start, as `trendOf`): the read
+      // is bounded to two rows and no raw value or day leaves SQL. The cast keeps `date_trunc`
+      // independent of the session time zone.
+      const week = sql<
+        string | null
+      >`to_char(date_trunc('week', ${dateCol}::timestamp), 'YYYY-MM-DD')`;
+      const mean = sql<number | null>`avg(${valueCol}::float8)`.mapWith(Number);
       const rows = await db
         .select({ subjectId: person.id, week, mean })
         .from(person)
         .leftJoin(table, on)
-        .where(subject(inArray(person.shareMeasurements, ['trend', 'full'])))
+        .where(subject(and(...gates)))
         .groupBy(person.id, week)
         .orderBy(sql`${week} desc nulls last`)
         .limit(2);
@@ -648,7 +733,7 @@ export function createScopedDb<R extends Registry>(
     invites: inviteOps(db, scope, clock),
     own: access(db, registry.person, 'personId', scope.personId),
     shared: access(db, registry.shared, 'householdId', scope.householdId),
-    peer: peerAccess(db, scope, registry.person, registry.peer),
+    peer: peerAccess(db, scope, registry.person, registry.peer, clock),
     async household() {
       const [row] = await db
         .select({ id: household.id, name: household.name })
