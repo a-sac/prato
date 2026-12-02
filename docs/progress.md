@@ -34,3 +34,4 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 | 2026-12-01 | 011d Criar conta, Eu → Conta, sign-out | in-review | (branch feat/011d-create-account-sign-out) | 1 | – |
 | 2026-12-01 | 031 per-person servings (components from plan equivalents, kitchen rounding, cook totals, private compliance, facet maps) | in-review | (branch feat/031-per-person-servings) | 1 | – (ADR-058) |
 | 2026-12-01 | 026a household recipe repertoire: `recipe` table (migration 0007), `/api/recipes` list/get/create/update (rev CAS)/archive/restore, catalog + allergen loader | in-review | (branch feat/026a-recipe-repertoire-api) | 1 | – (ADR-059) |
+| 2026-12-02 | 013 MCP OAuth authorization server (jwt + mcp + cimd, PKCE S256, redirect allowlist, DCR cap, discovery, oauth_* tables, scripted-flow harness) | in-review | (branch feat/013-mcp-oauth) | 1 | – (ADR-059; consent forced on every authorization) |
