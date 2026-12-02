@@ -625,7 +625,26 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Why**: one validated shape; allergens derived on read; no fs access in the serverless bundle.
 - **Alternatives**: reading JSON from disk at runtime (not bundled on Vercel); a transaction-wide advisory lock for the limit (the 800 cap is a guard, not a security boundary).
 
-## ADR-060: Peer read capability as one gated LEFT JOIN (implements 012d, ADR-033/055)
+## ADR-060: Estimated targets — methods, ranges and review (025b)
+- **Date**: 2026-12-02 · **Status**: accepted (spec 025b's proposed ADR, owner-approved in ADR-038)
+- **Decision**: maintenance-only estimates (no deficit/surplus goal; that is the dietitian's call), pure in `packages/domain/src/estimates/`.
+  - BMR = hull of Mifflin-St Jeor (always), ten Haaf & Weijs weight-based (if the person trains) and Cunningham (if a usable body-fat reading exists).
+  - TEE = BMR × non-exercise PAL band + net session energy `(MET − 1)·kg·h` from the 2024 Compendium.
+  - Range = interval hull, widened to ≥ ±10 % around the midpoint, floored at the highest BMR, rounded outward to 10 kcal. Protein 1.6–2.2 g/kg for strength/CrossFit, 1.4–2.0 for other training, 0.83–1.2 untrained (5 g outward rounding), same on both day types.
+  - Review is a person claim stored as a snapshot (`estimate-v1` + profile key, weight, body fat) and stays valid across ±2 kg/±2 pt changes.
+  - Every target is `source: 'estimated'`, `method: 'estimate-v1'`, a strict range; outside `PLAN_BOUNDS` the result is `unavailable`, never clamped. The module never imports plan versioning (AC10 test).
+  - **Loop defaults beyond the spec's letter** (ADR-038 Q5 amends AC3/AC8):
+    - Body fat is usable up to 90 days before the reference weight date (not 30). It is stale when the weight recorded with the reading (or the nearest weighing, earlier on ties) differs from the reference weight by more than 3 kg. Stale or older readings raise `bodyFatIgnored`.
+    - A reading older than 30 days adds an extra half-width of `0.05 × (age − 30) / 60` of the midpoint (up to ±5 % at 90 days) to both ends, after the ±10 % minimum and before the BMR floor; flag `bodyFatWidened`. `basis.bodyFatUsed` carries `{ pct, date, ageDays }` so the UI can show "composição corporal de há N dias".
+    - When the BMR floor binds, `min` is the highest BMR rounded **up** to 10 kcal (rounding down would break "never below BMR").
+    - The reference weight is rounded to 0.1 kg. Age 18–100 uses the AC3 age (`year − birthYear − 0.5`), so the youngest accepted birth year is `year − 19`.
+    - The person's stated goal (ADR-038 Q1) is not an equation input; it is stored with the profile in 025b1 and read by 025c.
+  - No new dependency.
+- **Sources**: Mifflin et al., Am J Clin Nutr 1990;51:241–7. Frankenfield et al., J Am Diet Assoc 2005;105:775–89. ten Haaf & Weijs, PLoS One 2014;9:e108460. Martinho et al., Biol Sport 2023;40(3). FAO/WHO/UNU 2004, Human energy requirements. Herrmann et al., J Sport Health Sci 2024;13:6–12. Jäger et al., JISSN 2017;14:20. Morton et al., Br J Sports Med 2018;52:376–84. Thomas et al., Med Sci Sports Exerc 2016;48:543–68. EFSA 2012 protein DRV.
+- **Why**: MSJ alone under-reads trained people; a hull of validated equations plus an explicit ±10 % floor shows the real uncertainty (safety 5) instead of false precision. Session METs fit CrossFit-style days better than one whole-day PAL multiplier.
+- **Alternatives**: single PAL multiplier (hides the training/rest difference); Katch-McArdle (near-identical to Cunningham); Harris-Benedict (less accurate); per-kg lean-mass protein (needs reliable body fat).
+
+## ADR-061: Peer read capability as one gated LEFT JOIN (implements 012d, ADR-033/055)
 - **Date**: 2026-12-02 · **Status**: accepted (spec 012b "Decided for 012d", owner-approved critical spec, ADR-034)
 - **Decision**:
   - `PEER_CATEGORY` in `server/db/scope.ts` is `satisfies Record<PersonTableName, PeerCategory>`, so a new person table fails typecheck until it is classified. The scoping `Registry` gains `peer` (category per person table); a table missing there is treated as `'self'` (fail closed), which also covers test registries.
