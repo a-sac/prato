@@ -6,10 +6,20 @@
  */
 import type { SignInError } from './errors.ts';
 
+export type HouseholdRole = 'owner' | 'partner';
+
+/** The caller's household as `/api/me` reports it (spec 012c, AC1); `null` before onboarding. */
+export interface MeHousehold {
+  id: string;
+  name: string | null;
+  role: HouseholdRole;
+}
+
 export interface Me {
   userId: string;
   name: string;
   email: string;
+  household: MeHousehold | null;
 }
 
 export type AuthResult = { ok: true } | { ok: false; error: SignInError };
@@ -74,13 +84,31 @@ export class MeError extends Error {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
-/** Keeps `{ userId, name, email }` only; any other field (token, person, …) is dropped. */
+const ROLES: readonly unknown[] = ['owner', 'partner'] satisfies HouseholdRole[];
+
+/** `{ id, name, role }` or `null`; `undefined` when malformed (wrong type, unknown role). */
+function pickHousehold(v: unknown): MeHousehold | null | undefined {
+  if (v === null) return null;
+  if (!isRecord(v)) return undefined;
+  const { id, name, role } = v;
+  if (typeof id !== 'string' || id === '') return undefined;
+  if (name !== null && typeof name !== 'string') return undefined;
+  if (!ROLES.includes(role)) return undefined;
+  return { id, name, role: role as HouseholdRole };
+}
+
+/**
+ * Keeps `{ userId, name, email, household }` only; any other field (token, person, …) is dropped.
+ * A missing or malformed `household` is malformed `me` (fail closed).
+ */
 export function pickMe(v: unknown): Me | null {
   if (!isRecord(v)) return null;
   const { userId, name, email } = v;
   if (typeof userId !== 'string' || userId === '') return null;
   if (typeof name !== 'string' || typeof email !== 'string') return null;
-  return { userId, name, email };
+  const household = pickHousehold(v.household);
+  if (household === undefined) return null;
+  return { userId, name, email, household };
 }
 
 export function parseMe(status: number, body: unknown): Me | null {
@@ -88,7 +116,12 @@ export function parseMe(status: number, body: unknown): Me | null {
   if (status !== 200) throw new MeError(status);
   const user = isRecord(body) ? body.user : undefined;
   const me = isRecord(user)
-    ? pickMe({ userId: user.id, name: user.name, email: user.email })
+    ? pickMe({
+        userId: user.id,
+        name: user.name,
+        email: user.email,
+        household: isRecord(body) ? body.household : undefined,
+      })
     : null;
   if (!me) throw new MeError(status);
   return me;

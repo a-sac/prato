@@ -2,7 +2,15 @@ import { vi } from 'vitest';
 import type { AuthApi, Me, AuthResult } from '@/auth/api';
 
 /** Synthetic member for component tests (never real data). */
-export const FAKE_ME: Me = { userId: 'u-a', name: 'Pessoa A', email: 'a@example.com' };
+export const FAKE_HOUSEHOLD = { id: 'h-1', name: null, role: 'owner' } as const;
+export const FAKE_ME: Me = {
+  userId: 'u-a',
+  name: 'Pessoa A',
+  email: 'a@example.com',
+  household: FAKE_HOUSEHOLD,
+};
+/** Signed in, no household yet (012c). */
+export const FAKE_ME_NO_HOUSEHOLD: Me = { ...FAKE_ME, household: null };
 
 export function fakeAuth(
   me: Me | null | (() => Promise<Me | null>) = FAKE_ME,
