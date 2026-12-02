@@ -10,7 +10,7 @@ import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './
 import { type Me, readMe } from './db/me.ts';
 import { findConsentClient } from './db/oauth-clients.ts';
 import { onboardingFor } from './db/onboarding.ts';
-import { scopeResolver } from './db/scoped.ts';
+import { HOUSEHOLD_TIME_ZONE, scopeResolver } from './db/scoped.ts';
 import type { Db } from './db/types.ts';
 import { errorLogLine } from './http/errors.ts';
 import { originGuard } from './http/origin.ts';
@@ -48,8 +48,7 @@ export interface AppOptions {
   recipeReference?: () => FoodReference;
 }
 
-/** The household's calendar zone: "today" and default weeks are Lisbon dates (029b AC5). */
-export const HOUSEHOLD_TIME_ZONE = 'Europe/Lisbon';
+export { HOUSEHOLD_TIME_ZONE };
 
 const DB_PROBE_TIMEOUT_MS = 3000;
 /**
