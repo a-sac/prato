@@ -1,0 +1,764 @@
+/**
+ * Spec 013 contract tests: the OAuth 2.1 authorization server for MCP, end to end through
+ * `app.request()` on PGlite, with stubbed CIMD documents and no network. Each `describe` names
+ * the acceptance criterion it demonstrates; ADR-003's checklist maps onto them (AC12).
+ */
+import { createLocalJWKSet, decodeProtectedHeader, type JSONWebKeySet, jwtVerify } from 'jose';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createTestDb } from '../db/test/pglite.ts';
+import {
+  ACCESS_TOKEN_EXPIRES_IN_S,
+  authOptions,
+  CODE_EXPIRES_IN_S,
+  CONSENT_PAGE,
+  LOGIN_PAGE,
+  REFRESH_TOKEN_EXPIRES_IN_S,
+} from './auth.ts';
+import { CLAUDE_CALLBACK } from './oauth-policy.ts';
+import {
+  authRequest,
+  createTestAuthApp,
+  nextIp,
+  ORIGIN,
+  TEST_AUTH_CONFIG,
+  USER_A,
+} from './test/harness.ts';
+import {
+  authorize,
+  authorizeCode,
+  CIMD_CLIENT_ID,
+  consent,
+  ISSUER,
+  LOOPBACK_REDIRECT,
+  LOOPBACK_REDIRECT_PORT,
+  pkce,
+  register,
+  registerDcr,
+  RESOURCE,
+  signedQuery,
+  signInWithQuery,
+  stubMetadataFetch,
+  tokenRequest,
+} from './test/oauth-flow.ts';
+
+const TIMEOUT = 60_000;
+
+interface TokenBody {
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  refresh_token?: string;
+  scope: string;
+  id_token?: string;
+}
+
+async function setup(opts: { onQuery?: (sql: string) => void } = {}) {
+  const t = await createTestDb(opts);
+  const stub = stubMetadataFetch();
+  const h = createTestAuthApp(t.db, {}, { fetchClientMetadata: stub.fetch });
+  const res = await h.signUp(USER_A);
+  if (res.status !== 200) throw new Error('sign-up failed');
+  return { t, h, stub };
+}
+
+function codeGrant(flow: Awaited<ReturnType<typeof authorizeCode>>, extra = {}) {
+  return {
+    grant_type: 'authorization_code',
+    code: flow.code,
+    code_verifier: flow.verifier,
+    redirect_uri: flow.redirectUri,
+    client_id: flow.clientId,
+    resource: RESOURCE,
+    ...extra,
+  };
+}
+
+function refreshGrant(clientId: string, refreshToken: string) {
+  return {
+    grant_type: 'refresh_token',
+    refresh_token: refreshToken,
+    client_id: clientId,
+    resource: RESOURCE,
+  };
+}
+
+async function jwks(app: Awaited<ReturnType<typeof setup>>['h']['app']) {
+  const res = await app.request(`${ISSUER}/jwks`);
+  return createLocalJWKSet((await res.json()) as JSONWebKeySet);
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('AC1 plugins and options', () => {
+  const o = authOptions(null as never, TEST_AUTH_CONFIG, () => Promise.resolve(null));
+  const provider = o.plugins.find((p) => p.id === 'oauth-provider') as unknown as {
+    options: Record<string, unknown>;
+  };
+
+  it('registers jwt, mcp (one oauth-provider) and cimd, and disables the JWT /token route', () => {
+    expect(o.plugins.map((p) => p.id)).toEqual(['jwt', 'oauth-provider', 'cimd']);
+    expect(o.disabledPaths).toEqual(['/token']);
+  });
+
+  it('has the prato + offline_access scopes, two grants, the MCP resource and fixed pages', () => {
+    expect(provider.options).toMatchObject({
+      scopes: ['prato', 'offline_access'],
+      grantTypes: ['authorization_code', 'refresh_token'],
+      loginPage: LOGIN_PAGE,
+      consentPage: CONSENT_PAGE,
+      resources: [{ identifier: `${ORIGIN}/mcp`, allowedScopes: ['prato', 'offline_access'] }],
+      clientRegistrationDefaultScopes: ['prato', 'offline_access'],
+      allowDynamicClientRegistration: true,
+      allowUnauthenticatedClientRegistration: true,
+      clientRegistrationDefaultApplicationType: 'infer',
+    });
+    expect(LOGIN_PAGE).toBe('/entrar');
+    expect(CONSENT_PAGE).toBe('/autorizar');
+  });
+
+  it('uses 1 h access, 30-day refresh, 10 min codes and strict rotation', () => {
+    expect(provider.options).toMatchObject({
+      accessTokenExpiresIn: 3600,
+      refreshTokenExpiresIn: 30 * 24 * 3600,
+      codeExpiresIn: 600,
+      refreshTokenReuseInterval: 0,
+    });
+    expect([ACCESS_TOKEN_EXPIRES_IN_S, REFRESH_TOKEN_EXPIRES_IN_S, CODE_EXPIRES_IN_S]).toEqual([
+      3600,
+      30 * 24 * 3600,
+      600,
+    ]);
+  });
+
+  it('trusts no client: no cached trusted clients and no skip_consent anywhere', () => {
+    expect(provider.options.cachedTrustedClients).toBeUndefined();
+    expect(JSON.stringify(provider.options)).not.toContain('skipConsent');
+  });
+
+  it(
+    'stores the JWKS private key encrypted, never as a plain JWK',
+    async () => {
+      const { t, h } = await setup();
+      await h.app.request(`${ISSUER}/jwks`);
+      const rows = await t.query<{ private_key: string }>('select private_key from auth_jwks');
+      expect(rows.length).toBeGreaterThan(0);
+      for (const r of rows) {
+        expect(r.private_key.startsWith('{')).toBe(false);
+        expect(r.private_key).not.toContain('"d"');
+      }
+    },
+    TIMEOUT,
+  );
+});
+
+describe('AC2 + AC3 discovery (ADR-003: CIMD, PKCE S256, < 10 s)', () => {
+  let ctx: Awaited<ReturnType<typeof setup>>;
+  const queries: string[] = [];
+
+  beforeAll(async () => {
+    ctx = await setup({ onQuery: (sql) => queries.push(sql) });
+    await ctx.h.auth().$context;
+  }, TIMEOUT);
+
+  it('serves RFC 8414 metadata for the issuer path', async () => {
+    const res = await ctx.h.app.request(
+      `${ORIGIN}/.well-known/oauth-authorization-server/api/auth`,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      issuer: ISSUER,
+      authorization_endpoint: `${ISSUER}/oauth2/authorize`,
+      token_endpoint: `${ISSUER}/oauth2/token`,
+      registration_endpoint: `${ISSUER}/oauth2/register`,
+      revocation_endpoint: `${ISSUER}/oauth2/revoke`,
+      jwks_uri: `${ISSUER}/jwks`,
+      response_types_supported: ['code'],
+      grant_types_supported: ['authorization_code', 'refresh_token'],
+      code_challenge_methods_supported: ['S256'],
+      client_id_metadata_document_supported: true,
+      authorization_response_iss_parameter_supported: true,
+    });
+    expect(body.scopes_supported).toEqual(expect.arrayContaining(['prato', 'offline_access']));
+    expect(body.scopes_supported).not.toContain('openid');
+    expect(body.token_endpoint_auth_methods_supported).toContain('none');
+    expect(body).not.toHaveProperty('userinfo_endpoint');
+    expect(body).not.toHaveProperty('introspection_endpoint');
+  });
+
+  it('matches what Better Auth itself would advertise (parity)', async () => {
+    const own = (await (
+      await ctx.h.app.request(`${ORIGIN}/.well-known/oauth-authorization-server/api/auth`)
+    ).json()) as Record<string, unknown>;
+    const ba: Record<string, unknown> = { ...(await ctx.h.auth().api.getOAuthServerConfig()) };
+    for (const [key, value] of Object.entries(own)) {
+      if (key === 'token_endpoint_auth_methods_supported') {
+        expect(ba[key]).toEqual(expect.arrayContaining(value as string[]));
+      } else {
+        expect(ba[key], key).toEqual(value);
+      }
+    }
+  });
+
+  it('has no OIDC discovery and 404s any other well-known path as JSON', async () => {
+    for (const p of [
+      '/.well-known/openid-configuration/api/auth',
+      '/.well-known/openid-configuration',
+      '/.well-known/oauth-authorization-server',
+      '/.well-known/oauth-protected-resource/other',
+      '/.well-known/assetlinks.json',
+    ]) {
+      const res = await ctx.h.app.request(`${ORIGIN}${p}`);
+      expect(res.status, p).toBe(404);
+      expect(res.headers.get('content-type'), p).toContain('application/json');
+      expect(await res.json()).toEqual({ error: 'not_found' });
+    }
+  });
+
+  it('serves the same protected-resource metadata at both RFC 9728 paths', async () => {
+    const bodies = [];
+    for (const p of [
+      '/.well-known/oauth-protected-resource',
+      '/.well-known/oauth-protected-resource/mcp',
+    ]) {
+      const res = await ctx.h.app.request(`${ORIGIN}${p}`);
+      expect(res.status).toBe(200);
+      bodies.push(await res.json());
+    }
+    expect(bodies[0]).toEqual(bodies[1]);
+    expect(bodies[0]).toEqual({
+      resource: `${ORIGIN}/mcp`,
+      authorization_servers: [ISSUER],
+      scopes_supported: ['prato'],
+      bearer_methods_supported: ['header'],
+      resource_name: 'Prato',
+    });
+  });
+
+  it('metadata is cacheable, cookie-free, CORS-free and makes zero DB queries', async () => {
+    queries.length = 0;
+    for (const p of [
+      '/.well-known/oauth-authorization-server/api/auth',
+      '/.well-known/oauth-protected-resource',
+      '/.well-known/oauth-protected-resource/mcp',
+    ]) {
+      const res = await ctx.h.app.request(`${ORIGIN}${p}`, {
+        headers: { origin: 'https://claude.ai', cookie: 'x=1' },
+      });
+      expect(res.headers.get('cache-control')).toBe('public, max-age=300');
+      expect(res.headers.get('set-cookie')).toBeNull();
+      expect(res.headers.get('access-control-allow-origin')).toBeNull();
+    }
+    expect(queries).toEqual([]);
+  });
+});
+
+describe('AC6 clients', () => {
+  let ctx: Awaited<ReturnType<typeof setup>>;
+  beforeAll(async () => {
+    ctx = await setup();
+  }, TIMEOUT);
+
+  it('rejects a CIMD client outside claude.ai with invalid_client and logs only its host', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const res = await authorize(ctx.h.app, {
+      clientId: 'https://evil.example/oauth/client?x=secret',
+      redirectUri: CLAUDE_CALLBACK,
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe('invalid_client');
+    expect(res.headers.get('location')).toBeNull();
+    expect(spy.mock.calls).toEqual([['{"code":"cimd_host_rejected","host":"evil.example"}']]);
+    expect(ctx.stub.urls).not.toContain('https://evil.example/oauth/client?x=secret');
+  });
+
+  it('DCR: rejects a disallowed redirect URI before Better Auth (400 invalid_redirect_uri)', async () => {
+    for (const uri of ['https://evil.example/cb', 'http://127.0.0.1/cb?x=1', 'http://127.1/cb']) {
+      const res = await register(ctx.h.app, {
+        redirect_uris: [LOOPBACK_REDIRECT, uri],
+        token_endpoint_auth_method: 'none',
+      });
+      expect(res.status, uri).toBe(400);
+      expect(await res.json()).toEqual({ error: 'invalid_redirect_uri' });
+    }
+    const [row] = await ctx.t.query<{ n: number }>('select count(*)::int as n from oauth_client');
+    expect(row?.n).toBe(0);
+  });
+
+  it(
+    'DCR: answers 503 temporarily_unavailable once 50 DCR clients exist (CIMD clients do not count)',
+    async () => {
+      const c = await setup();
+      await c.t.query(
+        `insert into oauth_client (client_id, redirect_uris)
+         select 'dcr-' || g, array['http://127.0.0.1/callback'] from generate_series(1, 49) g`,
+      );
+      await c.t.query(
+        `insert into oauth_client (client_id, redirect_uris)
+         values ('https://claude.ai/oauth/other', array['${CLAUDE_CALLBACK}'])`,
+      );
+      expect((await register(c.h.app, dcrBody())).status).toBe(201);
+      const res = await register(c.h.app, dcrBody());
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: 'temporarily_unavailable' });
+    },
+    TIMEOUT,
+  );
+
+  it('DCR: at most 5 registrations per 60 s per IP', async () => {
+    const ip = nextIp();
+    const statuses = [];
+    for (let i = 0; i < 6; i++) statuses.push((await register(ctx.h.app, dcrBody(), ip)).status);
+    expect(statuses).toEqual([201, 201, 201, 201, 201, 429]);
+  });
+});
+
+function dcrBody() {
+  return {
+    redirect_uris: [LOOPBACK_REDIRECT],
+    token_endpoint_auth_method: 'none',
+    client_name: 'Cliente DCR de teste',
+  };
+}
+
+describe('AC7 CIMD flow (ADR-003: form token endpoint, aud = MCP URL)', () => {
+  let ctx: Awaited<ReturnType<typeof setup>>;
+  beforeAll(async () => {
+    ctx = await setup();
+  }, TIMEOUT);
+
+  it(
+    'authorize → sign-in → consent → token issues a resource-bound at+jwt for A',
+    async () => {
+      const { app } = ctx.h;
+      const p = pkce();
+      // 1. No session: 302 to the login page with a signed query.
+      const login = await authorize(app, {
+        clientId: CIMD_CLIENT_ID,
+        redirectUri: CLAUDE_CALLBACK,
+        pkce: p,
+        state: 'estado-xyz',
+      });
+      expect(login.status).toBe(302);
+      const loginUrl = new URL(login.headers.get('location') ?? '', ORIGIN);
+      expect(loginUrl.origin + loginUrl.pathname).toBe(`${ORIGIN}${LOGIN_PAGE}`);
+      expect(loginUrl.searchParams.get('sig')).toBeTruthy();
+      expect(ctx.stub.urls).toEqual([CIMD_CLIENT_ID]);
+
+      // 2. Sign-in with the signed query continues to the consent page.
+      const signIn = await signInWithQuery(app, USER_A, signedQuery(login.headers.get('location')));
+      expect(signIn.res.status).toBe(200);
+      expect(signIn.cookie).toBeTruthy();
+      const consentUrl = new URL((signIn.body as { url: string }).url, ORIGIN);
+      expect(consentUrl.pathname).toBe(CONSENT_PAGE);
+      expect(consentUrl.searchParams.get('sig')).toBeTruthy();
+
+      // 3. Consent returns the callback with code, the same state and iss.
+      const res = await consent(app, signIn.cookie ?? '', consentUrl.search.slice(1));
+      expect(res.status).toBe(200);
+      const cb = new URL(((await res.json()) as { url: string }).url);
+      expect(cb.origin + cb.pathname).toBe(CLAUDE_CALLBACK);
+      expect(cb.searchParams.get('state')).toBe('estado-xyz');
+      expect(cb.searchParams.get('iss')).toBe(ISSUER);
+      const code = cb.searchParams.get('code') ?? '';
+      expect(code).not.toBe('');
+
+      // 4. Form-encoded token request with no secret.
+      const tok = await tokenRequest(app, {
+        grant_type: 'authorization_code',
+        code,
+        code_verifier: p.verifier,
+        redirect_uri: CLAUDE_CALLBACK,
+        client_id: CIMD_CLIENT_ID,
+        resource: RESOURCE,
+      });
+      expect(tok.status).toBe(200);
+      expect(tok.headers.get('cache-control')).toBe('no-store');
+      const body = (await tok.json()) as TokenBody;
+      expect(body).toMatchObject({ token_type: 'Bearer', expires_in: 3600 });
+      expect(body.refresh_token).toEqual(expect.any(String));
+      expect(body.scope.split(' ')).toEqual(expect.arrayContaining(['prato', 'offline_access']));
+      expect(body).not.toHaveProperty('id_token');
+
+      // 5. The access token: at+jwt, bound to the MCP resource, A's id, no identity claims.
+      expect(decodeProtectedHeader(body.access_token).typ).toBe('at+jwt');
+      const { payload } = await jwtVerify(body.access_token, await jwks(app), {
+        issuer: ISSUER,
+        audience: RESOURCE,
+        typ: 'at+jwt',
+      });
+      const [a] = await ctx.t.query<{ id: string }>(
+        `select id from auth_user where email = '${USER_A.email}'`,
+      );
+      expect(payload.aud).toBe(RESOURCE);
+      expect(payload.sub).toBe(a?.id);
+      expect(payload.azp).toBe(CIMD_CLIENT_ID);
+      expect(String(payload.scope).split(' ')).toContain('prato');
+      expect((payload.exp ?? 0) - (payload.iat ?? 0)).toBe(3600);
+      const json = JSON.stringify(payload);
+      expect(json).not.toContain(USER_A.email);
+      expect(json).not.toContain(USER_A.name);
+      for (const k of ['email', 'name', 'email_verified', 'picture']) {
+        expect(payload).not.toHaveProperty(k);
+      }
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'asks for consent on every authorization, even with a remembered consent and a session',
+    async () => {
+      const flow = await authorizeCode(ctx.h.app, USER_A);
+      const again = await authorize(
+        ctx.h.app,
+        { clientId: CIMD_CLIENT_ID, redirectUri: CLAUDE_CALLBACK, extra: { prompt: 'none' } },
+        flow.cookie,
+      );
+      expect(again.status).toBe(302);
+      const loc = new URL(again.headers.get('location') ?? '', ORIGIN);
+      expect(loc.pathname).toBe(CONSENT_PAGE);
+      expect(loc.searchParams.get('code')).toBeNull();
+    },
+    TIMEOUT,
+  );
+});
+
+describe('AC8 rejections issue no token (ADR-003: PKCE S256)', () => {
+  let ctx: Awaited<ReturnType<typeof setup>>;
+  let cookie: string;
+  beforeAll(async () => {
+    ctx = await setup();
+    cookie = (await authorizeCode(ctx.h.app, USER_A)).cookie;
+  }, TIMEOUT);
+
+  function callbackError(res: Response): URL {
+    expect(res.status).toBe(302);
+    const loc = new URL(res.headers.get('location') ?? '');
+    expect(loc.searchParams.get('code')).toBeNull();
+    return loc;
+  }
+
+  it('a missing code_challenge or the plain method', async () => {
+    const missing = callbackError(
+      await authorize(
+        ctx.h.app,
+        { clientId: CIMD_CLIENT_ID, redirectUri: CLAUDE_CALLBACK, pkce: null },
+        cookie,
+      ),
+    );
+    expect(missing.searchParams.get('error')).toBe('invalid_request');
+    const plain = callbackError(
+      await authorize(
+        ctx.h.app,
+        { clientId: CIMD_CLIENT_ID, redirectUri: CLAUDE_CALLBACK, method: 'plain' },
+        cookie,
+      ),
+    );
+    expect(plain.searchParams.get('error')).toBe('invalid_request');
+  });
+
+  it('a resource other than the MCP URL gives invalid_target', async () => {
+    const loc = callbackError(
+      await authorize(
+        ctx.h.app,
+        {
+          clientId: CIMD_CLIENT_ID,
+          redirectUri: CLAUDE_CALLBACK,
+          resource: 'https://prato.example/other',
+        },
+        cookie,
+      ),
+    );
+    expect(loc.searchParams.get('error')).toBe('invalid_target');
+  });
+
+  it('a redirect_uri not in the document never redirects there (ADR-003: exact redirect)', async () => {
+    for (const uri of [
+      'https://evil.example/cb',
+      `${CLAUDE_CALLBACK}/`,
+      'http://127.0.0.1:51234/callback',
+    ]) {
+      const res = await authorize(
+        ctx.h.app,
+        { clientId: CIMD_CLIENT_ID, redirectUri: uri },
+        cookie,
+      );
+      const loc = res.headers.get('location') ?? '';
+      expect(loc.startsWith(`${ISSUER}/error?`), uri).toBe(true);
+      expect(loc).not.toContain('code=');
+    }
+  });
+
+  it('a wrong verifier gives invalid_grant', async () => {
+    const flow = await authorizeCode(ctx.h.app, USER_A);
+    const res = await tokenRequest(ctx.h.app, codeGrant(flow, { code_verifier: pkce().verifier }));
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe('invalid_grant');
+  });
+
+  it(
+    'code reuse gives invalid_grant and revokes the tokens issued from that code',
+    async () => {
+      const flow = await authorizeCode(ctx.h.app, USER_A);
+      const first = (await (await tokenRequest(ctx.h.app, codeGrant(flow))).json()) as TokenBody;
+      const reuse = await tokenRequest(ctx.h.app, codeGrant(flow));
+      expect(reuse.status).toBe(400);
+      expect(((await reuse.json()) as { error: string }).error).toBe('invalid_grant');
+      const refresh = await tokenRequest(
+        ctx.h.app,
+        refreshGrant(flow.clientId, first.refresh_token ?? ''),
+      );
+      expect(refresh.status).toBe(400);
+      expect(((await refresh.json()) as { error: string }).error).toBe('invalid_grant');
+    },
+    TIMEOUT,
+  );
+
+  it('a tampered oauth_query gives invalid_signature (consent) and no session (sign-in)', async () => {
+    const login = await authorize(ctx.h.app, {
+      clientId: CIMD_CLIENT_ID,
+      redirectUri: CLAUDE_CALLBACK,
+      state: 'estado-1',
+    });
+    const tampered = signedQuery(login.headers.get('location')).replace('estado-1', 'estado-2');
+    const res = await consent(ctx.h.app, cookie, tampered);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'invalid_signature' });
+    const signIn = await signInWithQuery(ctx.h.app, USER_A, tampered);
+    expect(signIn.res.status).toBe(400);
+    expect(signIn.body).toEqual({ code: 'OAUTH_REQUEST_INVALID' });
+    expect(signIn.cookie).toBeNull();
+  });
+
+  it('accept:false redirects with access_denied and no code', async () => {
+    const res = await authorize(
+      ctx.h.app,
+      { clientId: CIMD_CLIENT_ID, redirectUri: CLAUDE_CALLBACK, state: 's-deny' },
+      cookie,
+    );
+    const denied = await consent(
+      ctx.h.app,
+      cookie,
+      signedQuery(res.headers.get('location')),
+      false,
+    );
+    expect(denied.status).toBe(200);
+    const cb = new URL(((await denied.json()) as { url: string }).url);
+    expect(cb.searchParams.get('error')).toBe('access_denied');
+    expect(cb.searchParams.get('state')).toBe('s-deny');
+    expect(cb.searchParams.get('code')).toBeNull();
+  });
+});
+
+describe('AC9 refresh (ADR-003: refresh rotation)', () => {
+  it(
+    'rotates, detects reuse (family revoked), survives sign-out and expires after 30 idle days',
+    async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-01T10:00:00Z') });
+      const { h } = await setup();
+      const flow = await authorizeCode(h.app, USER_A);
+      const first = (await (await tokenRequest(h.app, codeGrant(flow))).json()) as TokenBody;
+
+      // Survives A's app sign-out (offline_access).
+      const out = await authRequest(h.app, 'POST', '/sign-out', undefined, { cookie: flow.cookie });
+      expect(out.status).toBe(200);
+
+      vi.setSystemTime(new Date('2026-03-01T12:00:00Z'));
+      const r1 = await tokenRequest(h.app, refreshGrant(flow.clientId, first.refresh_token ?? ''));
+      expect(r1.status).toBe(200);
+      const second = (await r1.json()) as TokenBody;
+      expect(second.access_token).not.toBe(first.access_token);
+      expect(second.refresh_token).toEqual(expect.any(String));
+      expect(second.refresh_token).not.toBe(first.refresh_token);
+      const { payload } = await jwtVerify(second.access_token, await jwks(h.app), {
+        issuer: ISSUER,
+        audience: RESOURCE,
+      });
+      expect(payload.aud).toBe(RESOURCE);
+
+      // Sliding: 29 days idle is fine and renews the refresh token for another 30 days.
+      vi.setSystemTime(new Date('2026-03-30T12:00:00Z'));
+      const r2 = await tokenRequest(h.app, refreshGrant(flow.clientId, second.refresh_token ?? ''));
+      expect(r2.status).toBe(200);
+      const third = (await r2.json()) as TokenBody;
+
+      // 30 idle days + 1 s: invalid_grant.
+      vi.setSystemTime(new Date('2026-04-29T12:00:01Z'));
+      const expired = await tokenRequest(
+        h.app,
+        refreshGrant(flow.clientId, third.refresh_token ?? ''),
+      );
+      expect(expired.status).toBe(400);
+      expect(((await expired.json()) as { error: string }).error).toBe('invalid_grant');
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'reusing a rotated refresh token gives invalid_grant and revokes the new one too',
+    async () => {
+      const { h } = await setup();
+      const flow = await authorizeCode(h.app, USER_A);
+      const first = (await (await tokenRequest(h.app, codeGrant(flow))).json()) as TokenBody;
+      const second = (await (
+        await tokenRequest(h.app, refreshGrant(flow.clientId, first.refresh_token ?? ''))
+      ).json()) as TokenBody;
+      const reuse = await tokenRequest(
+        h.app,
+        refreshGrant(flow.clientId, first.refresh_token ?? ''),
+      );
+      expect(reuse.status).toBe(400);
+      expect(((await reuse.json()) as { error: string }).error).toBe('invalid_grant');
+      const after = await tokenRequest(
+        h.app,
+        refreshGrant(flow.clientId, second.refresh_token ?? ''),
+      );
+      expect(after.status).toBe(400);
+      expect(((await after.json()) as { error: string }).error).toBe('invalid_grant');
+    },
+    TIMEOUT,
+  );
+});
+
+describe('AC10 DCR flow (ADR-003: DCR fallback, loopback redirect)', () => {
+  it(
+    'registers a loopback client (201) and completes AC7 on another port',
+    async () => {
+      const { h } = await setup();
+      const res = await register(h.app, dcrBody());
+      expect(res.status).toBe(201);
+      const reg = (await res.json()) as {
+        client_id: string;
+        token_endpoint_auth_method: string;
+        client_secret?: string;
+      };
+      expect(reg.client_id).not.toMatch(/^https:/);
+      expect(reg.token_endpoint_auth_method).toBe('none');
+      expect(reg).not.toHaveProperty('client_secret');
+
+      const flow = await authorizeCode(h.app, USER_A, { client: 'dcr', clientId: reg.client_id });
+      expect(flow.redirectUri).toBe(LOOPBACK_REDIRECT_PORT);
+      expect(flow.iss).toBe(ISSUER);
+      const tok = await tokenRequest(h.app, codeGrant(flow));
+      expect(tok.status).toBe(200);
+      const body = (await tok.json()) as TokenBody;
+      const { payload } = await jwtVerify(body.access_token, await jwks(h.app), {
+        issuer: ISSUER,
+        audience: RESOURCE,
+      });
+      expect(payload.azp).toBe(reg.client_id);
+      expect(body).toMatchObject({ token_type: 'Bearer', expires_in: 3600 });
+      expect(body.refresh_token).toEqual(expect.any(String));
+      const refreshed = await tokenRequest(
+        h.app,
+        refreshGrant(reg.client_id, body.refresh_token ?? ''),
+      );
+      expect(refreshed.status).toBe(200);
+
+      // The harness client (both grants, like MCP Inspector) works the same way.
+      const both = await registerDcr(h.app);
+      const flow2 = await authorizeCode(h.app, USER_A, { client: 'dcr', clientId: both });
+      expect((await tokenRequest(h.app, codeGrant(flow2))).status).toBe(200);
+
+      const evil = await register(h.app, {
+        ...dcrBody(),
+        redirect_uris: ['https://evil.example/cb'],
+      });
+      expect(evil.status).toBe(400);
+    },
+    TIMEOUT,
+  );
+});
+
+describe('AC11 paths and origin checks', () => {
+  let ctx: Awaited<ReturnType<typeof setup>>;
+  let cookie: string;
+  beforeAll(async () => {
+    ctx = await setup();
+    cookie = (await authorizeCode(ctx.h.app, USER_A)).cookie;
+  }, TIMEOUT);
+
+  it.each([
+    ['GET', '/oauth2/userinfo'],
+    ['POST', '/oauth2/userinfo'],
+    ['POST', '/oauth2/introspect'],
+    ['GET', '/oauth2/end-session'],
+    ['POST', '/oauth2/continue'],
+    ['POST', '/oauth2/create-client'],
+    ['GET', '/oauth2/get-client'],
+    ['GET', '/oauth2/get-clients'],
+    ['POST', '/oauth2/update-client'],
+    ['POST', '/oauth2/delete-client'],
+    ['POST', '/oauth2/client/rotate-secret'],
+    ['POST', '/oauth2/client/rotate-keys'],
+    ['GET', '/oauth2/get-consent'],
+    ['GET', '/oauth2/get-consents'],
+    ['POST', '/oauth2/update-consent'],
+    ['POST', '/oauth2/delete-consent'],
+    ['GET', '/oauth2/public-client-prelogin'],
+    ['POST', '/admin/oauth2/create-client'],
+    ['GET', '/admin/oauth2/resources'],
+    ['POST', '/device/code'],
+    ['GET', '/token'],
+    ['GET', '/.well-known/oauth-authorization-server'],
+    ['GET', '/.well-known/openid-configuration'],
+    ['GET', '/error'],
+  ])('%s %s is 404 even with a session cookie', async (method, path) => {
+    const res = await authRequest(ctx.h.app, method, path, method === 'POST' ? {} : undefined, {
+      cookie,
+    });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'not_found' });
+  });
+
+  it('serves the public client view and the JWKS', async () => {
+    const pub = await authRequest(
+      ctx.h.app,
+      'GET',
+      `/oauth2/public-client?client_id=${encodeURIComponent(CIMD_CLIENT_ID)}`,
+      undefined,
+      { cookie },
+    );
+    expect(pub.status).toBe(200);
+    const keys = await ctx.h.app.request(`${ISSUER}/jwks`);
+    expect(keys.status).toBe(200);
+    expect(((await keys.json()) as { keys: unknown[] }).keys.length).toBeGreaterThan(0);
+  });
+
+  it('token, register and revoke work without an Origin; consent rejects a cross-site one', async () => {
+    const tokenRes = await tokenRequest(ctx.h.app, { grant_type: 'authorization_code' });
+    expect(tokenRes.status).toBe(400);
+    expect(((await tokenRes.json()) as { error: string }).error).not.toBe('forbidden_origin');
+    expect((await register(ctx.h.app, dcrBody())).status).toBe(201);
+    const revoke = await ctx.h.app.request(`${ISSUER}/oauth2/revoke`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': nextIp() },
+      body: new URLSearchParams({ token: 'nao-existe', client_id: CIMD_CLIENT_ID }).toString(),
+    });
+    expect(revoke.status).not.toBe(403);
+
+    const login = await authorize(ctx.h.app, {
+      clientId: CIMD_CLIENT_ID,
+      redirectUri: CLAUDE_CALLBACK,
+    });
+    const crossSite = await consent(
+      ctx.h.app,
+      cookie,
+      signedQuery(login.headers.get('location')),
+      true,
+      'https://evil.example',
+    );
+    expect(crossSite.status).toBe(403);
+    const noOrigin = await consent(
+      ctx.h.app,
+      cookie,
+      signedQuery(login.headers.get('location')),
+      true,
+      null,
+    );
+    expect(noOrigin.status).toBe(403);
+  });
+});
