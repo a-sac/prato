@@ -4,6 +4,7 @@ import {
   CLAUDE_CALLBACK,
   isAllowedRedirectUri,
   isMetadataDocumentUrlAllowed,
+  withConsentPrompt,
 } from './oauth-policy.ts';
 
 const RUNS = { seed: 1013, numRuns: 300 };
@@ -156,6 +157,40 @@ describe('isMetadataDocumentUrlAllowed (013 AC6)', () => {
     }
     expect(isMetadataDocumentUrlAllowed('https://claude.ai:8443/oauth/x', 'production')).toBe(
       false,
+    );
+  });
+});
+
+describe('withConsentPrompt (ADR-059)', () => {
+  it('always asks for consent and never passes prompt=none through', () => {
+    for (const [input, prompt] of [
+      ['client_id=x', 'consent'],
+      ['client_id=x&prompt=none', 'consent'],
+      ['client_id=x&prompt=login', 'login consent'],
+      ['client_id=x&prompt=consent', 'consent'],
+      ['client_id=x&prompt=none%20login', 'login consent'],
+    ] as const) {
+      const out = new URLSearchParams(withConsentPrompt(input));
+      expect(out.get('prompt'), input).toBe(prompt);
+      expect(out.get('client_id')).toBe('x');
+    }
+  });
+
+  it('property: keeps every other parameter and always ends with consent and without none', () => {
+    fc.assert(
+      fc.property(
+        fc.dictionary(fc.stringMatching(/^[a-z_]{1,10}$/), fc.string({ maxLength: 20 })),
+        (params) => {
+          const input = new URLSearchParams(params);
+          const out = new URLSearchParams(withConsentPrompt(input.toString()));
+          const prompts = (out.get('prompt') ?? '').split(' ');
+          expect(prompts).toContain('consent');
+          expect(prompts).not.toContain('none');
+          for (const [k, v] of Object.entries(params))
+            if (k !== 'prompt') expect(out.get(k)).toBe(v);
+        },
+      ),
+      RUNS,
     );
   });
 });
