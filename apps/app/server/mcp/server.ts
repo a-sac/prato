@@ -21,7 +21,10 @@ export const SERVER_INFO = { name: 'prato', version: '1.0.0' } as const;
 export const TOOL_NAMES: readonly string[] = ['context'];
 
 export function buildMcpServer(deps: ToolDeps): McpServer {
-  const server = new McpServer(SERVER_INFO, { capabilities: { tools: {} } });
+  const server = new McpServer(SERVER_INFO, {
+    // Stateless with no event bus: never invite `subscriptions/listen` (an open SSE stream).
+    capabilities: { tools: { listChanged: false } },
+  });
   registerContextTool(server, deps);
   return server;
 }

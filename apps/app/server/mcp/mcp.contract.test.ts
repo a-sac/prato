@@ -14,6 +14,7 @@ import {
   connectMcp,
   INITIALIZE,
   MCP_URL,
+  MODERN,
   mcpPost,
   seedMcpWorld,
   textOf,
@@ -205,6 +206,68 @@ describe('013b per-user rate limit', () => {
     expect((await mcpPost(h.app, TOOLS_LIST, { token: w.tokens.a })).status).toBe(200);
     now += 40_000;
     expect((await mcpPost(h.app, TOOLS_LIST, { token: w.tokens.b })).status).toBe(200);
+  });
+});
+
+describe('013b one message per request: no batches, no listen stream', () => {
+  it('a JSON-RPC batch: 400 invalid_request, no tool runs and only one hit is counted', async () => {
+    quiet();
+    let now = Date.UTC(2032, 0, 1, 12, 0, 0);
+    const h = createTestAuthApp(t.db, {}, { clock: () => new Date(now) });
+    const batch = Array.from({ length: MCP_RATE_LIMIT.max + 5 }, (_, i) =>
+      toolsCall('context', {}, i + 1),
+    );
+    const res = await mcpPost(h.app, batch, { token: w.tokens.b });
+    const body = await expectRpcError(res, 400);
+    expect(body.error).toEqual({ code: -32600, message: 'invalid_request' });
+    // The batch cost one hit: the rest of the window is still available.
+    for (let i = 1; i < MCP_RATE_LIMIT.max; i++) {
+      expect((await mcpPost(h.app, TOOLS_LIST, { token: w.tokens.b })).status).toBe(200);
+    }
+    expect((await mcpPost(h.app, TOOLS_LIST, { token: w.tokens.b })).status).toBe(429);
+    now += 60_000;
+    expect((await mcpPost(h.app, TOOLS_LIST, { token: w.tokens.b })).status).toBe(200);
+  });
+
+  it('subscriptions/listen: no listChanged is advertised and the stream closes at once', async () => {
+    quiet();
+    const client = await connectMcp(w.h.app, w.tokens.a);
+    try {
+      expect(client.getServerCapabilities()?.tools).toEqual({ listChanged: false });
+    } finally {
+      await client.close();
+    }
+    const res = await mcpPost(
+      w.h.app,
+      {
+        jsonrpc: '2.0',
+        id: 9,
+        method: 'subscriptions/listen',
+        params: {
+          notifications: { toolsListChanged: true },
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': MODERN,
+            'io.modelcontextprotocol/clientCapabilities': {},
+          },
+        },
+      },
+      {
+        token: w.tokens.a,
+        headers: { 'mcp-protocol-version': MODERN, 'mcp-method': 'subscriptions/listen' },
+      },
+    );
+    expect(res.status, await res.clone().text()).toBe(200);
+    // The whole body arrives and ends: an open stream would never resolve.
+    const text = await Promise.race([
+      res.text(),
+      new Promise<string>((_, reject) =>
+        setTimeout(() => {
+          reject(new Error('listen stream left open'));
+        }, 2000),
+      ),
+    ]);
+    expect(text).toContain('"resultType":"complete"');
+    expect(text).not.toContain('"toolsListChanged":true');
   });
 });
 

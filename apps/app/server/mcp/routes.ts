@@ -27,14 +27,16 @@ export interface McpRoutesOptions {
   now?: () => number;
 }
 
-function rpcError(status: number, message: string, headers: Record<string, string> = {}) {
-  return new Response(
-    JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message }, id: null }),
-    {
-      status,
-      headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers },
-    },
-  );
+function rpcError(
+  status: number,
+  message: string,
+  headers: Record<string, string> = {},
+  code = -32000,
+) {
+  return new Response(JSON.stringify({ jsonrpc: '2.0', error: { code, message }, id: null }), {
+    status,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers },
+  });
 }
 
 const RPC_METHOD = /^[a-z][a-z/_]{0,39}$/i;
@@ -112,13 +114,25 @@ export function mcpRoutes({
             res = verdict.res;
           } else {
             const text = await c.req.text();
-            fields = logFields(parse(text));
-            const authInfo: AuthInfo = { token: '', clientId: '', scopes: ['prato'] };
-            deps.set(authInfo, { sdb: verdict.sdb, clock, timeZone });
-            const headers = new Headers(c.req.raw.headers);
-            headers.delete('content-length');
-            const req = new Request(c.req.url, { method: 'POST', headers, body: text });
-            res = await handler.fetch(req, { authInfo });
+            const body = parse(text);
+            fields = logFields(body);
+            // No JSON-RPC batches (removed in MCP 2025-06-18): one HTTP request is one message, so
+            // the per-user limit counts tool calls and every call is logged by name.
+            if (Array.isArray(body)) {
+              res = rpcError(400, 'invalid_request', {}, -32600);
+            } else {
+              const authInfo: AuthInfo = { token: '', clientId: '', scopes: ['prato'] };
+              deps.set(authInfo, { sdb: verdict.sdb, clock, timeZone });
+              const headers = new Headers(c.req.raw.headers);
+              headers.delete('content-length');
+              const req = new Request(c.req.url, {
+                method: 'POST',
+                headers,
+                body: text,
+                signal: c.req.raw.signal,
+              });
+              res = await handler.fetch(req, { authInfo });
+            }
           }
         }
       } catch (e) {
