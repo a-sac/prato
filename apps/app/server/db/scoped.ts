@@ -27,7 +27,15 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
-import { can, parseSharingPatch, type SharingPrefs, toMeasurementLevel } from '@prato/domain';
+import {
+  can,
+  type DietCategory,
+  parseSharingPatch,
+  type SharingPrefs,
+  toMeasurementLevel,
+  type Trend,
+  trendOf,
+} from '@prato/domain';
 import { type Clock, inviteOps, type InviteOps } from './invites.ts';
 import { parseHouseholdName } from './onboarding.ts';
 import {
@@ -38,7 +46,12 @@ import {
   personContext,
   recipe,
 } from './schema.ts';
-import type { PersonTableName, SharedTableName } from './scope.ts';
+import {
+  PEER_CATEGORY,
+  type PeerCategory,
+  type PersonTableName,
+  type SharedTableName,
+} from './scope.ts';
 import type { Db } from './types.ts';
 
 export type Role = 'owner' | 'partner';
@@ -105,6 +118,8 @@ export type Ops = typeof OPS;
 export interface Registry {
   person: Readonly<Record<string, PgTable>>;
   shared: Readonly<Record<string, PgTable>>;
+  /** Peer category per person table (012d); a table missing here is `'self'` (fail closed). */
+  peer: Readonly<Record<string, PeerCategory>>;
 }
 
 /** Requires one table per name, so a newly classified table without an entry fails typecheck. */
@@ -115,9 +130,11 @@ type TablesNamed<N extends string> = Readonly<Record<N, PgTable>> &
 export const PROD_REGISTRY = {
   person: { nutrition_profile: nutritionProfile, person_context: personContext },
   shared: { recipe, household_context: householdContext },
+  peer: PEER_CATEGORY,
 } as const satisfies {
   person: TablesNamed<PersonTableName>;
   shared: TablesNamed<SharedTableName>;
+  peer: Readonly<Record<PersonTableName, PeerCategory>>;
 };
 
 type Cols<T extends PgTable> = T['_']['columns'];
@@ -155,6 +172,41 @@ export interface TableAccess<Tables extends Readonly<Record<string, PgTable>>> {
     name: N,
     where: Where<Tables[N]>,
   ): Promise<Row<Tables[N]>[]>;
+}
+
+/** A peer read: `{ shared: false }` is the whole answer when the category is off (012d). */
+export type PeerRows<T extends PgTable> =
+  { shared: false } | { shared: true; subjectId: string; rows: Row<T>[] };
+export type PeerTrend =
+  { shared: false } | { shared: true; subjectId: string; trend: Trend | null };
+
+export interface PeerTrendOptions<T extends PgTable> {
+  /** The `date` column (ISO day) of the series. */
+  date: keyof Cols<T> & string;
+  /** The numeric column of the series. */
+  value: keyof Cols<T> & string;
+  where?: Where<T>;
+}
+
+/**
+ * Read-only access to the other member's person rows (spec 012b "Decided for 012d"). The subject
+ * is always the scope's other member: no method takes a person id. Each call is one statement
+ * gated by the subject's sharing switch at that instant; nothing is cached.
+ */
+export interface PeerAccess<Tables extends Readonly<Record<string, PgTable>>> {
+  /** The subject's rows when they share the table's category (`measurements` only at `full`). */
+  select<N extends keyof Tables & string>(
+    name: N,
+    opts?: SelectOptions<Tables[N]>,
+  ): Promise<PeerRows<Tables[N]>>;
+  /**
+   * The subject's `Trend` for a `measurements` table at level `trend` or `full`. Values stay in
+   * the trusted zone; only direction and week Mondays leave it.
+   */
+  trend<N extends keyof Tables & string>(
+    name: N,
+    opts: PeerTrendOptions<Tables[N]>,
+  ): Promise<PeerTrend>;
 }
 
 export interface Member {
@@ -215,6 +267,8 @@ export interface ScopedDb<R extends Registry = typeof PROD_REGISTRY> {
   readonly scope: Scope;
   readonly own: TableAccess<R['person']>;
   readonly shared: TableAccess<R['shared']>;
+  /** The only read path to the other member's person rows (012d); read-only. */
+  readonly peer: PeerAccess<R['person']>;
   /** `{ id, name }` of the scope's household. */
   household(): Promise<{ id: string; name: string | null }>;
   /** The scope's household members, owner first. Never `userId`, email or timestamps. */
@@ -320,6 +374,117 @@ function access<Tables extends Readonly<Record<string, PgTable>>>(
   };
 }
 
+/** Boolean switch per non-measurement diet category. */
+const SWITCH_OF = {
+  plan: person.sharePlan,
+  goals: person.shareGoals,
+  logs: person.shareLogs,
+  supplements: person.shareSupplements,
+  training: person.shareTraining,
+} as const satisfies Record<Exclude<DietCategory, 'measurements'>, PgColumn>;
+
+function categoriesOf(cat: PeerCategory | undefined): readonly DietCategory[] {
+  if (cat === undefined || cat === 'self') return [];
+  return typeof cat === 'string' ? [cat] : cat;
+}
+
+/** The SQL gate on the subject's `person` row: exact matches, so a garbage level is closed. */
+function rowsGate(cats: readonly DietCategory[]): SQL | undefined {
+  return or(
+    ...cats.map((c) =>
+      c === 'measurements' ? eq(person.shareMeasurements, 'full') : eq(SWITCH_OF[c], true),
+    ),
+  );
+}
+
+function peerAccess<Tables extends Readonly<Record<string, PgTable>>>(
+  db: Db,
+  scope: Scope,
+  tables: Tables,
+  categories: Readonly<Record<string, PeerCategory>>,
+): PeerAccess<Tables> {
+  function resolve(name: string) {
+    if (!Object.hasOwn(tables, name)) throw new ScopeViolation('unknown_table', name);
+    const table = tables[name];
+    if (!table) throw new ScopeViolation('unknown_table', name);
+    const cols: Record<string, PgColumn> = getTableColumns(table);
+    const personCol = cols.personId;
+    if (personCol?.name !== 'person_id') throw new ScopeViolation('unknown_table', name);
+    const column = (c: string): PgColumn => {
+      const col = Object.hasOwn(cols, c) ? cols[c] : undefined;
+      if (!col) throw new ScopeViolation('invalid_query', name);
+      return col;
+    };
+    const on = (where: ((c: never, o: Ops) => SQL | undefined) | undefined): SQL => {
+      const own = eq(personCol, person.id);
+      const extra = where?.(Object.freeze({ ...cols }) as never, OPS);
+      return (extra && and(own, extra)) ?? own;
+    };
+    const cats = categoriesOf(Object.hasOwn(categories, name) ? categories[name] : undefined);
+    return { table, cols, column, on, cats };
+  }
+
+  /** The other member of the scope's household whose `person` row passes `gate`. */
+  const subject = (gate: SQL): SQL =>
+    and(eq(person.householdId, scope.householdId), ne(person.id, scope.personId), gate) ?? gate;
+
+  /**
+   * Exactly one subject, or none. `person_household_role_key` already allows one partner per
+   * owner; this keeps a future schema change from mixing two people's rows (fail closed).
+   */
+  function single(rows: readonly { subjectId: string }[]): string | null {
+    const ids = new Set(rows.map((r) => r.subjectId));
+    const [only] = ids;
+    return ids.size === 1 && only !== undefined ? only : null;
+  }
+
+  // One statement per read: the subject's `person` row LEFT JOIN its rows, so "shared, no rows"
+  // and "not shared" stay distinct without a second query.
+  return Object.freeze({
+    async select(name, opts = {}) {
+      const { table, cols, column, on, cats } = resolve(name);
+      const order = (opts.orderBy ?? []).map(({ column: c, dir }) =>
+        dir === 'desc' ? desc(column(c)) : asc(column(c)),
+      );
+      const { limit } = opts;
+      if (limit !== undefined && !(Number.isSafeInteger(limit) && limit >= 1)) {
+        throw new ScopeViolation('invalid_query', name);
+      }
+      const gate = rowsGate(cats);
+      if (!gate) return { shared: false };
+      const q = db
+        .select({ subjectId: person.id, row: cols })
+        .from(person)
+        .leftJoin(table, on(opts.where))
+        .where(subject(gate))
+        .orderBy(...order);
+      const found = limit === undefined ? await q : await q.limit(limit);
+      const subjectId = single(found);
+      if (subjectId === null) return { shared: false };
+      const rows = found.flatMap((r) => (r.row ? [r.row] : []));
+      return { shared: true, subjectId, rows: rows as Row<Tables[typeof name]>[] };
+    },
+    async trend(name, opts) {
+      const { table, column, on, cats } = resolve(name);
+      const dateCol = column(opts.date);
+      const valueCol = column(opts.value);
+      if (!cats.includes('measurements')) return { shared: false };
+      const found = await db
+        .select({ subjectId: person.id, date: dateCol, value: valueCol })
+        .from(person)
+        .leftJoin(table, on(opts.where))
+        .where(subject(inArray(person.shareMeasurements, ['trend', 'full'])));
+      const subjectId = single(found);
+      if (subjectId === null) return { shared: false };
+      const points = found.flatMap(({ date, value }) => {
+        const v = typeof value === 'string' ? Number(value) : value;
+        return typeof date === 'string' && typeof v === 'number' ? [{ date, value: v }] : [];
+      });
+      return { shared: true, subjectId, trend: trendOf(points) };
+    },
+  } satisfies PeerAccess<Tables>);
+}
+
 /** A `ScopedDb` over `registry` (tests add probe tables); production uses `scopedDb`. */
 const systemClock: Clock = () => new Date();
 
@@ -334,6 +499,7 @@ export function createScopedDb<R extends Registry>(
     invites: inviteOps(db, scope, clock),
     own: access(db, registry.person, 'personId', scope.personId),
     shared: access(db, registry.shared, 'householdId', scope.householdId),
+    peer: peerAccess(db, scope, registry.person, registry.peer),
     async household() {
       const [row] = await db
         .select({ id: household.id, name: household.name })

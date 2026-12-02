@@ -1,3 +1,4 @@
+import type { DietCategory } from '@prato/domain';
 import type * as schema from './schema.ts';
 
 export type TableName = (typeof schema)[keyof typeof schema]['_']['name'];
@@ -44,6 +45,22 @@ export const SHARED_EXCLUDED = [
 
 /** Person-private tables: `sdb.own` filters and forces `person_id` (012). */
 export type PersonTableName = Scoped<'person'>;
+/**
+ * Which sharing category gates the other member's read of a person table (spec 012b, 012d).
+ * `'self'` is never readable by the other member; a list is readable when any listed category is
+ * shared (`measurements` counts only at `full`; at `trend` only `sdb.peer.trend` answers).
+ */
+export type PeerCategory = DietCategory | readonly DietCategory[] | 'self';
+
+/**
+ * Every person table, classified. A new person table fails typecheck until it is listed here.
+ * When in doubt, `'self'` (ADR-033).
+ */
+export const PEER_CATEGORY = {
+  nutrition_profile: 'self', // fixed by spec 012b
+  person_context: 'self', // 029 private modes (sick, freeMeal), ADR-016
+} as const satisfies Record<PersonTableName, PeerCategory>;
+
 /** Household-shared tables: `sdb.shared` filters and forces `household_id` (012). */
 export type SharedTableName = Exclude<Scoped<'household'>, (typeof SHARED_EXCLUDED)[number]>;
 
