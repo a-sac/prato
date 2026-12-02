@@ -75,6 +75,7 @@ describe('createSyntheticApi (011c AC1)', () => {
     expect(opts.commit).toBe('e2e');
     expect(opts.authOptions).toBeUndefined();
     expect(opts.auth).toEqual({
+      environment: 'local',
       secret: SYNTHETIC_SECRET,
       baseURL: ORIGIN,
       trustedOrigins: [ORIGIN],

@@ -417,6 +417,7 @@ describe('AC11 rate limiting', () => {
       window: 60,
       max: 100,
       customRules: {
+        '/oauth2/register': { window: 60, max: 5 },
         '/sign-in/email': { window: 60, max: 5 },
         '/sign-up/email': { window: 3600, max: 3 },
       },
@@ -501,6 +502,7 @@ describe('logging: database errors are logged as codes only', () => {
     const spies = spyAllLogs();
     const res = await mountAuth({
       gate: () => Promise.resolve(),
+      mcpResource: 'https://prato.example/mcp',
       handler: () => Promise.reject(new Error(`boom ${LEAK_EMAIL}`)),
     }).request('/api/auth/get-session');
     expect(res.status).toBe(500);

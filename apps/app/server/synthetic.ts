@@ -29,6 +29,7 @@ export async function createSyntheticApi({ origin, migrationsFolder }: Synthetic
   if (!isLoopbackOrigin(origin)) throw new Error('synthetic API: loopback origin only');
   const { db } = await createTestDb({ migrationsFolder });
   const auth: AuthConfig = {
+    environment: 'local',
     secret: SYNTHETIC_SECRET,
     baseURL: origin,
     trustedOrigins: [origin],

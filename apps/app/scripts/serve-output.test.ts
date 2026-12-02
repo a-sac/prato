@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { buildConfig } from './vercel-output.ts';
+import { buildConfig, WELL_KNOWN_OAUTH_ROUTE } from './vercel-output.ts';
 import { createHandler, parseArgs, resolveRoute, safeStaticPath } from './serve-output.ts';
 
 const { routes } = buildConfig();
@@ -41,14 +41,44 @@ describe('resolveRoute', () => {
       'no-cache',
     );
   });
-  it('property: always carries CSP; function iff first segment is exactly api', () => {
-    fc.assert(
-      fc.property(fc.array(seg, { maxLength: 4 }), (segs) => {
-        const r = resolveRoute(routes, `/${segs.join('/')}`, has);
-        expect(r.headers['Content-Security-Policy']).toBeTruthy();
-        expect(r.kind === 'function').toBe(segs[0] === 'api');
-      }),
+  it('property: always carries CSP; function iff first segment is api or OAuth/OIDC discovery', () => {
+    const wellKnown = new RegExp(WELL_KNOWN_OAUTH_ROUTE);
+    const first = fc.oneof(
+      seg,
+      fc.constantFrom(
+        '.well-known',
+        'api',
+        '.well-known/oauth-authorization-server',
+        '.well-known/oauth-protected-resource',
+        '.well-known/openid-configuration',
+      ),
     );
+    fc.assert(
+      fc.property(first, fc.array(seg, { maxLength: 3 }), (head, segs) => {
+        const path = `/${[head, ...segs].join('/')}`;
+        const r = resolveRoute(routes, path, has);
+        expect(r.headers['Content-Security-Policy']).toBeTruthy();
+        expect(r.kind === 'function').toBe(head === 'api' || wellKnown.test(path));
+      }),
+      { seed: 1013, numRuns: 300 },
+    );
+  });
+  it.each([
+    '/.well-known/oauth-authorization-server/api/auth',
+    '/.well-known/oauth-protected-resource',
+    '/.well-known/oauth-protected-resource/mcp',
+    '/.well-known/openid-configuration',
+    '/.well-known/openid-configuration/api/auth',
+  ])('013 AC4 %s is the function', (p) => {
+    expect(resolveRoute(routes, p, has).kind).toBe('function');
+  });
+  it('013 AC2 other /.well-known paths fall back to the SPA', () => {
+    for (const p of ['/.well-known/assetlinks.json', '/.well-known/openid-configurationx']) {
+      expect(resolveRoute(routes, p, has), p).toMatchObject({
+        kind: 'static',
+        path: '/index.html',
+      });
+    }
   });
   it('property: static targets never escape the root', () => {
     fc.assert(

@@ -108,6 +108,7 @@ describe('createApp', () => {
     const t = await createTestDb();
     try {
       const auth = {
+        environment: 'local' as const,
         secret: 'x'.repeat(32),
         allowedEmails: ['a@example.com'],
         baseURL: 'https://prato.example',
@@ -154,7 +155,7 @@ describe('createApp', () => {
     const t = await createTestDb();
     try {
       const h = createTestAuthApp(t.db);
-      h.app.get('/boom', () => {
+      h.app.get('/api/boom', () => {
         throw new Error('secret detail');
       });
       const cookie = sessionCookie(await h.signUp(USER_A)) ?? '';
@@ -169,6 +170,34 @@ describe('createApp', () => {
       expect(text).not.toContain('at ');
     } finally {
       await t.close();
+    }
+  });
+
+  it('013 AC4: root app serves /api and OAuth discovery; anything else is a JSON 404', async () => {
+    const t = await createTestDb();
+    try {
+      const h = createTestAuthApp(t.db);
+      expect((await h.app.request(`${ORIGIN}/api/health`)).status).toBe(200);
+      expect(
+        (await h.app.request(`${ORIGIN}/.well-known/oauth-protected-resource/mcp`)).status,
+      ).toBe(200);
+      for (const p of ['/.well-known/security.txt', '/.well-known/', '/mcp', '/entrar', '/']) {
+        const res = await h.app.request(`${ORIGIN}${p}`);
+        expect(res.status, p).toBe(404);
+        expect(await res.json()).toEqual({ error: 'not_found' });
+      }
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('013 AC4: with auth unconfigured, OAuth discovery is a 404 (no authorization server)', async () => {
+    const app = createApp({ commit: 'x', db: null, auth: null });
+    for (const p of [
+      '/.well-known/oauth-authorization-server/api/auth',
+      '/.well-known/oauth-protected-resource',
+    ]) {
+      expect((await app.request(p)).status, p).toBe(404);
     }
   });
 });

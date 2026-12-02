@@ -3,7 +3,11 @@
  * `server/dev.ts` read `process.env`. Failures carry a reason code only, never an env value.
  */
 
+export type AuthEnvironment = 'local' | 'preview' | 'production';
+
 export interface AuthConfig {
+  /** From `VERCEL_ENV`: anything other than preview or production is local. */
+  environment: AuthEnvironment;
   secret: string;
   /** 1–2 normalized (trimmed, lowercased) emails. */
   allowedEmails: readonly string[];
@@ -58,19 +62,21 @@ function httpsOrigin(host: string | undefined): string | null {
   return host !== undefined && HOSTNAME.test(host) ? `https://${host.toLowerCase()}` : null;
 }
 
-function parseOrigins(env: AuthEnv): { baseURL: string; trustedOrigins: string[] } | null {
+type Origins = Pick<AuthConfig, 'environment' | 'baseURL' | 'trustedOrigins'>;
+
+function parseOrigins(env: AuthEnv): Origins | null {
   if (env.VERCEL_ENV === 'production') {
     const base = httpsOrigin(env.VERCEL_PROJECT_PRODUCTION_URL);
-    return base ? { baseURL: base, trustedOrigins: [base] } : null;
+    return base ? { environment: 'production', baseURL: base, trustedOrigins: [base] } : null;
   }
   if (env.VERCEL_ENV === 'preview') {
     const base = httpsOrigin(env.VERCEL_BRANCH_URL);
     const deployment = httpsOrigin(env.VERCEL_URL);
     return base && deployment
-      ? { baseURL: base, trustedOrigins: [...new Set([base, deployment])] }
+      ? { environment: 'preview', baseURL: base, trustedOrigins: [...new Set([base, deployment])] }
       : null;
   }
-  return { baseURL: LOCAL_ORIGIN, trustedOrigins: [LOCAL_ORIGIN] };
+  return { environment: 'local', baseURL: LOCAL_ORIGIN, trustedOrigins: [LOCAL_ORIGIN] };
 }
 
 export function parseAuthConfig(env: AuthEnv): AuthConfigResult {
@@ -82,5 +88,5 @@ export function parseAuthConfig(env: AuthEnv): AuthConfigResult {
   if (!allowedEmails) return { ok: false, reason: 'allowlist' };
   const origins = parseOrigins(env);
   if (!origins) return { ok: false, reason: 'origin' };
-  return { ok: true, config: { secret, allowedEmails, ...origins } };
+  return { ok: true, config: { ...origins, secret, allowedEmails } };
 }

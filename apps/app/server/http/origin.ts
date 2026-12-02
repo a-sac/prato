@@ -15,10 +15,16 @@ export interface OriginExempt {
 }
 
 /**
- * The only bypass. Empty now; 013 adds `POST /api/auth/oauth2/{token,register,revoke}` (OAuth
- * clients are not browsers on our origin). Only a spec may extend it.
+ * The only bypass: 013's server-to-server OAuth endpoints (OAuth clients are not browsers on our
+ * origin and send no `Origin`). They use no cookie: PKCE, the client and the refresh token are
+ * the credentials. `consent` is not here: it needs the session cookie, so it keeps the guard.
+ * Only a spec may extend it.
  */
-export const ORIGIN_EXEMPT: readonly OriginExempt[] = [];
+export const ORIGIN_EXEMPT: readonly OriginExempt[] = [
+  { method: 'POST', path: '/api/auth/oauth2/token' },
+  { method: 'POST', path: '/api/auth/oauth2/register' },
+  { method: 'POST', path: '/api/auth/oauth2/revoke' },
+];
 
 export interface OriginRequest {
   method: string;

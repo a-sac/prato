@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig, type Plugin } from 'vite';
+import { devServerExclude } from './scripts/routes.ts';
 import { ptPT } from './src/i18n/pt-PT.ts';
 import { pwaOptions, THEME } from './src/pwa/options.ts';
 
@@ -28,7 +29,8 @@ export default defineConfig({
     VitePWA(pwaOptions()),
     devServer({
       entry: 'server/dev.ts',
-      exclude: [/^(?!\/api(\/|$))/],
+      // Forward exactly what the function serves on Vercel: /api and OAuth discovery (013 AC4).
+      exclude: [devServerExclude()],
     }),
   ],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },

@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { type AppOptions, createApp } from '../../app.ts';
 import type { Db } from '../../db/types.ts';
-import { createAuth, type PasswordHasher } from '../auth.ts';
+import { type ClientMetadataFetch, createAuth, type PasswordHasher } from '../auth.ts';
 import type { AuthConfig } from '../config.ts';
 
 export const ORIGIN = 'https://prato.example';
@@ -16,6 +16,7 @@ export const USER_A = { email: 'a@example.com', name: 'Pessoa A', password: PASS
 export const USER_B = { email: 'b@example.com', name: 'Pessoa B', password: PASSWORD_B };
 
 export const TEST_AUTH_CONFIG: AuthConfig = {
+  environment: 'production',
   secret: 'x'.repeat(32),
   allowedEmails: [USER_A.email, USER_B.email],
   baseURL: ORIGIN,
@@ -91,26 +92,33 @@ export function sessionCookie(res: Response): string | null {
   return pair && pair !== `${COOKIE_NAME}=` ? pair : null;
 }
 
+/** Never reaches the network: any CIMD fetch a test did not stub is a 404. */
+export const NO_NETWORK: ClientMetadataFetch = () =>
+  Promise.resolve(new Response('not found', { status: 404 }));
+
 export function createTestAuthApp(
   db: Db,
   overrides: Partial<AuthConfig> = {},
-  appOptions: Pick<AppOptions, 'clock' | 'newId' | 'recipeReference'> = {},
+  appOptions: Pick<AppOptions, 'clock' | 'newId' | 'recipeReference'> & {
+    fetchClientMetadata?: ClientMetadataFetch;
+  } = {},
 ) {
   const { calls, hasher } = countingHasher();
   const config: AuthConfig = { ...TEST_AUTH_CONFIG, ...overrides };
+  const { fetchClientMetadata = NO_NETWORK, ...rest } = appOptions;
   const app = createApp({
-    ...appOptions,
+    ...rest,
     commit: 'test',
     db,
     auth: config,
-    authOptions: { password: hasher },
+    authOptions: { password: hasher, fetchClientMetadata },
   });
   return {
     app,
     calls,
     config,
     /** A separate Better Auth instance on the same DB and config, for direct adapter calls. */
-    auth: () => createAuth(db, config, { password: hasher }),
+    auth: () => createAuth(db, config, { password: hasher, fetchClientMetadata }),
     signUp: (u: { email: string; name: string; password: string }, opts?: RequestOpts) =>
       authRequest(app, 'POST', '/sign-up/email', u, opts),
     signIn: (u: { email: string; password: string }, opts?: RequestOpts) =>
