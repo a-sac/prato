@@ -158,7 +158,10 @@ describe('createHandler', () => {
         },
       }),
     );
-    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
     const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
     try {
       const fn = await fetch(`${base}/api/health`);

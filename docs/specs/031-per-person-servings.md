@@ -50,7 +50,7 @@ A person without a plan gets a simple portion preference and never has diet data
   - `groceryLines(...)` returns raw amounts with no `memberId`, so 040 aggregates before rounding to packs.
 - [ ] AC7 Meal servings. `servingsForMeal(meal, recipe, profiles, categoryOfFood)` returns `[]` when `recipeId` is `null`. Otherwise it returns one `{ household: HouseholdServing; private: PrivateServing | null }` per eater, in `meal.eaters` order. A missing profile is a `missingProfile` error.
   - `HouseholdServing = { mealKey; memberId; scale; components: { foodId; qty; unit }[] }`.
-  - `PrivateServing = { memberId; dayType; portions; componentBuckets; compliance }`, built for `plan` eaters only.
+  - `PrivateServing = { memberId; dayType; portions; componentBuckets; compliance; complianceBuckets }` (`compliance` is the status only, under `goals`; `complianceBuckets` carries need/served, under `plan`), built for `plan` eaters only.
   - `meal` is never changed (recipe, eaters, kind), so 039's re-flow of shared meals changes only portions (ADR-022). 039 passes a new 030 `Serving`, and the components are recomputed.
 - [ ] AC8 Compliance (private). `mealCompliance(needs, served)` uses the per-bucket `served = s·r + components`, after rounding. It returns `{ status: 'within' | 'outside' | 'noSlot' | 'unverified'; buckets: { bucket; need; served; status: 'below' | 'within' | 'above' }[] }`, where `unverified` carries over from 030's `fit`.
   - `dayCompliance(meals, freeMeals)` returns counts only: `{ within, outside, freeMeal, notApplicable }`.
@@ -81,6 +81,7 @@ A person without a plan gets a simple portion preference and never has diet data
   - `meal_serving` is household-scoped and stores only `HouseholdServing`. Both members read it to cook and shop; hiding it is a projection concern (012 risk note).
   - Compliance is computed on read in the subject's own scope (`sdb.own`) and never stored.
   - When B generates the week, A's household part is computed by a fixed server capability, `sdb.memberServing(memberId, meal, recipe)`, inside 030's trusted constraint read. It returns only `HouseholdServing`. 033/035 implement it and add a contract test.
+  - The `categoryOfFood` map passed to `servingsForMeal`/`fillGaps` must be the global 021 food catalog, never derived from a member's plan (a plan-derived map would let free-text plan ids reach `HouseholdServing` again). 033/035 add a contract test with a non-catalog plan `foodId` that must not appear in the household serving. Downstream UI/MCP (033/034/040) must not surface the `source: 'component'` tag of cook/grocery lines beyond what cook mode needs.
 - **API / MCP / DB / UI**: none.
 - **Files**:
   - Source: `packages/domain/src/servings/*.ts` and `src/index.ts`.

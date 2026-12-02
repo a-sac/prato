@@ -205,6 +205,9 @@ while (true) {
 // ---- 3. ship --------------------------------------------------------------
 phase('Ship')
 const blockingLeft = lastConfirmed.filter((f) => f.severity === 'blocking')
+// Critical items (and any security/privacy finding) never auto-merge with open verified findings:
+// the orchestrator fixes them first. Only 'blocking' ones need the owner.
+const holdLeft = lastConfirmed.filter((f) => CRITICAL || f.reviewer === 'security' || f.severity === 'blocking')
 const report = [
   `## Summary\n${impl.summary}`,
   `## Acceptance criteria\n${(impl.criteria || []).map((c) => `- ${c.criterion} — ${c.verifiedBy}`).join('\n') || '- see spec'}`,
@@ -219,13 +222,15 @@ const ship = await agent(
     `title "${A.id}: <short conventional title from spec>", and this body (append the line "🤖 Generated with [Claude Code](https://claude.com/claude-code)"):\n\n${report}\n\n` +
     (blockingLeft.length
       ? `Blocking findings remain: add label "needs-you" and DO NOT enable auto-merge.`
+      : holdLeft.length
+      ? `Open findings remain on a critical/security item: DO NOT enable auto-merge and DO NOT add any label. Set autoMerge=false.`
       : `Enable auto-merge: \`gh pr merge --auto --squash --delete-branch\`. Set autoMerge=true if the command succeeded.`),
   { label: 'ship', phase: 'Ship', schema: SHIP, model: M.ship, effort: 'low', agentType: 'scout' },
 )
 
 return {
   id: ID,
-  status: blockingLeft.length ? 'needs-review' : 'shipped',
+  status: blockingLeft.length ? 'needs-review' : holdLeft.length ? 'needs-fix' : 'shipped',
   pr: ship?.prUrl,
   autoMerge: ship?.autoMerge,
   openFindings: lastConfirmed.length,

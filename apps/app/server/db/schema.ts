@@ -204,7 +204,7 @@ export const personContext = pgTable(
 );
 
 /**
- * Household recipe repertoire (spec 026a, ADR-058): one validated jsonb document per recipe.
+ * Household recipe repertoire (spec 026a, ADR-059): one validated jsonb document per recipe.
  * `content` is always `validateRecipe`-clean (checked by the route before any write); `name_key`
  * is the normalised name for uniqueness; `rev` is the compare-and-swap counter; archiving is soft
  * (`archived_at`) so old weeks and logs still resolve. Household scope, reached only via `sdb.shared`.
