@@ -29,6 +29,8 @@ async function migratedTemplate(folder: string): Promise<PGlite> {
 export interface TestDbOptions {
   /** Absolute path of the migrations; a bundle must pass it because `import.meta.url` moves. */
   migrationsFolder?: string;
+  /** Spy on every SQL statement drizzle sends (013 AC3: discovery makes zero DB queries). */
+  onQuery?: (sql: string) => void;
 }
 
 /** A fresh in-memory Postgres with every committed migration applied by the drizzle migrator. */
@@ -40,7 +42,20 @@ export async function createTestDb(opts: TestDbOptions = {}): Promise<TestDb> {
     templates.set(folder, template);
   }
   const client = (await (await template).clone()) as PGlite;
-  const db = drizzle({ client, schema });
+  const onQuery = opts.onQuery;
+  const db = drizzle({
+    client,
+    schema,
+    ...(onQuery
+      ? {
+          logger: {
+            logQuery: (sql: string) => {
+              onQuery(sql);
+            },
+          },
+        }
+      : {}),
+  });
   return {
     db,
     close: () => client.close(),
