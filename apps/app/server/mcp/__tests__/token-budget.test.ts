@@ -11,6 +11,9 @@ import {
   type ToolDefinition,
 } from './tokens.ts';
 
+/** Spec 013b: the `context` brief is at most 500 tokens, leaving room for later digest fields. */
+const CONTEXT_BRIEF_BUDGET = 500;
+
 const tool = (name: string, actions?: string[]): ToolDefinition => ({
   name,
   description: 'd',
@@ -27,6 +30,12 @@ describe('MCP token budget (CLAUDE.md rule 3)', () => {
     for (const s of await briefSamples()) {
       expect(estimateTokens(s.text), s.label).toBeLessThanOrEqual(BRIEF_BUDGET);
     }
+  });
+
+  it('the context digest stays within its own 500-token budget at max fixture sizes (013b)', async () => {
+    const context = (await briefSamples()).find((s) => s.label === 'context');
+    expect(context).toBeDefined();
+    expect(estimateTokens(context?.text ?? '')).toBeLessThanOrEqual(CONTEXT_BRIEF_BUDGET);
   });
 
   it('every tool and action has a brief sample', async () => {
