@@ -6,12 +6,16 @@ import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
+import { leavePage } from '@/lib/location';
 import { createAppRouter } from '@/router';
 import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
 import type { AuthApi, AuthResult } from './api.ts';
 
+vi.mock('@/lib/location', () => ({ leavePage: vi.fn() }));
+
 afterEach(() => {
   cleanup();
+  vi.mocked(leavePage).mockClear();
   vi.restoreAllMocks();
   onlineManager.setOnline(true);
   localStorage.clear();
@@ -372,5 +376,59 @@ describe('Entrar errors (AC7)', () => {
     expect(emailInput()).toHaveAccessibleDescription(t('auth.fields.errors.emailInvalid'));
     expect(emailInput()).toHaveFocus();
     expect(screen.getByRole('alert')).toBeEmptyDOMElement();
+  });
+});
+
+describe('Entrar: OAuth continuation (013a)', () => {
+  const SIGNED = 'response_type=code&client_id=x&scope=prato&ba_param=client_id&sig=abc';
+  const CONSENT = `/autorizar?${SIGNED}`;
+
+  it('with a signed query, follows the server continuation and skips next', async () => {
+    const auth = fakeAuth(null, { ok: true, redirect: CONSENT });
+    const { router } = await setup(`/entrar?${SIGNED}&next=%2Fcompras`, auth);
+    await fill('a@example.com', 'pw');
+    await userEvent.click(submitBtn());
+    await waitFor(() => {
+      expect(leavePage).toHaveBeenCalledWith(CONSENT);
+    });
+    expect(router.state.location.pathname).toBe('/entrar');
+    expect(submitBtn()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('a success without a continuation URL unlocks with the generic error', async () => {
+    const auth = fakeAuth(null, { ok: true });
+    await setup(`/entrar?${SIGNED}`, auth);
+    await fill('a@example.com', 'pw');
+    await userEvent.click(submitBtn());
+    expect(await screen.findByRole('alert')).toHaveTextContent(t('auth.errors.generic'));
+    expect(leavePage).not.toHaveBeenCalled();
+    expect(submitBtn()).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('a tampered or expired query gives the OAuth copy', async () => {
+    const auth = fakeAuth(null, {
+      ok: false,
+      error: { status: 400, code: 'OAUTH_REQUEST_INVALID' },
+    });
+    await setup(`/entrar?${SIGNED}`, auth);
+    await fill('a@example.com', 'pw');
+    await userEvent.click(submitBtn());
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      t('auth.errors.oauthRequestInvalid'),
+    );
+  });
+
+  it('already signed in with a signed query: the form stays (no app redirect)', async () => {
+    const { router } = await setup(`/entrar?${SIGNED}`, fakeAuth(FAKE_ME));
+    expect(router.state.location.pathname).toBe('/entrar');
+    expect(emailInput()).toBeInTheDocument();
+  });
+
+  it('the Criar conta link keeps the signed query', async () => {
+    await setup(`/entrar?${SIGNED}`);
+    expect(screen.getByRole('link', { name: t('auth.signUp.title') })).toHaveAttribute(
+      'href',
+      `/criar-conta?${SIGNED}`,
+    );
   });
 });

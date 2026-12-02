@@ -23,6 +23,7 @@ import {
   stubMetadataFetch,
 } from '../auth/test/oauth-flow.ts';
 import { CLAUDE_CALLBACK } from '../auth/oauth-policy.ts';
+import { hasSignedOAuthQuery } from '../../src/auth/continuation.ts';
 
 const TIMEOUT = 60_000;
 
@@ -46,9 +47,15 @@ afterAll(async () => {
 async function consentQuery(clientId: string, redirectUri: string): Promise<string> {
   const login = await authorize(app, { clientId, redirectUri, pkce: pkce() });
   expect(login.status).toBe(302);
-  const signIn = await signInWithQuery(app, USER_A, signedQuery(login.headers.get('location')));
-  const url = (signIn.body as { url?: string }).url ?? '';
+  const loginQuery = signedQuery(login.headers.get('location'));
+  // The SPA recognises a signed query by `sig` + `ba_param` (`hasSignedOAuthQuery`).
+  expect(hasSignedOAuthQuery(loginQuery)).toBe(true);
+  const signIn = await signInWithQuery(app, USER_A, loginQuery);
+  const body = signIn.body as { redirect?: boolean; url?: string };
+  expect(body.redirect).toBe(true);
+  const url = body.url ?? '';
   expect(new URL(url, ORIGIN).pathname).toBe('/autorizar');
+  expect(hasSignedOAuthQuery(signedQuery(url))).toBe(true);
   return signedQuery(url);
 }
 

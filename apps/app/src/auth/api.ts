@@ -12,7 +12,22 @@ export interface Me {
   email: string;
 }
 
-export type AuthResult = { ok: true } | { ok: false; error: SignInError };
+/**
+ * `redirect` (013a): where the server continues an OAuth authorization after sign-in (the consent
+ * page), or where consent sends the browser (the client's callback). Absent otherwise.
+ */
+export type AuthResult = { ok: true; redirect?: string } | { ok: false; error: SignInError };
+
+/** What the consent screen shows (013a's `GET /api/oauth/consent-info`), verified server-side. */
+export interface ConsentInfo {
+  client: { host: string; name: string | null; known: boolean };
+  redirectHost: string;
+  loopback: boolean;
+}
+
+/** `signedOut`: no session (go through Entrar with the same query); `invalid`: 400. */
+export type ConsentInfoResult =
+  { kind: 'ok'; info: ConsentInfo } | { kind: 'invalid' } | { kind: 'signedOut' };
 
 export interface AuthApi {
   getMe(): Promise<Me | null>;
@@ -25,6 +40,13 @@ export interface AuthApi {
    * server-side session row is guaranteed gone.
    */
   signOut(): Promise<AuthResult>;
+  /**
+   * 013a. Throws `NetworkError` offline and `ConsentInfoError` on any other unexpected answer, so
+   * the screen shows its retryable error state.
+   */
+  consentInfo(query: string): Promise<ConsentInfoResult>;
+  /** 013a. The signed query travels in the body (`oauthProviderClient`); `redirect` is required. */
+  consent(accept: boolean): Promise<AuthResult>;
 }
 
 interface ClientError {
@@ -43,13 +65,41 @@ export interface AuthClientLike {
     email(args: { name: string; email: string; password: string }): ClientResult;
   };
   signOut(): ClientResult;
+  oauth2: {
+    consent(args: { accept: boolean }): ClientResult;
+  };
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+
+/**
+ * A server-provided continuation URL: same-origin path or absolute `https:`/`http:`, else null.
+ * Never `javascript:` or `data:`.
+ */
+export function safeRedirect(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw === '' || raw.length > 4096) return null;
+  if (raw.startsWith('/')) return raw.startsWith('//') || raw.startsWith('/\\') ? null : raw;
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function redirectOf(data: unknown): string | null {
+  if (!isRecord(data) || data.redirect !== true) return null;
+  return safeRedirect(data.url);
 }
 
 /** `{ ok }` or `{ status, code }` only: `message` is server text, never rendered or logged. */
 async function call(run: () => ClientResult): Promise<AuthResult> {
   try {
-    const { error } = await run();
-    if (!error) return { ok: true };
+    const { data, error } = await run();
+    if (!error) {
+      const redirect = redirectOf(data);
+      return redirect ? { ok: true, redirect } : { ok: true };
+    }
     return { ok: false, error: { status: error.status, code: error.code } };
   } catch {
     return { ok: false, error: 'network' };
@@ -72,8 +122,6 @@ export class MeError extends Error {
   }
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
-
 /** Keeps `{ userId, name, email }` only; any other field (token, person, …) is dropped. */
 export function pickMe(v: unknown): Me | null {
   if (!isRecord(v)) return null;
@@ -81,6 +129,36 @@ export function pickMe(v: unknown): Me | null {
   if (typeof userId !== 'string' || userId === '') return null;
   if (typeof name !== 'string' || typeof email !== 'string') return null;
   return { userId, name, email };
+}
+
+/** `/api/oauth/consent-info` answered with something unexpected. Carries no body text. */
+export class ConsentInfoError extends Error {
+  constructor(readonly status: number) {
+    super(`consent-info ${String(status)}`);
+    this.name = 'ConsentInfoError';
+  }
+}
+
+/** Keeps the three display fields only, with strict types; anything else is null. */
+export function pickConsentInfo(v: unknown): ConsentInfo | null {
+  if (!isRecord(v) || !isRecord(v.client)) return null;
+  const { host, name, known } = v.client;
+  const { redirectHost, loopback } = v;
+  if (typeof host !== 'string' || host === '' || typeof known !== 'boolean') return null;
+  if (name !== null && typeof name !== 'string') return null;
+  if (typeof redirectHost !== 'string' || redirectHost === '' || typeof loopback !== 'boolean') {
+    return null;
+  }
+  return { client: { host, name, known }, redirectHost, loopback };
+}
+
+export function parseConsentInfo(status: number, body: unknown): ConsentInfoResult {
+  if (status === 401) return { kind: 'signedOut' };
+  if (status === 400) return { kind: 'invalid' };
+  if (status !== 200) throw new ConsentInfoError(status);
+  const info = pickConsentInfo(body);
+  if (!info) throw new ConsentInfoError(status);
+  return { kind: 'ok', info };
 }
 
 export function parseMe(status: number, body: unknown): Me | null {
@@ -132,6 +210,30 @@ export function createAuthApi(
     },
     signOut() {
       return call(() => client.signOut());
+    },
+    async consentInfo(query) {
+      let res: Response;
+      try {
+        res = await fetchImpl(`/api/oauth/consent-info?${query}`, {
+          credentials: 'same-origin',
+          headers: { accept: 'application/json' },
+        });
+      } catch {
+        throw new NetworkError();
+      }
+      let body: unknown = null;
+      try {
+        body = await res.json();
+      } catch {
+        // Status alone decides below.
+      }
+      return parseConsentInfo(res.status, body);
+    },
+    async consent(accept) {
+      const res = await call(() => client.oauth2.consent({ accept }));
+      // A success without a continuation URL cannot finish the authorization.
+      if (res.ok && !res.redirect) return { ok: false, error: { status: 0 } };
+      return res;
     },
   };
 }
