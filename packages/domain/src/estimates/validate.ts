@@ -44,9 +44,13 @@ function oneOf(x: unknown, values: readonly string[], path: string): EstimateIss
   return typeof x === 'string' && values.includes(x) ? [] : [{ code: 'outOfBounds', path }];
 }
 
+/** A malformed injected `today` fails closed: no gate may be skipped on a NaN year. */
+export const BAD_TODAY: EstimateIssue = { code: 'badDate', path: 'today' };
+
 /** Issues for one measurement (AC1), paths prefixed with `prefix`. `null` values count as absent. */
 export function measurementIssues(m: unknown, today: IsoDate, prefix = ''): EstimateIssue[] {
   const p = (s: string): string => at(prefix, s);
+  if (!isIsoDate(today)) return [BAD_TODAY];
   if (!isObj(m)) return [{ code: 'badShape', path: p('') }];
   const issues: EstimateIssue[] = [];
   const date = m.date;
@@ -104,6 +108,7 @@ export function ageFrom(birthYear: number, today: IsoDate): number {
 /** Issues for the estimate profile (AC2), paths prefixed with `prefix`. */
 export function profileIssues(pr: unknown, today: IsoDate, prefix = ''): EstimateIssue[] {
   const p = (s: string): string => at(prefix, s);
+  if (!isIsoDate(today)) return [BAD_TODAY];
   if (!isObj(pr)) return [{ code: 'badShape', path: p('') }];
   const issues: EstimateIssue[] = [];
   issues.push(...oneOf(pr.sex, SEXES, p('sex')));
@@ -115,7 +120,8 @@ export function profileIssues(pr: unknown, today: IsoDate, prefix = ''): Estimat
     issues.push({ code: 'badStep', path: p('birthYear'), params: { step: 1 } });
   else {
     const age = ageFrom(by, today);
-    if (age < B.ageYears.min || age > B.ageYears.max)
+    // Positive form so a NaN age fails closed.
+    if (!(age >= B.ageYears.min && age <= B.ageYears.max))
       issues.push({
         code: 'outOfBounds',
         path: p('birthYear'),

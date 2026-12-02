@@ -1,4 +1,4 @@
-import { daysBetween, type IsoDate } from '../dates';
+import { daysBetween, isIsoDate, type IsoDate } from '../dates';
 import { PLAN_BOUNDS } from '../plan-rules/bounds';
 import type { ReviewStatus, Target } from '../plan-rules/types';
 import type { Result } from '../result';
@@ -18,7 +18,13 @@ import type {
   EstimateIssueCode,
   Measurement,
 } from './types';
-import { ageFrom, measurementIssues, profileIssues, type EstimateIssue } from './validate';
+import {
+  ageFrom,
+  BAD_TODAY,
+  measurementIssues,
+  profileIssues,
+  type EstimateIssue,
+} from './validate';
 
 export interface ReferenceWeight {
   readonly weightKg: number;
@@ -98,7 +104,8 @@ function boundsIssues(daily: Estimate['daily']): EstimateIssue[] {
     for (const key of ['kcal', 'proteinG'] as const) {
       const b = PLAN_BOUNDS.daily[key];
       const t = day[key];
-      if (t.min < b.min || t.max > b.max)
+      // Positive form so NaN targets fail closed.
+      if (!(t.min >= b.min && t.max <= b.max))
         issues.push({
           code: 'outOfBounds',
           path: `daily.${name}.${key}`,
@@ -114,6 +121,7 @@ function boundsIssues(daily: Estimate['daily']): EstimateIssue[] {
  */
 export function estimateTargets(input: EstimateInput): EstimateResult {
   const { profile, entries, review, today } = input;
+  if (!isIsoDate(today)) return { ok: false, error: 'invalid', issues: [BAD_TODAY] };
   const invalid: EstimateIssue[] = [];
   if (profile !== null && profile !== undefined)
     invalid.push(...profileIssues(profile, today, 'profile'));

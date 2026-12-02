@@ -484,3 +484,42 @@ describe('AC9 review status', () => {
     expect(reviewStatusFor(snap, undefined)).toBe('pending');
   });
 });
+
+describe('malformed today fails closed (review fix)', () => {
+  it.each(['x', '26-06-01', '01/06/2026', '2026-02-30', ''])('today %j', (today) => {
+    expect(codes(validateEstimateProfile({ ...G1, birthYear: 2020 }, today))).toEqual([
+      'badDate@today',
+    ]);
+    expect(codes(validateMeasurement({ date: TODAY, weightKg: 80 }, today))).toEqual([
+      'badDate@today',
+    ]);
+    const r = estimateTargets({ profile: G1, entries: W80, review: null, today });
+    expect(r.ok ? null : r.error).toBe('invalid');
+    expect(codes(r)).toEqual(['badDate@today']);
+  });
+});
+
+describe('untrusted shapes reach every branch (review fix)', () => {
+  it('entries that are not an array', () => {
+    const r = estimateTargets({ profile: G1, entries: 'x' as never, review: null, today: TODAY });
+    expect(r.ok ? null : r.error).toBe('invalid');
+    expect(codes(r)).toEqual(['badShape@entries']);
+  });
+  it('non-numeric session minutes count as 0 toward the daily total', () => {
+    const s = { kind: 'run', intensity: 'moderate' };
+    expect(
+      codes(
+        validateEstimateProfile(
+          {
+            ...G1,
+            trainingDay: [
+              { ...s, minutes: '60' },
+              { ...s, minutes: 60 },
+            ],
+          },
+          TODAY,
+        ),
+      ),
+    ).toEqual(['notFinite@trainingDay.0.minutes']);
+  });
+});
