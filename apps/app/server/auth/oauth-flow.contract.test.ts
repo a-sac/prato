@@ -487,7 +487,12 @@ describe('AC8 rejections issue no token (ADR-003: PKCE S256)', () => {
         cookie,
       );
       const loc = res.headers.get('location') ?? '';
-      expect(loc.startsWith(`${ISSUER}/error?`), uri).toBe(true);
+      // AC5: lands on the SPA's `/autorizar` invalid state (index.html fallback), not on
+      // `/api/auth/error`, which is a bare JSON 404 behind the path allowlist.
+      const landing = new URL(loc);
+      expect(landing.origin + landing.pathname, uri).toBe(`${ORIGIN}/autorizar`);
+      expect(landing.pathname.startsWith('/api/'), uri).toBe(false);
+      expect(landing.searchParams.get('error'), uri).toBe('invalid_redirect');
       expect(loc).not.toContain('code=');
     }
   });

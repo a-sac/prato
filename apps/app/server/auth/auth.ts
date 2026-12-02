@@ -134,7 +134,9 @@ export function authOptions(
     // Rethrow unexpected errors to mountAuth, which logs a code only. Without `throw`, better-call
     // prints the whole error (a DrizzleQueryError's message carries the query params: emails,
     // session tokens, IPs). APIErrors still become responses inside better-call.
-    onAPIError: { throw: true },
+    // OAuth errors with no usable redirect (a rejected `redirect_uri`, an unknown client) land on
+    // the SPA's `/autorizar` invalid state (013a), never on a JSON 404 under `/api/auth`.
+    onAPIError: { throw: true, errorURL: `${config.baseURL}${CONSENT_PAGE}` },
     // `/token` is the JWT plugin's session-to-JWT endpoint: never exposed (013 AC11).
     disabledPaths: ['/token'],
     plugins: oauthPlugins(config, opts.fetchClientMetadata ?? fetchClientMetadataResource),

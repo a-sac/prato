@@ -67,6 +67,7 @@ Each member's own Claude (web and mobile, Pro or Free) must connect through OAut
   - If `loopback`: "Esta ligação entrega o acesso a um programa neste dispositivo. Só aceites se o abriste tu."
   - **Permitir** / **Recusar**, and the footnote "Podes desligar quando quiseres em Eu → Ligar ao Claude."
   - Invalid state: "Este pedido expirou ou não é válido. Volta ao Claude e tenta ligar de novo."
+  - Better Auth's `errorURL` is `/autorizar` (set in 013): an authorization request with a rejected `redirect_uri`, an unknown client or another unredirectable error lands on `/autorizar?error=<code>` with no signed query. 013a renders the invalid state for it (never the raw `error_description`), with an e2e for a bad `redirect_uri`.
 - **Consent call**: `authClient.oauth2.consent({ accept })`, then a `location` assignment to the returned `url`. Never a `<form>` POST: CSP `form-action 'self'` blocks a form submission that redirects to claude.ai. `frame-ancestors 'none'` blocks clickjacking.
 - **Sign-in continuation**: 011b's auth client adds `oauthProviderClient()`. With a signed query present, Entrar forwards it and skips its own `next` redirect.
 - **UI rules**: loading, invalid, error and offline states; focus on the `h1`; 44 px; 360 px; axe clean.
