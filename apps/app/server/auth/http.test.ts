@@ -23,6 +23,7 @@ const RUNS = { seed: 7, numRuns: 200 };
 const SIGN_UP = '/sign-up/email';
 const SIGN_IN = '/sign-in/email';
 const noGate = () => Promise.resolve();
+const noUser = () => Promise.resolve(null);
 const MCP = 'https://prato.example/mcp';
 
 describe('AUTH_PATHS (AC8)', () => {
@@ -102,7 +103,10 @@ describe('AUTH_PATHS (AC8)', () => {
     const handler = vi.fn(() => Promise.resolve(new Response('null')));
     const app = new Hono()
       .basePath('/api')
-      .route('/auth', mountAuth({ handler, gate: noGate, mcpResource: MCP }));
+      .route(
+        '/auth',
+        mountAuth({ handler, gate: noGate, sessionUserId: noUser, mcpResource: MCP }),
+      );
     const method = fc.constantFrom('GET', 'POST', 'PUT', 'DELETE', 'PATCH');
     const seg = fc.stringMatching(/^[a-z-]{0,12}$/);
     await fc.assert(
@@ -292,6 +296,7 @@ describe('mountAuth (AC2)', () => {
       '/auth',
       mountAuth({
         gate: noGate,
+        sessionUserId: noUser,
         mcpResource: MCP,
         handler: () =>
           Promise.resolve(new Response('{"message":"secret detail"}', { status: 500 })),
@@ -316,7 +321,7 @@ describe('mountAuth (AC2)', () => {
     });
     const app = new Hono()
       .basePath('/api')
-      .route('/auth', mountAuth({ handler, gate, mcpResource: MCP }));
+      .route('/auth', mountAuth({ handler, gate, sessionUserId: noUser, mcpResource: MCP }));
     expect((await app.request('/api/auth/get-session')).status).toBe(200);
     expect(order).toEqual(['gate', 'handler']);
     expect((await app.request('/api/auth/nope')).status).toBe(404);
@@ -328,6 +333,7 @@ describe('mountAuth (AC2)', () => {
       mountAuth({
         handler,
         mcpResource: MCP,
+        sessionUserId: noUser,
         gate: () => Promise.reject(new Error('db down a@example.com')),
       }),
     );
@@ -451,7 +457,7 @@ describe('mountAuth: register body cap (013 AC6)', () => {
   const handler = vi.fn(() => Promise.resolve(new Response('{}', { status: 201 })));
   const app = new Hono()
     .basePath('/api')
-    .route('/auth', mountAuth({ handler, gate: noGate, mcpResource: MCP }));
+    .route('/auth', mountAuth({ handler, gate: noGate, sessionUserId: noUser, mcpResource: MCP }));
   const big = JSON.stringify({
     redirect_uris: ['http://127.0.0.1/cb'],
     client_name: 'x'.repeat(MAX_REGISTER_BODY_BYTES),
@@ -499,6 +505,7 @@ describe('mountAuth: register body cap (013 AC6)', () => {
       '/auth',
       mountAuth({
         gate: noGate,
+        sessionUserId: noUser,
         mcpResource: MCP,
         handler: async (req) => {
           forwarded = await req.json();
@@ -538,7 +545,7 @@ describe('mountAuth: body cap on every other POST (013 AC6)', () => {
   const handler = vi.fn(() => Promise.resolve(new Response('{}', { status: 200 })));
   const app = new Hono()
     .basePath('/api')
-    .route('/auth', mountAuth({ handler, gate: noGate, mcpResource: MCP }));
+    .route('/auth', mountAuth({ handler, gate: noGate, sessionUserId: noUser, mcpResource: MCP }));
   const big = new URLSearchParams({
     grant_type: 'refresh_token',
     refresh_token: 'x'.repeat(MAX_AUTH_BODY_BYTES),
@@ -579,6 +586,7 @@ describe('mountAuth: body cap on every other POST (013 AC6)', () => {
       '/auth',
       mountAuth({
         gate: noGate,
+        sessionUserId: noUser,
         mcpResource: MCP,
         handler: async (req) => {
           forwarded = await req.text();
@@ -601,7 +609,7 @@ describe('mountAuth: body cap on 011 routes keeps the { code } contract (013 AC6
   const handler = vi.fn(() => Promise.resolve(new Response('{}', { status: 200 })));
   const app = new Hono()
     .basePath('/api')
-    .route('/auth', mountAuth({ handler, gate: noGate, mcpResource: MCP }));
+    .route('/auth', mountAuth({ handler, gate: noGate, sessionUserId: noUser, mcpResource: MCP }));
   const big = JSON.stringify({ email: 'a@example.com', password: 'p'.repeat(MAX_AUTH_BODY_BYTES) });
 
   it.each([
@@ -628,6 +636,7 @@ describe('mountAuth: authorize failures redirect to the consent page (013a)', ()
       '/auth',
       mountAuth({
         gate: noGate,
+        sessionUserId: noUser,
         mcpResource: MCP,
         handler: () =>
           Promise.resolve(
@@ -663,6 +672,7 @@ describe('mountAuth: authorize failures redirect to the consent page (013a)', ()
       '/auth',
       mountAuth({
         gate: noGate,
+        sessionUserId: noUser,
         mcpResource: MCP,
         handler: () =>
           Promise.resolve(

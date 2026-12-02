@@ -1,6 +1,7 @@
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import type { SubmitEvent } from 'react';
+import { signedOAuthQuery } from '@/auth/continuation';
 import { SIGN_UP_FIELD_KEYS, signUpErrorKey } from '@/auth/errors';
 import type { SignUpErrorKey } from '@/auth/errors';
 import { validateSignUp } from '@/auth/fields';
@@ -66,7 +67,7 @@ export function CriarConta() {
     const trimmedEmail = email.trim();
     setFormError(null);
     if (showFieldErrors(validateSignUp(trimmedName, trimmedEmail, password))) return;
-    await run(() => auth.signUp(trimmedName, trimmedEmail, password));
+    await run(() => auth.signUp(trimmedName, trimmedEmail, password, signedOAuthQuery(searchStr)));
   }
 
   function onSubmit(e: SubmitEvent<HTMLFormElement>) {

@@ -13,6 +13,7 @@ export const SIGN_IN_ERROR_KEYS = [
   'auth.errors.unavailable',
   'auth.errors.offline',
   'auth.errors.generic',
+  'auth.errors.oauthRequestInvalid',
   'auth.fields.errors.emailInvalid',
 ] as const satisfies readonly MessageKey[];
 
@@ -36,6 +37,8 @@ export function signInErrorKey(e: SignInError): SignInErrorKey {
   }
   if (CREDENTIALS.has(e.code)) return 'auth.errors.invalidCredentials';
   if (e.code === 'INVALID_EMAIL') return 'auth.fields.errors.emailInvalid';
+  // 013a: a tampered or expired signed OAuth query sent with the sign-in.
+  if (e.code === 'OAUTH_REQUEST_INVALID') return 'auth.errors.oauthRequestInvalid';
   return 'auth.errors.generic';
 }
 

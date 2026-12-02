@@ -1,13 +1,16 @@
 import { localIsoDate, nextFloat, seedRng } from '@prato/domain';
 import { type Context, Hono } from 'hono';
+import { verifyOAuthQueryParams } from '@better-auth/oauth-provider';
 import { createAuth, type CreateAuthOptions, mcpResource } from './auth/auth.ts';
 import { type AuthConfig, isAllowedEmail } from './auth/config.ts';
+import { readConsentInfo } from './auth/consent-info.ts';
 import { mountAuth } from './auth/http.ts';
 import { mcpGate } from './auth/mcp-gate.ts';
 import { wellKnownRoutes } from './auth/well-known.ts';
 import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './db/health.ts';
 import { hitMcpRateLimit, resolveMcpPrincipal } from './db/mcp-principal.ts';
 import { type Me, readMe } from './db/me.ts';
+import { findConsentClient } from './db/oauth-clients.ts';
 import { onboardingFor } from './db/onboarding.ts';
 import { HOUSEHOLD_TIME_ZONE, mcpScopeResolver, scopeResolver } from './db/scoped.ts';
 import type { Db } from './db/types.ts';
@@ -19,6 +22,7 @@ import { contextRoutes } from './routes/context.ts';
 import { householdRoutes } from './routes/household.ts';
 import { householdInviteRoutes, inviteAcceptRoutes } from './routes/invite.ts';
 import { meRoutes } from './routes/me.ts';
+import { oauthRoutes } from './routes/oauth.ts';
 import { recipeRoutes } from './routes/recipes.ts';
 import { mcpRoutes } from './mcp/routes.ts';
 
@@ -120,6 +124,15 @@ export function createApp({
         ? {
             handler: authInstance.handler,
             gate: authSessionGate(authInstance, authConfig),
+            sessionUserId: async (headers) =>
+              headers.get('cookie')
+                ? ((
+                    await authInstance.api.getSession({
+                      headers,
+                      query: { disableRefresh: true },
+                    })
+                  )?.user.id ?? null)
+                : null,
             mcpResource: mcpResource(authConfig),
           }
         : null,
@@ -152,6 +165,21 @@ export function createApp({
   );
   app.route('/household', householdRoutes({ requireScope: scoped, onboarding }));
   app.route('/invites', inviteAcceptRoutes({ onboarding }));
+  app.route(
+    '/oauth',
+    oauthRoutes({
+      consentInfo:
+        db && authInstance
+          ? async (query) => {
+              const { secret } = await authInstance.$context;
+              return readConsentInfo(query, {
+                verify: (q) => verifyOAuthQueryParams(q, secret),
+                findClient: (id) => findConsentClient(db, id),
+              });
+            }
+          : null,
+    }),
+  );
   app.route(
     '/recipes',
     recipeRoutes({

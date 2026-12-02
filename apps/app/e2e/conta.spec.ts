@@ -247,3 +247,20 @@ test('a long email wraps at 360px', async ({ page }, info) => {
   await expect(page.getByText(long)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
+
+test('sign-out works on a URL with a junk signed-looking query (013a)', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await freshSignIn(context, baseURL);
+  await page.goto('/eu?sig=x&ba_param=y');
+  await expect(page.locator('h1')).toHaveText(ptPT.nav.me);
+  const res = page.waitForResponse((r) => r.url().endsWith('/api/auth/sign-out'));
+  await signOutButton(page).click();
+  const signOut = await res;
+  expect(signOut.status()).toBe(200);
+  expect(signOut.request().postData() ?? '').not.toContain('oauth_query');
+  await expect(page).toHaveURL(/\/entrar$/);
+  expect((await page.request.get('/api/me')).status()).toBe(401);
+});

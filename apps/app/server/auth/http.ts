@@ -150,10 +150,16 @@ export function resolveAuthConfig(
 }
 
 /** What `mountAuth` needs from a Better Auth instance. */
+/** Autorizar sends the id of the person it showed; the server checks it against the session. */
+export const CONSENT_USER_HEADER = 'x-prato-consent-user';
+const CONSENT_PATH = '/oauth2/consent';
+
 export interface AuthHandler {
   handler: (req: Request) => Promise<Response>;
   /** Allowlist cut-off on the request's session, run before `handler` (`authSessionGate`). */
   gate: (headers: Headers) => Promise<void>;
+  /** The id of the request's session user (read without refreshing), or null without a session. */
+  sessionUserId: (headers: Headers) => Promise<string | null>;
   /** The MCP resource (`mcpResource(config)`), the default `resource` on authorize. */
   mcpResource: string;
 }
@@ -371,6 +377,14 @@ export function mountAuth(auth: AuthHandler | null): Hono {
         req = pre.req;
       }
       await auth.gate(req.headers);
+      if (path === CONSENT_PATH) {
+        // Shared phone: the consent screen names one person. If the cookie now belongs to
+        // someone else (another tab signed in), the code would be issued for them: refuse.
+        const userId = await auth.sessionUserId(req.headers);
+        if (userId !== null && req.headers.get(CONSENT_USER_HEADER) !== userId) {
+          return json({ code: 'CONSENT_USER_MISMATCH' }, 409);
+        }
+      }
       res = await auth.handler(
         path === AUTHORIZE_PATH ? authorizeRequest(req, auth.mcpResource) : req,
       );
