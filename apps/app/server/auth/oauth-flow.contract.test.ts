@@ -350,6 +350,42 @@ function dcrBody() {
   };
 }
 
+describe('AC6 CIMD fetch budget (anonymous requests cannot starve the real client)', () => {
+  it(
+    'after 30 other claude.ai paths and 120 rejected hosts, a refresh on an expired cache still succeeds',
+    async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-01T10:00:00Z') });
+      const { h, stub } = await setup();
+      const flow = await authorizeCode(h.app, USER_A);
+      const first = (await (await tokenRequest(h.app, codeGrant(flow))).json()) as TokenBody;
+
+      // The stub document (max-age=300) is stale: the next resolution of the client fetches it.
+      vi.setSystemTime(new Date('2026-03-01T10:10:00Z'));
+      const before = stub.urls.length;
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const attack = [
+        ...Array.from({ length: 30 }, (_, i) => `https://claude.ai/x/${String(i)}`),
+        ...Array.from({ length: 120 }, (_, i) => `https://host-${String(i)}.example/client`),
+      ];
+      const errors: string[] = [];
+      for (const clientId of attack) {
+        const res = await authorize(h.app, { clientId, redirectUri: CLAUDE_CALLBACK });
+        errors.push(`${String(res.status)} ${((await res.json()) as { error: string }).error}`);
+      }
+      const fetchedDuringAttack = stub.urls.slice(before);
+
+      const res = await tokenRequest(h.app, refreshGrant(flow.clientId, first.refresh_token ?? ''));
+      expect(res.status).toBe(200);
+      expect(stub.urls.slice(before)).toEqual([CIMD_CLIENT_ID]);
+      // Every attack request was refused by Prato's policy, before any fetch or fetch permit.
+      expect(new Set(errors)).toEqual(new Set(['400 invalid_client']));
+      expect(fetchedDuringAttack).toEqual([]);
+      expect(spy).toHaveBeenCalledTimes(attack.length);
+    },
+    TIMEOUT,
+  );
+});
+
 describe('AC7 CIMD flow (ADR-003: form token endpoint, aud = MCP URL)', () => {
   let ctx: Awaited<ReturnType<typeof setup>>;
   beforeAll(async () => {

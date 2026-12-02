@@ -503,6 +503,7 @@ describe('logging: database errors are logged as codes only', () => {
     const res = await mountAuth({
       gate: () => Promise.resolve(),
       mcpResource: 'https://prato.example/mcp',
+      isCimdClientIdAllowed: () => false,
       handler: () => Promise.reject(new Error(`boom ${LEAK_EMAIL}`)),
     }).request('/api/auth/get-session');
     expect(res.status).toBe(500);

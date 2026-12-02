@@ -2,6 +2,9 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   CLAUDE_CALLBACK,
+  CLAUDE_CIMD_CLIENT_ID,
+  CLAUDE_CIMD_CLIENT_IDS,
+  CLAUDE_CODE_CIMD_CLIENT_ID,
   isAllowedRedirectUri,
   isMetadataDocumentUrlAllowed,
   withConsentPrompt,
@@ -100,19 +103,41 @@ describe('isAllowedRedirectUri (013 AC5)', () => {
 });
 
 describe('isMetadataDocumentUrlAllowed (013 AC6)', () => {
-  it('accepts claude.ai paths in every environment', () => {
+  it("accepts claude.ai's two client id URLs in every environment", () => {
+    expect(CLAUDE_CIMD_CLIENT_IDS).toEqual([
+      'https://claude.ai/oauth/mcp-oauth-client-metadata',
+      'https://claude.ai/oauth/claude-code-client-metadata',
+    ]);
     for (const env of ['production', 'preview', 'local'] as const) {
-      expect(isMetadataDocumentUrlAllowed('https://claude.ai/oauth/test-client', env)).toBe(true);
+      expect(isMetadataDocumentUrlAllowed(CLAUDE_CIMD_CLIENT_ID, env)).toBe(true);
+      expect(isMetadataDocumentUrlAllowed(CLAUDE_CODE_CIMD_CLIENT_ID, env)).toBe(true);
     }
   });
 
-  it('accepts only claude.ai outside local', () => {
+  it('accepts nothing else outside local, not even another claude.ai path', () => {
     fc.assert(
       fc.property(
-        fc.webUrl({ validSchemes: ['https'] }),
+        fc.oneof(
+          fc.webUrl({ validSchemes: ['https'], withQueryParameters: true }),
+          fc.webPath().map((p) => `https://claude.ai${p}`),
+          fc
+            .constantFrom(...CLAUDE_CIMD_CLIENT_IDS)
+            .chain((id) =>
+              fc.constantFrom(
+                `${id}/`,
+                `${id}?x=1`,
+                `${id}x`,
+                id.toUpperCase(),
+                id.replace('https://claude.ai', 'https://CLAUDE.ai'),
+                id.replace('https://claude.ai', 'https://claude.ai:443'),
+                id.replace('/oauth/', '/oauth/./'),
+                id.replace('/oauth/', '/x/../oauth/'),
+              ),
+            ),
+        ),
         fc.constantFrom<'production' | 'preview'>('production', 'preview'),
         (u, env) => {
-          fc.pre(new URL(u).hostname !== 'claude.ai');
+          fc.pre(!CLAUDE_CIMD_CLIENT_IDS.includes(u));
           expect(isMetadataDocumentUrlAllowed(u, env)).toBe(false);
         },
       ),

@@ -5,12 +5,13 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import type { ClientMetadataFetch } from '../auth.ts';
-import { CLAUDE_CALLBACK } from '../oauth-policy.ts';
+import { CLAUDE_CALLBACK, CLAUDE_CIMD_CLIENT_ID } from '../oauth-policy.ts';
 import { authRequest, nextIp, ORIGIN, sessionCookie, type TestApp } from './harness.ts';
 
 export const ISSUER = `${ORIGIN}/api/auth`;
 export const RESOURCE = `${ORIGIN}/mcp`;
-export const CIMD_CLIENT_ID = 'https://claude.ai/oauth/test-client';
+/** claude.ai's real client id URL; the document served for it in tests is synthetic. */
+export const CIMD_CLIENT_ID = CLAUDE_CIMD_CLIENT_ID;
 export const LOOPBACK_REDIRECT = 'http://127.0.0.1/callback';
 export const LOOPBACK_REDIRECT_PORT = 'http://127.0.0.1:51234/callback';
 

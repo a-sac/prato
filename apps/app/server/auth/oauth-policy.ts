@@ -8,8 +8,20 @@ import type { AuthEnvironment } from './config.ts';
 /** claude.ai's connector callback (web and mobile). */
 export const CLAUDE_CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
 
-/** The only CIMD host outside local development (ADR "MCP OAuth"). */
-export const CIMD_HOST = 'claude.ai';
+/**
+ * The only Client ID Metadata Document URLs Prato fetches outside local development (ADR-061),
+ * matched exactly. Each document's own `client_id` equals its URL.
+ * - Claude (claude.ai web, desktop and mobile): redirect = `CLAUDE_CALLBACK`. Not named in the
+ *   connector docs; confirmed by fetching it (2026-12).
+ * - Claude Code: loopback redirects; linked from https://claude.com/docs/connectors/building/authentication.
+ * If claude.ai moves its client, `cimd_host_rejected` logs name the host; amend ADR-061.
+ */
+export const CLAUDE_CIMD_CLIENT_ID = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
+export const CLAUDE_CODE_CIMD_CLIENT_ID = 'https://claude.ai/oauth/claude-code-client-metadata';
+export const CLAUDE_CIMD_CLIENT_IDS: readonly string[] = [
+  CLAUDE_CIMD_CLIENT_ID,
+  CLAUDE_CODE_CIMD_CLIENT_ID,
+];
 
 /** `http://` + loopback host + optional port + optional path; no query, fragment or userinfo. */
 const LOOPBACK = /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::(\d{1,5}))?(\/[^?#\s\\]*)?$/;
@@ -32,8 +44,10 @@ const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 
 /**
  * CIMD fetch policy. Always: HTTPS, no credentials, no fragment, a non-root path, and a DNS host
- * (never `localhost` or an IP literal). Outside local, the host must be exactly `claude.ai` on the
- * default port. The SSRF-safe transport (`@better-auth/cimd/node`) still checks every DNS answer.
+ * (never `localhost` or an IP literal). Outside local, the URL must be exactly one of
+ * `CLAUDE_CIMD_CLIENT_IDS`, so an anonymous caller can never make Prato fetch any other URL (or
+ * spend `@better-auth/cimd`'s per-origin fetch budget on one). The SSRF-safe transport
+ * (`@better-auth/cimd/node`) still checks every DNS answer.
  */
 export function isMetadataDocumentUrlAllowed(raw: string, environment: AuthEnvironment): boolean {
   let url: URL;
@@ -48,7 +62,7 @@ export function isMetadataDocumentUrlAllowed(raw: string, environment: AuthEnvir
   const host = url.hostname;
   if (host === 'localhost' || host.startsWith('[') || IPV4.test(host)) return false;
   if (environment === 'local') return host.includes('.');
-  return host === CIMD_HOST && url.port === '';
+  return CLAUDE_CIMD_CLIENT_IDS.includes(raw);
 }
 
 /** Host of a client-id URL for logs (never the path or query); `invalid` when unparsable. */

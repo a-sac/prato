@@ -1,6 +1,6 @@
 import { localIsoDate, nextFloat, seedRng } from '@prato/domain';
 import { type Context, Hono } from 'hono';
-import { createAuth, type CreateAuthOptions, mcpResource } from './auth/auth.ts';
+import { cimdUrlPolicy, createAuth, type CreateAuthOptions, mcpResource } from './auth/auth.ts';
 import type { AuthConfig } from './auth/config.ts';
 import { mountAuth } from './auth/http.ts';
 import { wellKnownRoutes } from './auth/well-known.ts';
@@ -119,6 +119,7 @@ export function createApp({
             handler: authInstance.handler,
             gate: authSessionGate(authInstance, authConfig),
             mcpResource: mcpResource(authConfig),
+            isCimdClientIdAllowed: cimdUrlPolicy(authConfig),
           }
         : null,
     ),

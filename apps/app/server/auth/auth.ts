@@ -203,6 +203,24 @@ export function authOptions(
   } satisfies BetterAuthOptions;
 }
 
+/**
+ * How long a stored CIMD client keeps working after its last successful validation when a
+ * refresh fails transiently (claude.ai down, or the fetch budget spent): `metadataStaleIfError`.
+ */
+export const CIMD_STALE_IF_ERROR = '12h';
+
+/**
+ * The CIMD URL policy (`isMetadataDocumentUrlAllowed`) for `config`, logging only the host of a
+ * rejected URL. `mountAuth` runs it before Better Auth; `cimd()` runs it again before any fetch.
+ */
+export function cimdUrlPolicy(config: Pick<AuthConfig, 'environment'>): (url: string) => boolean {
+  return (url) => {
+    if (isMetadataDocumentUrlAllowed(url, config.environment)) return true;
+    console.error(JSON.stringify({ code: 'cimd_host_rejected', host: urlHost(url) }));
+    return false;
+  };
+}
+
 function oauthPlugins(config: AuthConfig, fetchMetadata: ClientMetadataFetch) {
   const resource = mcpResource(config);
   return [
@@ -238,11 +256,8 @@ function oauthPlugins(config: AuthConfig, fetchMetadata: ClientMetadataFetch) {
     cimd({
       fetchClientMetadataResource: fetchMetadata,
       metadataProfile: 'mcp-2026-07-28',
-      isMetadataDocumentUrlAllowed: (url) => {
-        if (isMetadataDocumentUrlAllowed(url, config.environment)) return true;
-        console.error(JSON.stringify({ code: 'cimd_host_rejected', host: urlHost(url) }));
-        return false;
-      },
+      metadataStaleIfError: CIMD_STALE_IF_ERROR,
+      isMetadataDocumentUrlAllowed: cimdUrlPolicy(config),
     }),
   ];
 }
