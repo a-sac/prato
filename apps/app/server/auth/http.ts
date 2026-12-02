@@ -2,7 +2,6 @@
  * HTTP surface of Better Auth (spec 011): the path allowlist, input validation, public error
  * normalization and the `/api/auth/*` mount. Everything except `mountAuth` is pure.
  */
-import { isCimdClientIdUrlCandidate } from '@better-auth/cimd';
 import { type Context, type Env, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { sqlState } from '../http/errors.ts';
@@ -155,8 +154,6 @@ export interface AuthHandler {
   gate: (headers: Headers) => Promise<void>;
   /** The MCP resource (`mcpResource(config)`), the default `resource` on authorize. */
   mcpResource: string;
-  /** The CIMD URL policy (`cimdUrlPolicy(config)`), checked before Better Auth sees a request. */
-  isCimdClientIdAllowed: (clientId: string) => boolean;
 }
 
 /**
@@ -170,6 +167,8 @@ export const MAX_DCR_CLIENTS = 50;
 export const DCR_CAP_WINDOW_S = 24 * 60 * 60;
 /** Registration bodies above this size are rejected before they are parsed. */
 export const MAX_REGISTER_BODY_BYTES = 8 * 1024;
+/** Every other `POST /api/auth/*` body above this size is rejected before it is read. */
+export const MAX_AUTH_BODY_BYTES = 16 * 1024;
 
 /**
  * The only client metadata a DCR registration may set (ADR-061). Anything else (`client_uri`,
@@ -318,95 +317,10 @@ async function precheckRegister(
   };
 }
 
-/** Routes whose requests name a client that Better Auth resolves (and `@better-auth/cimd` fetches). */
-const CLIENT_PATHS: ReadonlySet<string> = new Set([
-  AUTHORIZE_PATH,
-  '/oauth2/public-client',
-  '/oauth2/consent',
-  '/oauth2/token',
-  '/oauth2/revoke',
-]);
-
-/** `sub` and `iss` of a JWT, unverified (a `client_assertion` names its client there). */
-function jwtClientClaims(jwt: string): string[] {
-  const part = jwt.split('.')[1];
-  if (!part) return [];
-  try {
-    const bin = atob(part.replace(/-/g, '+').replace(/_/g, '/'));
-    const json: unknown = JSON.parse(
-      new TextDecoder().decode(Uint8Array.from(bin, (ch) => ch.charCodeAt(0))),
-    );
-    if (typeof json !== 'object' || json === null) return [];
-    const claims: Record<string, unknown> = { ...json };
-    return [claims.sub, claims.iss].filter((v): v is string => typeof v === 'string');
-  } catch {
-    return [];
-  }
-}
-
-/** The client id of an `Authorization: Basic` header (RFC 6749 §2.3.1), if any. */
-function basicClientId(authorization: string | null): string[] {
-  const m = /^basic\s+(\S+)$/i.exec(authorization ?? '');
-  if (!m?.[1]) return [];
-  try {
-    const [id = ''] = atob(m[1]).split(':');
-    return [decodeURIComponent(id)];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Every client id an OAuth request names, wherever Better Auth would read it: the query
- * (`client_id`), the body (`client_id`, the signed `oauth_query`'s `client_id`, a
- * `client_assertion`'s `sub`/`iss`) and HTTP Basic credentials. Pure.
- */
-export function requestClientIds(
-  query: URLSearchParams,
-  body: readonly (readonly [string, unknown])[],
-  authorization: string | null,
-): string[] {
-  const ids = query.getAll('client_id');
-  for (const [key, value] of body) {
-    if (typeof value !== 'string') continue;
-    if (key === 'client_id') ids.push(value);
-    if (key === 'oauth_query') ids.push(...new URLSearchParams(value).getAll('client_id'));
-    if (key === 'client_assertion') ids.push(...jwtClientClaims(value));
-  }
-  ids.push(...basicClientId(authorization));
-  return ids;
-}
-
-/** Body fields of a form or JSON request, read from a clone (the original stays unread). */
-async function bodyFields(req: Request): Promise<[string, unknown][]> {
-  if (req.method !== 'POST') return [];
-  const text = await req.clone().text();
-  if ((req.headers.get('content-type') ?? '').toLowerCase().includes('json')) {
-    try {
-      const json: unknown = JSON.parse(text);
-      return typeof json === 'object' && json !== null ? Object.entries(json) : [];
-    } catch {
-      return [];
-    }
-  }
-  return [...new URLSearchParams(text)];
-}
-
-/**
- * CIMD pre-check: true iff some client id in `req` is a CIMD URL the policy rejects. Runs before
- * Better Auth because `@better-auth/cimd` spends its in-memory fetch budget (per origin and
- * global) before its own URL policy, so rejected URLs would otherwise starve the real client.
- */
-async function hasDisallowedCimdClient(
-  req: Request,
-  allowed: (clientId: string) => boolean,
-): Promise<boolean> {
-  const ids = requestClientIds(
-    new URL(req.url).searchParams,
-    await bodyFields(req),
-    req.headers.get('authorization'),
-  );
-  return ids.some((id) => isCimdClientIdUrlCandidate(id) && !allowed(id));
+/** The path relative to `/api/auth` (`''` outside it): the one value routing and limits use. */
+function relativeAuthPath(url: string): string {
+  const pathname = new URL(url).pathname;
+  return pathname.startsWith(`${AUTH_BASE_PATH}/`) ? pathname.slice(AUTH_BASE_PATH.length) : '';
 }
 
 /**
@@ -417,36 +331,31 @@ async function hasDisallowedCimdClient(
  */
 export function mountAuth(auth: AuthHandler | null): Hono {
   const app = new Hono();
-  // Registration bodies are capped before they are parsed (013 AC6). Mounted on `/*` so the
-  // sub-app keeps exactly one route pattern (the public `/api/auth/*`, route-coverage test).
+  // POST bodies are capped before they are read (013 AC6): registration at 8 KB, everything else
+  // at 16 KB. Mounted on `/*` so the sub-app keeps exactly one route pattern (the public
+  // `/api/auth/*`, route-coverage test).
   const registerLimit = bodyLimit({
     maxSize: MAX_REGISTER_BODY_BYTES,
     onError: () => json({ error: 'invalid_client_metadata' }, 400),
   });
-  app.use('/*', (c: Context<Env, string>, next) =>
-    c.req.method === 'POST' && c.req.path === `${AUTH_BASE_PATH}${REGISTER_PATH}`
+  const authLimit = bodyLimit({
+    maxSize: MAX_AUTH_BODY_BYTES,
+    onError: () =>
+      json({ error: 'invalid_request', error_description: 'request body too large' }, 400),
+  });
+  app.use('/*', (c: Context<Env, string>, next) => {
+    if (c.req.method !== 'POST') return next();
+    return relativeAuthPath(c.req.url) === REGISTER_PATH
       ? registerLimit(c, next)
-      : next(),
-  );
+      : authLimit(c, next);
+  });
   app.all('/*', async (c) => {
     if (!auth) return json({ error: 'auth_unconfigured' }, 503);
-    const pathname = new URL(c.req.url).pathname;
-    const path = pathname.startsWith(`${AUTH_BASE_PATH}/`)
-      ? pathname.slice(AUTH_BASE_PATH.length)
-      : '';
+    const path = relativeAuthPath(c.req.url);
     if (!isAuthPath(c.req.method, path)) return json({ error: 'not_found' }, 404);
     let res: Response;
     let req = c.req.raw;
     try {
-      if (
-        CLIENT_PATHS.has(path) &&
-        (await hasDisallowedCimdClient(req, auth.isCimdClientIdAllowed))
-      ) {
-        return json(
-          { error: 'invalid_client', error_description: 'client_id is not permitted' },
-          400,
-        );
-      }
       if (path === REGISTER_PATH) {
         const pre = await precheckRegister(req);
         if (!pre.ok) return json({ error: pre.error }, pre.status);

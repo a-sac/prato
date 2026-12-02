@@ -267,17 +267,31 @@ describe('AC6 clients', () => {
     ctx = await setup();
   }, TIMEOUT);
 
-  it('rejects a CIMD client outside claude.ai with invalid_client and logs only its host', async () => {
+  it('rejects a CIMD client outside claude.ai as an unknown client: 302 to /autorizar?error=invalid_client, host logged once', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const res = await authorize(ctx.h.app, {
       clientId: 'https://evil.example/oauth/client?x=secret',
       redirectUri: CLAUDE_CALLBACK,
     });
-    expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: string }).error).toBe('invalid_client');
-    expect(res.headers.get('location')).toBeNull();
+    expect(res.status).toBe(302);
+    const location = new URL(res.headers.get('location') ?? '');
+    expect(`${location.origin}${location.pathname}`).toBe(`${ORIGIN}${CONSENT_PAGE}`);
+    expect(location.searchParams.get('error')).toBe('invalid_client');
     expect(spy.mock.calls).toEqual([['{"code":"cimd_host_rejected","host":"evil.example"}']]);
     expect(ctx.stub.urls).not.toContain('https://evil.example/oauth/client?x=secret');
+  });
+
+  it('logs at most 253 characters of an attacker-chosen host', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const host = `${'a'.repeat(60)}.`.repeat(10) + 'example';
+    const res = await authorize(ctx.h.app, {
+      clientId: `https://${host}/client`,
+      redirectUri: CLAUDE_CALLBACK,
+    });
+    expect(res.status).toBe(302);
+    expect(spy.mock.calls).toEqual([
+      [JSON.stringify({ code: 'cimd_host_rejected', host: host.slice(0, 253) })],
+    ]);
   });
 
   it('DCR: rejects a disallowed redirect URI before Better Auth (400 invalid_redirect_uri)', async () => {
@@ -370,17 +384,106 @@ describe('AC6 CIMD fetch budget (anonymous requests cannot starve the real clien
       const errors: string[] = [];
       for (const clientId of attack) {
         const res = await authorize(h.app, { clientId, redirectUri: CLAUDE_CALLBACK });
-        errors.push(`${String(res.status)} ${((await res.json()) as { error: string }).error}`);
+        const location = new URL(res.headers.get('location') ?? '', ORIGIN);
+        errors.push(`${String(res.status)} ${location.searchParams.get('error') ?? ''}`);
       }
       const fetchedDuringAttack = stub.urls.slice(before);
 
       const res = await tokenRequest(h.app, refreshGrant(flow.clientId, first.refresh_token ?? ''));
       expect(res.status).toBe(200);
       expect(stub.urls.slice(before)).toEqual([CIMD_CLIENT_ID]);
-      // Every attack request was refused by Prato's policy, before any fetch or fetch permit.
-      expect(new Set(errors)).toEqual(new Set(['400 invalid_client']));
+      // Every attack request was an unknown client to Better Auth, before any fetch or permit.
+      expect(new Set(errors)).toEqual(new Set(['302 invalid_client']));
       expect(fetchedDuringAttack).toEqual([]);
       expect(spy).toHaveBeenCalledTimes(attack.length);
+    },
+    TIMEOUT,
+  );
+});
+
+const FORM = 'application/x-www-form-urlencoded';
+const b64url = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
+const basic = (raw: string) => `Basic ${Buffer.from(raw).toString('base64')}`;
+
+/** One anonymous request naming `id`, however it is encoded, on the token or revoke endpoint. */
+type AttackVector = (id: string) => {
+  headers?: Record<string, string>;
+  form: Record<string, string>;
+};
+
+/**
+ * Encodings of a client id that an HTTP-level pre-check can misread but Better Auth resolves
+ * (security re-review of 013 AC6): each one used to spend the CIMD fetch budget.
+ */
+const ATTACK_VECTORS: Record<string, AttackVector> = {
+  'plain form client_id': (id) => ({ form: { client_id: id } }),
+  'form with a "json" charset': (id) => ({
+    headers: { 'content-type': `${FORM}; charset=json` },
+    form: { client_id: id },
+  }),
+  'Basic with a trailing char after the padding': (id) => ({
+    headers: {
+      authorization: `${basic(`${encodeURIComponent(id)}:s`).replace(/=+$/, '')}=!`,
+    },
+    form: {},
+  }),
+  "Basic id prefixed with '+'": (id) => ({
+    headers: { authorization: basic(`+${encodeURIComponent(id)}:s`) },
+    form: {},
+  }),
+  'Basic id with an invalid percent escape': (id) => ({
+    headers: { authorization: basic(`${encodeURIComponent(id)}%zz:s`) },
+    form: {},
+  }),
+  'client_assertion with an array sub': (id) => ({
+    form: {
+      client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+      client_assertion: `${b64url({ alg: 'ES256' })}.${b64url({ sub: [id], iss: [id], aud: ISSUER, exp: 4_102_444_800 })}.c2ln`,
+    },
+  }),
+};
+
+const ATTACK_ENDPOINTS: Record<string, Record<string, string>> = {
+  '/oauth2/token': { grant_type: 'refresh_token', refresh_token: 'nao-existe' },
+  '/oauth2/revoke': { token: 'nao-existe' },
+};
+
+describe('AC6 CIMD fetch budget: policy enforced at client resolution, whatever the encoding', () => {
+  const cases = Object.entries(ATTACK_ENDPOINTS).flatMap(([path, base]) =>
+    Object.entries(ATTACK_VECTORS).map(([name, vector]) => ({ path, base, name, vector })),
+  );
+  it.each(cases)(
+    '$path, $name: 30 disallowed claude.ai ids fetch nothing and the real refresh still succeeds',
+    async ({ path, base, vector }) => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-01T10:00:00Z') });
+      const { h, stub } = await setup();
+      const flow = await authorizeCode(h.app, USER_A);
+      const first = (await (await tokenRequest(h.app, codeGrant(flow))).json()) as TokenBody;
+      vi.setSystemTime(new Date('2026-03-01T10:10:00Z'));
+      const before = stub.urls.length;
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+      const statuses = new Set<number>();
+      for (let i = 0; i < 30; i++) {
+        const { headers = {}, form } = vector(`https://claude.ai/x/${String(i)}`);
+        const res = await h.app.request(`${ISSUER}${path}`, {
+          method: 'POST',
+          headers: {
+            'content-type': FORM,
+            'x-forwarded-for': nextIp(),
+            accept: 'application/json',
+            ...headers,
+          },
+          body: new URLSearchParams({ ...base, ...form }).toString(),
+        });
+        statuses.add(res.status);
+      }
+      expect([...statuses].every((s) => s >= 400 && s < 500 && s !== 429)).toBe(true);
+      expect(stub.urls.slice(before)).toEqual([]);
+
+      const res = await tokenRequest(h.app, refreshGrant(flow.clientId, first.refresh_token ?? ''));
+      expect(res.status).toBe(200);
+      expect(stub.urls.slice(before)).toEqual([CIMD_CLIENT_ID]);
     },
     TIMEOUT,
   );

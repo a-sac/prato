@@ -9,11 +9,11 @@ import {
   MAX_CLIENT_NAME_LENGTH,
   mountAuth,
   MAX_DCR_CLIENTS,
+  MAX_AUTH_BODY_BYTES,
   MAX_REGISTER_BODY_BYTES,
   PUBLIC_AUTH_CODES,
   publicAuthError,
   registerPrecheck,
-  requestClientIds,
   resolveAuthConfig,
   validateCredentials,
   VALIDATION_CODES,
@@ -24,8 +24,6 @@ const SIGN_UP = '/sign-up/email';
 const SIGN_IN = '/sign-in/email';
 const noGate = () => Promise.resolve();
 const MCP = 'https://prato.example/mcp';
-/** No CIMD URL is allowed (unit tests never resolve a CIMD client). */
-const noCimd = () => false;
 
 describe('AUTH_PATHS (AC8)', () => {
   it("is exactly the four routes 011 exposes plus 013's seven OAuth routes", () => {
@@ -104,10 +102,7 @@ describe('AUTH_PATHS (AC8)', () => {
     const handler = vi.fn(() => Promise.resolve(new Response('null')));
     const app = new Hono()
       .basePath('/api')
-      .route(
-        '/auth',
-        mountAuth({ handler, gate: noGate, mcpResource: MCP, isCimdClientIdAllowed: noCimd }),
-      );
+      .route('/auth', mountAuth({ handler, gate: noGate, mcpResource: MCP }));
     const method = fc.constantFrom('GET', 'POST', 'PUT', 'DELETE', 'PATCH');
     const seg = fc.stringMatching(/^[a-z-]{0,12}$/);
     await fc.assert(
@@ -298,7 +293,6 @@ describe('mountAuth (AC2)', () => {
       mountAuth({
         gate: noGate,
         mcpResource: MCP,
-        isCimdClientIdAllowed: noCimd,
         handler: () =>
           Promise.resolve(new Response('{"message":"secret detail"}', { status: 500 })),
       }),
@@ -322,10 +316,7 @@ describe('mountAuth (AC2)', () => {
     });
     const app = new Hono()
       .basePath('/api')
-      .route(
-        '/auth',
-        mountAuth({ handler, gate, mcpResource: MCP, isCimdClientIdAllowed: noCimd }),
-      );
+      .route('/auth', mountAuth({ handler, gate, mcpResource: MCP }));
     expect((await app.request('/api/auth/get-session')).status).toBe(200);
     expect(order).toEqual(['gate', 'handler']);
     expect((await app.request('/api/auth/nope')).status).toBe(404);
@@ -337,7 +328,6 @@ describe('mountAuth (AC2)', () => {
       mountAuth({
         handler,
         mcpResource: MCP,
-        isCimdClientIdAllowed: noCimd,
         gate: () => Promise.reject(new Error('db down a@example.com')),
       }),
     );
@@ -461,10 +451,7 @@ describe('mountAuth: register body cap (013 AC6)', () => {
   const handler = vi.fn(() => Promise.resolve(new Response('{}', { status: 201 })));
   const app = new Hono()
     .basePath('/api')
-    .route(
-      '/auth',
-      mountAuth({ handler, gate: noGate, mcpResource: MCP, isCimdClientIdAllowed: noCimd }),
-    );
+    .route('/auth', mountAuth({ handler, gate: noGate, mcpResource: MCP }));
   const big = JSON.stringify({
     redirect_uris: ['http://127.0.0.1/cb'],
     client_name: 'x'.repeat(MAX_REGISTER_BODY_BYTES),
@@ -513,7 +500,6 @@ describe('mountAuth: register body cap (013 AC6)', () => {
       mountAuth({
         gate: noGate,
         mcpResource: MCP,
-        isCimdClientIdAllowed: noCimd,
         handler: async (req) => {
           forwarded = await req.json();
           return new Response('{}', { status: 201 });
@@ -548,118 +534,65 @@ describe('publicAuthError: signed OAuth query (013)', () => {
   });
 });
 
-describe('requestClientIds (013 AC6: CIMD pre-check)', () => {
-  const b64url = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
-
-  it('finds the client id wherever Better Auth reads one', () => {
-    const assertion = `${b64url({ alg: 'ES256' })}.${b64url({ sub: 'https://s.example/c', iss: 'https://i.example/c' })}.sig`;
-    const basic = `Basic ${Buffer.from(`${encodeURIComponent('https://b.example/c')}:x`).toString('base64')}`;
-    expect(
-      requestClientIds(
-        new URLSearchParams({ client_id: 'https://q.example/c' }),
-        [
-          ['client_id', 'https://body.example/c'],
-          [
-            'oauth_query',
-            new URLSearchParams({ client_id: 'https://signed.example/c' }).toString(),
-          ],
-          ['client_assertion', assertion],
-          ['other', 'https://ignored.example/c'],
-          ['client_id', 42],
-        ],
-        basic,
-      ),
-    ).toEqual([
-      'https://q.example/c',
-      'https://body.example/c',
-      'https://signed.example/c',
-      'https://s.example/c',
-      'https://i.example/c',
-      'https://b.example/c',
-    ]);
-  });
-
-  it('never throws on malformed assertions or Basic credentials', () => {
-    fc.assert(
-      fc.property(fc.string(), fc.string(), (assertion, basic) => {
-        const ids = requestClientIds(
-          new URLSearchParams(),
-          [['client_assertion', assertion]],
-          `Basic ${basic}`,
-        );
-        expect(Array.isArray(ids)).toBe(true);
-      }),
-      RUNS,
-    );
-  });
-});
-
-describe('mountAuth: CIMD pre-check (013 AC6)', () => {
-  const ALLOWED = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
+describe('mountAuth: body cap on every other POST (013 AC6)', () => {
   const handler = vi.fn(() => Promise.resolve(new Response('{}', { status: 200 })));
-  const app = new Hono().basePath('/api').route(
-    '/auth',
-    mountAuth({
-      handler,
-      gate: noGate,
-      mcpResource: MCP,
-      isCimdClientIdAllowed: (id) => id === ALLOWED,
-    }),
-  );
-  const form = (path: string, body: Record<string, string>, headers: Record<string, string> = {}) =>
-    app.request(`/api/auth${path}`, {
+  const app = new Hono()
+    .basePath('/api')
+    .route('/auth', mountAuth({ handler, gate: noGate, mcpResource: MCP }));
+  const big = new URLSearchParams({
+    grant_type: 'refresh_token',
+    refresh_token: 'x'.repeat(MAX_AUTH_BODY_BYTES),
+  }).toString();
+  const post = (body: BodyInit) =>
+    app.request('/api/auth/oauth2/token', {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers },
-      body: new URLSearchParams(body).toString(),
-    });
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body,
+      duplex: 'half',
+    } as RequestInit);
 
-  it('rejects a disallowed CIMD client id on every client route before Better Auth', async () => {
-    const bad = 'https://claude.ai/x/1';
-    const basic = `Basic ${Buffer.from(`${encodeURIComponent(bad)}:`).toString('base64')}`;
-    const responses = [
-      await app.request(`/api/auth/oauth2/authorize?client_id=${encodeURIComponent(bad)}`),
-      await app.request(`/api/auth/oauth2/public-client?client_id=${encodeURIComponent(bad)}`),
-      await app.request('/api/auth/oauth2/consent', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ accept: true, oauth_query: `client_id=${encodeURIComponent(bad)}` }),
+  it('rejects a token body over 16 KB with an OAuth 400 before Better Auth, declared or streamed', async () => {
+    expect(MAX_AUTH_BODY_BYTES).toBe(16384);
+    const bytes = new TextEncoder().encode(big);
+    const declared = await post(big);
+    const streamed = await post(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          for (let i = 0; i < bytes.length; i += 1024) c.enqueue(bytes.slice(i, i + 1024));
+          c.close();
+        },
       }),
-      await form('/oauth2/token', { grant_type: 'refresh_token', client_id: bad }),
-      await form('/oauth2/token', { grant_type: 'refresh_token' }, { authorization: basic }),
-      await form('/oauth2/revoke', { token: 't', client_id: bad }),
-    ];
-    for (const res of responses) {
+    );
+    for (const res of [declared, streamed]) {
       expect(res.status).toBe(400);
-      expect(((await res.json()) as { error: string }).error).toBe('invalid_client');
-      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(await res.json()).toEqual({
+        error: 'invalid_request',
+        error_description: 'request body too large',
+      });
     }
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it('passes allowed CIMD ids, DCR ids and requests without a client through, body intact', async () => {
+  it('passes a token body under the cap through, intact', async () => {
     let forwarded = '';
     const capture = new Hono().basePath('/api').route(
       '/auth',
       mountAuth({
         gate: noGate,
         mcpResource: MCP,
-        isCimdClientIdAllowed: (id) => id === ALLOWED,
         handler: async (req) => {
           forwarded = await req.text();
           return new Response('{}', { status: 200 });
         },
       }),
     );
-    for (const id of [ALLOWED, 'dcr-client-id']) {
-      const body = new URLSearchParams({ grant_type: 'refresh_token', client_id: id }).toString();
-      const res = await capture.request('/api/auth/oauth2/token', {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body,
-      });
-      expect(res.status).toBe(200);
-      expect(forwarded).toBe(body);
-    }
-    expect((await app.request('/api/auth/jwks')).status).toBe(200);
+    const body = new URLSearchParams({ grant_type: 'refresh_token', client_id: 'c' }).toString();
+    const res = await capture.request('/api/auth/oauth2/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body,
+    });
+    expect(res.status).toBe(200);
+    expect(forwarded).toBe(body);
   });
 });

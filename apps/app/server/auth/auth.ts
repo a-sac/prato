@@ -1,12 +1,13 @@
 /**
  * Better Auth instance (spec 011, ADR-040): email + password, gated by the 1–2 email allowlist,
  * DB-backed rate limiting, 30-day sliding sessions without a cookie cache. 013 (ADR-061) adds the
- * OAuth 2.1 authorization server for MCP: `jwt()` + `mcp()` + `cimd()`, with no OIDC.
+ * OAuth 2.1 authorization server for MCP: `jwt()` + `mcp()` + CIMD (`cimdWithPolicy`), with no OIDC.
  */
-import { cimd } from '@better-auth/cimd';
+import { type CimdOptions, createCimdClientDiscovery } from '@better-auth/cimd';
 import { fetchClientMetadataResource } from '@better-auth/cimd/node';
 import { mcp } from '@better-auth/mcp';
-import { betterAuth, type BetterAuthOptions } from 'better-auth';
+import { extendOAuthProvider } from '@better-auth/oauth-provider';
+import { betterAuth, type BetterAuthOptions, type BetterAuthPlugin } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { jwt } from 'better-auth/plugins';
@@ -204,20 +205,54 @@ export function authOptions(
 }
 
 /**
- * How long a stored CIMD client keeps working after its last successful validation when a
- * refresh fails transiently (claude.ai down, or the fetch budget spent): `metadataStaleIfError`.
+ * How long a stored CIMD client keeps working after its last successful validation
+ * (`metadataStaleIfError`). It only covers a transient fetch failure (claude.ai down, a timeout,
+ * a 5xx): a refusal because the fetch budget is spent is served from the stored client only
+ * within 5 minutes of such a transient failure. Keeping the budget for the real client is
+ * `cimdWithPolicy`'s job.
  */
 export const CIMD_STALE_IF_ERROR = '12h';
 
+/** A DNS name is at most 253 characters: longer logged hosts are attacker padding. */
+const MAX_LOGGED_HOST_LENGTH = 253;
+
 /**
- * The CIMD URL policy (`isMetadataDocumentUrlAllowed`) for `config`, logging only the host of a
- * rejected URL. `mountAuth` runs it before Better Auth; `cimd()` runs it again before any fetch.
+ * The CIMD URL policy (`isMetadataDocumentUrlAllowed`) for `config`, logging only the (truncated)
+ * host of a rejected URL. `cimdWithPolicy` runs it once per client resolution.
  */
 export function cimdUrlPolicy(config: Pick<AuthConfig, 'environment'>): (url: string) => boolean {
   return (url) => {
     if (isMetadataDocumentUrlAllowed(url, config.environment)) return true;
-    console.error(JSON.stringify({ code: 'cimd_host_rejected', host: urlHost(url) }));
+    const host = urlHost(url).slice(0, MAX_LOGGED_HOST_LENGTH);
+    console.error(JSON.stringify({ code: 'cimd_host_rejected', host }));
     return false;
+  };
+}
+
+/**
+ * `cimd()` with Prato's URL policy enforced at client resolution (013 AC6, ADR-061). The
+ * oauth-provider's `getClient` asks `matches(clientId)` before `resolve`, wherever the request
+ * carried the id (query, form or JSON body, signed query, Basic credentials, client assertion),
+ * so a disallowed URL is an unknown client before `@better-auth/cimd` takes a fetch permit: such
+ * requests can never spend the per-origin or global fetch budget the real client needs. Same
+ * wiring as `cimd()`'s own `init`.
+ */
+export function cimdWithPolicy(
+  options: CimdOptions,
+  policy: (url: string) => boolean,
+): BetterAuthPlugin {
+  const discovery = createCimdClientDiscovery(options);
+  return {
+    id: 'cimd',
+    init(ctx) {
+      extendOAuthProvider(ctx, {
+        clientDiscovery: {
+          ...discovery,
+          matches: (clientId: unknown) =>
+            typeof clientId === 'string' && discovery.matches(clientId) && policy(clientId),
+        },
+      });
+    },
   };
 }
 
@@ -253,12 +288,17 @@ function oauthPlugins(config: AuthConfig, fetchMetadata: ClientMetadataFetch) {
         oauthClientAssertion: { modelName: 'oauth_client_assertion' },
       },
     }),
-    cimd({
-      fetchClientMetadataResource: fetchMetadata,
-      metadataProfile: 'mcp-2026-07-28',
-      metadataStaleIfError: CIMD_STALE_IF_ERROR,
-      isMetadataDocumentUrlAllowed: cimdUrlPolicy(config),
-    }),
+    cimdWithPolicy(
+      {
+        fetchClientMetadataResource: fetchMetadata,
+        metadataProfile: 'mcp-2026-07-28',
+        metadataStaleIfError: CIMD_STALE_IF_ERROR,
+        // Defence in depth only (no log): `matches` already refused every disallowed URL.
+        isMetadataDocumentUrlAllowed: (url) =>
+          isMetadataDocumentUrlAllowed(url, config.environment),
+      },
+      cimdUrlPolicy(config),
+    ),
   ];
 }
 
