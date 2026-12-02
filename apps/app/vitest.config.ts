@@ -27,9 +27,11 @@ export default defineConfig({
         test: {
           name: 'node',
           environment: 'node',
-          // PGlite (server/db) boots a wasm Postgres per worker; allow for a cold start under load.
-          testTimeout: 30_000,
-          hookTimeout: 30_000,
+          // PGlite (server/db) boots and migrates a wasm Postgres template per worker in the first
+          // beforeEach (~10 s idle). On a loaded machine (parallel agents, CI) that cold start has
+          // exceeded 30 s, so hooks and tests get a wide budget.
+          testTimeout: 60_000,
+          hookTimeout: 120_000,
           include: ['server/**/*.test.ts', 'scripts/**/*.test.ts', 'e2e/**/*.test.ts'],
         },
       },
