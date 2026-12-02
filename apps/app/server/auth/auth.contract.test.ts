@@ -501,6 +501,7 @@ describe('logging: database errors are logged as codes only', () => {
     const spies = spyAllLogs();
     const res = await mountAuth({
       gate: () => Promise.resolve(),
+      countDcrClients: () => Promise.resolve(0),
       handler: () => Promise.reject(new Error(`boom ${LEAK_EMAIL}`)),
     }).request('/api/auth/get-session');
     expect(res.status).toBe(500);

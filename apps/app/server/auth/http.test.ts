@@ -5,8 +5,10 @@ import {
   AUTH_PATHS,
   isAuthPath,
   mountAuth,
+  MAX_DCR_CLIENTS,
   PUBLIC_AUTH_CODES,
   publicAuthError,
+  registerPrecheck,
   resolveAuthConfig,
   validateCredentials,
   VALIDATION_CODES,
@@ -16,14 +18,22 @@ const RUNS = { seed: 7, numRuns: 200 };
 const SIGN_UP = '/sign-up/email';
 const SIGN_IN = '/sign-in/email';
 const noGate = () => Promise.resolve();
+const noDcr = () => Promise.resolve(0);
 
 describe('AUTH_PATHS (AC8)', () => {
-  it('is exactly the four routes 011 exposes', () => {
+  it("is exactly the four routes 011 exposes plus 013's seven OAuth routes", () => {
     expect(AUTH_PATHS).toEqual([
       { method: 'POST', path: '/sign-up/email' },
       { method: 'POST', path: '/sign-in/email' },
       { method: 'POST', path: '/sign-out' },
       { method: 'GET', path: '/get-session' },
+      { method: 'GET', path: '/oauth2/authorize' },
+      { method: 'POST', path: '/oauth2/consent' },
+      { method: 'POST', path: '/oauth2/token' },
+      { method: 'POST', path: '/oauth2/register' },
+      { method: 'POST', path: '/oauth2/revoke' },
+      { method: 'GET', path: '/oauth2/public-client' },
+      { method: 'GET', path: '/jwks' },
     ]);
   });
 
@@ -44,6 +54,27 @@ describe('AUTH_PATHS (AC8)', () => {
         '/reset-password',
         '/sign-in/social',
         '/verify-email',
+        '/oauth2/userinfo',
+        '/oauth2/introspect',
+        '/oauth2/end-session',
+        '/oauth2/continue',
+        '/oauth2/create-client',
+        '/oauth2/get-client',
+        '/oauth2/get-clients',
+        '/oauth2/update-client',
+        '/oauth2/delete-client',
+        '/oauth2/client/rotate-secret',
+        '/oauth2/get-consent',
+        '/oauth2/get-consents',
+        '/oauth2/update-consent',
+        '/oauth2/delete-consent',
+        '/oauth2/public-client-prelogin',
+        '/admin/oauth2/create-client',
+        '/admin/oauth2/resources',
+        '/device/code',
+        '/token',
+        '/.well-known/oauth-authorization-server',
+        '/.well-known/openid-configuration',
         '/sign-in/email/',
         '//sign-in/email',
         '/sign-in%2Femail',
@@ -64,7 +95,9 @@ describe('AUTH_PATHS (AC8)', () => {
 
   it('property: mountAuth answers JSON 404 for anything outside AUTH_PATHS', async () => {
     const handler = vi.fn(() => Promise.resolve(new Response('null')));
-    const app = new Hono().basePath('/api').route('/auth', mountAuth({ handler, gate: noGate }));
+    const app = new Hono()
+      .basePath('/api')
+      .route('/auth', mountAuth({ handler, gate: noGate, countDcrClients: noDcr }));
     const method = fc.constantFrom('GET', 'POST', 'PUT', 'DELETE', 'PATCH');
     const seg = fc.stringMatching(/^[a-z-]{0,12}$/);
     await fc.assert(
@@ -254,6 +287,7 @@ describe('mountAuth (AC2)', () => {
       '/auth',
       mountAuth({
         gate: noGate,
+        countDcrClients: noDcr,
         handler: () =>
           Promise.resolve(new Response('{"message":"secret detail"}', { status: 500 })),
       }),
@@ -275,23 +309,70 @@ describe('mountAuth (AC2)', () => {
       order.push('gate');
       return Promise.resolve();
     });
-    const app = new Hono().basePath('/api').route('/auth', mountAuth({ handler, gate }));
+    const app = new Hono()
+      .basePath('/api')
+      .route('/auth', mountAuth({ handler, gate, countDcrClients: noDcr }));
     expect((await app.request('/api/auth/get-session')).status).toBe(200);
     expect(order).toEqual(['gate', 'handler']);
     expect((await app.request('/api/auth/nope')).status).toBe(404);
     expect(gate).toHaveBeenCalledTimes(1);
 
     const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const failing = new Hono()
-      .basePath('/api')
-      .route(
-        '/auth',
-        mountAuth({ handler, gate: () => Promise.reject(new Error('db down a@example.com')) }),
-      );
+    const failing = new Hono().basePath('/api').route(
+      '/auth',
+      mountAuth({
+        handler,
+        gate: () => Promise.reject(new Error('db down a@example.com')),
+        countDcrClients: noDcr,
+      }),
+    );
     const res = await failing.request('/api/auth/get-session');
     expect(spy.mock.calls).toEqual([['auth_internal']]);
     spy.mockRestore();
     expect(res.status).toBe(500);
     expect(handler).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('registerPrecheck (013 AC6)', () => {
+  const allow = (u: string) => u.startsWith('http://127.0.0.1');
+
+  it('rejects any disallowed or non-string redirect URI with invalid_redirect_uri', () => {
+    for (const uris of [['https://evil.example/cb'], ['http://127.0.0.1/cb', 'x'], [1]]) {
+      expect(registerPrecheck({ redirect_uris: uris }, 0, allow)).toEqual({
+        ok: false,
+        status: 400,
+        error: 'invalid_redirect_uri',
+      });
+    }
+  });
+
+  it('caps DCR clients at 50, after the redirect check', () => {
+    expect(MAX_DCR_CLIENTS).toBe(50);
+    const body = { redirect_uris: ['http://127.0.0.1/cb'] };
+    expect(registerPrecheck(body, 49, allow)).toEqual({ ok: true });
+    expect(registerPrecheck(body, 50, allow)).toEqual({
+      ok: false,
+      status: 503,
+      error: 'temporarily_unavailable',
+    });
+    expect(registerPrecheck({ redirect_uris: ['https://evil.example'] }, 50, allow)).toMatchObject({
+      status: 400,
+    });
+  });
+
+  it('leaves malformed bodies to Better Auth', () => {
+    for (const body of [undefined, null, 'x', {}, { redirect_uris: 'http://127.0.0.1/cb' }]) {
+      expect(registerPrecheck(body, 0, allow)).toEqual({ ok: true });
+    }
+  });
+});
+
+describe('publicAuthError: signed OAuth query (013)', () => {
+  it('maps invalid_signature on sign-in to OAUTH_REQUEST_INVALID', () => {
+    expect(publicAuthError(SIGN_IN, 400, 'invalid_signature')).toEqual({
+      status: 400,
+      body: { code: 'OAUTH_REQUEST_INVALID' },
+    });
   });
 });

@@ -136,8 +136,12 @@ describe('checkOrigin (pure)', () => {
     }
   });
 
-  it('ORIGIN_EXEMPT is empty until 013', () => {
-    expect(ORIGIN_EXEMPT).toEqual([]);
+  it('ORIGIN_EXEMPT is exactly the server-to-server OAuth endpoints (013 AC11)', () => {
+    expect(ORIGIN_EXEMPT).toEqual([
+      { method: 'POST', path: '/api/auth/oauth2/token' },
+      { method: 'POST', path: '/api/auth/oauth2/register' },
+      { method: 'POST', path: '/api/auth/oauth2/revoke' },
+    ]);
   });
 });
 

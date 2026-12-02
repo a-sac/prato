@@ -59,3 +59,18 @@ export function urlHost(raw: string): string {
     return 'invalid';
   }
 }
+
+/**
+ * Consent on every authorization (ADR-059): returns `search` with `prompt` forced to include
+ * `consent` (and never `none`). claude.ai's CIMD client id is shared by every claude.ai user, so a
+ * remembered consent would let anyone who sends a member an authorize link get a code for that
+ * member's account without seeing the consent screen and its warning copy.
+ */
+export function withConsentPrompt(search: string): string {
+  const q = new URLSearchParams(search);
+  const prompts = new Set((q.get('prompt') ?? '').split(' ').filter((p) => p !== ''));
+  prompts.delete('none');
+  prompts.add('consent');
+  q.set('prompt', [...prompts].join(' '));
+  return q.toString();
+}

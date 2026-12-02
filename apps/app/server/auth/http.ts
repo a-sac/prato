@@ -12,6 +12,7 @@ import {
   normalizeEmail,
   parseAuthConfig,
 } from './config.ts';
+import { isAllowedRedirectUri, withConsentPrompt } from './oauth-policy.ts';
 
 export interface AuthPath {
   method: 'GET' | 'POST';
@@ -19,12 +20,31 @@ export interface AuthPath {
   path: string;
 }
 
-/** The only routes that reach Better Auth. 013 extends this list (OAuth provider, MCP). */
+/**
+ * OAuth 2.1 authorization-server routes (013 AC11). Every other plugin route (userinfo,
+ * introspect, end-session, continue, client and consent CRUD, admin, rotation, device, the JWT
+ * plugin's `/token`) stays unreachable.
+ */
+export const OAUTH_PATHS: readonly AuthPath[] = [
+  { method: 'GET', path: '/oauth2/authorize' },
+  { method: 'POST', path: '/oauth2/consent' },
+  { method: 'POST', path: '/oauth2/token' },
+  { method: 'POST', path: '/oauth2/register' },
+  { method: 'POST', path: '/oauth2/revoke' },
+  { method: 'GET', path: '/oauth2/public-client' },
+  { method: 'GET', path: '/jwks' },
+];
+
+export const REGISTER_PATH = '/oauth2/register';
+export const AUTHORIZE_PATH = '/oauth2/authorize';
+
+/** The only routes that reach Better Auth: 011's email + password routes and 013's OAuth ones. */
 export const AUTH_PATHS: readonly AuthPath[] = [
   { method: 'POST', path: '/sign-up/email' },
   { method: 'POST', path: '/sign-in/email' },
   { method: 'POST', path: '/sign-out' },
   { method: 'GET', path: '/get-session' },
+  ...OAUTH_PATHS,
 ];
 
 export const SIGN_UP_PATH = '/sign-up/email';
@@ -33,6 +53,11 @@ export const AUTH_BASE_PATH = '/api/auth';
 
 export function isAuthPath(method: string, path: string): boolean {
   return AUTH_PATHS.some((p) => p.method === method && p.path === path);
+}
+
+/** OAuth responses keep their RFC 6749 error bodies (`invalid_grant`, …) instead of 011's codes. */
+export function isOAuthPath(path: string): boolean {
+  return OAUTH_PATHS.some((p) => p.path === path);
 }
 
 export const VALIDATION_CODES = [
@@ -49,6 +74,7 @@ export const PUBLIC_AUTH_CODES: readonly string[] = [
   'INVALID_EMAIL_OR_PASSWORD',
   'FORBIDDEN',
   'TOO_MANY_REQUESTS',
+  'OAUTH_REQUEST_INVALID',
 ];
 
 export const MIN_PASSWORD_LENGTH = 12;
@@ -98,6 +124,10 @@ export function publicAuthError(
 ): PublicAuthError {
   if (status === 429) return { status, body: { code: 'TOO_MANY_REQUESTS' } };
   if (status === 403) return { status, body: { code: 'FORBIDDEN' } };
+  // A tampered or expired signed OAuth query on sign-in (013): not a credentials failure.
+  if (status === 400 && code === 'invalid_signature') {
+    return { status, body: { code: 'OAUTH_REQUEST_INVALID' } };
+  }
   if (status === 400 && (VALIDATION_CODES as readonly (string | undefined)[]).includes(code)) {
     return { status, body: { code: code ?? '' } };
   }
@@ -121,6 +151,38 @@ export interface AuthHandler {
   handler: (req: Request) => Promise<Response>;
   /** Allowlist cut-off on the request's session, run before `handler` (`authSessionGate`). */
   gate: (headers: Headers) => Promise<void>;
+  /** Number of DCR clients (non-URL `client_id`), for the registration cap (013 AC6). */
+  countDcrClients: () => Promise<number>;
+}
+
+/** DCR fallback cap: registration answers 503 once this many DCR clients exist (013 AC6). */
+export const MAX_DCR_CLIENTS = 50;
+
+export type RegisterPrecheck =
+  | { ok: true }
+  | { ok: false; status: 400 | 503; error: 'invalid_redirect_uri' | 'temporarily_unavailable' };
+
+/**
+ * Pure part of the `POST /oauth2/register` pre-check: every `redirect_uris` entry must pass the
+ * redirect policy (AC5), then the DCR cap applies. A body that is not an object with a string
+ * array is left to Better Auth's own validation (`invalid_client_metadata`).
+ */
+export function registerPrecheck(
+  body: unknown,
+  dcrClients: number,
+  isAllowedRedirect: (uri: string) => boolean,
+): RegisterPrecheck {
+  const uris =
+    typeof body === 'object' && body !== null && 'redirect_uris' in body
+      ? body.redirect_uris
+      : undefined;
+  if (Array.isArray(uris) && uris.some((u) => typeof u !== 'string' || !isAllowedRedirect(u))) {
+    return { ok: false, status: 400, error: 'invalid_redirect_uri' };
+  }
+  if (dcrClients >= MAX_DCR_CLIENTS) {
+    return { ok: false, status: 503, error: 'temporarily_unavailable' };
+  }
+  return { ok: true };
 }
 
 const NO_STORE = 'no-store';
@@ -137,6 +199,10 @@ async function errorCode(res: Response): Promise<string | undefined> {
     const body: unknown = await res.clone().json();
     if (typeof body === 'object' && body !== null && 'code' in body) {
       return typeof body.code === 'string' ? body.code : undefined;
+    }
+    // OAuth plugin errors carry `error` only (`invalid_signature`).
+    if (typeof body === 'object' && body !== null && 'error' in body) {
+      return typeof body.error === 'string' ? body.error : undefined;
     }
   } catch {
     // Not JSON: no code.
@@ -155,7 +221,7 @@ async function normalize(path: string, res: Response): Promise<Response> {
     console.error('auth_internal');
     return json({ error: 'internal' }, 500);
   }
-  if (res.status >= 400) {
+  if (res.status >= 400 && !isOAuthPath(path)) {
     const pub = publicAuthError(path, res.status, await errorCode(res));
     const retry = res.headers.get('x-retry-after');
     return json(
@@ -165,11 +231,31 @@ async function normalize(path: string, res: Response): Promise<Response> {
     );
   }
   const out = new Response(res.body, res);
+  // OAuth errors keep Better Auth's RFC 6749 body; every response is `no-store` (RFC 6749 §5.1).
   out.headers.set('cache-control', NO_STORE);
   for (const name of [...out.headers.keys()]) {
     if (name.startsWith('access-control-')) out.headers.delete(name);
   }
   return out;
+}
+
+/** `GET /oauth2/authorize` always asks for consent (`withConsentPrompt`, ADR-059). */
+function forceConsent(req: Request): Request {
+  const url = new URL(req.url);
+  url.search = withConsentPrompt(url.search);
+  return new Request(url, req);
+}
+
+async function precheckRegister(req: Request, auth: AuthHandler): Promise<RegisterPrecheck> {
+  let body: unknown;
+  try {
+    body = await req.clone().json();
+  } catch {
+    body = undefined;
+  }
+  const shape = registerPrecheck(body, 0, isAllowedRedirectUri);
+  if (!shape.ok) return shape;
+  return registerPrecheck(body, await auth.countDcrClients(), isAllowedRedirectUri);
 }
 
 /**
@@ -189,8 +275,12 @@ export function mountAuth(auth: AuthHandler | null): Hono {
     if (!isAuthPath(c.req.method, path)) return json({ error: 'not_found' }, 404);
     let res: Response;
     try {
+      if (path === REGISTER_PATH) {
+        const pre = await precheckRegister(c.req.raw, auth);
+        if (!pre.ok) return json({ error: pre.error }, pre.status);
+      }
       await auth.gate(c.req.raw.headers);
-      res = await auth.handler(c.req.raw);
+      res = await auth.handler(path === AUTHORIZE_PATH ? forceConsent(c.req.raw) : c.req.raw);
     } catch (e) {
       // Includes DB-backed rate-limiter failures, which run outside Better Auth's error hook.
       console.error(internalLogLine(e));
