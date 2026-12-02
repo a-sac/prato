@@ -97,7 +97,10 @@ const ctx = `Spec: ${A.spec}. Branch: ${BRANCH}. Worktree: ${WT} (run all comman
 async function runChecks(label) {
   return agent(
     `${ctx}\nIn ${WT} run \`pnpm check\` (and \`pnpm test:e2e\` if files under apps/app/src changed and Playwright is configured). ` +
-      `Report pass=true only if everything is green. On failure, put the relevant failing output (≤ 3000 chars) in failures.`,
+      `Run both OUTSIDE the sandbox (the sandbox blocks local port binding: \`listen EPERM\` in scripts/serve-output.test.ts is environmental). ` +
+      `For e2e, skip the \`mobile-360-webkit\` project (\`--project\` for the others): WebKit cannot launch on this macOS 13 machine and CI runs it. ` +
+      `Environment-only failures (EPERM port binding, a browser that cannot launch) do NOT make pass=false; note them in failures. ` +
+      `Report pass=true only if everything else is green. On failure, put the relevant failing output (≤ 3000 chars) in failures.`,
     { label, phase: 'Checks', schema: CHECK, model: M.check, effort: 'low', agentType: 'scout' },
   )
 }
