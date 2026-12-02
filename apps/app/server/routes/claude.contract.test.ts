@@ -7,6 +7,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { USER_A, USER_B } from '../auth/test/harness.ts';
 import {
+  authorizeCode,
+  type FlowResult,
   issueTestToken,
   RESOURCE,
   stubMetadataFetch,
@@ -67,6 +69,22 @@ function refresh(tok: TestToken): Promise<Response> {
     client_id: tok.clientId,
     resource: RESOURCE,
   });
+}
+
+function exchange(flow: FlowResult): Promise<Response> {
+  return tokenRequest(hh.h.app, {
+    grant_type: 'authorization_code',
+    code: flow.code,
+    code_verifier: flow.verifier,
+    redirect_uri: flow.redirectUri,
+    client_id: flow.clientId,
+    resource: RESOURCE,
+  });
+}
+
+async function expectInvalidGrant(res: Response): Promise<void> {
+  expect(res.status).toBe(400);
+  expect(((await res.json()) as { error: string }).error).toBe('invalid_grant');
 }
 
 async function rowsOf(userId: string): Promise<string> {
@@ -216,6 +234,51 @@ describe('013c DELETE /api/me/claude/:id', () => {
       expect(await mcpStatus(fresh.accessToken)).toBe(200);
       expect(await mcpStatus(old.accessToken)).toBe(401);
       expect((await refresh(old)).status).toBe(400);
+    },
+    TIMEOUT,
+  );
+});
+
+describe('013c no consent, no live token', () => {
+  it(
+    'a code issued before the revoke cannot be exchanged, and a reconnect revives nothing',
+    async () => {
+      const flowA = await authorizeCode(hh.h.app, USER_A);
+      const flowB = await authorizeCode(hh.h.app, USER_B);
+      advance(5);
+      const del = await api(hh.h.app, 'DELETE', '/api/me/claude', { cookie: hh.cookies.a });
+      expect(del.status).toBe(204);
+      await expectInvalidGrant(await exchange(flowA));
+      advance(5);
+
+      const fresh = await issueTestToken(hh.h.app, USER_A);
+      expect(await mcpStatus(fresh.accessToken)).toBe(200);
+      await expectInvalidGrant(await exchange(flowA));
+      // B's pending code is not A's to delete.
+      expect((await exchange(flowB)).status).toBe(200);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'a token that outlived a revoke (an in-flight rotation) is revoked by the reconnect',
+    async () => {
+      const survivor = await issueTestToken(hh.h.app, USER_A);
+      const tokB = await issueTestToken(hh.h.app, USER_B);
+      advance(5);
+      // The race's end state: the consent is gone but a refresh token inserted after the revoke's
+      // UPDATE is still live.
+      await t.query(`delete from oauth_consent where user_id = '${hh.users.a}'`);
+      expect(await mcpStatus(survivor.accessToken)).toBe(401);
+      advance(5);
+
+      const fresh = await issueTestToken(hh.h.app, USER_A);
+      expect(await mcpStatus(fresh.accessToken)).toBe(200);
+      expect((await refresh(fresh)).status).toBe(200);
+      expect((await refresh(tokB)).status).toBe(200);
+      // Replaying a revoked token makes Better Auth revoke the whole (user, client) family.
+      await expectInvalidGrant(await refresh(survivor));
+      expect(await mcpStatus(survivor.accessToken)).toBe(401);
     },
     TIMEOUT,
   );

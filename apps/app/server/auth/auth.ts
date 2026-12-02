@@ -9,10 +9,11 @@ import { mcp } from '@better-auth/mcp';
 import { extendOAuthProvider } from '@better-auth/oauth-provider';
 import { betterAuth, type BetterAuthOptions, type BetterAuthPlugin } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import { jwt } from 'better-auth/plugins';
 import * as authSchema from '../db/auth-schema.ts';
 import { countDcrClients } from '../db/oauth-clients.ts';
+import { revokeOrphanTokens } from '../db/oauth-grants.ts';
 import type { Db } from '../db/types.ts';
 import { type AuthConfig, isAllowedEmail } from './config.ts';
 import {
@@ -75,6 +76,7 @@ export const ACCESS_TOKEN_EXPIRES_IN_S = 3600;
 export const REFRESH_TOKEN_EXPIRES_IN_S = 30 * DAY_S;
 export const CODE_EXPIRES_IN_S = 600;
 export const LOGIN_PAGE = '/entrar';
+const CONSENT_PATH = '/oauth2/consent';
 export { CONSENT_PAGE };
 
 /** The MCP resource (RFC 8707 audience) and the issuer, both from 011's static `baseURL`. */
@@ -190,6 +192,14 @@ export function authOptions(
         }
         const body = { ...(ctx.body as Record<string, unknown>), email: v.email };
         return { context: { body: signUp ? { ...body, name: v.name } : body } };
+      }),
+      // A reconnect's new consent revokes any token older than it (013c): Better Auth's code and
+      // refresh grants never read `oauth_consent`, so a token that outlived a revoke would
+      // otherwise come back to life once the same client is consented again.
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== CONSENT_PATH) return;
+        const session = await getSessionFromCtx(ctx);
+        if (session) await revokeOrphanTokens(db, session.user.id, new Date());
       }),
     },
     databaseHooks: {
