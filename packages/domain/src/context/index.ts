@@ -24,3 +24,14 @@ export {
   pruneContext,
   sanitizeHouseholdContext,
 } from './maintain';
+export {
+  CONTEXT_DIGEST_VERSION,
+  contextDigest,
+  MAX_DIGEST_CHARS,
+  MAX_DIGEST_HOUSEHOLD_LENGTH,
+  MAX_DIGEST_NAME_LENGTH,
+  renderContextDigest,
+  type ContextDigest,
+  type ContextDigestInput,
+  type DigestRole,
+} from './digest';
