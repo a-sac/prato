@@ -18,9 +18,16 @@ export interface Me {
  */
 export type AuthResult = { ok: true; redirect?: string } | { ok: false; error: SignInError };
 
+/**
+ * Which client asks (013a): only the pinned Claude ids are ever labelled Claude, and with a
+ * loopback redirect they get the local label; everything else is unverified (no name, no host).
+ */
+export type ConsentClientKind = 'claude' | 'claudeLocal' | 'unverified';
+const CLIENT_KINDS: readonly string[] = ['claude', 'claudeLocal', 'unverified'];
+
 /** What the consent screen shows (013a's `GET /api/oauth/consent-info`), verified server-side. */
 export interface ConsentInfo {
-  client: { host: string; name: string | null; known: boolean };
+  client: ConsentClientKind;
   redirectHost: string;
   loopback: boolean;
 }
@@ -31,9 +38,10 @@ export type ConsentInfoResult =
 
 export interface AuthApi {
   getMe(): Promise<Me | null>;
-  signIn(email: string, password: string): Promise<AuthResult>;
+  /** 013a: `oauthQuery` is the page's signed OAuth query, sent as `oauth_query` when present. */
+  signIn(email: string, password: string, oauthQuery?: string): Promise<AuthResult>;
   /** 011d. The response body (user, token) is never read: the guard asks `/api/me`. */
-  signUp(name: string, email: string, password: string): Promise<AuthResult>;
+  signUp(name: string, email: string, password: string, oauthQuery?: string): Promise<AuthResult>;
   /**
    * 011d. Better Auth answers 200 even if deleting the session row fails, and it clears the
    * cookie either way: `ok` means the request succeeded and the cookie was cleared, not that the
@@ -45,8 +53,11 @@ export interface AuthApi {
    * the screen shows its retryable error state.
    */
   consentInfo(query: string): Promise<ConsentInfoResult>;
-  /** 013a. The signed query travels in the body (`oauthProviderClient`); `redirect` is required. */
-  consent(accept: boolean): Promise<AuthResult>;
+  /**
+   * 013a. `oauthQuery` is exactly the query consent-info verified; it travels in the body as
+   * `oauth_query`. `redirect` is required.
+   */
+  consent(accept: boolean, oauthQuery: string): Promise<AuthResult>;
 }
 
 interface ClientError {
@@ -59,18 +70,26 @@ type ClientResult = Promise<{ data: unknown; error: ClientError | null }>;
 /** The slice of the Better Auth client this adapter uses (structurally satisfied by it). */
 export interface AuthClientLike {
   signIn: {
-    email(args: { email: string; password: string }): ClientResult;
+    email(args: { email: string; password: string; oauth_query?: string }): ClientResult;
   };
   signUp: {
-    email(args: { name: string; email: string; password: string }): ClientResult;
+    email(args: {
+      name: string;
+      email: string;
+      password: string;
+      oauth_query?: string;
+    }): ClientResult;
   };
   signOut(): ClientResult;
   oauth2: {
-    consent(args: { accept: boolean }): ClientResult;
+    consent(args: { accept: boolean; oauth_query: string }): ClientResult;
   };
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+
+// eslint-disable-next-line no-control-regex -- control characters are exactly what is rejected
+const UNSAFE_URL = /[\\\s\u0000-\u001f\u007f]/;
 
 /**
  * A server-provided continuation URL: same-origin path or absolute `https:`/`http:`, else null.
@@ -78,6 +97,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
  */
 export function safeRedirect(raw: unknown): string | null {
   if (typeof raw !== 'string' || raw === '' || raw.length > 4096) return null;
+  // Like `next.ts`: whitespace, backslashes and control characters are never in a real URL here.
+  if (UNSAFE_URL.test(raw)) return null;
   if (raw.startsWith('/')) return raw.startsWith('//') || raw.startsWith('/\\') ? null : raw;
   try {
     const url = new URL(raw);
@@ -141,15 +162,13 @@ export class ConsentInfoError extends Error {
 
 /** Keeps the three display fields only, with strict types; anything else is null. */
 export function pickConsentInfo(v: unknown): ConsentInfo | null {
-  if (!isRecord(v) || !isRecord(v.client)) return null;
-  const { host, name, known } = v.client;
-  const { redirectHost, loopback } = v;
-  if (typeof host !== 'string' || host === '' || typeof known !== 'boolean') return null;
-  if (name !== null && typeof name !== 'string') return null;
+  if (!isRecord(v)) return null;
+  const { client, redirectHost, loopback } = v;
+  if (typeof client !== 'string' || !CLIENT_KINDS.includes(client)) return null;
   if (typeof redirectHost !== 'string' || redirectHost === '' || typeof loopback !== 'boolean') {
     return null;
   }
-  return { client: { host, name, known }, redirectHost, loopback };
+  return { client: client as ConsentClientKind, redirectHost, loopback };
 }
 
 export function parseConsentInfo(status: number, body: unknown): ConsentInfoResult {
@@ -202,11 +221,24 @@ export function createAuthApi(
       }
       return parseMe(res.status, body);
     },
-    signIn(email, password) {
-      return call(() => client.signIn.email({ email, password }));
+    signIn(email, password, oauthQuery) {
+      return call(() =>
+        client.signIn.email({
+          email,
+          password,
+          ...(oauthQuery ? { oauth_query: oauthQuery } : {}),
+        }),
+      );
     },
-    signUp(name, email, password) {
-      return call(() => client.signUp.email({ name, email, password }));
+    signUp(name, email, password, oauthQuery) {
+      return call(() =>
+        client.signUp.email({
+          name,
+          email,
+          password,
+          ...(oauthQuery ? { oauth_query: oauthQuery } : {}),
+        }),
+      );
     },
     signOut() {
       return call(() => client.signOut());
@@ -229,8 +261,8 @@ export function createAuthApi(
       }
       return parseConsentInfo(res.status, body);
     },
-    async consent(accept) {
-      const res = await call(() => client.oauth2.consent({ accept }));
+    async consent(accept, oauthQuery) {
+      const res = await call(() => client.oauth2.consent({ accept, oauth_query: oauthQuery }));
       // A success without a continuation URL cannot finish the authorization.
       if (res.ok && !res.redirect) return { ok: false, error: { status: 0 } };
       return res;

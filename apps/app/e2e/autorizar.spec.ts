@@ -71,6 +71,8 @@ async function captureCallback(page: Page): Promise<() => URL | null> {
 
 const allow = (page: Page) => page.getByRole('button', { name: ptPT.oauth.allow, exact: true });
 const deny = (page: Page) => page.getByRole('button', { name: ptPT.oauth.deny, exact: true });
+const notYou = (page: Page) => page.getByRole('button', { name: ptPT.oauth.notYou, exact: true });
+const goToApp = (page: Page) => page.getByRole('link', { name: ptPT.oauth.goToApp, exact: true });
 
 async function expectCallback(get: () => URL | null, baseURL: string | undefined) {
   await expect
@@ -102,13 +104,21 @@ test.describe('signed in as A', () => {
     const h1 = page.getByRole('heading', { level: 1 });
     await expect(h1).toHaveText(ptPT.oauth.title);
     await expect(h1).toBeFocused();
-    await expect(page.getByText('Identifica-se como «Cliente e2e»')).toBeVisible();
+    // A DCR client is never labelled Claude, even with claude.ai's callback (S2).
+    await expect(page.getByText(ptPT.oauth.client.unverified)).toBeVisible();
+    await expect(page.getByText('Cliente e2e')).toHaveCount(0);
+    await expect(page.getByText(ptPT.oauth.client.claude)).toHaveCount(0);
+    // Whose account is being connected (S1): own name only.
+    await expect(
+      page.getByText(ptPT.oauth.signedInAs.replace('{name}', USER_A.name)),
+    ).toBeVisible();
+    await expect(page.locator('body')).not.toContainText(USER_A.email);
     await expect(
       page.getByText(ptPT.oauth.redirectTo.replace('{host}', 'claude.ai')),
     ).toBeVisible();
     await expect(page.getByText(ptPT.oauth.onlyYou)).toBeVisible();
     await expect(page.getByText(ptPT.oauth.loopback)).toHaveCount(0);
-    for (const b of [allow(page), deny(page)]) {
+    for (const b of [allow(page), deny(page), notYou(page)]) {
       expect((await b.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     }
     await expectNoAxeViolations(page);
@@ -161,7 +171,59 @@ test.describe('signed in as A', () => {
     await expect(page.getByText(ptPT.oauth.invalid.body)).toBeVisible();
     await expect(page.locator('body')).not.toContainText('redirect_uri');
     expect(urls.filter((u) => u.startsWith('http://127.0.0.1:9/'))).toEqual([]);
+    await expect(goToApp(page)).toBeVisible();
+    expect((await goToApp(page).boundingBox())?.height).toBeGreaterThanOrEqual(44);
   });
+
+  test('authorize answering 429/5xx lands on the unavailable state, not the invalid one', async ({
+    page,
+    playwright,
+    baseURL,
+    extraHTTPHeaders,
+  }) => {
+    const clientId = await registerClient({ playwright, baseURL, extraHTTPHeaders });
+    // The server maps an upstream 429/5xx to this exact redirect (`authorizeErrorRedirect`,
+    // covered by its contract test); here the browser follows it.
+    await page.route(/\/api\/auth\/oauth2\/authorize\?/, (route: Route) =>
+      route.fulfill({
+        status: 302,
+        headers: { location: '/autorizar?error=temporarily_unavailable&error_description=x_y' },
+      }),
+    );
+    await page.goto(authorizePath(clientId));
+    await expect(page).toHaveURL(/\/autorizar\?error=temporarily_unavailable/);
+    await expect(page.locator('h1')).toHaveText(ptPT.oauth.unavailable.title);
+    await expect(page.getByText(ptPT.oauth.unavailable.body)).toBeVisible();
+    await expect(page.getByText(ptPT.oauth.invalid.body)).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText('x_y');
+    await expectNoAxeViolations(page);
+    await goToApp(page).click();
+    await expect(page).toHaveURL(/\/hoje$/);
+  });
+});
+
+test('"Não és tu?" signs out and continues the same request through Entrar', async ({
+  page,
+  context,
+  playwright,
+  baseURL,
+  extraHTTPHeaders,
+}) => {
+  // A fresh session for this test only: signing out revokes it server-side.
+  const signIn = await context.request.post('/api/auth/sign-in/email', {
+    headers: { origin: baseURL ?? '' },
+    data: { email: USER_A.email, password: USER_A.password },
+  });
+  expect(signIn.status()).toBe(200);
+  const clientId = await registerClient({ playwright, baseURL, extraHTTPHeaders });
+  await page.goto(authorizePath(clientId));
+  await expect(allow(page)).toBeVisible();
+  const consentQuery = new URL(page.url()).search;
+  await notYou(page).click();
+  await expect(page).toHaveURL(/\/entrar\?.*sig=/);
+  expect(new URL(page.url()).search).toBe(consentQuery);
+  await expect(page.locator('h1')).toHaveText(ptPT.auth.signIn.title);
+  expect((await page.request.get('/api/me')).status()).toBe(401);
 });
 
 test('signed out: authorize → Entrar → sign in as A → consent → callback', async ({

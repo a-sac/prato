@@ -19,19 +19,8 @@ function query(params: Record<string, string>): URLSearchParams {
   return new URLSearchParams(params);
 }
 
-const cimdClient: ConsentClient = {
-  clientId: CLAUDE_CIMD_CLIENT_ID,
-  name: 'Cliente de teste',
-  redirectUris: [CLAUDE_CALLBACK],
-  disabled: false,
-};
-
-const dcrClient: ConsentClient = {
-  clientId: 'abc123',
-  name: 'Inspector de teste',
-  redirectUris: ['http://127.0.0.1/callback'],
-  disabled: false,
-};
+const cimdClient: ConsentClient = { clientId: CLAUDE_CIMD_CLIENT_ID, disabled: false };
+const dcrClient: ConsentClient = { clientId: 'abc123', disabled: false };
 
 describe('isLoopbackRedirectUri', () => {
   it('is true only for allowed http loopback URIs', () => {
@@ -45,7 +34,7 @@ describe('isLoopbackRedirectUri', () => {
 });
 
 describe('buildConsentInfo (013a)', () => {
-  it('claude.ai CIMD client: known, host claude.ai, no loopback', () => {
+  it('claude.ai CIMD client with its callback: claude, no loopback', () => {
     const info = buildConsentInfo(
       query({
         client_id: CLAUDE_CIMD_CLIENT_ID,
@@ -55,41 +44,43 @@ describe('buildConsentInfo (013a)', () => {
       cimdClient,
     );
     expect(info).toEqual({
-      client: { host: 'claude.ai', name: 'Cliente de teste', known: true },
+      client: 'claude',
       redirectHost: 'claude.ai',
       loopback: false,
       scopes: ['prato', 'offline_access'],
     });
   });
 
-  it('Claude Code (pinned) is known too, and its loopback redirect is flagged', () => {
-    const info = buildConsentInfo(
-      query({
-        client_id: CLAUDE_CODE_CIMD_CLIENT_ID,
-        redirect_uri: 'http://localhost:33418/callback',
-        scope: 'prato',
-      }),
-      { ...cimdClient, clientId: CLAUDE_CODE_CIMD_CLIENT_ID },
-    );
-    expect(info?.client.known).toBe(true);
-    expect(info?.loopback).toBe(true);
-    expect(info?.redirectHost).toBe('localhost:33418');
+  it('a pinned id with a loopback redirect is claudeLocal, never the trusted web label', () => {
+    for (const id of [CLAUDE_CODE_CIMD_CLIENT_ID, CLAUDE_CIMD_CLIENT_ID]) {
+      const info = buildConsentInfo(
+        query({ client_id: id, redirect_uri: 'http://localhost:33418/callback', scope: 'prato' }),
+        { clientId: id, disabled: false },
+      );
+      expect(info?.client).toBe('claudeLocal');
+      expect(info?.loopback).toBe(true);
+      expect(info?.redirectHost).toBe('localhost:33418');
+    }
   });
 
-  it('a local, unpinned CIMD client is not known', () => {
-    const id = 'https://cliente.example/meta.json';
+  it('Claude Code (pinned) with claude.ai callback is claude', () => {
+    const info = buildConsentInfo(
+      query({ client_id: CLAUDE_CODE_CIMD_CLIENT_ID, redirect_uri: CLAUDE_CALLBACK }),
+      { clientId: CLAUDE_CODE_CIMD_CLIENT_ID, disabled: false },
+    );
+    expect(info?.client).toBe('claude');
+  });
+
+  it('a local, unpinned CIMD client on a claude.ai-like host is unverified', () => {
+    const id = 'https://claude.ai.example/meta.json';
     const info = buildConsentInfo(
       query({ client_id: id, redirect_uri: CLAUDE_CALLBACK, scope: 'prato' }),
-      { ...cimdClient, clientId: id },
+      { clientId: id, disabled: false },
     );
-    expect(info?.client).toEqual({
-      host: 'cliente.example',
-      name: 'Cliente de teste',
-      known: false,
-    });
+    expect(info?.client).toBe('unverified');
   });
 
-  it('DCR client: host of its first redirect URI, loopback redirect', () => {
+  it('DCR client: unverified, redirect host from the signed query, loopback flagged', () => {
     const info = buildConsentInfo(
       query({
         client_id: 'abc123',
@@ -99,22 +90,30 @@ describe('buildConsentInfo (013a)', () => {
       dcrClient,
     );
     expect(info).toEqual({
-      client: { host: '127.0.0.1', name: 'Inspector de teste', known: false },
+      client: 'unverified',
       redirectHost: '127.0.0.1:51234',
       loopback: true,
       scopes: ['prato', 'offline_access'],
     });
   });
 
-  it('drops unknown scopes and unsafe or empty names', () => {
+  it('S2 regression: a DCR client using claude.ai callback is still unverified', () => {
+    // Registered with ["https://claude.ai/api/mcp/auth_callback", "http://127.0.0.1/callback"]
+    // and client_name "Claude (claude.ai)": neither the list nor the name reaches the screen.
+    const info = buildConsentInfo(
+      query({ client_id: 'abc123', redirect_uri: CLAUDE_CALLBACK, scope: 'prato' }),
+      dcrClient,
+    );
+    expect(info?.client).toBe('unverified');
+    expect(JSON.stringify(info)).not.toMatch(/Claude|«/);
+  });
+
+  it('drops unknown scopes', () => {
     const q = query({
       client_id: 'abc123',
       redirect_uri: 'http://127.0.0.1/cb',
       scope: 'openid prato',
     });
-    expect(buildConsentInfo(q, { ...dcrClient, name: 'a‮b' })?.client.name).toBeNull();
-    expect(buildConsentInfo(q, { ...dcrClient, name: '  ' })?.client.name).toBeNull();
-    expect(buildConsentInfo(q, { ...dcrClient, name: null })?.client.name).toBeNull();
     expect(buildConsentInfo(q, dcrClient)?.scopes).toEqual(['prato']);
   });
 
@@ -131,17 +130,19 @@ describe('buildConsentInfo (013a)', () => {
     expect(buildConsentInfo(query({ redirect_uri: 'http://127.0.0.1/cb' }), dcrClient)).toBeNull();
   });
 
-  it('property: never returns anything but the fixed shape, never the client id or a logo', () => {
+  it('property: fixed shape; only pinned ids are ever labelled Claude', () => {
     fc.assert(
       fc.property(
-        fc.string({ maxLength: 40 }),
-        fc.option(fc.string({ maxLength: 120 })),
+        fc.oneof(
+          fc.string({ maxLength: 40 }),
+          fc.constantFrom(CLAUDE_CIMD_CLIENT_ID, CLAUDE_CODE_CIMD_CLIENT_ID),
+        ),
         fc.constantFrom(CLAUDE_CALLBACK, 'http://localhost:8080/cb', 'http://[::1]/x'),
         fc.string({ maxLength: 40 }),
-        (clientId, name, redirect, scope) => {
+        (clientId, redirect, scope) => {
           const info = buildConsentInfo(
             query({ client_id: clientId, redirect_uri: redirect, scope }),
-            { clientId, name, redirectUris: [redirect], disabled: false },
+            { clientId, disabled: false },
           );
           if (clientId === '') {
             expect(info).toBeNull();
@@ -154,10 +155,10 @@ describe('buildConsentInfo (013a)', () => {
             'redirectHost',
             'scopes',
           ]);
-          expect(Object.keys(info?.client ?? {}).sort()).toEqual(['host', 'known', 'name']);
+          const pinned = [CLAUDE_CIMD_CLIENT_ID, CLAUDE_CODE_CIMD_CLIENT_ID].includes(clientId);
+          if (!pinned) expect(info?.client).toBe('unverified');
+          if (info?.client === 'claude') expect(redirect).toBe(CLAUDE_CALLBACK);
           for (const s of info?.scopes ?? []) expect(['prato', 'offline_access']).toContain(s);
-          if (info?.client.name)
-            expect(Array.from(info.client.name).length).toBeLessThanOrEqual(100);
         },
       ),
       RUNS,
@@ -191,7 +192,7 @@ describe('readConsentInfo', () => {
       },
     });
     expect(reads).toEqual(['abc123']);
-    expect(info?.client.name).toBe('Inspector de teste');
+    expect(info?.client).toBe('unverified');
   });
 
   it('rejects an empty or oversized query without verifying it', async () => {

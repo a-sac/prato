@@ -182,7 +182,7 @@ describe('Criar conta submit (011d AC3)', () => {
     await userEvent.click(submitBtn());
     await userEvent.keyboard('{Enter}');
     expect(auth.signUp).toHaveBeenCalledTimes(1);
-    expect(auth.signUp).toHaveBeenCalledWith('Pessoa C', 'c@example.com', PW);
+    expect(auth.signUp).toHaveBeenCalledWith('Pessoa C', 'c@example.com', PW, undefined);
     expect(submitBtn()).toHaveAttribute('aria-disabled', 'true');
     expect(submitBtn()).toHaveTextContent(t('auth.signUp.pending'));
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
@@ -373,5 +373,22 @@ describe('Links and signed-in redirect (011d AC5)', () => {
     );
     expect(router.state.location.pathname).toBe('/criar-conta');
     expect(nameInput()).toBeInTheDocument();
+  });
+});
+
+describe('Criar conta: OAuth continuation (013a)', () => {
+  it('sends only the signed part of the page query as oauth_query', async () => {
+    const auth = fakeAuth(null);
+    await setup('/criar-conta?next=%2Fx&client_id=c&ba_param=client_id&sig=s', auth);
+    await fill('Pessoa C', 'c@example.com', PW);
+    await userEvent.click(submitBtn());
+    await waitFor(() => {
+      expect(auth.signUp).toHaveBeenCalledWith(
+        'Pessoa C',
+        'c@example.com',
+        PW,
+        'client_id=c&ba_param=client_id&sig=s',
+      );
+    });
   });
 });

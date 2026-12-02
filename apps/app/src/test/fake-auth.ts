@@ -6,7 +6,7 @@ export const FAKE_ME: Me = { userId: 'u-a', name: 'Pessoa A', email: 'a@example.
 
 /** Synthetic consent info for claude.ai's client (013a). */
 export const FAKE_CONSENT: ConsentInfo = {
-  client: { host: 'claude.ai', name: 'Cliente de teste', known: true },
+  client: 'claude',
   redirectHost: 'claude.ai',
   loopback: false,
 };

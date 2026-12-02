@@ -241,7 +241,7 @@ describe('Entrar submit (AC6)', () => {
     await userEvent.click(submitBtn());
     await userEvent.keyboard('{Enter}');
     expect(auth.signIn).toHaveBeenCalledTimes(1);
-    expect(auth.signIn).toHaveBeenCalledWith('a@example.com', 'pw');
+    expect(auth.signIn).toHaveBeenCalledWith('a@example.com', 'pw', undefined);
     expect(submitBtn()).toHaveAttribute('aria-disabled', 'true');
     expect(submitBtn()).toHaveTextContent(t('auth.signIn.pending'));
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
@@ -393,6 +393,44 @@ describe('Entrar: OAuth continuation (013a)', () => {
     });
     expect(router.state.location.pathname).toBe('/entrar');
     expect(submitBtn()).toHaveAttribute('aria-disabled', 'true');
+    // The signed part only (`next` and unnamed params are dropped) travels as `oauth_query`.
+    expect(auth.signIn).toHaveBeenCalledWith(
+      'a@example.com',
+      'pw',
+      'client_id=x&ba_param=client_id&sig=abc',
+    );
+  });
+
+  it('without a signed query, sign-in sends no oauth_query', async () => {
+    const auth = fakeAuth(null);
+    await setup('/entrar?sig=x&next=%2Fcompras', auth);
+    await fill('a@example.com', 'pw');
+    await userEvent.click(submitBtn());
+    await waitFor(() => {
+      expect(auth.signIn).toHaveBeenCalledWith('a@example.com', 'pw', undefined);
+    });
+  });
+
+  it.each(['https://evil.example/autorizar?x=1', '//evil.example/autorizar'])(
+    'refuses a cross-origin continuation %s',
+    async (redirect) => {
+      const auth = fakeAuth(null, { ok: true, redirect });
+      await setup(`/entrar?${SIGNED}`, auth);
+      await fill('a@example.com', 'pw');
+      await userEvent.click(submitBtn());
+      expect(await screen.findByRole('alert')).toHaveTextContent(t('auth.errors.generic'));
+      expect(leavePage).not.toHaveBeenCalled();
+    },
+  );
+
+  it('follows an absolute same-origin continuation as a path', async () => {
+    const auth = fakeAuth(null, { ok: true, redirect: `${window.location.origin}${CONSENT}` });
+    await setup(`/entrar?${SIGNED}`, auth);
+    await fill('a@example.com', 'pw');
+    await userEvent.click(submitBtn());
+    await waitFor(() => {
+      expect(leavePage).toHaveBeenCalledWith(CONSENT);
+    });
   });
 
   it('a success without a continuation URL unlocks with the generic error', async () => {

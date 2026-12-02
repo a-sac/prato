@@ -22,6 +22,16 @@ describe('search serialization (013a: the signed OAuth query survives the router
     });
   });
 
+  it('ignores __proto__ and treats Object.prototype names as plain keys', () => {
+    const search = parseSearch('?__proto__=x&__proto__[polluted]=1&constructor=c&toString=t');
+    expect(Object.getPrototypeOf(search)).toBeNull();
+    expect(Object.keys(search)).toEqual(['__proto__[polluted]', 'constructor', 'toString']);
+    expect(Object.entries(search)).toContainEqual(['constructor', 'c']);
+    expect(Object.entries(search)).toContainEqual(['toString', 't']);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(stringifySearch(search)).toBe('?__proto__%5Bpolluted%5D=1&constructor=c&toString=t');
+  });
+
   it('round-trips a signed query to the same parameters in the same order', () => {
     const out = stringifySearch(parseSearch(`?${SIGNED}`));
     expect([...new URLSearchParams(out)]).toEqual([...new URLSearchParams(SIGNED)]);

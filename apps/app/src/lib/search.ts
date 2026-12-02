@@ -7,9 +7,14 @@
  */
 export type Search = Record<string, string | string[]>;
 
+/**
+ * A prototype-less object, and `__proto__` is skipped: a crafted `?__proto__=x` can neither set
+ * the object's prototype nor shadow `Object.prototype` members for later readers.
+ */
 export function parseSearch(searchStr: string): Search {
-  const search: Search = {};
+  const search = Object.create(null) as Search;
   for (const [key, value] of new URLSearchParams(searchStr)) {
+    if (key === '__proto__') continue;
     const prev = search[key];
     if (prev === undefined) search[key] = value;
     else if (Array.isArray(prev)) prev.push(value);

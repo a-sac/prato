@@ -76,7 +76,7 @@ describe('013a consent-info', () => {
       expect(res.status).toBe(200);
       expect(res.headers.get('cache-control')).toBe('no-store');
       expect(await res.json()).toEqual({
-        client: { host: 'claude.ai', name: 'Cliente de teste', known: true },
+        client: 'claude',
         redirectHost: 'claude.ai',
         loopback: false,
         scopes: ['prato', 'offline_access'],
@@ -86,7 +86,7 @@ describe('013a consent-info', () => {
   );
 
   it(
-    'DCR client: its registered name, loopback redirect flagged, no logo',
+    'DCR client: unverified, no name or logo, loopback redirect flagged',
     async () => {
       const clientId = await registerDcr(app, { logo_uri: 'https://evil.example/logo.png' });
       const q = await consentQuery(clientId, LOOPBACK_REDIRECT_PORT);
@@ -95,10 +95,33 @@ describe('013a consent-info', () => {
       const text = await res.text();
       expect(text).not.toContain('evil.example');
       expect(text).not.toContain(clientId);
+      expect(text).not.toContain('Inspector');
       expect(JSON.parse(text)).toEqual({
-        client: { host: '127.0.0.1', name: 'Inspector de teste', known: false },
+        client: 'unverified',
         redirectHost: '127.0.0.1:51234',
         loopback: true,
+        scopes: ['prato', 'offline_access'],
+      });
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'S2: a DCR client listing claude.ai first and named like Claude is shown as unverified',
+    async () => {
+      const clientId = await registerDcr(app, {
+        redirect_uris: [CLAUDE_CALLBACK, 'http://127.0.0.1/callback'],
+        client_name: 'Claude (claude.ai)',
+      });
+      const q = await consentQuery(clientId, CLAUDE_CALLBACK);
+      const res = await consentInfo(q, cookieA);
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).not.toContain('Claude');
+      expect(JSON.parse(text)).toEqual({
+        client: 'unverified',
+        redirectHost: 'claude.ai',
+        loopback: false,
         scopes: ['prato', 'offline_access'],
       });
     },

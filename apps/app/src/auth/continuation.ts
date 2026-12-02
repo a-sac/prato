@@ -1,6 +1,6 @@
 /**
  * The single continuation point after authentication (spec 011b, AC2). 013a adds the `server`
- * branch: a signed OAuth query is present, so `oauthProviderClient()` sent it with the sign-in and
+ * branch: a signed OAuth query is present, so the form sent it (`oauth_query`) with the sign-in and
  * the server answered with where the authorization continues (the consent page). Entrar then
  * follows that URL and skips its own `next` redirect.
  */
@@ -28,6 +28,21 @@ export function markSignedOut(signedOut = true): void {
 export function hasSignedOAuthQuery(searchStr: string): boolean {
   const q = new URLSearchParams(searchStr);
   return q.has('sig') && q.has('ba_param');
+}
+
+/**
+ * The signed part of an OAuth query, as Better Auth's client builds `oauth_query`: `sig`, every
+ * `ba_param` and the parameters it names, in page order. `undefined` without a signed query.
+ */
+export function signedOAuthQuery(searchStr: string): string | undefined {
+  if (!hasSignedOAuthQuery(searchStr)) return undefined;
+  const q = new URLSearchParams(searchStr);
+  const names = new Set(q.getAll('ba_param'));
+  const out = new URLSearchParams();
+  for (const [key, value] of q) {
+    if (key === 'sig' || key === 'ba_param' || names.has(key)) out.append(key, value);
+  }
+  return out.toString();
 }
 
 export function afterAuth(searchStr: string): AfterAuth {

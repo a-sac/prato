@@ -75,8 +75,14 @@ export const ptPT = {
   oauth: {
     title: 'Dar acesso ao Prato?',
     requestFrom: 'Pedido de {host}',
-    knownClient: 'Claude (claude.ai)',
-    identifiesAs: 'Identifica-se como «{name}»',
+    client: {
+      claude: 'Claude (claude.ai)',
+      claudeLocal: 'Claude Code (no teu computador)',
+      unverified: 'uma aplicação não verificada',
+    },
+    signedInAs: 'Ligado como {name}',
+    notYou: 'Não és tu?',
+    accountChanged: 'A sessão mudou para outra conta. Confirma o nome acima antes de continuar.',
     redirectTo: 'A resposta vai para {host}.',
     access:
       'Vai poder ver e alterar, em teu nome, o que vês na app: planos, refeições, registos e lista de compras.',
@@ -92,6 +98,11 @@ export const ptPT = {
       title: 'Pedido não válido',
       body: 'Este pedido expirou ou não é válido. Volta ao Claude e tenta ligar de novo.',
     },
+    unavailable: {
+      title: 'Não foi possível ligar agora',
+      body: 'Espera um minuto e tenta ligar de novo a partir do Claude.',
+    },
+    goToApp: 'Ir para o Prato',
     errors: {
       offline: 'Sem ligação à internet. Liga-te e tenta outra vez.',
       rateLimited: 'Demasiadas tentativas. Espera um minuto e tenta outra vez.',

@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { afterAuth, hasSignedOAuthQuery } from './continuation.ts';
+import { afterAuth, hasSignedOAuthQuery, signedOAuthQuery } from './continuation.ts';
 import { safeNext } from './next.ts';
 
 const RUNS = { numRuns: 600, seed: 11_002 };
@@ -283,5 +283,20 @@ describe('afterAuth: signed OAuth query (013a)', () => {
     expect(hasSignedOAuthQuery('?ba_param=client_id')).toBe(false);
     expect(hasSignedOAuthQuery('?error=invalid_client')).toBe(false);
     expect(afterAuth('?sig=abc&next=%2Fcompras')).toEqual({ kind: 'app', href: '/compras' });
+  });
+});
+
+describe('signedOAuthQuery (013a)', () => {
+  it('keeps sig, ba_param and the named parameters, in page order', () => {
+    expect(
+      signedOAuthQuery(
+        '?next=%2Fx&client_id=c&state=1e3&ba_param=client_id&ba_param=state&sig=a%2Bb',
+      ),
+    ).toBe('client_id=c&state=1e3&ba_param=client_id&ba_param=state&sig=a%2Bb');
+  });
+
+  it('is undefined without a signed query', () => {
+    expect(signedOAuthQuery('?sig=x')).toBeUndefined();
+    expect(signedOAuthQuery('')).toBeUndefined();
   });
 });

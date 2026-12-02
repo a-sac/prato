@@ -96,6 +96,13 @@ describe('createAuthApi', () => {
     email.mockResolvedValueOnce({ data: { token: 'x' }, error: null });
     expect(await auth.signIn('a@example.com', 'pw')).toEqual({ ok: true });
     expect(email).toHaveBeenLastCalledWith({ email: 'a@example.com', password: 'pw' });
+    email.mockResolvedValueOnce({ data: {}, error: null });
+    await auth.signIn('a@example.com', 'pw', 'sig=s&ba_param=sig');
+    expect(email).toHaveBeenLastCalledWith({
+      email: 'a@example.com',
+      password: 'pw',
+      oauth_query: 'sig=s&ba_param=sig',
+    });
     email.mockResolvedValueOnce({
       data: null,
       error: { status: 401, code: 'INVALID_EMAIL_OR_PASSWORD', message: 'segredo-xyz' },
@@ -115,6 +122,14 @@ describe('createAuthApi', () => {
       name: 'Pessoa C',
       email: 'c@example.com',
       password: 'pw',
+    });
+    email.mockResolvedValueOnce({ data: {}, error: null });
+    await auth.signUp('Pessoa C', 'c@example.com', 'pw', 'sig=s&ba_param=sig');
+    expect(email).toHaveBeenLastCalledWith({
+      name: 'Pessoa C',
+      email: 'c@example.com',
+      password: 'pw',
+      oauth_query: 'sig=s&ba_param=sig',
     });
     email.mockResolvedValueOnce({
       data: null,
@@ -181,7 +196,7 @@ describe('meQuery', () => {
 
 describe('013a: continuation URLs and consent', () => {
   const INFO = {
-    client: { host: 'claude.ai', name: 'Cliente de teste', known: true },
+    client: 'claude' as const,
     redirectHost: 'claude.ai',
     loopback: false,
   };
@@ -198,6 +213,13 @@ describe('013a: continuation URLs and consent', () => {
       'javascript:alert(1)',
       'data:text/html,x',
       '//evil.example/x',
+      '/\t/evil.example',
+      '/ /evil.example',
+      'https://claude.ai/cb?x=a b',
+      'https://claude.ai\\@evil.example/',
+      '/autorizar\u0000',
+      '/autorizar\u007f',
+      '\n/autorizar',
       '/\\evil.example',
       '',
       'nada',
@@ -230,23 +252,23 @@ describe('013a: continuation URLs and consent', () => {
       data: { redirect: true, url: 'https://claude.ai/api/mcp/auth_callback?code=c' },
       error: null,
     });
-    expect(await auth.consent(true)).toEqual({
+    expect(await auth.consent(true, 'a=1&sig=x')).toEqual({
       ok: true,
       redirect: 'https://claude.ai/api/mcp/auth_callback?code=c',
     });
-    expect(consent).toHaveBeenCalledWith({ accept: true });
+    expect(consent).toHaveBeenCalledWith({ accept: true, oauth_query: 'a=1&sig=x' });
     consent.mockResolvedValueOnce({ data: {}, error: null });
-    expect(await auth.consent(false)).toEqual({ ok: false, error: { status: 0 } });
+    expect(await auth.consent(false, 'q')).toEqual({ ok: false, error: { status: 0 } });
     consent.mockResolvedValueOnce({
       data: null,
       error: { status: 400, code: undefined, message: 'invalid_signature' },
     });
-    expect(await auth.consent(true)).toEqual({
+    expect(await auth.consent(true, 'q')).toEqual({
       ok: false,
       error: { status: 400, code: undefined },
     });
     consent.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    expect(await auth.consent(true)).toEqual({ ok: false, error: 'network' });
+    expect(await auth.consent(true, 'q')).toEqual({ ok: false, error: 'network' });
   });
 
   it('parseConsentInfo: 200 strict shape, 400 invalid, 401 signed out, anything else throws', () => {
@@ -259,8 +281,9 @@ describe('013a: continuation URLs and consent', () => {
     expect(() => parseConsentInfo(500, null)).toThrow(ConsentInfoError);
     for (const bad of [
       null,
-      { ...INFO, client: { ...INFO.client, host: '' } },
-      { ...INFO, client: { ...INFO.client, name: 3 } },
+      { ...INFO, client: 'known' },
+      { ...INFO, client: { host: 'claude.ai', name: 'Claude', known: true } },
+      { ...INFO, client: 'toString' },
       { ...INFO, loopback: 'no' },
       { ...INFO, redirectHost: 1 },
     ]) {

@@ -23,22 +23,15 @@ export async function countDcrClients(db: Db, windowS: number): Promise<number> 
 
 /**
  * The fields 013a's consent screen needs from one client (`buildConsentInfo`), or null. Never the
- * secret, logo, client URI or any other metadata.
+ * secret, name, redirect list, logo, client URI or any other metadata.
  */
 export async function findConsentClient(
   db: Db,
   clientId: string,
-): Promise<{
-  clientId: string;
-  name: string | null;
-  redirectUris: string[];
-  disabled: boolean;
-} | null> {
+): Promise<{ clientId: string; disabled: boolean } | null> {
   const [row] = await db
     .select({
       clientId: oauth_client.clientId,
-      name: oauth_client.name,
-      redirectUris: oauth_client.redirectUris,
       disabled: oauth_client.disabled,
     })
     .from(oauth_client)

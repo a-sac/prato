@@ -1,19 +1,25 @@
 /**
  * What the consent screen may show about an authorization request (spec 013a). Only data from a
- * verified signed query and the stored client is used: the client's host (its metadata URL host
- * for CIMD, its first redirect URI host for DCR), its plain-text name, where the code goes, and
- * the requested Prato scopes. No `logo_uri`, client URI or user data ever leaves here.
+ * verified signed query and the stored client is used: which kind of client this is, where the
+ * code goes, and the requested Prato scopes. Only the pinned Claude CIMD ids are ever labelled as
+ * Claude; every other client (DCR, or an unpinned local CIMD) is "unverified", and its registered
+ * name, redirect list, logo and client URI never reach the screen (a self-registered client could
+ * otherwise list claude.ai's callback first or call itself "Claude (claude.ai)"). No user data.
  */
-import { hasUnsafeNameChars } from '../http/text.ts';
-import { MAX_CLIENT_NAME_LENGTH } from './http.ts';
 import {
   CLAUDE_CIMD_CLIENT_IDS,
   isAllowedRedirectUri,
   isLoopbackRedirectUri,
 } from './oauth-policy.ts';
 
+/**
+ * `claude`: a pinned Claude CIMD id with claude.ai's callback. `claudeLocal`: a pinned id with a
+ * loopback redirect (Claude Code, or a local program using its id). `unverified`: anything else.
+ */
+export type ConsentClientKind = 'claude' | 'claudeLocal' | 'unverified';
+
 export interface ConsentInfo {
-  client: { host: string; name: string | null; known: boolean };
+  client: ConsentClientKind;
   redirectHost: string;
   loopback: boolean;
   scopes: string[];
@@ -22,8 +28,6 @@ export interface ConsentInfo {
 /** The stored client fields the consent screen needs (`server/db/oauth-clients.ts`). */
 export interface ConsentClient {
   clientId: string;
-  name: string | null;
-  redirectUris: readonly string[];
   disabled: boolean;
 }
 
@@ -32,20 +36,13 @@ export const MAX_CONSENT_QUERY_LENGTH = 4096;
 
 const SCOPES: readonly string[] = ['prato', 'offline_access'];
 
-function host(uri: string | undefined): string | null {
-  if (uri === undefined) return null;
+function host(uri: string): string | null {
   try {
     const h = new URL(uri).host;
     return h === '' ? null : h;
   } catch {
     return null;
   }
-}
-
-function plainName(name: string | null): string | null {
-  const trimmed = name?.trim() ?? '';
-  if (trimmed === '' || hasUnsafeNameChars(trimmed)) return null;
-  return Array.from(trimmed).slice(0, MAX_CLIENT_NAME_LENGTH).join('');
 }
 
 /**
@@ -60,17 +57,16 @@ export function buildConsentInfo(
   const redirectUri = query.get('redirect_uri') ?? '';
   if (clientId === '' || !client || client.disabled || client.clientId !== clientId) return null;
   if (!isAllowedRedirectUri(redirectUri)) return null;
-  const known = CLAUDE_CIMD_CLIENT_IDS.includes(clientId);
-  const clientHost = clientId.startsWith('https://')
-    ? host(clientId)
-    : host(client.redirectUris[0]);
   const redirectHost = host(redirectUri);
-  if (clientHost === null || redirectHost === null) return null;
+  if (redirectHost === null) return null;
+  const loopback = isLoopbackRedirectUri(redirectUri);
+  const pinned = CLAUDE_CIMD_CLIENT_IDS.includes(clientId);
+  const kind: ConsentClientKind = !pinned ? 'unverified' : loopback ? 'claudeLocal' : 'claude';
   const requested = (query.get('scope') ?? '').split(' ');
   return {
-    client: { host: clientHost, name: plainName(client.name), known },
+    client: kind,
     redirectHost,
-    loopback: isLoopbackRedirectUri(redirectUri),
+    loopback,
     scopes: SCOPES.filter((s) => requested.includes(s)),
   };
 }
