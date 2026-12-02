@@ -242,6 +242,8 @@ describe('AC4 origin guard in the app', () => {
 
   it('rejects a foreign Origin on app and auth routes before any session or DB access', async () => {
     const h = createTestAuthApp(t.db);
+    // Boot: the OAuth plugin seeds its resource row once per instance (013), before any request.
+    await h.app.request(`${ORIGIN}/api/auth/get-session`);
     const spies = dbSpies();
     for (const [path, body] of [
       ['/api/me', undefined],

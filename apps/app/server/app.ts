@@ -1,10 +1,12 @@
 import { localIsoDate, nextFloat, seedRng } from '@prato/domain';
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { createAuth, type CreateAuthOptions } from './auth/auth.ts';
 import type { AuthConfig } from './auth/config.ts';
 import { mountAuth } from './auth/http.ts';
+import { wellKnownRoutes } from './auth/well-known.ts';
 import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './db/health.ts';
 import { type Me, readMe } from './db/me.ts';
+import { countDcrClients } from './db/oauth-clients.ts';
 import { onboardingFor } from './db/onboarding.ts';
 import { scopeResolver } from './db/scoped.ts';
 import type { Db } from './db/types.ts';
@@ -67,6 +69,7 @@ export function createApp({
   recipeReference,
 }: AppOptions) {
   const app = new Hono<SessionEnv>().basePath('/api');
+  const root = new Hono();
   // One Better Auth instance per app instance (per serverless instance in production).
   const authInstance = db && auth ? createAuth(db, auth, authOptions) : null;
   const authConfig = authInstance ? auth : null;
@@ -113,7 +116,11 @@ export function createApp({
     '/auth',
     mountAuth(
       authInstance && authConfig
-        ? { handler: authInstance.handler, gate: authSessionGate(authInstance, authConfig) }
+        ? {
+            handler: authInstance.handler,
+            gate: authSessionGate(authInstance, authConfig),
+            countDcrClients: () => (db ? countDcrClients(db) : Promise.resolve(0)),
+          }
         : null,
     ),
   );
@@ -152,13 +159,19 @@ export function createApp({
     }),
   );
 
-  app.notFound((c) => c.json({ error: 'not_found' }, 404));
-  app.onError((err, c) => {
+  const onError = (err: Error, c: Context): Response => {
     // Name and SQLSTATE only: a query error's message carries the SQL and its bound params (012 AC10).
     console.error(errorLogLine(err));
     c.header('cache-control', 'no-store');
     return c.json({ error: 'internal' }, 500);
-  });
+  };
+  app.onError(onError);
 
-  return app;
+  // Root app (013 AC4): `/api` as above, plus OAuth discovery under `/.well-known` (public, no DB,
+  // no session, no origin guard: GET only). Anything else is a JSON 404.
+  root.route('/.well-known', wellKnownRoutes(authConfig));
+  root.route('/', app);
+  root.notFound((c) => c.json({ error: 'not_found' }, 404));
+  root.onError(onError);
+  return root;
 }

@@ -14,6 +14,7 @@ import {
   funcConfig,
   headersFor,
   securityHeaders,
+  WELL_KNOWN_OAUTH_ROUTE,
 } from './vercel-output.ts';
 
 const root = (p: string) => new URL(`../../../${p}`, import.meta.url);
@@ -35,11 +36,15 @@ describe('vercel output', () => {
     expect(ESM_REQUIRE_BANNER).toMatch(/const require = \w+\(import\.meta\.url\);$/);
   });
 
-  it('routes: api first, then filesystem, SPA fallback last', () => {
+  it('routes: api and OAuth discovery first, then filesystem, SPA fallback last', () => {
     const { version, routes } = buildConfig();
     expect(version).toBe(3);
     expect(routes.slice(3)).toEqual([
       { src: '^/api(?:/.*)?$', dest: '/api' },
+      {
+        src: '^/\\.well-known/oauth-(?:authorization-server|protected-resource)(?:/.*)?$',
+        dest: '/api',
+      },
       { handle: 'filesystem' },
       { src: '^/.*$', dest: '/index.html' },
     ]);
@@ -48,6 +53,32 @@ describe('vercel output', () => {
     expect(spa).toBe(routes.length - 1);
     const first = routes.find((r) => r.dest && r.src && new RegExp(r.src).test('/api/health'));
     expect(first?.dest).toBe('/api');
+  });
+
+  it('routes OAuth discovery to the function and nothing else under /.well-known (013 AC4)', () => {
+    const re = new RegExp(WELL_KNOWN_OAUTH_ROUTE);
+    for (const p of [
+      '/.well-known/oauth-authorization-server',
+      '/.well-known/oauth-authorization-server/api/auth',
+      '/.well-known/oauth-protected-resource',
+      '/.well-known/oauth-protected-resource/mcp',
+    ]) {
+      expect(re.test(p), p).toBe(true);
+    }
+    for (const p of [
+      '/.well-known/openid-configuration',
+      '/.well-known/openid-configuration/api/auth',
+      '/.well-known/assetlinks.json',
+      '/.well-known/oauth-authorization-serverx',
+      '/.well-known/oauth-protected-resourcex/mcp',
+      '/xwell-known/oauth-protected-resource',
+      '/a/.well-known/oauth-protected-resource',
+    ]) {
+      expect(re.test(p), p).toBe(false);
+    }
+    expect(
+      headersFor('/.well-known/oauth-protected-resource', buildConfig().routes)['Cache-Control'],
+    ).toBeUndefined();
   });
 
   it('headersFor: sw.js and manifest are no-cache, the API keeps its own caching', () => {
