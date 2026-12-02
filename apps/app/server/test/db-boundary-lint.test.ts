@@ -5,15 +5,28 @@ import { describe, expect, it } from 'vitest';
 
 const root = new URL('../../../..', import.meta.url).pathname;
 // Loaded by URL: a sibling `.d.ts` would push the lint's default project past its file cap.
-const { dbBoundary, dbBoundaryNoDisable } = (await import(
+const { dbBoundary, dbBoundaryNoDisable, mcpNoPeer } = (await import(
   new URL('../../../../eslint/db-boundary.js', import.meta.url).href
-)) as { dbBoundary: Linter.Config; dbBoundaryNoDisable: Linter.Config };
+)) as {
+  dbBoundary: Linter.Config;
+  dbBoundaryNoDisable: Linter.Config;
+  mcpNoPeer: Linter.Config;
+};
 const eslint = new ESLint({
   cwd: root,
   overrideConfigFile: true,
   overrideConfig: [
     { files: ['**/*.ts'], languageOptions: { parser: tseslint.parser } },
     dbBoundary,
+  ],
+});
+const eslintMcp = new ESLint({
+  cwd: root,
+  overrideConfigFile: true,
+  overrideConfig: [
+    { files: ['**/*.ts'], languageOptions: { parser: tseslint.parser } },
+    dbBoundary,
+    mcpNoPeer,
   ],
 });
 const eslintWithComments = new ESLint({
@@ -166,5 +179,84 @@ describe('db import boundary (012 AC7)', () => {
   it('allows the disable comment for other rules in the trusted zone', async () => {
     const code = `// eslint-disable-next-line no-restricted-syntax -- trusted zone\nexport const x = 1;\n`;
     expect(await errors(code, 'db/x.ts', eslintWithComments)).toEqual([]);
+  });
+});
+
+describe('MCP capability boundary (013b)', () => {
+  const mcp = (code: string, file = 'mcp/tools/x.ts') => errors(code, file, eslintMcp);
+
+  it('is wired in eslint.config.js for server/mcp', async () => {
+    const real = new ESLint({ cwd: root });
+    const cfg = (await real.calculateConfigForFile(`${root}/apps/app/server/mcp/tools/x.ts`)) as {
+      rules: Record<string, unknown>;
+    };
+    for (const rule of ['no-restricted-imports', 'no-restricted-syntax'] as const) {
+      const own = mcpNoPeer.rules?.[rule];
+      expect(Array.isArray(own)).toBe(true);
+      expect(cfg.rules[rule]).toEqual([2, ...(Array.isArray(own) ? own.slice(1) : [])]);
+    }
+  });
+
+  it.each([
+    ['member access', 'declare const s: { peer: unknown };\nexport const x = s.peer;\n'],
+    ['string member access', "declare const s: { peer: unknown };\nexport const x = s['peer'];\n"],
+    [
+      'template member access',
+      'declare const s: { peer: unknown };\nexport const x = s[`peer`];\n',
+    ],
+    ['destructuring', 'declare const s: { peer: unknown };\nexport const { peer } = s;\n'],
+    [
+      'renamed destructuring',
+      'declare const s: { peer: unknown };\nexport const { peer: p } = s;\n',
+    ],
+    [
+      'string-keyed destructuring',
+      "declare const s: { peer: unknown };\nexport const { 'peer': p } = s;\n",
+    ],
+    [
+      'template-keyed destructuring',
+      'declare const s: { peer: unknown };\nexport const { [`peer`]: p } = s;\n',
+    ],
+    ['an indirect key', "const k = 'peer';\nexport default k;\n"],
+  ])('bans peer by %s', async (_label, code) => {
+    expect(await mcp(code)).toHaveLength(1);
+  });
+
+  it.each(['ScopedDb', 'scopedDb', 'createScopedDb', 'scopeResolver'])(
+    'bans importing %s from db/scoped',
+    async (name) => {
+      for (const spec of ['../db/scoped.ts', '../../db/scoped.ts', '../db/scoped']) {
+        expect(await mcp(`import { ${name} } from '${spec}';\nexport { ${name} };\n`)).toHaveLength(
+          1,
+        );
+        expect(
+          await mcp(`import type { ${name} } from '${spec}';\nexport type { ${name} };\n`),
+        ).toHaveLength(1);
+        expect(await mcp(`export { ${name} } from '${spec}';\n`)).toHaveLength(1);
+        expect(await mcp(`export type X = import('${spec}').${name};\n`)).toHaveLength(1);
+      }
+    },
+  );
+
+  it('bans namespace and dynamic imports of db/scoped', async () => {
+    expect(await mcp(`import * as s from '../db/scoped.ts';\nexport default s;\n`)).toHaveLength(1);
+    expect(await mcp(`export const s = await import('../db/scoped.ts');\n`)).toHaveLength(1);
+  });
+
+  it('allows McpScopedDb and McpMember, and leaves routes alone', async () => {
+    expect(
+      await mcp(
+        `import type { McpMember, McpScopedDb } from '../db/scoped.ts';\nexport type X = [McpMember, McpScopedDb, import('../db/scoped.ts').McpScopedDb];\n`,
+      ),
+    ).toEqual([]);
+    expect(await mcp(`export const x = { peers: 1, peerless: 'peers' };\n`)).toEqual([]);
+    expect(
+      await mcp(`declare const s: { peer: unknown };\nexport const x = s.peer;\n`, 'routes/x.ts'),
+    ).toEqual([]);
+  });
+
+  it('keeps every boundary rule under server/mcp', async () => {
+    expect(await mcp(`import x from 'drizzle-orm';\nexport default x;\n`)).toHaveLength(1);
+    expect(await mcp(`export const x = await import('../db/schema.ts');\n`)).toHaveLength(1);
   });
 });

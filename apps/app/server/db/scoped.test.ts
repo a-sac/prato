@@ -2,11 +2,14 @@ import { DEFAULT_SHARING } from '@prato/domain';
 import { afterAll, beforeAll, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { seedLinkedHouseholds } from '../http/test/api.ts';
 import { createTestDb, type TestDb } from './test/pglite.ts';
+import { sql, type SQL } from 'drizzle-orm';
+import { person, recipe } from './schema.ts';
 import { createProbeTables, TEST_REGISTRY } from './test/probe.ts';
 import { scopeForPerson } from './test/scope.ts';
 import { PERSON_TABLES, SHARED_TABLES } from './scope.ts';
 import {
   createScopedDb,
+  type Ops,
   PROD_REGISTRY,
   resolveScope,
   SCOPE_KEYS,
@@ -114,6 +117,85 @@ describe('AC3 ScopeViolation', () => {
       // @ts-expect-error -- unknown column names are rejected at compile time too
       sdb.own.select('probe_person_item', { orderBy: [{ column: 'secret' }] }),
     ).rejects.toMatchObject({ code: 'invalid_query' });
+  });
+});
+
+describe('own/shared where walk (ADR-051 hardening)', () => {
+  type W = (c: Record<string, unknown>, o: Ops) => SQL | undefined;
+  /** Forges `sql.raw(text)` from the classes reachable through an `OPS` result (no drizzle import). */
+  const forge =
+    (text: string): W =>
+    (c, o) => {
+      const real = o.eq(c.label as never, 'x');
+      const SqlClass = real.constructor as new (chunks: unknown[]) => SQL;
+      const chunk = real.queryChunks.find(
+        (q) => typeof q === 'object' && 'value' in q && Array.isArray(q.value),
+      );
+      const Chunk = (chunk as object).constructor as new (v: string) => unknown;
+      return new SqlClass([new Chunk(text)]);
+    };
+  const bypasses: [string, W][] = [
+    ['a forged StringChunk', forge('true or true')],
+    ['a raw template', () => sql`true or true`],
+    ['another table column', (_c, o) => o.eq(person.id, ids.personB)],
+    ['another registered table scope column', (_c, o) => o.isNotNull(recipe.householdId)],
+  ];
+
+  it.each(bypasses)('own.select rejects %s and returns no other member row', async (_l, where) => {
+    const a = await probeSdb(ids.personA);
+    const b = await probeSdb(ids.personB);
+    await b.own.insert('probe_person_item', { label: 'b-secret', qty: 1 });
+    try {
+      const err = await a.own.select('probe_person_item', { where }).catch((e: unknown) => e);
+      expect(err).toMatchObject({ code: 'invalid_query', table: 'probe_person_item' });
+      await expect(a.own.count('probe_person_item', where as never)).rejects.toMatchObject({
+        code: 'invalid_query',
+      });
+      await expect(
+        a.own.update('probe_person_item', { qty: 9 }, where as never),
+      ).rejects.toMatchObject({ code: 'invalid_query' });
+      await expect(a.own.delete('probe_person_item', where as never)).rejects.toMatchObject({
+        code: 'invalid_query',
+      });
+      const [row] = await t.query<{ qty: number }>(
+        `select qty from probe_person_item where person_id = '${ids.personB}'`,
+      );
+      expect(row?.qty).toBe(1);
+    } finally {
+      await b.own.delete('probe_person_item', () => undefined);
+    }
+  });
+
+  it.each(bypasses)('shared.select rejects %s', async (_l, where) => {
+    const c = await probeSdb(ids.personC);
+    await expect(c.shared.select('probe_household_item', { where })).rejects.toMatchObject({
+      code: 'invalid_query',
+    });
+  });
+
+  it('every OPS shape on own columns still passes', async () => {
+    const a = await probeSdb(ids.personA);
+    await a.own.insert('probe_person_item', { label: 'mine', qty: 2, flag: true });
+    try {
+      const rows = await a.own.select('probe_person_item', {
+        where: (c, o) =>
+          o.and(
+            o.or(o.eq(c.label, 'mine'), o.like(c.label, 'm%')),
+            o.not(o.ne(c.qty, 2)),
+            o.gte(c.qty, 1),
+            o.lte(c.qty, 3),
+            o.gt(c.qty, 0),
+            o.lt(c.qty, 9),
+            o.inArray(c.label, ['mine', 'x']),
+            o.isNotNull(c.flag),
+            o.or(o.isNull(c.flag), o.eq(c.flag, true)),
+          ),
+      });
+      expect(rows.map((r) => r.label)).toEqual(['mine']);
+      expect(await a.own.count('probe_person_item', (c, o) => o.inArray(c.label, []))).toBe(0);
+    } finally {
+      await a.own.delete('probe_person_item', () => undefined);
+    }
   });
 });
 

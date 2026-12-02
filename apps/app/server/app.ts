@@ -2,15 +2,17 @@ import { localIsoDate, nextFloat, seedRng } from '@prato/domain';
 import { type Context, Hono } from 'hono';
 import { verifyOAuthQueryParams } from '@better-auth/oauth-provider';
 import { createAuth, type CreateAuthOptions, mcpResource } from './auth/auth.ts';
+import { type AuthConfig, isAllowedEmail } from './auth/config.ts';
 import { readConsentInfo } from './auth/consent-info.ts';
-import type { AuthConfig } from './auth/config.ts';
 import { mountAuth } from './auth/http.ts';
+import { mcpGate } from './auth/mcp-gate.ts';
 import { wellKnownRoutes } from './auth/well-known.ts';
 import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './db/health.ts';
+import { hitMcpRateLimit, resolveMcpPrincipal } from './db/mcp-principal.ts';
 import { type Me, readMe } from './db/me.ts';
 import { findConsentClient } from './db/oauth-clients.ts';
 import { onboardingFor } from './db/onboarding.ts';
-import { HOUSEHOLD_TIME_ZONE, scopeResolver } from './db/scoped.ts';
+import { HOUSEHOLD_TIME_ZONE, mcpScopeResolver, scopeResolver } from './db/scoped.ts';
 import type { Db } from './db/types.ts';
 import { errorLogLine } from './http/errors.ts';
 import { originGuard } from './http/origin.ts';
@@ -22,6 +24,7 @@ import { householdInviteRoutes, inviteAcceptRoutes } from './routes/invite.ts';
 import { meRoutes } from './routes/me.ts';
 import { oauthRoutes } from './routes/oauth.ts';
 import { recipeRoutes } from './routes/recipes.ts';
+import { mcpRoutes } from './mcp/routes.ts';
 
 import type { FoodReference } from './foods/catalog.ts';
 
@@ -193,9 +196,21 @@ export function createApp({
   };
   app.onError(onError);
 
+  // MCP (013b): bearer-token gate, then the SDK. Never the session cookie or `requireSession`.
+  const gate =
+    authInstance && authConfig && db
+      ? mcpGate(authInstance, authConfig, {
+          principal: (claims) =>
+            resolveMcpPrincipal(db, claims, (email) => isAllowedEmail(authConfig, email)),
+          scope: mcpScopeResolver(db, clock),
+          limit: (userId) => hitMcpRateLimit(db, userId, clock().getTime()),
+        })
+      : null;
+
   // Root app (013 AC4): `/api` as above, plus OAuth discovery under `/.well-known` (public, no DB,
-  // no session, no origin guard: GET only). Anything else is a JSON 404.
+  // no session, no origin guard: GET only) and `/mcp` (013b). Anything else is a JSON 404.
   root.route('/.well-known', wellKnownRoutes(authConfig));
+  root.route('/mcp', mcpRoutes({ gate, clock, timeZone: HOUSEHOLD_TIME_ZONE }));
   root.route('/', app);
   root.notFound((c) => c.json({ error: 'not_found' }, 404));
   root.onError(onError);

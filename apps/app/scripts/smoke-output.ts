@@ -102,6 +102,17 @@ try {
     body.auth === 'unconfigured';
   if (!ok) throw new Error(`smoke failed: ${String(res.status)} ${JSON.stringify(body)}`);
   console.log('smoke ok: /api/health', JSON.stringify(body));
+  // The MCP SDK and its gate are bundled (013b): unconfigured, `/mcp` answers a JSON-RPC 503.
+  const mcp = await fetch(`http://127.0.0.1:${String(port)}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+  });
+  const mcpBody = (await mcp.json()) as { jsonrpc?: unknown };
+  if (mcp.status !== 503 || mcpBody.jsonrpc !== '2.0') {
+    throw new Error(`smoke failed: /mcp ${String(mcp.status)}`);
+  }
+  console.log('smoke ok: /mcp 503 unconfigured');
 } catch (err) {
   console.error(err);
   process.exitCode = 1;
