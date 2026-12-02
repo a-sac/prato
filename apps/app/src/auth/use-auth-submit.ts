@@ -11,7 +11,10 @@ import type { SignInError } from './errors.ts';
 export function sameOrigin(url: string): string | null {
   try {
     const u = new URL(url, window.location.origin);
-    return u.origin === window.location.origin ? `${u.pathname}${u.search}${u.hash}` : null;
+    if (u.origin !== window.location.origin) return null;
+    // Dot-segment collapse can leave `//host` (protocol-relative) or a backslash in the path.
+    if (u.pathname.startsWith('//') || u.pathname.includes('\\')) return null;
+    return `${u.pathname}${u.search}${u.hash}`;
   } catch {
     return null;
   }

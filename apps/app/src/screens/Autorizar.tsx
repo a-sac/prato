@@ -185,7 +185,7 @@ function ConsentForm({
       unlock('oauth.accountChanged');
       return;
     }
-    const res = await auth.consent(accept, query);
+    const res = await auth.consent(accept, query, shownUserId);
     if (res.ok && res.redirect) {
       // Stays locked: the page is leaving for the client's callback.
       leavePage(res.redirect);
@@ -195,6 +195,21 @@ function ConsentForm({
     if (e !== 'network' && e.status === 401) {
       // The session ended: sign in again and continue the same request.
       await toEntrar();
+      return;
+    }
+    if (e !== 'network' && e.status === 409) {
+      // The server saw another person's session: show who it is now, send no consent.
+      try {
+        const now = await auth.getMe();
+        if (!now) {
+          await toEntrar();
+          return;
+        }
+        queryClient.setQueryData(meKey, now);
+        unlock('oauth.accountChanged');
+      } catch {
+        unlock('oauth.errors.generic');
+      }
       return;
     }
     if (e !== 'network' && e.status === 400) {

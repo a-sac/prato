@@ -411,17 +411,21 @@ describe('Entrar: OAuth continuation (013a)', () => {
     });
   });
 
-  it.each(['https://evil.example/autorizar?x=1', '//evil.example/autorizar'])(
-    'refuses a cross-origin continuation %s',
-    async (redirect) => {
-      const auth = fakeAuth(null, { ok: true, redirect });
-      await setup(`/entrar?${SIGNED}`, auth);
-      await fill('a@example.com', 'pw');
-      await userEvent.click(submitBtn());
-      expect(await screen.findByRole('alert')).toHaveTextContent(t('auth.errors.generic'));
-      expect(leavePage).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    'https://evil.example/autorizar?x=1',
+    '//evil.example/autorizar',
+    '/.//evil.example',
+    '/a/..//evil.example',
+    '/%2e//evil.example',
+    `${window.location.origin}//evil.example`,
+  ])('refuses a cross-origin continuation %s', async (redirect) => {
+    const auth = fakeAuth(null, { ok: true, redirect });
+    await setup(`/entrar?${SIGNED}`, auth);
+    await fill('a@example.com', 'pw');
+    await userEvent.click(submitBtn());
+    expect(await screen.findByRole('alert')).toHaveTextContent(t('auth.errors.generic'));
+    expect(leavePage).not.toHaveBeenCalled();
+  });
 
   it('follows an absolute same-origin continuation as a path', async () => {
     const auth = fakeAuth(null, { ok: true, redirect: `${window.location.origin}${CONSENT}` });

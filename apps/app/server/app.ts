@@ -121,6 +121,15 @@ export function createApp({
         ? {
             handler: authInstance.handler,
             gate: authSessionGate(authInstance, authConfig),
+            sessionUserId: async (headers) =>
+              headers.get('cookie')
+                ? ((
+                    await authInstance.api.getSession({
+                      headers,
+                      query: { disableRefresh: true },
+                    })
+                  )?.user.id ?? null)
+                : null,
             mcpResource: mcpResource(authConfig),
           }
         : null,

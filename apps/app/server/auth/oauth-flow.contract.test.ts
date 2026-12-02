@@ -855,6 +855,26 @@ describe('AC8 rejections issue no token (ADR-003: PKCE S256)', () => {
     expect(signIn.cookie).toBeNull();
   });
 
+  it('consent names its user: a mismatching or missing x-prato-consent-user is a 409 with no code', async () => {
+    const login = await authorize(
+      ctx.h.app,
+      { clientId: CIMD_CLIENT_ID, redirectUri: CLAUDE_CALLBACK, state: 's-409' },
+      cookie,
+    );
+    const query = signedQuery(login.headers.get('location'));
+    for (const header of ['id-of-someone-else', null]) {
+      const res = await consent(ctx.h.app, cookie, query, true, ORIGIN, header);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ code: 'CONSENT_USER_MISMATCH' });
+    }
+    // Nothing was consumed: the matching header on the same request still works.
+    const ok = await consent(ctx.h.app, cookie, query);
+    expect(ok.status).toBe(200);
+    expect(
+      new URL(((await ok.json()) as { url: string }).url).searchParams.get('code'),
+    ).toBeTruthy();
+  });
+
   it('accept:false redirects with access_denied and no code', async () => {
     const res = await authorize(
       ctx.h.app,

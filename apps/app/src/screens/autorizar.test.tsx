@@ -224,7 +224,7 @@ describe('Autorizar: the answer', () => {
     const auth = fakeAuth(FAKE_ME);
     await setup(`/autorizar?${SIGNED}`, auth);
     await userEvent.click(await screen.findByRole('button', { name: t('oauth.allow') }));
-    expect(auth.consent).toHaveBeenCalledWith(true, SIGNED);
+    expect(auth.consent).toHaveBeenCalledWith(true, SIGNED, FAKE_ME.userId);
     expect(leavePage).toHaveBeenCalledWith(FAKE_CALLBACK);
     expect(screen.getByText(t('oauth.pending'))).toBeVisible();
     expect(allow()).toHaveAttribute('aria-disabled', 'true');
@@ -238,7 +238,7 @@ describe('Autorizar: the answer', () => {
     auth.consent.mockResolvedValueOnce({ ok: true, redirect: denied });
     await setup(`/autorizar?${SIGNED}`, auth);
     await userEvent.click(await screen.findByRole('button', { name: t('oauth.deny') }));
-    expect(auth.consent).toHaveBeenCalledWith(false, SIGNED);
+    expect(auth.consent).toHaveBeenCalledWith(false, SIGNED, FAKE_ME.userId);
     expect(leavePage).toHaveBeenCalledWith(denied);
   });
 
@@ -290,6 +290,24 @@ describe('Autorizar: the answer', () => {
 });
 
 describe('Autorizar: whose account (S1, shared device)', () => {
+  it('the server answers 409 (session changed after the check): the new name is shown, no leaving', async () => {
+    const auth = fakeAuth(FAKE_ME);
+    await setup(`/autorizar?${SIGNED}`, auth);
+    const button = await screen.findByRole('button', { name: t('oauth.allow') });
+    auth.consent.mockResolvedValueOnce({
+      ok: false,
+      error: { status: 409, code: 'CONSENT_USER_MISMATCH' },
+    });
+    auth.getMe.mockResolvedValueOnce(FAKE_ME).mockResolvedValueOnce(PERSON_B);
+    await userEvent.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent(t('oauth.accountChanged'));
+    expect(
+      await screen.findByText(t('oauth.signedInAs', { name: PERSON_B.name })),
+    ).toBeInTheDocument();
+    expect(auth.consent).toHaveBeenCalledWith(true, SIGNED, FAKE_ME.userId);
+    expect(leavePage).not.toHaveBeenCalled();
+  });
+
   it('the person changed between render and Permitir: no consent, the new name is shown', async () => {
     const auth = fakeAuth(FAKE_ME);
     await setup(`/autorizar?${SIGNED}`, auth);
@@ -306,7 +324,7 @@ describe('Autorizar: whose account (S1, shared device)', () => {
     expect(allow()).not.toHaveAttribute('aria-disabled');
     // A deliberate second tap now consents for the person on screen.
     await userEvent.click(allow());
-    expect(auth.consent).toHaveBeenCalledWith(true, SIGNED);
+    expect(auth.consent).toHaveBeenCalledWith(true, SIGNED, PERSON_B.userId);
   });
 
   it('the session ended between render and Recusar: no consent, Entrar with the same query', async () => {

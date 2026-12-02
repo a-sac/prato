@@ -57,7 +57,7 @@ export interface AuthApi {
    * 013a. `oauthQuery` is exactly the query consent-info verified; it travels in the body as
    * `oauth_query`. `redirect` is required.
    */
-  consent(accept: boolean, oauthQuery: string): Promise<AuthResult>;
+  consent(accept: boolean, oauthQuery: string, userId: string): Promise<AuthResult>;
 }
 
 interface ClientError {
@@ -82,7 +82,11 @@ export interface AuthClientLike {
   };
   signOut(): ClientResult;
   oauth2: {
-    consent(args: { accept: boolean; oauth_query: string }): ClientResult;
+    consent(args: {
+      accept: boolean;
+      oauth_query: string;
+      fetchOptions?: { headers: Record<string, string> };
+    }): ClientResult;
   };
 }
 
@@ -99,7 +103,16 @@ export function safeRedirect(raw: unknown): string | null {
   if (typeof raw !== 'string' || raw === '' || raw.length > 4096) return null;
   // Like `next.ts`: whitespace, backslashes and control characters are never in a real URL here.
   if (UNSAFE_URL.test(raw)) return null;
-  if (raw.startsWith('/')) return raw.startsWith('//') || raw.startsWith('/\\') ? null : raw;
+  if (raw.startsWith('/')) {
+    if (raw.startsWith('//') || raw.startsWith('/\\')) return null;
+    // Dot segments (`/.//evil.example`, `/%2e//evil.example`) can collapse into `//host`.
+    try {
+      const u = new URL(raw, 'http://prato.invalid');
+      return u.origin === 'http://prato.invalid' && !u.pathname.startsWith('//') ? raw : null;
+    } catch {
+      return null;
+    }
+  }
   try {
     const url = new URL(raw);
     return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
@@ -261,8 +274,15 @@ export function createAuthApi(
       }
       return parseConsentInfo(res.status, body);
     },
-    async consent(accept, oauthQuery) {
-      const res = await call(() => client.oauth2.consent({ accept, oauth_query: oauthQuery }));
+    async consent(accept, oauthQuery, userId) {
+      // The server refuses (409) when the session is no longer the person the screen named.
+      const res = await call(() =>
+        client.oauth2.consent({
+          accept,
+          oauth_query: oauthQuery,
+          fetchOptions: { headers: { 'x-prato-consent-user': userId } },
+        }),
+      );
       // A success without a continuation URL cannot finish the authorization.
       if (res.ok && !res.redirect) return { ok: false, error: { status: 0 } };
       return res;

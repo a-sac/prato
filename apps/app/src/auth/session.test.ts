@@ -221,6 +221,9 @@ describe('013a: continuation URLs and consent', () => {
       '/autorizar\u007f',
       '\n/autorizar',
       '/\\evil.example',
+      '/.//evil.example',
+      '/a/..//evil.example',
+      '/%2e//evil.example',
       '',
       'nada',
       42,
@@ -252,23 +255,27 @@ describe('013a: continuation URLs and consent', () => {
       data: { redirect: true, url: 'https://claude.ai/api/mcp/auth_callback?code=c' },
       error: null,
     });
-    expect(await auth.consent(true, 'a=1&sig=x')).toEqual({
+    expect(await auth.consent(true, 'a=1&sig=x', 'u-1')).toEqual({
       ok: true,
       redirect: 'https://claude.ai/api/mcp/auth_callback?code=c',
     });
-    expect(consent).toHaveBeenCalledWith({ accept: true, oauth_query: 'a=1&sig=x' });
+    expect(consent).toHaveBeenCalledWith({
+      accept: true,
+      oauth_query: 'a=1&sig=x',
+      fetchOptions: { headers: { 'x-prato-consent-user': 'u-1' } },
+    });
     consent.mockResolvedValueOnce({ data: {}, error: null });
-    expect(await auth.consent(false, 'q')).toEqual({ ok: false, error: { status: 0 } });
+    expect(await auth.consent(false, 'q', 'u-1')).toEqual({ ok: false, error: { status: 0 } });
     consent.mockResolvedValueOnce({
       data: null,
       error: { status: 400, code: undefined, message: 'invalid_signature' },
     });
-    expect(await auth.consent(true, 'q')).toEqual({
+    expect(await auth.consent(true, 'q', 'u-1')).toEqual({
       ok: false,
       error: { status: 400, code: undefined },
     });
     consent.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    expect(await auth.consent(true, 'q')).toEqual({ ok: false, error: 'network' });
+    expect(await auth.consent(true, 'q', 'u-1')).toEqual({ ok: false, error: 'network' });
   });
 
   it('parseConsentInfo: 200 strict shape, 400 invalid, 401 signed out, anything else throws', () => {
