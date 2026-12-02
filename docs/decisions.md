@@ -625,7 +625,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Why**: one validated shape; allergens derived on read; no fs access in the serverless bundle.
 - **Alternatives**: reading JSON from disk at runtime (not bundled on Vercel); a transaction-wide advisory lock for the limit (the 800 cap is a guard, not a security boundary).
 
-## ADR-059: MCP OAuth — Better Auth `mcp()` + `cimd()` + `jwt()`, no OIDC, consent every time
+## ADR-060: MCP OAuth — Better Auth `mcp()` + `cimd()` + `jwt()`, no OIDC, consent every time
 - **Date**: 2026-12-02 · **Status**: accepted (spec 013, owner-approved; implements ADR-003)
 - **Decision**:
   - The authorization server is 011's Better Auth instance with `jwt({ disableSettingJwtHeader })`, `mcp()` (the OAuth 2.1 provider configured for MCP; `oauthProvider()` is never registered separately) and `cimd({ metadataProfile: 'mcp-2026-07-28' })`. The JWT plugin's session `/token` is disabled. No OIDC: no `openid`/`profile`/`email` scopes, ID tokens, UserInfo or OIDC discovery. Scopes are `prato` plus `offline_access`.

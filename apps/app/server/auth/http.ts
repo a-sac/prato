@@ -239,7 +239,7 @@ async function normalize(path: string, res: Response): Promise<Response> {
   return out;
 }
 
-/** `GET /oauth2/authorize` always asks for consent (`withConsentPrompt`, ADR-059). */
+/** `GET /oauth2/authorize` always asks for consent (`withConsentPrompt`, ADR-060). */
 function forceConsent(req: Request): Request {
   const url = new URL(req.url);
   url.search = withConsentPrompt(url.search);

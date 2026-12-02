@@ -161,7 +161,7 @@ describe('isMetadataDocumentUrlAllowed (013 AC6)', () => {
   });
 });
 
-describe('withConsentPrompt (ADR-059)', () => {
+describe('withConsentPrompt (ADR-060)', () => {
   it('always asks for consent and never passes prompt=none through', () => {
     for (const [input, prompt] of [
       ['client_id=x', 'consent'],
