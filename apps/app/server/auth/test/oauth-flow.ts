@@ -66,7 +66,7 @@ export interface AuthorizeParams {
   state?: string;
   pkce?: Pkce | null;
   method?: string;
-  resource?: string | null;
+  resource?: string | null | undefined;
   scope?: string;
   extra?: Record<string, string>;
 }
@@ -202,12 +202,22 @@ export interface FlowResult {
 export async function authorizeCode(
   app: TestApp,
   user: TestUser,
-  { client = 'cimd', clientId }: { client?: 'cimd' | 'dcr'; clientId?: string } = {},
+  {
+    client = 'cimd',
+    clientId,
+    resource,
+  }: { client?: 'cimd' | 'dcr'; clientId?: string; resource?: string | null } = {},
 ): Promise<FlowResult> {
   const id = clientId ?? (client === 'cimd' ? CIMD_CLIENT_ID : await registerDcr(app));
   const redirectUri = client === 'cimd' ? CLAUDE_CALLBACK : LOOPBACK_REDIRECT_PORT;
   const p = pkce();
-  const login = await authorize(app, { clientId: id, redirectUri, pkce: p, state: 'estado-1' });
+  const login = await authorize(app, {
+    clientId: id,
+    redirectUri,
+    pkce: p,
+    state: 'estado-1',
+    resource,
+  });
   if (login.status !== 302) throw new Error(`authorize: ${String(login.status)}`);
   const signIn = await signInWithQuery(app, user, signedQuery(login.headers.get('location')));
   if (!signIn.cookie) throw new Error(`sign-in: ${String(signIn.res.status)}`);

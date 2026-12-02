@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   AUTH_PATHS,
   DCR_CAP_WINDOW_S,
+  DCR_FIELDS,
   isAuthPath,
+  MAX_CLIENT_NAME_LENGTH,
   mountAuth,
   MAX_DCR_CLIENTS,
   MAX_REGISTER_BODY_BYTES,
@@ -20,6 +22,7 @@ const RUNS = { seed: 7, numRuns: 200 };
 const SIGN_UP = '/sign-up/email';
 const SIGN_IN = '/sign-in/email';
 const noGate = () => Promise.resolve();
+const MCP = 'https://prato.example/mcp';
 
 describe('AUTH_PATHS (AC8)', () => {
   it("is exactly the four routes 011 exposes plus 013's seven OAuth routes", () => {
@@ -96,7 +99,9 @@ describe('AUTH_PATHS (AC8)', () => {
 
   it('property: mountAuth answers JSON 404 for anything outside AUTH_PATHS', async () => {
     const handler = vi.fn(() => Promise.resolve(new Response('null')));
-    const app = new Hono().basePath('/api').route('/auth', mountAuth({ handler, gate: noGate }));
+    const app = new Hono()
+      .basePath('/api')
+      .route('/auth', mountAuth({ handler, gate: noGate, mcpResource: MCP }));
     const method = fc.constantFrom('GET', 'POST', 'PUT', 'DELETE', 'PATCH');
     const seg = fc.stringMatching(/^[a-z-]{0,12}$/);
     await fc.assert(
@@ -286,6 +291,7 @@ describe('mountAuth (AC2)', () => {
       '/auth',
       mountAuth({
         gate: noGate,
+        mcpResource: MCP,
         handler: () =>
           Promise.resolve(new Response('{"message":"secret detail"}', { status: 500 })),
       }),
@@ -307,7 +313,9 @@ describe('mountAuth (AC2)', () => {
       order.push('gate');
       return Promise.resolve();
     });
-    const app = new Hono().basePath('/api').route('/auth', mountAuth({ handler, gate }));
+    const app = new Hono()
+      .basePath('/api')
+      .route('/auth', mountAuth({ handler, gate, mcpResource: MCP }));
     expect((await app.request('/api/auth/get-session')).status).toBe(200);
     expect(order).toEqual(['gate', 'handler']);
     expect((await app.request('/api/auth/nope')).status).toBe(404);
@@ -318,6 +326,7 @@ describe('mountAuth (AC2)', () => {
       '/auth',
       mountAuth({
         handler,
+        mcpResource: MCP,
         gate: () => Promise.reject(new Error('db down a@example.com')),
       }),
     );
@@ -331,6 +340,7 @@ describe('mountAuth (AC2)', () => {
 
 describe('registerPrecheck (013 AC6)', () => {
   const allow = (u: string) => u.startsWith('http://127.0.0.1');
+  const ok = { redirect_uris: ['http://127.0.0.1/cb'] };
 
   it('rejects any disallowed or non-string redirect URI with invalid_redirect_uri', () => {
     for (const uris of [['https://evil.example/cb'], ['http://127.0.0.1/cb', 'x'], [1]]) {
@@ -340,8 +350,9 @@ describe('registerPrecheck (013 AC6)', () => {
         error: 'invalid_redirect_uri',
       });
     }
-    expect(registerPrecheck({ redirect_uris: ['http://127.0.0.1/cb'] }, allow)).toEqual({
+    expect(registerPrecheck(ok, allow)).toEqual({
       ok: true,
+      body: { ...ok, token_endpoint_auth_method: 'none' },
     });
   });
 
@@ -350,16 +361,96 @@ describe('registerPrecheck (013 AC6)', () => {
     expect(DCR_CAP_WINDOW_S).toBe(86_400);
   });
 
-  it('leaves malformed bodies to Better Auth', () => {
-    for (const body of [undefined, null, 'x', {}, { redirect_uris: 'http://127.0.0.1/cb' }]) {
-      expect(registerPrecheck(body, allow)).toEqual({ ok: true });
+  it('rejects a body that is not a JSON object with invalid_client_metadata', () => {
+    for (const body of [undefined, null, 'x', 1, [ok]]) {
+      expect(registerPrecheck(body, allow)).toEqual({
+        ok: false,
+        status: 400,
+        error: 'invalid_client_metadata',
+      });
     }
+  });
+
+  it('leaves the type checks of allowlisted fields to Better Auth', () => {
+    for (const body of [{}, { redirect_uris: 'http://127.0.0.1/cb' }, { grant_types: 'x' }]) {
+      expect(registerPrecheck(body, allow)).toEqual({
+        ok: true,
+        body: { ...body, token_endpoint_auth_method: 'none' },
+      });
+    }
+  });
+
+  it('only registers public clients: none is injected, any other method is rejected', () => {
+    expect(registerPrecheck({ ...ok, token_endpoint_auth_method: 'none' }, allow)).toMatchObject({
+      ok: true,
+      body: { token_endpoint_auth_method: 'none' },
+    });
+    for (const m of ['client_secret_basic', 'client_secret_post', 'private_key_jwt', null, 1]) {
+      expect(registerPrecheck({ ...ok, token_endpoint_auth_method: m }, allow), String(m)).toEqual({
+        ok: false,
+        status: 400,
+        error: 'invalid_client_metadata',
+      });
+    }
+  });
+
+  it('rejects a client_name that is not short plain text', () => {
+    expect(
+      registerPrecheck({ ...ok, client_name: 'x'.repeat(MAX_CLIENT_NAME_LENGTH) }, allow).ok,
+    ).toBe(true);
+    for (const name of ['x'.repeat(MAX_CLIENT_NAME_LENGTH + 1), 'a\nb', 'a\u202eb', 1, null]) {
+      expect(registerPrecheck({ ...ok, client_name: name }, allow), String(name)).toEqual({
+        ok: false,
+        status: 400,
+        error: 'invalid_client_metadata',
+      });
+    }
+  });
+
+  it('property: the forwarded body holds only DCR_FIELDS and is always public', () => {
+    fc.assert(
+      fc.property(
+        fc.dictionary(
+          fc.oneof(
+            fc.constantFrom(
+              ...DCR_FIELDS,
+              'client_uri',
+              'logo_uri',
+              'policy_uri',
+              'tos_uri',
+              'contacts',
+              'jwks',
+              'jwks_uri',
+              'backchannel_logout_uri',
+              'post_logout_redirect_uris',
+              'software_id',
+              'metadata',
+              'client_secret',
+              'skip_consent',
+            ),
+            fc.string({ maxLength: 12 }),
+          ),
+          fc.string({ maxLength: 20 }),
+        ),
+        (extra) => {
+          const r = registerPrecheck({ ...extra, ...ok }, allow);
+          if (!r.ok) return;
+          for (const k of Object.keys(r.body)) {
+            expect((DCR_FIELDS as readonly string[]).includes(k), k).toBe(true);
+          }
+          expect(r.body.token_endpoint_auth_method).toBe('none');
+        },
+      ),
+      { seed: 1013, numRuns: 300 },
+    );
   });
 });
 
 describe('mountAuth: register body cap (013 AC6)', () => {
   const handler = vi.fn(() => Promise.resolve(new Response('{}', { status: 201 })));
-  const app = new Hono().basePath('/api').route('/auth', mountAuth({ handler, gate: noGate }));
+  const app = new Hono()
+    .basePath('/api')
+    .route('/auth', mountAuth({ handler, gate: noGate, mcpResource: MCP }));
   const big = JSON.stringify({
     redirect_uris: ['http://127.0.0.1/cb'],
     client_name: 'x'.repeat(MAX_REGISTER_BODY_BYTES),
@@ -399,6 +490,37 @@ describe('mountAuth: register body cap (013 AC6)', () => {
     });
     expect(res.status).toBe(201);
     expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards only the allowlisted fields, as a public client', async () => {
+    let forwarded: unknown;
+    const capture = new Hono().basePath('/api').route(
+      '/auth',
+      mountAuth({
+        gate: noGate,
+        mcpResource: MCP,
+        handler: async (req) => {
+          forwarded = await req.json();
+          return new Response('{}', { status: 201 });
+        },
+      }),
+    );
+    const res = await capture.request('/api/auth/oauth2/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        redirect_uris: ['http://127.0.0.1/cb'],
+        client_name: 'Teste',
+        client_uri: 'javascript:alert(1)',
+        backchannel_logout_uri: 'https://evil.example/logout',
+      }),
+    });
+    expect(res.status).toBe(201);
+    expect(forwarded).toEqual({
+      redirect_uris: ['http://127.0.0.1/cb'],
+      client_name: 'Teste',
+      token_endpoint_auth_method: 'none',
+    });
   });
 });
 

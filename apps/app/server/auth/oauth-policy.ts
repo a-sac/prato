@@ -74,3 +74,15 @@ export function withConsentPrompt(search: string): string {
   q.set('prompt', [...prompts].join(' '));
   return q.toString();
 }
+
+/**
+ * RFC 8707 resource on every authorization (ADR-060): returns `search` with `resource` set to the
+ * MCP URL when the client sent none. The stored code and refresh token then carry it, so every
+ * token is an audience-bound JWT and no opaque access token (an `oauth_access_token` row) is ever
+ * issued. A `resource` that is present is left as is (a wrong one gets `invalid_target`).
+ */
+export function withDefaultResource(search: string, resource: string): string {
+  const q = new URLSearchParams(search);
+  if (q.getAll('resource').length === 0) q.set('resource', resource);
+  return q.toString();
+}

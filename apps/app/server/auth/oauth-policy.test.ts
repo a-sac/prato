@@ -5,6 +5,7 @@ import {
   isAllowedRedirectUri,
   isMetadataDocumentUrlAllowed,
   withConsentPrompt,
+  withDefaultResource,
 } from './oauth-policy.ts';
 
 const RUNS = { seed: 1013, numRuns: 300 };
@@ -188,6 +189,39 @@ describe('withConsentPrompt (ADR-060)', () => {
           expect(prompts).not.toContain('none');
           for (const [k, v] of Object.entries(params))
             if (k !== 'prompt') expect(out.get(k)).toBe(v);
+        },
+      ),
+      RUNS,
+    );
+  });
+});
+
+describe('withDefaultResource (ADR-060)', () => {
+  const MCP = 'https://prato.example/mcp';
+
+  it('adds the MCP resource when absent and keeps one that is present', () => {
+    expect(new URLSearchParams(withDefaultResource('client_id=x', MCP)).get('resource')).toBe(MCP);
+    const other = 'https://prato.example/other';
+    const kept = new URLSearchParams(
+      withDefaultResource(`client_id=x&resource=${encodeURIComponent(other)}`, MCP),
+    );
+    expect(kept.getAll('resource')).toEqual([other]);
+    expect(kept.get('client_id')).toBe('x');
+  });
+
+  it('property: always ends with at least one resource and keeps every other parameter', () => {
+    fc.assert(
+      fc.property(
+        fc.dictionary(fc.stringMatching(/^[a-z_]{1,10}$/), fc.string({ maxLength: 20 })),
+        (params) => {
+          const out = new URLSearchParams(
+            withDefaultResource(new URLSearchParams(params).toString(), MCP),
+          );
+          expect(out.getAll('resource').length).toBeGreaterThan(0);
+          for (const [k, v] of Object.entries(params)) {
+            if (k !== 'resource') expect(out.get(k)).toBe(v);
+          }
+          if (!('resource' in params)) expect(out.get('resource')).toBe(MCP);
         },
       ),
       RUNS,

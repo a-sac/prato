@@ -12,7 +12,7 @@ import {
   normalizeEmail,
   parseAuthConfig,
 } from './config.ts';
-import { isAllowedRedirectUri, withConsentPrompt } from './oauth-policy.ts';
+import { isAllowedRedirectUri, withConsentPrompt, withDefaultResource } from './oauth-policy.ts';
 
 export interface AuthPath {
   method: 'GET' | 'POST';
@@ -151,6 +151,8 @@ export interface AuthHandler {
   handler: (req: Request) => Promise<Response>;
   /** Allowlist cut-off on the request's session, run before `handler` (`authSessionGate`). */
   gate: (headers: Headers) => Promise<void>;
+  /** The MCP resource (`mcpResource(config)`), the default `resource` on authorize. */
+  mcpResource: string;
 }
 
 /**
@@ -165,27 +167,64 @@ export const DCR_CAP_WINDOW_S = 24 * 60 * 60;
 /** Registration bodies above this size are rejected before they are parsed. */
 export const MAX_REGISTER_BODY_BYTES = 8 * 1024;
 
+/**
+ * The only client metadata a DCR registration may set (ADR-060). Anything else (`client_uri`,
+ * `logo_uri`, `policy_uri`, `tos_uri`, `contacts`, `jwks`, `jwks_uri`, `backchannel_logout_uri`,
+ * `post_logout_redirect_uris`, `software_*`, `metadata`, …) is dropped before Better Auth sees the
+ * body, so an anonymous caller can never store a URI the server calls or the app links to.
+ */
+export const DCR_FIELDS = [
+  'redirect_uris',
+  'client_name',
+  'grant_types',
+  'response_types',
+  'scope',
+  'application_type',
+  'token_endpoint_auth_method',
+] as const;
+/** `client_name` is shown on the consent screen. */
+export const MAX_CLIENT_NAME_LENGTH = 100;
+
 export type RegisterPrecheck =
-  | { ok: true }
+  | { ok: true; body: Record<string, unknown> }
   | { ok: false; status: 400; error: 'invalid_redirect_uri' | 'invalid_client_metadata' };
 
+const INVALID_METADATA = { ok: false, status: 400, error: 'invalid_client_metadata' } as const;
+
 /**
- * Pure part of the `POST /oauth2/register` pre-check: every `redirect_uris` entry must pass the
- * redirect policy (AC5). A body that is not an object with a string array is left to Better
- * Auth's own validation (`invalid_client_metadata`). No DB access: the DCR cap runs later.
+ * Pure part of the `POST /oauth2/register` pre-check (AC5, AC6): the body must be a JSON object,
+ * every `redirect_uris` entry must pass the redirect policy, `client_name` must be short plain
+ * text, and the client must be public (`token_endpoint_auth_method` is `none`, injected when
+ * absent, so no secret is ever issued). On success, `body` holds only `DCR_FIELDS`; the type
+ * checks of those fields stay with Better Auth. No DB access: the DCR cap runs later.
  */
 export function registerPrecheck(
   body: unknown,
   isAllowedRedirect: (uri: string) => boolean,
 ): RegisterPrecheck {
-  const uris =
-    typeof body === 'object' && body !== null && 'redirect_uris' in body
-      ? body.redirect_uris
-      : undefined;
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return INVALID_METADATA;
+  const src: Record<string, unknown> = { ...body };
+  const uris = src.redirect_uris;
   if (Array.isArray(uris) && uris.some((u) => typeof u !== 'string' || !isAllowedRedirect(u))) {
     return { ok: false, status: 400, error: 'invalid_redirect_uri' };
   }
-  return { ok: true };
+  const name = src.client_name;
+  if (
+    name !== undefined &&
+    (typeof name !== 'string' ||
+      Array.from(name).length > MAX_CLIENT_NAME_LENGTH ||
+      hasUnsafeNameChars(name))
+  ) {
+    return INVALID_METADATA;
+  }
+  const method = src.token_endpoint_auth_method;
+  if (method !== undefined && method !== 'none') return INVALID_METADATA;
+  const out: Record<string, unknown> = {};
+  for (const key of DCR_FIELDS) {
+    if (src[key] !== undefined) out[key] = src[key];
+  }
+  out.token_endpoint_auth_method = 'none';
+  return { ok: true, body: out };
 }
 
 const NO_STORE = 'no-store';
@@ -244,10 +283,13 @@ async function normalize(path: string, res: Response): Promise<Response> {
   return out;
 }
 
-/** `GET /oauth2/authorize` always asks for consent (`withConsentPrompt`, ADR-060). */
-function forceConsent(req: Request): Request {
+/**
+ * `GET /oauth2/authorize` always asks for consent and always names the MCP resource
+ * (`withConsentPrompt`, `withDefaultResource`, ADR-060).
+ */
+function authorizeRequest(req: Request, resource: string): Request {
   const url = new URL(req.url);
-  url.search = withConsentPrompt(url.search);
+  url.search = withDefaultResource(withConsentPrompt(url.search), resource);
   return new Request(url, req);
 }
 
@@ -279,7 +321,7 @@ async function readBounded(req: Request, max: number): Promise<Uint8Array<ArrayB
   return bytes;
 }
 
-/** The register pre-check; on success, a copy of the request whose body was read once. */
+/** The register pre-check; on success, a copy of the request with the allowlisted body. */
 async function precheckRegister(
   req: Request,
 ): Promise<{ ok: true; req: Request } | Extract<RegisterPrecheck, { ok: false }>> {
@@ -293,9 +335,12 @@ async function precheckRegister(
   }
   const pre = registerPrecheck(body, isAllowedRedirectUri);
   if (!pre.ok) return pre;
+  const headers = new Headers(req.headers);
+  headers.set('content-type', 'application/json');
+  headers.delete('content-length');
   return {
     ok: true,
-    req: new Request(req.url, { method: req.method, headers: req.headers, body: bytes }),
+    req: new Request(req.url, { method: req.method, headers, body: JSON.stringify(pre.body) }),
   };
 }
 
@@ -323,7 +368,9 @@ export function mountAuth(auth: AuthHandler | null): Hono {
         req = pre.req;
       }
       await auth.gate(req.headers);
-      res = await auth.handler(path === AUTHORIZE_PATH ? forceConsent(req) : req);
+      res = await auth.handler(
+        path === AUTHORIZE_PATH ? authorizeRequest(req, auth.mcpResource) : req,
+      );
     } catch (e) {
       // Includes DB-backed rate-limiter failures, which run outside Better Auth's error hook.
       console.error(internalLogLine(e));

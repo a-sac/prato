@@ -87,6 +87,11 @@ async function jwks(app: Awaited<ReturnType<typeof setup>>['h']['app']) {
   return createLocalJWKSet((await res.json()) as JSONWebKeySet);
 }
 
+async function accessTokenRows(t: Awaited<ReturnType<typeof setup>>['t']): Promise<number> {
+  const [row] = await t.query<{ n: number }>('select count(*)::int as n from oauth_access_token');
+  return row?.n ?? -1;
+}
+
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -425,6 +430,8 @@ describe('AC7 CIMD flow (ADR-003: form token endpoint, aud = MCP URL)', () => {
       for (const k of ['email', 'name', 'email_verified', 'picture']) {
         expect(payload).not.toHaveProperty(k);
       }
+      // Every token is a JWT: no opaque access token row is ever written.
+      expect(await accessTokenRows(ctx.t)).toBe(0);
     },
     TIMEOUT,
   );
@@ -495,6 +502,40 @@ describe('AC8 rejections issue no token (ADR-003: PKCE S256)', () => {
     );
     expect(loc.searchParams.get('error')).toBe('invalid_target');
   });
+
+  it(
+    'a missing resource still yields an at+jwt bound to the MCP URL, and no opaque token row',
+    async () => {
+      const flow = await authorizeCode(ctx.h.app, USER_A, { resource: null });
+      const grant: Record<string, string> = codeGrant(flow);
+      delete grant.resource;
+      const tok = await tokenRequest(ctx.h.app, grant);
+      expect(tok.status).toBe(200);
+      const body = (await tok.json()) as TokenBody;
+      expect(decodeProtectedHeader(body.access_token).typ).toBe('at+jwt');
+      const keys = await jwks(ctx.h.app);
+      const { payload } = await jwtVerify(body.access_token, keys, {
+        issuer: ISSUER,
+        audience: RESOURCE,
+        typ: 'at+jwt',
+      });
+      expect(payload.aud).toBe(RESOURCE);
+
+      const refresh: Record<string, string> = refreshGrant(flow.clientId, body.refresh_token ?? '');
+      delete refresh.resource;
+      const r = await tokenRequest(ctx.h.app, refresh);
+      expect(r.status).toBe(200);
+      const refreshed = (await r.json()) as TokenBody;
+      expect(decodeProtectedHeader(refreshed.access_token).typ).toBe('at+jwt');
+      const second = await jwtVerify(refreshed.access_token, keys, {
+        issuer: ISSUER,
+        audience: RESOURCE,
+      });
+      expect(second.payload.aud).toBe(RESOURCE);
+      expect(await accessTokenRows(ctx.t)).toBe(0);
+    },
+    TIMEOUT,
+  );
 
   it('a redirect_uri not in the document never redirects there (ADR-003: exact redirect)', async () => {
     for (const uri of [
@@ -584,7 +625,7 @@ describe('AC9 refresh (ADR-003: refresh rotation)', () => {
     'rotates, detects reuse (family revoked), survives sign-out and expires after 30 idle days',
     async () => {
       vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-01T10:00:00Z') });
-      const { h } = await setup();
+      const { t, h } = await setup();
       const flow = await authorizeCode(h.app, USER_A);
       const first = (await (await tokenRequest(h.app, codeGrant(flow))).json()) as TokenBody;
 
@@ -619,6 +660,7 @@ describe('AC9 refresh (ADR-003: refresh rotation)', () => {
       );
       expect(expired.status).toBe(400);
       expect(((await expired.json()) as { error: string }).error).toBe('invalid_grant');
+      expect(await accessTokenRows(t)).toBe(0);
     },
     TIMEOUT,
   );
@@ -653,7 +695,7 @@ describe('AC10 DCR flow (ADR-003: DCR fallback, loopback redirect)', () => {
   it(
     'registers a loopback client (201) and completes AC7 on another port',
     async () => {
-      const { h } = await setup();
+      const { t, h } = await setup();
       const res = await register(h.app, dcrBody());
       expect(res.status).toBe(201);
       const reg = (await res.json()) as {
@@ -694,6 +736,74 @@ describe('AC10 DCR flow (ADR-003: DCR fallback, loopback redirect)', () => {
         redirect_uris: ['https://evil.example/cb'],
       });
       expect(evil.status).toBe(400);
+
+      // Public clients only, and no secret or back-channel URI is ever stored.
+      expect(await accessTokenRows(t)).toBe(0);
+      const rows = await t.query<{
+        client_secret: string | null;
+        backchannel_logout_uri: string | null;
+      }>('select client_secret, backchannel_logout_uri from oauth_client');
+      expect(rows.length).toBeGreaterThan(0);
+      for (const r of rows)
+        expect(r).toEqual({ client_secret: null, backchannel_logout_uri: null });
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'anonymous DCR registers only public clients and drops every non-allowlisted field',
+    async () => {
+      const { t, h } = await setup();
+      // No token_endpoint_auth_method: registered as a public client, never with a secret.
+      const implicit = await register(h.app, {
+        redirect_uris: [LOOPBACK_REDIRECT],
+        client_name: 'Sem metodo',
+      });
+      expect(implicit.status).toBe(201);
+      const imp = (await implicit.json()) as Record<string, unknown>;
+      expect(imp.token_endpoint_auth_method).toBe('none');
+      expect(imp).not.toHaveProperty('client_secret');
+
+      for (const method of ['client_secret_basic', 'client_secret_post']) {
+        const res = await register(h.app, { ...dcrBody(), token_endpoint_auth_method: method });
+        expect(res.status, method).toBe(400);
+        expect(await res.json()).toEqual({ error: 'invalid_client_metadata' });
+      }
+      const long = await register(h.app, { ...dcrBody(), client_name: 'x'.repeat(101) });
+      expect(long.status).toBe(400);
+
+      const dropped: Record<string, unknown> = {
+        backchannel_logout_uri: 'https://evil.example/logout',
+        post_logout_redirect_uris: ['https://evil.example/out'],
+        client_uri: 'javascript:alert(1)',
+        logo_uri: 'https://evil.example/logo.png',
+        policy_uri: 'data:text/html,x',
+        tos_uri: 'https://evil.example/tos',
+        contacts: ['x@evil.example'],
+        jwks_uri: 'https://evil.example/jwks',
+        software_id: 'evil',
+        software_version: '1',
+        metadata: { a: 1 },
+      };
+      for (const [key, value] of Object.entries(dropped)) {
+        const res = await register(h.app, { ...dcrBody(), [key]: value });
+        expect(res.status, key).toBe(201);
+        const body = (await res.json()) as Record<string, unknown>;
+        expect(body[key], key).toBeUndefined();
+        expect(JSON.stringify(body), key).not.toContain('evil');
+      }
+      const rows = await t.query<Record<string, unknown>>(
+        `select client_secret, backchannel_logout_uri, post_logout_redirect_uris, uri, icon,
+                policy, tos, contacts, jwks, jwks_uri, software_id, software_version,
+                token_endpoint_auth_method
+         from oauth_client`,
+      );
+      expect(rows).toHaveLength(1 + Object.keys(dropped).length);
+      for (const r of rows) {
+        const { token_endpoint_auth_method: method, ...rest } = r;
+        expect(method).toBe('none');
+        for (const [k, v] of Object.entries(rest)) expect(v, k).toBeNull();
+      }
     },
     TIMEOUT,
   );
