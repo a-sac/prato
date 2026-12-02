@@ -3,7 +3,7 @@ import type { DailyActivity, Intensity, SessionKind } from './types';
 export const ESTIMATE_METHOD = 'estimate-v1';
 
 /**
- * Input limits and windows for estimated targets (ADR-059). Plausibility nets, not advice;
+ * Input limits and windows for estimated targets (ADR-060). Plausibility nets, not advice;
  * changing one needs an ADR.
  */
 export const ESTIMATE_BOUNDS = {
