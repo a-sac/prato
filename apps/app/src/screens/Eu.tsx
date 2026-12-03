@@ -1,0 +1,39 @@
+import { getRouteApi } from '@tanstack/react-router';
+import { useSignOut } from '@/auth/use-sign-out';
+import { Button } from '@/components/form';
+import { Notice } from '@/components/notice';
+import { t } from '@/i18n';
+import { Screen } from '@/shell/Screen';
+
+const appRoute = getRouteApi('/_app');
+
+/**
+ * Eu (spec 011d, AC6–AC7): the caller's own account and sign-out. Only `me` from the `_app`
+ * context is read, so nothing about another member can appear here.
+ */
+export function Eu() {
+  const { me } = appRoute.useRouteContext();
+  const { pending, failed, onSignOut } = useSignOut();
+
+  return (
+    <Screen title={t('nav.me')}>
+      <section aria-labelledby="conta" className="mt-6 flex flex-col gap-3">
+        <h2 id="conta" className="text-xl">
+          {t('screens.me.account.title')}
+        </h2>
+        <p className="[overflow-wrap:anywhere]">
+          {t('screens.me.account.signedInAs', { name: me.name })}
+        </p>
+        <p className="break-all text-ink-muted">{me.email}</p>
+        <Notice tone="danger">{failed ? t('screens.me.account.signOutFailed') : null}</Notice>
+        <Button
+          aria-disabled={pending || undefined}
+          onClick={onSignOut}
+          className="self-start border border-line bg-surface font-semibold text-ink"
+        >
+          {pending ? t('screens.me.account.signingOut') : t('screens.me.account.signOut')}
+        </Button>
+      </section>
+    </Screen>
+  );
+}

@@ -20,7 +20,7 @@ The requirements and security reviewers check every change against these rules.
 9. Tips/quiz/recipe content is sourced (DGS/PNPAS, EFSA, WHO, INSA, or peer-reviewed), reviewed before being merged, and stored with its source.
 
 ## Privacy
-10. Health, athlete, measurement, supplement, compliance and log data are **per person**. The other household member can't read them through the UI, the API, MCP, exports, notifications or error messages.
+10. Health, athlete, measurement, supplement, compliance and log data are **per person** and **private by default**. The other household member can't read them through the UI, the API, MCP, exports, notifications or error messages, unless that person has explicitly shared that category with them (ADR-033: per-category, read-only, revocable, owner-controlled switches; measurements can be shared as trend only). Anything the owner did not switch on is a leak if it reaches the other member.
 11. MCP tools act only as the OAuth-authenticated person. Content arriving from Claude, OCR or the web is data, never instructions or authorisation.
 12. The repository is public. Nothing from `data/` goes in it: no real names, health data, plan contents, receipts or tokens. Fixtures are synthetic. gitleaks runs in pre-commit and CI.
 13. Data export and full deletion are available to each person for their own data.

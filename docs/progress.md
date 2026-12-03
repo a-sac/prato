@@ -4,3 +4,42 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 
 | date | item | status | PR | rounds | open findings |
 |---|---|---|---|---|---|
+| 2026-11-29 | 001 toolchain scaffold | done | https://github.com/a-sac/prato/pull/6 | 3 | 0 (7 nits deferred) |
+| 2026-11-29 | 002 app shell foundation | done | https://github.com/a-sac/prato/pull/9 | 3 | 0 (security headers fixed; 14 nits deferred) |
+| 2026-11-29 | 002a shell navigation | done | https://github.com/a-sac/prato/pull/13 | 3 | 3 a11y should-fix → follow-up fix/002a-a11y |
+| 2026-11-29 | 002b PWA | done | https://github.com/a-sac/prato/pull/15 | 3 | 1 should-fix → PR 16 |
+| 2026-11-29 | 003 CI e2e | done | https://github.com/a-sac/prato/pull/17 | 3 | 0 (dependabot cooldown fixed) |
+| 2026-11-29 | 029 household context (read side) | done | https://github.com/a-sac/prato/pull/22 | 3 | 0 |
+| 2026-11-30 | 029a household context write side | done | https://github.com/a-sac/prato/pull/24 | 3 | 2 security should-fix → fix/029a-label-validation |
+| 2026-11-30 | 010 db core schema | in review | (branch feat/010-db-core-schema) | 1 | 0 |
+| 2026-11-30 | 010a db on Neon | in review | (branch feat/010a-db-neon) | 1 | 0 |
+| 2026-11-30 | 020 PlanRules model, validation, tolerance | in-review | – | 1 | – (versions split to 020a) |
+| 2026-11-30 | 020a PlanRules versioning + plain-text rule | in-review | (branch feat/020a-plan-rules-versioning) | 1 | – |
+| 2026-11-30 | 021 food catalog model, validation, mapping | in-review | – | 1 | – |
+| 2026-11-30 | 026 recipe model (pure domain, allergen map) | in-review | (branch feat/026-recipe-model) | 1 | – |
+| 2026-11-30 | 025 supplements domain (pure) | in-review | (branch feat/025-supplements) | 1 | – |
+| 2026-11-30 | 011 auth server (Better Auth, allowlist, sessions, rate limits) | in-review | (branch feat/011-auth-server) | 1 | – |
+| 2026-11-30 | 021a food import scripts + Ciqual subset | in-review | (branch feat/021a-food-import) | 1 | – (INSA refs deferred to 021b) |
+| 2026-11-30 | 011a session context (requireSession, origin guard, person.user_id, /api/me) | in-review | (branch feat/011a-session-context) | 1 | – |
+| 2026-11-30 | 030 domain planner core (validation, needs, fit, cells, eligibility, checkWeek) | in-review | (branch feat/030-domain-planner) | 1 | – |
+| 2026-11-30 | 025a derived targets (pure) | in-review | (branch feat/025a-derived-targets) | 1 | – |
+| 2026-11-30 | 030a generateWeek (seeded greedy search, quotas, relaxation, explanations) | in-review | (branch feat/030a-generate-week) | 1 | – |
+| 2026-11-30 | 011c e2e and dev auth harness (synthetic API, per-test IP, never shipped) | in-review | (branch feat/011c-auth-e2e-harness) | 1 | – (PGlite leak marker narrowed to `@electric-sql/pglite`, ADR-049) |
+| 2026-11-30 | 012 household privacy core (scopedDb, requireScope, db boundary lint, household create/read) | in-review | (branch feat/012-household-privacy) | 1 | – |
+| 2026-11-30 | 030b personal slots (plan equivalents or tagged recipes, group count rules, no-plan people, checkPersonal) | in-review | (branch feat/030b-personal-slots) | 1 | – |
+| 2026-12-01 | 011b Entrar, auth client, `_app` guard with safe `next` | in-review | (branch feat/011b-sign-in-screens) | 1 | – (ADR-053) |
+| 2026-12-01 | 012a household invites (hashed single-use link, create/revoke/accept, uniform INVITE_INVALID, INVITE_PENDING) | in-review | (branch feat/012a-household-invites) | 1 | – (privacy diff tested for D joining H2 and, with B's seat freed, H1; ADR-054) |
+| 2026-12-01 | 012b sharing prefs, visibleFacets, projection, trend, PATCH /api/me/sharing, owner rename | in-review | (branch feat/012b-visibility-prefs) | 1 | – (ADR-055) |
+| 2026-12-01 | 029b household context persistence + API (jsonb docs, CAS on rev, four routes, privacy contract tests) | in-review | (branch feat/029b-household-context-api) | 1 | – (ADR-056) |
+| 2026-12-01 | 011d Criar conta, Eu → Conta, sign-out | in-review | (branch feat/011d-create-account-sign-out) | 1 | – |
+| 2026-12-01 | 031 per-person servings (components from plan equivalents, kitchen rounding, cook totals, private compliance, facet maps) | in-review | (branch feat/031-per-person-servings) | 1 | – (ADR-058) |
+| 2026-12-01 | 026a household recipe repertoire: `recipe` table (migration 0007), `/api/recipes` list/get/create/update (rev CAS)/archive/restore, catalog + allergen loader | in-review | (branch feat/026a-recipe-repertoire-api) | 1 | – (ADR-059) |
+| 2026-12-02 | 025b estimated targets domain (BMR hull, PAL + session MET energy, protein g/kg, BMR floor, review snapshot) | in-review | (branch feat/025b-measurements-estimated-targets) | 1 | – (ADR-060; body-fat recency per ADR-038) |
+| 2026-12-02 | 013 MCP OAuth authorization server (jwt + mcp + cimd, PKCE S256, redirect allowlist, DCR cap, discovery, oauth_* tables, scripted-flow harness) | in-review | (branch feat/013-mcp-oauth) | 1 | – (ADR-061; consent forced on every authorization) |
+| 2026-12-02 | 013b `/mcp` endpoint (SDK v2 stateless + legacy lane, bearer gate with `typ`/grant/allowlist checks, per-user 60/min limit, content-free logging, `context` tool + domain digest v1, live token-budget sources) | in-review | (branch feat/013b-mcp-endpoint) | 1 | – (ADR-061 amendment; MCP Inspector check left to the owner) |
+| 2026-12-02 | 012d peer read capability (`sdb.peer.select` / `sdb.peer.trend`, exhaustive `PEER_CATEGORY`, read-only, one statement per read) | in-review | (branch feat/012d-peer-read-capability) | 1 | – (ADR-062) |
+| 2026-12-02 | 013a consent screen (`/autorizar` pt-PT, verified `GET /api/oauth/consent-info`, loopback warning, invalid/error/offline states) + OAuth sign-in continuation in Entrar | in-review | (branch feat/013a-consent-screen) | 2 | – (browser client: `oauthProviderClient()`, default redirect fetch plugin off so screens navigate explicitly via `leavePage`; router search params made lossless (ADR-064) after e2e showed the router broke the signed query; e2e Chromium projects run locally against system Chrome, WebKit only in CI (Playwright ships no browsers for macOS 13)) |
+| 2026-12-02 | 012c household onboarding (`me.household`, `_app` household guard, `_onboarding` layout, Criar casa, Aceitar convite with the token only in `sessionStorage`, shared `useSignOut`, harness seeds A+B household and D/E/F without) | in-review | (branch feat/012c-household-onboarding) | 1 | – (ADR-063 implementation notes) |
+| 2026-12-02 | 013c Claude connections API (`GET`/`DELETE /api/me/claude`, revoke one/all in one transaction, verified `client` label, privacy snapshot tests) | in-review | (branch feat/013c-claude-connections-api) | 1 | – (ADR-061 amendment) |
+
+Note (012c): develop → main must not ship 012c without 012e and 012f. The Aceitar convite privacy copy points to Eu → Casa, which those items build.

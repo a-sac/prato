@@ -1,0 +1,11 @@
+*.md
+pnpm-lock.yaml
+node_modules
+dist
+build
+coverage
+data
+.claude
+.vercel
+apps/app/server/db/migrations
+content/foods/sources

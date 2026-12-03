@@ -1,0 +1,278 @@
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  check,
+  foreignKey,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { auth_user } from './auth-schema.ts';
+
+// Every table: uuid id, timestamptz created_at/updated_at. Every table must be classified in
+// scope.ts (TABLE_SCOPE); scope.test.ts enforces it. Migrations are expand-only (ADR-023).
+
+const id = () => uuid('id').primaryKey().defaultRandom();
+const timestamps = () => ({
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => sql`now()`),
+});
+
+export const household = pgTable(
+  'household',
+  {
+    id: id(),
+    name: text('name'),
+    ...timestamps(),
+  },
+  (t) => [check('household_name_check', sql`char_length(${t.name}) <= 80`)],
+);
+
+export const person = pgTable(
+  'person',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    role: text('role', { enum: ['owner', 'partner'] }).notNull(),
+    displayName: text('display_name').notNull(),
+    /**
+     * Identity link (spec 011a): nullable, unique, ON DELETE RESTRICT. Never projected to clients
+     * other than through `readMe`; 066 defines explicit account deletion.
+     */
+    userId: uuid('user_id'),
+    /**
+     * Sharing prefs (spec 012b, ADR-020 + ADR-033): what the other member may see about this person.
+     * Read only through `members()`, written only by the person themself through `setSharing`.
+     * `share_measurements` has no CHECK (expand-only lint); it is validated on write and read
+     * through `toMeasurementLevel` (fail closed).
+     */
+    sharePersonalMeals: boolean('share_personal_meals').notNull().default(true),
+    sharePortions: boolean('share_portions').notNull().default(true),
+    sharePlan: boolean('share_plan').notNull().default(false),
+    shareGoals: boolean('share_goals').notNull().default(false),
+    shareLogs: boolean('share_logs').notNull().default(false),
+    shareSupplements: boolean('share_supplements').notNull().default(false),
+    shareTraining: boolean('share_training').notNull().default(false),
+    shareMeasurements: text('share_measurements').notNull().default('off'),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'person_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'person_user_id_fkey',
+      columns: [t.userId],
+      foreignColumns: [auth_user.id],
+    }).onDelete('restrict'),
+    unique('person_user_id_key').on(t.userId),
+    unique('person_household_role_key').on(t.householdId, t.role),
+    check('person_role_check', sql`${t.role} IN ('owner', 'partner')`),
+    check('person_display_name_check', sql`char_length(btrim(${t.displayName})) BETWEEN 1 AND 60`),
+  ],
+);
+
+/** 0..1 per person; the anchor that 022 and 025b extend. */
+export const nutritionProfile = pgTable(
+  'nutrition_profile',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'nutrition_profile_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    unique('nutrition_profile_person_id_key').on(t.personId),
+  ],
+);
+
+/**
+ * Household invite (spec 012a, ADR-020): only `sha256(token)` is stored, bound to the invitee's
+ * normalized email, 72 h, single use. At most one open (not accepted, not revoked) invite per
+ * household. Touched only by `server/db/invites.ts`; never exposed through `sdb.shared`.
+ */
+export const householdInvite = pgTable(
+  'household_invite',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    createdByPersonId: uuid('created_by_person_id').notNull(),
+    email: text('email').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    acceptedByPersonId: uuid('accepted_by_person_id'),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'household_invite_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'household_invite_created_by_person_id_fkey',
+      columns: [t.createdByPersonId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'household_invite_accepted_by_person_id_fkey',
+      columns: [t.acceptedByPersonId],
+      foreignColumns: [person.id],
+    }).onDelete('set null'),
+    unique('household_invite_token_hash_key').on(t.tokenHash),
+    uniqueIndex('household_invite_one_open_key')
+      .on(t.householdId)
+      .where(sql`${t.acceptedAt} IS NULL AND ${t.revokedAt} IS NULL`),
+    check(
+      'household_invite_email_check',
+      sql`char_length(${t.email}) <= 254 AND ${t.email} = lower(btrim(${t.email}))`,
+    ),
+    check('household_invite_token_hash_check', sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
+    check(
+      'household_invite_final_check',
+      sql`NOT (${t.acceptedAt} IS NOT NULL AND ${t.revokedAt} IS NOT NULL)`,
+    ),
+    check(
+      'household_invite_accepted_by_check',
+      sql`${t.acceptedByPersonId} IS NULL OR ${t.acceptedAt} IS NOT NULL`,
+    ),
+  ],
+);
+
+/**
+ * The shared household context document (spec 029b, ADR-016/017): logistics both members edit.
+ * `doc` is untrusted until `loadHouseholdContext` validates it; `rev` is the compare-and-swap
+ * counter of the write loop.
+ */
+export const householdContext = pgTable(
+  'household_context',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    doc: jsonb('doc').$type<unknown>().notNull(),
+    rev: integer('rev').notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'household_context_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    unique('household_context_household_id_key').on(t.householdId),
+    check('household_context_rev_check', sql`${t.rev} >= 0`),
+    check('household_context_doc_check', sql`jsonb_typeof(${t.doc}) = 'object'`),
+  ],
+);
+
+/** One member's private context document (`sick`, `freeMeal`; spec 029b). Same shape as above. */
+export const personContext = pgTable(
+  'person_context',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    doc: jsonb('doc').$type<unknown>().notNull(),
+    rev: integer('rev').notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'person_context_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    unique('person_context_person_id_key').on(t.personId),
+    check('person_context_rev_check', sql`${t.rev} >= 0`),
+    check('person_context_doc_check', sql`jsonb_typeof(${t.doc}) = 'object'`),
+  ],
+);
+
+/**
+ * Household recipe repertoire (spec 026a, ADR-059): one validated jsonb document per recipe.
+ * `content` is always `validateRecipe`-clean (checked by the route before any write); `name_key`
+ * is the normalised name for uniqueness; `rev` is the compare-and-swap counter; archiving is soft
+ * (`archived_at`) so old weeks and logs still resolve. Household scope, reached only via `sdb.shared`.
+ */
+export const recipe = pgTable(
+  'recipe',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    content: jsonb('content').notNull(),
+    nameKey: text('name_key').notNull(),
+    origin: text('origin', { enum: ['own', 'bank', 'claude'] })
+      .notNull()
+      .default('own'),
+    bankId: text('bank_id'),
+    rev: integer('rev').notNull().default(1),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'recipe_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    check('recipe_origin_check', sql`${t.origin} IN ('own', 'bank', 'claude')`),
+    check('recipe_bank_id_check', sql`${t.bankId} IS NULL OR ${t.origin} = 'bank'`),
+    uniqueIndex('recipe_household_name_key')
+      .on(t.householdId, t.nameKey)
+      .where(sql`${t.archivedAt} IS NULL`),
+    uniqueIndex('recipe_household_bank_key')
+      .on(t.householdId, t.bankId)
+      .where(sql`${t.archivedAt} IS NULL`),
+  ],
+);
+
+/**
+ * Deploy guard (spec 010a, `system` scope): which Vercel environment owns this database host. The
+ * primary key ties one host hash to exactly one environment. Stores no plaintext host and no person
+ * or household data; written only by `scripts/db-migrate.ts`.
+ */
+export const deployTarget = pgTable(
+  'deploy_target',
+  {
+    hostSha256: text('host_sha256').primaryKey(),
+    vercelEnv: text('vercel_env', { enum: ['production', 'preview'] }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('deploy_target_host_sha256_check', sql`${t.hostSha256} ~ '^[0-9a-f]{64}$'`),
+    check('deploy_target_vercel_env_check', sql`${t.vercelEnv} IN ('production', 'preview')`),
+  ],
+);
+
+// Better Auth tables (spec 011; OAuth and JWKS tables from 013), generated into auth-schema.ts by `pnpm auth:schema`. Only the
+// tables are re-exported; relations stay in auth-schema.ts.
+export {
+  auth_account,
+  auth_jwks,
+  auth_rate_limit,
+  auth_session,
+  auth_user,
+  auth_verification,
+  oauth_access_token,
+  oauth_client,
+  oauth_client_assertion,
+  oauth_client_resource,
+  oauth_consent,
+  oauth_refresh_token,
+  oauth_resource,
+} from './auth-schema.ts';

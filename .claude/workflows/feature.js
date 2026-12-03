@@ -27,7 +27,8 @@ const MAX_FIX_ROUNDS = 2
 const M = {
   impl: CRITICAL ? 'opus' : 'sonnet',
   check: 'haiku',
-  secReview: CRITICAL || !PRO ? 'opus' : 'sonnet',
+  // ADR-025: Fable (dedicated allowance) reviews security/privacy on critical specs.
+  secReview: CRITICAL ? 'fable' : !PRO ? 'opus' : 'sonnet',
   review: 'sonnet',
   verify: 'sonnet',
   fix: CRITICAL ? 'opus' : 'sonnet',
@@ -70,8 +71,9 @@ const FINDINGS = {
         required: ['file', 'severity', 'title', 'scenario', 'fix'],
       },
     },
+    checked: { type: 'string', description: 'What you actually examined (files, paths, probes). Required even when findings is empty.' },
   },
-  required: ['findings'],
+  required: ['findings', 'checked'],
 }
 const VERDICT = {
   type: 'object',
@@ -95,7 +97,10 @@ const ctx = `Spec: ${A.spec}. Branch: ${BRANCH}. Worktree: ${WT} (run all comman
 async function runChecks(label) {
   return agent(
     `${ctx}\nIn ${WT} run \`pnpm check\` (and \`pnpm test:e2e\` if files under apps/app/src changed and Playwright is configured). ` +
-      `Report pass=true only if everything is green. On failure, put the relevant failing output (≤ 3000 chars) in failures.`,
+      `Run both OUTSIDE the sandbox (the sandbox blocks local port binding: \`listen EPERM\` in scripts/serve-output.test.ts is environmental). ` +
+      `For e2e, skip the \`mobile-360-webkit\` project (\`--project\` for the others): WebKit cannot launch on this macOS 13 machine and CI runs it. ` +
+      `Environment-only failures (EPERM port binding, a browser that cannot launch) do NOT make pass=false; note them in failures. ` +
+      `Report pass=true only if everything else is green. On failure, put the relevant failing output (≤ 3000 chars) in failures.`,
     { label, phase: 'Checks', schema: CHECK, model: M.check, effort: 'low', agentType: 'scout' },
   )
 }
@@ -141,7 +146,12 @@ async function reviewRound(round) {
               { label: `verify:${r.key}:${i}:r${round}`, phase: 'Verify', schema: VERDICT, model: M.verify, effort: 'medium' },
             ).then((v) => (v && v.real ? { ...f, reviewer: r.key, why: v.reason } : null)),
           ),
-      ).then((xs) => ({ reviewer: r.key, confirmed: xs.filter(Boolean), nits: (res?.findings || []).filter((f) => f.severity === 'nit') })),
+      ).then((xs) => ({
+        reviewer: r.key,
+        unreviewed: !res || !(res.checked || '').trim(),
+        confirmed: xs.filter(Boolean),
+        nits: (res?.findings || []).filter((f) => f.severity === 'nit'),
+      })),
   )
   return perReviewer.filter(Boolean)
 }
@@ -174,9 +184,14 @@ if (!checks || !checks.pass) {
 // ---- 2. review → verify → fix loop ----------------------------------------
 let round = 1
 let lastConfirmed = []
+let lastUnreviewed = []
 const allNits = []
 while (true) {
   const results = await reviewRound(round)
+  lastUnreviewed = ACTIVE_REVIEWERS.map((r) => r.key).filter((k) => {
+    const res = results.find((x) => x.reviewer === k)
+    return !res || res.unreviewed
+  })
   const confirmed = results.flatMap((r) => r.confirmed)
   results.forEach((r) => allNits.push(...r.nits))
   log(`Round ${round}: ${confirmed.length} verified finding(s) (${confirmed.filter((f) => f.severity === 'blocking').length} blocking)`)
@@ -204,6 +219,15 @@ while (true) {
 // ---- 3. ship --------------------------------------------------------------
 phase('Ship')
 const blockingLeft = lastConfirmed.filter((f) => f.severity === 'blocking')
+// Critical items (and any security/privacy finding) never auto-merge with open verified findings:
+// the orchestrator fixes them first. Only 'blocking' ones need the owner.
+const holdLeft = [
+  ...lastConfirmed.filter((f) => CRITICAL || f.reviewer === 'security' || f.severity === 'blocking'),
+  // A reviewer that returned nothing (or no `checked` note) did not review: never treat that as clean.
+  ...lastUnreviewed
+    .filter((k) => CRITICAL || k === 'security')
+    .map((k) => ({ severity: 'should-fix', reviewer: k, title: `${k} review returned no result`, file: '-' })),
+]
 const report = [
   `## Summary\n${impl.summary}`,
   `## Acceptance criteria\n${(impl.criteria || []).map((c) => `- ${c.criterion} — ${c.verifiedBy}`).join('\n') || '- see spec'}`,
@@ -218,13 +242,15 @@ const ship = await agent(
     `title "${A.id}: <short conventional title from spec>", and this body (append the line "🤖 Generated with [Claude Code](https://claude.com/claude-code)"):\n\n${report}\n\n` +
     (blockingLeft.length
       ? `Blocking findings remain: add label "needs-you" and DO NOT enable auto-merge.`
+      : holdLeft.length
+      ? `Open findings remain on a critical/security item: DO NOT enable auto-merge and DO NOT add any label. Set autoMerge=false.`
       : `Enable auto-merge: \`gh pr merge --auto --squash --delete-branch\`. Set autoMerge=true if the command succeeded.`),
   { label: 'ship', phase: 'Ship', schema: SHIP, model: M.ship, effort: 'low', agentType: 'scout' },
 )
 
 return {
   id: ID,
-  status: blockingLeft.length ? 'needs-review' : 'shipped',
+  status: blockingLeft.length ? 'needs-review' : holdLeft.length ? 'needs-fix' : 'shipped',
   pr: ship?.prUrl,
   autoMerge: ship?.autoMerge,
   openFindings: lastConfirmed.length,

@@ -1,0 +1,1803 @@
+[
+  {
+    "id": "arroz-cozido",
+    "name": "Arroz cozido",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "9104" }
+  },
+  {
+    "id": "arroz-cru",
+    "name": "Arroz cru",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "9100" }
+  },
+  {
+    "id": "arroz-integral-cozido",
+    "name": "Arroz integral cozido",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "9103" }
+  },
+  {
+    "id": "massa-cozida",
+    "name": "Massa cozida",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "9811" }
+  },
+  {
+    "id": "massa-crua",
+    "name": "Massa crua",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "9810" }
+  },
+  {
+    "id": "massa-integral-cozida",
+    "name": "Massa integral cozida",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "9871" }
+  },
+  {
+    "id": "pao-de-trigo",
+    "name": "Pão de trigo",
+    "aliases": ["pão", "pão branco"],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "7001" }
+  },
+  {
+    "id": "pao-integral",
+    "name": "Pão integral",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "7110" }
+  },
+  {
+    "id": "pao-de-centeio",
+    "name": "Pão de centeio",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "7125" }
+  },
+  {
+    "id": "pao-de-forma",
+    "name": "Pão de forma",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "7200" }
+  },
+  {
+    "id": "broa-de-milho",
+    "name": "Broa de milho",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": {}
+  },
+  {
+    "id": "tosta",
+    "name": "Tosta",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "7400" }
+  },
+  {
+    "id": "bolacha-maria",
+    "name": "Bolacha Maria",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "24001" }
+  },
+  {
+    "id": "bolacha-agua-e-sal",
+    "name": "Bolacha água e sal",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "7351" }
+  },
+  {
+    "id": "flocos-de-aveia",
+    "name": "Flocos de aveia",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "32140" }
+  },
+  {
+    "id": "cereais-de-pequeno-almoco",
+    "name": "Cereais de pequeno-almoço",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "32003" }
+  },
+  {
+    "id": "cuscuz-cozido",
+    "name": "Cuscuz cozido",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "9683" }
+  },
+  {
+    "id": "quinoa-cozida",
+    "name": "Quinoa cozida",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "9341" }
+  },
+  {
+    "id": "batata-cozida",
+    "name": "Batata cozida",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "4003" }
+  },
+  {
+    "id": "batata-crua",
+    "name": "Batata crua",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "4008" }
+  },
+  {
+    "id": "batata-doce-cozida",
+    "name": "Batata-doce cozida",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "4102" }
+  },
+  {
+    "id": "batata-doce-crua",
+    "name": "Batata-doce crua",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "4101" }
+  },
+  {
+    "id": "milho-cozido",
+    "name": "Milho cozido",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "20049" }
+  },
+  {
+    "id": "farinha-de-trigo",
+    "name": "Farinha de trigo",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "9435" }
+  },
+  {
+    "id": "farinha-de-milho",
+    "name": "Farinha de milho",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "9545" }
+  },
+  {
+    "id": "tortilha-de-trigo",
+    "name": "Tortilha de trigo",
+    "aliases": ["wrap"],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "7815" }
+  },
+  {
+    "id": "bulgur-cozido",
+    "name": "Bulgur cozido",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "9691" }
+  },
+  {
+    "id": "torrada",
+    "name": "Torrada",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "7004" }
+  },
+  {
+    "id": "cevada-cozida",
+    "name": "Cevada cozida",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "9322" }
+  },
+  {
+    "id": "polenta-cozida",
+    "name": "Polenta cozida",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "9615" }
+  },
+  {
+    "id": "pao-de-mistura",
+    "name": "Pão de mistura",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "7125" },
+    "refNotes": { "ciqual": { "match": "approx", "note": "Pão de centeio e trigo como proxy" } }
+  },
+  {
+    "id": "papa-de-aveia",
+    "name": "Papa de aveia",
+    "aliases": [],
+    "category": "cereals-tubers",
+    "basis": "g",
+    "refs": { "ciqual": "9313" }
+  },
+  {
+    "id": "alface",
+    "name": "Alface",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20031" }
+  },
+  {
+    "id": "tomate",
+    "name": "Tomate",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20385" }
+  },
+  {
+    "id": "cenoura-crua",
+    "name": "Cenoura crua",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20009" }
+  },
+  {
+    "id": "cenoura-cozida",
+    "name": "Cenoura cozida",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20352" }
+  },
+  {
+    "id": "cebola",
+    "name": "Cebola",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20034" }
+  },
+  {
+    "id": "pepino",
+    "name": "Pepino",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20019" }
+  },
+  {
+    "id": "pimento-vermelho",
+    "name": "Pimento vermelho",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20087" }
+  },
+  {
+    "id": "pimento-verde",
+    "name": "Pimento verde",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20085" }
+  },
+  {
+    "id": "courgette",
+    "name": "Courgette",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20020" }
+  },
+  {
+    "id": "beringela",
+    "name": "Beringela",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20053" }
+  },
+  {
+    "id": "brocolos-cozidos",
+    "name": "Brócolos cozidos",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20350" }
+  },
+  {
+    "id": "couve-flor-cozida",
+    "name": "Couve-flor cozida",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20017" }
+  },
+  {
+    "id": "espinafres-cozidos",
+    "name": "Espinafres cozidos",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20027" }
+  },
+  {
+    "id": "espinafres-crus",
+    "name": "Espinafres crus",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20059" }
+  },
+  {
+    "id": "couve-galega",
+    "name": "Couve galega",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20069" }
+  },
+  {
+    "id": "repolho",
+    "name": "Repolho",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20116" }
+  },
+  {
+    "id": "feijao-verde-cozido",
+    "name": "Feijão-verde cozido",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20030" }
+  },
+  {
+    "id": "abobora",
+    "name": "Abóbora",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20044" }
+  },
+  {
+    "id": "cogumelos",
+    "name": "Cogumelos",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20056" }
+  },
+  {
+    "id": "alho",
+    "name": "Alho",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "11000" }
+  },
+  {
+    "id": "alho-frances",
+    "name": "Alho-francês",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20039" }
+  },
+  {
+    "id": "rucula",
+    "name": "Rúcula",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20217" }
+  },
+  {
+    "id": "agriao",
+    "name": "Agrião",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20022" }
+  },
+  {
+    "id": "beterraba-cozida",
+    "name": "Beterraba cozida",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20003" }
+  },
+  {
+    "id": "nabo",
+    "name": "Nabo",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20064" }
+  },
+  {
+    "id": "espargos",
+    "name": "Espargos",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20279" }
+  },
+  {
+    "id": "couve-de-bruxelas",
+    "name": "Couve-de-bruxelas",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20058" }
+  },
+  {
+    "id": "aipo",
+    "name": "Aipo",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20023" }
+  },
+  {
+    "id": "rabanete",
+    "name": "Rabanete",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20045" }
+  },
+  {
+    "id": "tomate-cherry",
+    "name": "Tomate cherry",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20172" }
+  },
+  {
+    "id": "grelos-cozidos",
+    "name": "Grelos cozidos",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": {}
+  },
+  {
+    "id": "cenoura-ralada",
+    "name": "Cenoura ralada",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "20009" }
+  },
+  {
+    "id": "salada-mista",
+    "name": "Salada mista",
+    "aliases": [],
+    "category": "vegetables",
+    "basis": "g",
+    "refs": { "ciqual": "25604" }
+  },
+  {
+    "id": "maca",
+    "name": "Maçã",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13396" }
+  },
+  {
+    "id": "pera",
+    "name": "Pera",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13397" }
+  },
+  {
+    "id": "banana",
+    "name": "Banana",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13005" }
+  },
+  {
+    "id": "laranja",
+    "name": "Laranja",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13034" }
+  },
+  {
+    "id": "tangerina",
+    "name": "Tangerina",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13024" }
+  },
+  {
+    "id": "kiwi",
+    "name": "Kiwi",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13021" }
+  },
+  {
+    "id": "morango",
+    "name": "Morango",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13014" }
+  },
+  {
+    "id": "uva",
+    "name": "Uva",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13395" }
+  },
+  {
+    "id": "melancia",
+    "name": "Melancia",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13036" }
+  },
+  {
+    "id": "melao",
+    "name": "Melão",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13026" }
+  },
+  {
+    "id": "ananas",
+    "name": "Ananás",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13002" }
+  },
+  {
+    "id": "pessego",
+    "name": "Pêssego",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13398" }
+  },
+  {
+    "id": "ameixa",
+    "name": "Ameixa",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13100" }
+  },
+  {
+    "id": "cereja",
+    "name": "Cereja",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13008" }
+  },
+  {
+    "id": "manga",
+    "name": "Manga",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13025" }
+  },
+  {
+    "id": "papaia",
+    "name": "Papaia",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13035" }
+  },
+  {
+    "id": "diospiro",
+    "name": "Dióspiro",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13066" }
+  },
+  {
+    "id": "figo",
+    "name": "Figo",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13012" }
+  },
+  {
+    "id": "abacate",
+    "name": "Abacate",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13004" }
+  },
+  {
+    "id": "mirtilos",
+    "name": "Mirtilos",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13028" }
+  },
+  {
+    "id": "framboesas",
+    "name": "Framboesas",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13015" }
+  },
+  {
+    "id": "limao",
+    "name": "Limão",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13009" }
+  },
+  {
+    "id": "toranja",
+    "name": "Toranja",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13040" }
+  },
+  {
+    "id": "nectarina",
+    "name": "Nectarina",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13399" }
+  },
+  {
+    "id": "alperce",
+    "name": "Alperce",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13000" }
+  },
+  {
+    "id": "uvas-passas",
+    "name": "Uvas passas",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13046" }
+  },
+  {
+    "id": "tamaras",
+    "name": "Tâmaras",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13011" }
+  },
+  {
+    "id": "ameixa-seca",
+    "name": "Ameixa seca",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13042" }
+  },
+  {
+    "id": "sumo-de-laranja",
+    "name": "Sumo de laranja",
+    "aliases": ["sumo natural de laranja"],
+    "category": "fruit",
+    "basis": "ml",
+    "densityGPerMl": 1.04,
+    "refs": { "ciqual": "2013" }
+  },
+  {
+    "id": "salada-de-fruta",
+    "name": "Salada de fruta",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13134" }
+  },
+  {
+    "id": "clementina",
+    "name": "Clementina",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13024" }
+  },
+  {
+    "id": "roma",
+    "name": "Romã",
+    "aliases": [],
+    "category": "fruit",
+    "basis": "g",
+    "refs": { "ciqual": "13018" }
+  },
+  {
+    "id": "leite-meio-gordo",
+    "name": "Leite meio-gordo",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "ml",
+    "densityGPerMl": 1.03,
+    "refs": { "ciqual": "19041" }
+  },
+  {
+    "id": "leite-magro",
+    "name": "Leite magro",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "ml",
+    "densityGPerMl": 1.03,
+    "refs": { "ciqual": "19050" }
+  },
+  {
+    "id": "leite-gordo",
+    "name": "Leite gordo",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "ml",
+    "densityGPerMl": 1.03,
+    "refs": { "ciqual": "19023" }
+  },
+  {
+    "id": "iogurte-natural",
+    "name": "Iogurte natural",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "g",
+    "refs": { "ciqual": "19593" }
+  },
+  {
+    "id": "iogurte-magro",
+    "name": "Iogurte magro",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "g",
+    "refs": { "ciqual": "19594" }
+  },
+  {
+    "id": "iogurte-grego",
+    "name": "Iogurte grego",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "g",
+    "refs": { "ciqual": "19860" }
+  },
+  {
+    "id": "queijo-fresco",
+    "name": "Queijo fresco",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "g",
+    "refs": {}
+  },
+  {
+    "id": "requeijao",
+    "name": "Requeijão",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "g",
+    "refs": {}
+  },
+  {
+    "id": "queijo-flamengo",
+    "name": "Queijo flamengo",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "g",
+    "refs": { "ciqual": "12729" },
+    "refNotes": { "ciqual": { "match": "approx", "note": "Edam como proxy" } }
+  },
+  {
+    "id": "queijo-mozzarella",
+    "name": "Queijo mozzarella",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "g",
+    "refs": { "ciqual": "19590" }
+  },
+  {
+    "id": "queijo-curado",
+    "name": "Queijo curado",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "g",
+    "refs": { "ciqual": "12100" },
+    "refNotes": {
+      "ciqual": { "match": "approx", "note": "Média de queijos de massa prensada cozida" }
+    }
+  },
+  {
+    "id": "queijo-cottage",
+    "name": "Queijo cottage",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "g",
+    "refs": {}
+  },
+  {
+    "id": "skyr",
+    "name": "Skyr",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "g",
+    "refs": {}
+  },
+  {
+    "id": "quefir",
+    "name": "Quefir",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "g",
+    "refs": { "ciqual": "19865" }
+  },
+  {
+    "id": "bebida-de-soja",
+    "name": "Bebida de soja",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "ml",
+    "densityGPerMl": 1.03,
+    "refs": { "ciqual": "18900" }
+  },
+  {
+    "id": "bebida-de-aveia",
+    "name": "Bebida de aveia",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "ml",
+    "densityGPerMl": 1.03,
+    "refs": { "ciqual": "18899" }
+  },
+  {
+    "id": "bebida-de-amendoa",
+    "name": "Bebida de amêndoa",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "ml",
+    "densityGPerMl": 1.03,
+    "refs": { "ciqual": "18107" }
+  },
+  {
+    "id": "queijo-ricotta",
+    "name": "Queijo ricotta",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "g",
+    "refs": {}
+  },
+  {
+    "id": "leite-em-po",
+    "name": "Leite em pó",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "g",
+    "refs": { "ciqual": "19021" }
+  },
+  {
+    "id": "iogurte-liquido",
+    "name": "Iogurte líquido",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "ml",
+    "densityGPerMl": 1.03,
+    "refs": { "ciqual": "19508" },
+    "refNotes": {
+      "ciqual": {
+        "match": "approx",
+        "note": "Iogurte para beber aromatizado e açucarado; sem açúcar difere"
+      }
+    }
+  },
+  {
+    "id": "queijo-creme",
+    "name": "Queijo creme",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "g",
+    "refs": { "ciqual": "12068" }
+  },
+  {
+    "id": "iogurte-de-soja",
+    "name": "Iogurte de soja",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "g",
+    "refs": { "ciqual": "19693" }
+  },
+  {
+    "id": "leite-sem-lactose",
+    "name": "Leite sem lactose",
+    "aliases": [],
+    "category": "dairy",
+    "basis": "ml",
+    "densityGPerMl": 1.03,
+    "refs": { "ciqual": "19060" }
+  },
+  {
+    "id": "peito-de-frango-cru",
+    "name": "Peito de frango cru",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "36017" }
+  },
+  {
+    "id": "peito-de-frango-grelhado",
+    "name": "Peito de frango grelhado",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "36018" }
+  },
+  {
+    "id": "coxa-de-frango",
+    "name": "Coxa de frango",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "36024" },
+    "refNotes": { "ciqual": { "match": "approx", "note": "Peso cru; carne sem pele nem osso" } }
+  },
+  {
+    "id": "peito-de-peru",
+    "name": "Peito de peru",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "36304" }
+  },
+  {
+    "id": "bife-de-vaca-grelhado",
+    "name": "Bife de vaca grelhado",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "6200" }
+  },
+  {
+    "id": "carne-de-vaca-picada-magra",
+    "name": "Carne de vaca picada magra",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "6250" }
+  },
+  {
+    "id": "lombo-de-porco",
+    "name": "Lombo de porco",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "28204" },
+    "refNotes": {
+      "ciqual": { "match": "approx", "note": "Peso cru; filete mignon cru, sem lombo cru na fonte" }
+    }
+  },
+  {
+    "id": "carne-de-borrego",
+    "name": "Carne de borrego",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "21504" },
+    "refNotes": {
+      "ciqual": { "match": "approx", "note": "Peso cru; espadúa de borrego crua como proxy" }
+    }
+  },
+  {
+    "id": "presunto",
+    "name": "Presunto",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "28812" }
+  },
+  {
+    "id": "fiambre-de-peru",
+    "name": "Fiambre de peru",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "28964" }
+  },
+  {
+    "id": "fiambre-de-frango",
+    "name": "Fiambre de frango",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "28963" }
+  },
+  {
+    "id": "atum-em-lata-ao-natural",
+    "name": "Atum em lata ao natural",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "26039" }
+  },
+  {
+    "id": "atum-em-lata-em-oleo",
+    "name": "Atum em lata em óleo",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "26180" }
+  },
+  {
+    "id": "salmao-cru",
+    "name": "Salmão cru",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "26036" }
+  },
+  {
+    "id": "salmao-grelhado",
+    "name": "Salmão grelhado",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "26229" }
+  },
+  {
+    "id": "bacalhau-cru",
+    "name": "Bacalhau cru",
+    "aliases": ["bacalhau salgado seco"],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "26098" },
+    "refNotes": { "ciqual": { "match": "approx", "note": "Salgado seco, antes de demolhar" } }
+  },
+  {
+    "id": "bacalhau-cozido",
+    "name": "Bacalhau cozido",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "26024" }
+  },
+  {
+    "id": "pescada-crua",
+    "name": "Pescada crua",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "26044" }
+  },
+  {
+    "id": "pescada-cozida",
+    "name": "Pescada cozida",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "26120" }
+  },
+  {
+    "id": "dourada",
+    "name": "Dourada",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "26088" }
+  },
+  {
+    "id": "robalo",
+    "name": "Robalo",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "26072" }
+  },
+  {
+    "id": "sardinha-grelhada",
+    "name": "Sardinha grelhada",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "26136" }
+  },
+  {
+    "id": "cavala",
+    "name": "Cavala",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "26051" }
+  },
+  {
+    "id": "polvo-cozido",
+    "name": "Polvo cozido",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "10079" }
+  },
+  {
+    "id": "camarao-cozido",
+    "name": "Camarão cozido",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "10007" }
+  },
+  {
+    "id": "lulas",
+    "name": "Lulas",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "10037" }
+  },
+  {
+    "id": "ovo-cozido",
+    "name": "Ovo cozido",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "22010" }
+  },
+  {
+    "id": "ovo-cru",
+    "name": "Ovo cru",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "22000" }
+  },
+  {
+    "id": "clara-de-ovo",
+    "name": "Clara de ovo",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "22001" }
+  },
+  {
+    "id": "gema-de-ovo",
+    "name": "Gema de ovo",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "22002" }
+  },
+  {
+    "id": "carapau",
+    "name": "Carapau",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "26113" }
+  },
+  {
+    "id": "linguado",
+    "name": "Linguado",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "26058" }
+  },
+  {
+    "id": "mexilhao",
+    "name": "Mexilhão",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "10013" }
+  },
+  {
+    "id": "chourico",
+    "name": "Chouriço",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "30315" }
+  },
+  {
+    "id": "peru-picado",
+    "name": "Peru picado",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "36301" },
+    "refNotes": {
+      "ciqual": { "match": "approx", "note": "Carne de peru crua, sem a gordura da carne picada" }
+    }
+  },
+  {
+    "id": "salsichas-de-frango",
+    "name": "Salsichas de frango",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "30131" }
+  },
+  {
+    "id": "coelho",
+    "name": "Coelho",
+    "aliases": [],
+    "category": "meat-fish-eggs",
+    "basis": "g",
+    "refs": { "ciqual": "34001" }
+  },
+  {
+    "id": "grao-de-bico-cozido",
+    "name": "Grão-de-bico cozido",
+    "aliases": [],
+    "category": "legumes",
+    "basis": "g",
+    "refs": { "ciqual": "20507" }
+  },
+  {
+    "id": "grao-de-bico-cru",
+    "name": "Grão-de-bico cru",
+    "aliases": [],
+    "category": "legumes",
+    "basis": "g",
+    "refs": { "ciqual": "20516" }
+  },
+  {
+    "id": "feijao-preto-cozido",
+    "name": "Feijão preto cozido",
+    "aliases": [],
+    "category": "legumes",
+    "basis": "g",
+    "refs": { "ciqual": "20503" },
+    "refNotes": { "ciqual": { "match": "approx", "note": "Proxy: feijão vermelho cozido" } }
+  },
+  {
+    "id": "feijao-vermelho-cozido",
+    "name": "Feijão vermelho cozido",
+    "aliases": [],
+    "category": "legumes",
+    "basis": "g",
+    "refs": { "ciqual": "20503" }
+  },
+  {
+    "id": "feijao-branco-cozido",
+    "name": "Feijão branco cozido",
+    "aliases": [],
+    "category": "legumes",
+    "basis": "g",
+    "refs": { "ciqual": "20502" }
+  },
+  {
+    "id": "feijao-frade-cozido",
+    "name": "Feijão frade cozido",
+    "aliases": [],
+    "category": "legumes",
+    "basis": "g",
+    "refs": { "ciqual": "20503" },
+    "refNotes": { "ciqual": { "match": "approx", "note": "Proxy: feijão vermelho cozido" } }
+  },
+  {
+    "id": "lentilhas-cozidas",
+    "name": "Lentilhas cozidas",
+    "aliases": [],
+    "category": "legumes",
+    "basis": "g",
+    "refs": { "ciqual": "20360" }
+  },
+  {
+    "id": "lentilhas-cruas",
+    "name": "Lentilhas cruas",
+    "aliases": [],
+    "category": "legumes",
+    "basis": "g",
+    "refs": { "ciqual": "20359" }
+  },
+  {
+    "id": "ervilhas-cozidas",
+    "name": "Ervilhas cozidas",
+    "aliases": [],
+    "category": "legumes",
+    "basis": "g",
+    "refs": { "ciqual": "20326" }
+  },
+  {
+    "id": "favas-cozidas",
+    "name": "Favas cozidas",
+    "aliases": [],
+    "category": "legumes",
+    "basis": "g",
+    "refs": { "ciqual": "20500" }
+  },
+  {
+    "id": "tofu",
+    "name": "Tofu",
+    "aliases": [],
+    "category": "legumes",
+    "basis": "g",
+    "refs": { "ciqual": "20904" }
+  },
+  {
+    "id": "tempeh",
+    "name": "Tempeh",
+    "aliases": [],
+    "category": "legumes",
+    "basis": "g",
+    "refs": { "ciqual": "20917" }
+  },
+  {
+    "id": "soja-cozida",
+    "name": "Soja cozida",
+    "aliases": [],
+    "category": "legumes",
+    "basis": "g",
+    "refs": {}
+  },
+  {
+    "id": "humus",
+    "name": "Húmus",
+    "aliases": [],
+    "category": "legumes",
+    "basis": "g",
+    "refs": { "ciqual": "25621" }
+  },
+  {
+    "id": "edamame",
+    "name": "Edamame",
+    "aliases": [],
+    "category": "legumes",
+    "basis": "g",
+    "refs": {}
+  },
+  {
+    "id": "feijao-manteiga-cozido",
+    "name": "Feijão manteiga cozido",
+    "aliases": [],
+    "category": "legumes",
+    "basis": "g",
+    "refs": { "ciqual": "20502" },
+    "refNotes": { "ciqual": { "match": "approx", "note": "Proxy: feijão branco cozido" } }
+  },
+  {
+    "id": "ervilhas-secas-cruas",
+    "name": "Ervilhas secas cruas",
+    "aliases": [],
+    "category": "legumes",
+    "basis": "g",
+    "refs": { "ciqual": "20515" }
+  },
+  {
+    "id": "seitan",
+    "name": "Seitan",
+    "aliases": [],
+    "category": "legumes",
+    "basis": "g",
+    "refs": { "ciqual": "25598" }
+  },
+  {
+    "id": "azeite",
+    "name": "Azeite",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "ml",
+    "densityGPerMl": 0.91,
+    "refs": { "ciqual": "17270" }
+  },
+  {
+    "id": "oleo-de-girassol",
+    "name": "Óleo de girassol",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "ml",
+    "densityGPerMl": 0.92,
+    "refs": { "ciqual": "17440" }
+  },
+  {
+    "id": "manteiga",
+    "name": "Manteiga",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "16400" }
+  },
+  {
+    "id": "margarina",
+    "name": "Margarina",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "16590" }
+  },
+  {
+    "id": "nozes",
+    "name": "Nozes",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "15005" }
+  },
+  {
+    "id": "amendoas",
+    "name": "Amêndoas",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "15000" }
+  },
+  {
+    "id": "avelas",
+    "name": "Avelãs",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "15004" }
+  },
+  {
+    "id": "amendoim",
+    "name": "Amendoim",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "15001" }
+  },
+  {
+    "id": "caju",
+    "name": "Caju",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "15054" }
+  },
+  {
+    "id": "pistachios",
+    "name": "Pistáchios",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "15044" }
+  },
+  {
+    "id": "sementes-de-chia",
+    "name": "Sementes de chia",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "15047" }
+  },
+  {
+    "id": "sementes-de-linhaca",
+    "name": "Sementes de linhaça",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "15034" }
+  },
+  {
+    "id": "sementes-de-girassol",
+    "name": "Sementes de girassol",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "15011" }
+  },
+  {
+    "id": "sementes-de-abobora",
+    "name": "Sementes de abóbora",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "15064" }
+  },
+  {
+    "id": "manteiga-de-amendoim",
+    "name": "Manteiga de amendoim",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "15202" }
+  },
+  {
+    "id": "tahini",
+    "name": "Tahini",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "15203" }
+  },
+  {
+    "id": "natas",
+    "name": "Natas",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "ml",
+    "densityGPerMl": 1,
+    "refs": { "ciqual": "19417" }
+  },
+  {
+    "id": "maionese",
+    "name": "Maionese",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "11054" }
+  },
+  {
+    "id": "oleo-de-coco",
+    "name": "Óleo de coco",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "16050" }
+  },
+  {
+    "id": "azeitonas",
+    "name": "Azeitonas",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "13184" }
+  },
+  {
+    "id": "pinhoes",
+    "name": "Pinhões",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "15025" }
+  },
+  {
+    "id": "coco-ralado",
+    "name": "Coco ralado",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "15007" }
+  },
+  {
+    "id": "manteiga-de-amendoa",
+    "name": "Manteiga de amêndoa",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": {}
+  },
+  {
+    "id": "sementes-de-sesamo",
+    "name": "Sementes de sésamo",
+    "aliases": [],
+    "category": "fats-oils",
+    "basis": "g",
+    "refs": { "ciqual": "15010" }
+  },
+  {
+    "id": "acucar",
+    "name": "Açúcar",
+    "aliases": [],
+    "category": "other",
+    "basis": "g",
+    "refs": { "ciqual": "31016" }
+  },
+  {
+    "id": "mel",
+    "name": "Mel",
+    "aliases": [],
+    "category": "other",
+    "basis": "g",
+    "refs": { "ciqual": "31008" }
+  },
+  {
+    "id": "chocolate-negro",
+    "name": "Chocolate negro",
+    "aliases": [],
+    "category": "other",
+    "basis": "g",
+    "refs": { "ciqual": "31005" }
+  },
+  {
+    "id": "chocolate-de-leite",
+    "name": "Chocolate de leite",
+    "aliases": [],
+    "category": "other",
+    "basis": "g",
+    "refs": { "ciqual": "31004" }
+  },
+  {
+    "id": "compota",
+    "name": "Compota",
+    "aliases": [],
+    "category": "other",
+    "basis": "g",
+    "refs": { "ciqual": "31006" }
+  },
+  {
+    "id": "cafe",
+    "name": "Café",
+    "aliases": [],
+    "category": "other",
+    "basis": "ml",
+    "densityGPerMl": 1,
+    "refs": { "ciqual": "18004" }
+  },
+  {
+    "id": "cha",
+    "name": "Chá",
+    "aliases": [],
+    "category": "other",
+    "basis": "ml",
+    "densityGPerMl": 1,
+    "refs": { "ciqual": "18020" }
+  },
+  {
+    "id": "vinho-tinto",
+    "name": "Vinho tinto",
+    "aliases": [],
+    "category": "other",
+    "basis": "ml",
+    "densityGPerMl": 0.99,
+    "refs": { "ciqual": "5214" }
+  },
+  {
+    "id": "cerveja",
+    "name": "Cerveja",
+    "aliases": [],
+    "category": "other",
+    "basis": "ml",
+    "densityGPerMl": 1.01,
+    "refs": { "ciqual": "5001" }
+  },
+  {
+    "id": "agua",
+    "name": "Água",
+    "aliases": [],
+    "category": "other",
+    "basis": "ml",
+    "densityGPerMl": 1,
+    "refs": { "ciqual": "18066" }
+  },
+  {
+    "id": "ketchup",
+    "name": "Ketchup",
+    "aliases": [],
+    "category": "other",
+    "basis": "g",
+    "refs": { "ciqual": "11008" }
+  },
+  {
+    "id": "molho-de-soja",
+    "name": "Molho de soja",
+    "aliases": [],
+    "category": "other",
+    "basis": "ml",
+    "densityGPerMl": 1.2,
+    "refs": { "ciqual": "11104" }
+  },
+  {
+    "id": "vinagre",
+    "name": "Vinagre",
+    "aliases": [],
+    "category": "other",
+    "basis": "ml",
+    "densityGPerMl": 1.01,
+    "refs": { "ciqual": "11018" }
+  },
+  {
+    "id": "sal",
+    "name": "Sal",
+    "aliases": [],
+    "category": "other",
+    "basis": "g",
+    "refs": { "ciqual": "11017" }
+  },
+  {
+    "id": "gelado",
+    "name": "Gelado",
+    "aliases": [],
+    "category": "other",
+    "basis": "g",
+    "refs": { "ciqual": "39527" }
+  },
+  {
+    "id": "croissant",
+    "name": "Croissant",
+    "aliases": [],
+    "category": "other",
+    "basis": "g",
+    "refs": { "ciqual": "7603" }
+  },
+  {
+    "id": "pao-de-leite",
+    "name": "Pão de leite",
+    "aliases": [],
+    "category": "other",
+    "basis": "g",
+    "refs": { "ciqual": "7710" }
+  },
+  {
+    "id": "bolacha-recheada",
+    "name": "Bolacha recheada",
+    "aliases": [],
+    "category": "other",
+    "basis": "g",
+    "refs": { "ciqual": "24224" }
+  },
+  {
+    "id": "refrigerante",
+    "name": "Refrigerante",
+    "aliases": [],
+    "category": "other",
+    "basis": "ml",
+    "densityGPerMl": 1.04,
+    "refs": { "ciqual": "18018" },
+    "refNotes": {
+      "ciqual": { "match": "approx", "note": "Cola açucarada como proxy de refrigerante comum" }
+    }
+  },
+  {
+    "id": "caldo-de-legumes",
+    "name": "Caldo de legumes",
+    "aliases": [],
+    "category": "other",
+    "basis": "ml",
+    "densityGPerMl": 1,
+    "refs": { "ciqual": "25948" }
+  }
+]

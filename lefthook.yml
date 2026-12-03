@@ -1,0 +1,23 @@
+pre-commit:
+  commands:
+    gitleaks:
+      run: |
+        if command -v gitleaks >/dev/null 2>&1; then
+          gitleaks git --staged --no-banner
+        else
+          echo "WARNING: gitleaks not installed (brew install gitleaks); skipping local secret scan" >&2
+        fi
+    forbidden-paths:
+      run: |
+        bad=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^data/|\.pdf$|(^|/)\.env($|\.)' | grep -vE '^data/README\.md$|(^|/)\.env\.example$' || true)
+        if [ -n "$bad" ]; then echo "Private/forbidden paths staged:" >&2; echo "$bad" >&2; exit 1; fi
+    prettier:
+      glob: '*.{ts,tsx,js,mjs,cjs,json,yml,yaml}'
+      # drizzle-kit output is committed verbatim; reformatting it breaks the append-only gate.
+      exclude:
+        - 'apps/app/server/db/migrations/**'
+      run: pnpm exec prettier --write {staged_files}
+      stage_fixed: true
+    eslint:
+      glob: '*.{ts,tsx,js,mjs,cjs}'
+      run: pnpm exec eslint --max-warnings 0 --no-warn-ignored {staged_files}

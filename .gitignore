@@ -13,6 +13,9 @@ build/
 .vercel/
 .turbo/
 coverage/
+# synthetic e2e harness (011c): bundled API and stored sessions
+apps/app/.e2e/
+apps/app/e2e/.auth/
 playwright-report/
 test-results/
 *.tsbuildinfo
@@ -26,3 +29,7 @@ test-results/
 # claude local
 .claude/settings.local.json
 .claude/worktrees/
+.vercel
+
+# local source files for food imports (021a/021b)
+/.cache/

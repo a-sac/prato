@@ -1,0 +1,48 @@
+name: e2e preview
+on: deployment_status
+permissions:
+  contents: read
+concurrency:
+  group: e2e-preview-${{ github.event.deployment.sha }}
+  cancel-in-progress: true
+jobs:
+  smoke:
+    name: smoke · develop preview
+    if: >-
+      github.event.deployment_status.state == 'success' &&
+      github.event.deployment.ref == 'develop' &&
+      startsWith(github.event.deployment_status.environment, 'Preview')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      E2E_BASE_URL: ${{ github.event.deployment_status.environment_url }}
+      E2E_EXPECT_COMMIT: ${{ github.event.deployment.sha }}
+    steps:
+      - name: Check bypass secret
+        id: gate
+        env:
+          HAS_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET != '' }}
+        run: |
+          if [ "$HAS_BYPASS" != 'true' ]; then
+            echo "::notice::VERCEL_AUTOMATION_BYPASS_SECRET is not set; skipping the preview smoke."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.gate.outputs.run == 'true'
+        uses: actions/checkout@v7
+      - if: steps.gate.outputs.run == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - if: steps.gate.outputs.run == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - if: steps.gate.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.gate.outputs.run == 'true'
+        run: pnpm --filter @prato/app exec playwright install --with-deps chromium webkit
+      - if: steps.gate.outputs.run == 'true'
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: pnpm --filter @prato/app test:e2e

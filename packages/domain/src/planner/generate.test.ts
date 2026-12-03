@@ -1,0 +1,390 @@
+import { describe, expect, it } from 'vitest';
+import { days, eater, input as baseInput, PLAN, recipe } from '../../test/arbitraries/planner';
+import type { PlanRulesContent } from '../plan-rules/types';
+import { checkWeek, isWeekValid } from './check';
+import { fixedRefusalFor, generateWeek } from './generate';
+import {
+  DIET_WHY,
+  RELAX_CODES,
+  SHARED_WHY,
+  type PlannedMeal,
+  type PlannerInput,
+  type PlannerRecipe,
+  type WeekPlanDraft,
+} from './types';
+
+/** Eaters without a plan unless a test says otherwise (PLAN only fits the default recipe at lunch). */
+const input = (o: Partial<PlannerInput> = {}): PlannerInput =>
+  baseInput({ eaters: [eater('m-a'), eater('m-b')], ...o });
+
+const PROTEINS = ['fish', 'poultry', 'eggs', 'redMeat', 'pork', 'dairy', 'seafood'] as const;
+
+/** `n` known recipes with no plan math in play, cycling through proteins. */
+function pool(n: number, o: (i: number) => Partial<PlannerRecipe> = () => ({})): PlannerRecipe[] {
+  return Array.from({ length: n }, (_, i) =>
+    recipe(`r-${String(i).padStart(3, '0')}`, {
+      protein: PROTEINS[i % PROTEINS.length] ?? 'none',
+      ...o(i),
+    }),
+  );
+}
+
+function draft(inp: PlannerInput): WeekPlanDraft {
+  const r = generateWeek(inp);
+  if (!r.ok) throw new Error(`invalid: ${JSON.stringify(r.issues)}`);
+  expect(isWeekValid(checkWeek(r.value, inp))).toBe(true);
+  return r.value;
+}
+
+const filled = (d: WeekPlanDraft): PlannedMeal[] => d.meals.filter((m) => m.recipeId !== null);
+
+/** Only Monday's meals are at home (others out), for small, readable weeks. */
+const mondayOnly = (members: readonly string[], meals: readonly ('lunch' | 'dinner')[]) =>
+  days(members, (i) => ({
+    lunch: { diners: i === 0 && meals.includes('lunch') ? members : [] },
+    dinner: { diners: i === 0 && meals.includes('dinner') ? members : [] },
+  }));
+
+describe('generateWeek (030a)', () => {
+  it('rejects invalid input with issues, never throws', () => {
+    const r = generateWeek({ ...input(), start: '2027-01-05' });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error).toBe('invalid');
+      expect(r.issues?.[0]?.code).toBe('badDate');
+    }
+    const bad: unknown = JSON.parse('null');
+    expect(generateWeek(bad as PlannerInput).ok).toBe(false);
+  });
+
+  it('fills every cell of a rich pool with a valid, mostly known week', () => {
+    const recipes = [...pool(20), ...pool(5, () => ({ known: false })).map(renamed('n'))];
+    const d = draft(input({ recipes, eaters: [eater('m-a'), eater('m-b')] }));
+    expect(d.stats.cells).toBe(14);
+    expect(d.stats.filled).toBe(14);
+    expect(d.stats.newDistinct).toBeLessThanOrEqual(2);
+    expect(d.stats.known).toBeGreaterThanOrEqual(Math.ceil(0.7 * 14));
+    expect(d.relaxed).toEqual([]);
+    for (const m of d.meals) {
+      expect(m.cooksFor).toEqual([m.key]);
+      expect(m.leftoverOf).toBeNull();
+      expect(m.why.length).toBeGreaterThan(0);
+      expect(m.why.length).toBeLessThanOrEqual(3);
+      for (const w of m.why) expect(SHARED_WHY).toContain(w);
+    }
+  });
+
+  it('an allergy excludes the only fish dish at shared dinners, not at the other member’s own lunch', () => {
+    const recipes = [
+      recipe('r-fish', { protein: 'fish', contains: ['fish'] }),
+      ...pool(14, (i) => ({ protein: PROTEINS[1 + (i % 6)] ?? 'none' })),
+    ];
+    const inp = input({
+      recipes,
+      affinity: { 'r-fish': 1 },
+      days: days(['m-a', 'm-b'], () => ({ lunch: { diners: ['m-a'] } })),
+      eaters: [eater('m-a'), eater('m-b', { sensitivities: [{ id: 'fish', level: 'allergy' }] })],
+    });
+    const d = draft(inp);
+    const fish = filled(d).filter((m) => m.recipeId === 'r-fish');
+    expect(fish.length).toBeGreaterThan(0);
+    for (const m of fish) {
+      expect(m.meal).toBe('lunch');
+      expect(m.kind).toBe('individual');
+    }
+  });
+
+  it('ranks a smallOk dish down but still uses it, and keeps the weekly cap hard', () => {
+    const plain = recipe('r-plain', { protein: 'fish' });
+    const milky = recipe('r-milk', { protein: 'poultry', contains: ['milk'] });
+    const lactose = eater('m-b', { sensitivities: [{ id: 'lactose', level: 'smallOk' }] });
+    const one = (seed: number) =>
+      draft(
+        input({
+          seed,
+          days: mondayOnly(['m-a', 'm-b'], ['lunch']),
+          recipes: [milky, plain],
+          eaters: [eater('m-a'), lactose],
+        }),
+      );
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8])
+      expect(one(seed).meals[0]?.recipeId).toBe('r-plain');
+    const both = draft(
+      input({
+        days: mondayOnly(['m-a', 'm-b'], ['lunch', 'dinner']),
+        recipes: [milky, plain],
+        eaters: [eater('m-a'), lactose],
+      }),
+    );
+    expect(
+      filled(both)
+        .map((m) => m.recipeId)
+        .sort(),
+    ).toEqual(['r-milk', 'r-plain']);
+    const capped = draft(
+      input({
+        days: mondayOnly(['m-a', 'm-b'], ['lunch', 'dinner']),
+        recipes: [milky, plain],
+        eaters: [eater('m-a'), { ...lactose, smallOkWeeklyCap: 0 }],
+      }),
+    );
+    // Variety relaxes (the same dish twice) before the cap ever would.
+    expect(filled(capped).map((m) => m.recipeId)).toEqual(['r-plain', 'r-plain']);
+    expect(capped.relaxed).toEqual(['variety']);
+    const only = draft(
+      input({
+        recipes: [milky],
+        eaters: [eater('m-a'), { ...lactose, smallOkWeeklyCap: 1 }],
+      }),
+    );
+    expect(only.stats.filled).toBe(1);
+    expect(only.meals.filter((m) => m.unfilled === 'noEligibleRecipe')).toHaveLength(13);
+  });
+
+  it('marks home cells with no cooking time as noCookTime and leaves them empty', () => {
+    const d = draft(
+      input({
+        recipes: pool(20),
+        days: days(['m-a', 'm-b'], (i) => (i === 2 ? { dinner: { minutes: 0 } } : {})),
+      }),
+    );
+    const m = d.meals.find((x) => x.key === '2027-01-06:dinner:shared:all');
+    expect(m?.recipeId).toBeNull();
+    expect(m?.unfilled).toBe('noCookTime');
+    expect(m?.why).toEqual([]);
+    expect(d.stats.filled).toBe(13);
+  });
+
+  it('relaxes only the known ratio when the repertoire has no known dishes', () => {
+    // Enough new dishes may be tried to cover the week without repeats.
+    const d = draft(input({ recipes: pool(20, () => ({ known: false })), novelty: { maxNew: 7 } }));
+    expect(d.relaxed).toEqual(['knownRatio']);
+    expect(d.stats.filled).toBe(14);
+    expect(d.stats.known).toBe(0);
+    expect(d.stats.newDistinct).toBeLessThanOrEqual(7);
+    expect(d.meals.some((m) => m.why.includes('relaxedVariety'))).toBe(false);
+    expect(d.meals.some((m) => m.why.includes('relaxedNovelty'))).toBe(false);
+  });
+
+  it('keeps the new-dish cap when the known ratio relaxes, spending variety first', () => {
+    // 14 cells cannot be filled by 2 new dishes without repeats, so variety (the
+    // lower rung) relaxes; novelty is never spent just because knownRatio was.
+    const d = draft(input({ recipes: pool(20, () => ({ known: false })) }));
+    expect(d.relaxed).toEqual(['variety', 'knownRatio']);
+    expect(d.stats.filled).toBe(14);
+    expect(d.stats.newDistinct).toBeLessThanOrEqual(2);
+    expect(d.meals.some((m) => m.why.includes('relaxedNovelty'))).toBe(false);
+  });
+
+  it('relaxes variety before leaving a cell empty, and novelty before the known ratio', () => {
+    const d = draft(input({ recipes: pool(2) }));
+    expect(d.stats.filled).toBe(14);
+    expect(d.relaxed).toEqual(['variety']);
+    expect(d.meals.some((m) => m.why.includes('relaxedVariety'))).toBe(true);
+    const n = draft(
+      input({
+        days: mondayOnly(['m-a', 'm-b'], ['lunch']),
+        recipes: pool(5, () => ({ known: false })),
+        novelty: { maxNew: 0 },
+      }),
+    );
+    expect(n.relaxed).toEqual(['novelty', 'knownRatio']);
+    expect(n.meals.some((m) => m.why.includes('relaxedNovelty'))).toBe(true);
+    // Relaxation never lists codes outside the ladder, in ladder order.
+    expect([...n.relaxed].sort((a, b) => RELAX_CODES.indexOf(a) - RELAX_CODES.indexOf(b))).toEqual(
+      n.relaxed,
+    );
+  });
+
+  it('never relaxes a tag max rule', () => {
+    const rules: PlanRulesContent = { ...PLAN, slots: [] };
+    const d = draft(
+      input({
+        recipes: pool(10, () => ({ tags: ['packable', 'fried'] })),
+        eaters: [eater('m-a', { rules }), eater('m-b')],
+      }),
+    );
+    expect(filled(d)).toHaveLength(1);
+    expect(d.meals.filter((m) => m.unfilled === 'noEligibleRecipe')).toHaveLength(13);
+  });
+
+  it('ranks recently eaten dishes down and says when a pick was not recent', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const d = draft(
+        input({
+          seed,
+          days: mondayOnly(['m-a', 'm-b'], ['lunch']),
+          recipes: pool(2, () => ({ protein: 'none' })),
+          recent: [{ recipeId: 'r-000', date: '2027-01-03' }],
+        }),
+      );
+      expect(d.meals[0]?.recipeId).toBe('r-001');
+      expect(d.meals[0]?.why).toContain('notRecent');
+    }
+  });
+
+  it('pushes dishes a tag min rule needs, without saying why in shared output', () => {
+    const rules: PlanRulesContent = {
+      ...PLAN,
+      slots: [],
+      rules: [
+        {
+          kind: 'count',
+          id: 'peixe-semana',
+          subject: { type: 'tag', id: 'fishy' },
+          per: 'week',
+          min: 2,
+          text: 'Peixe 2 vezes por semana',
+        },
+      ],
+    };
+    const d = draft(
+      input({
+        recipes: [...pool(20), recipe('r-fishy', { protein: 'none', tags: ['packable', 'fishy'] })],
+        eaters: [eater('m-a', { rules }), eater('m-b')],
+      }),
+    );
+    expect(filled(d).filter((m) => m.recipeId === 'r-fishy')).toHaveLength(2);
+    expect(d.personal['m-a']?.ruleShort).toEqual([]);
+    const progress = d.personal['m-a']?.servings.filter((s) => s.why.includes('ruleProgress'));
+    expect(progress).toHaveLength(2);
+  });
+
+  it('gives each seed its own week from a rich pool, and the same seed the same week', () => {
+    const inp = (seed: number) => input({ seed, recipes: pool(40) });
+    const a = draft(inp(1));
+    const b = draft(inp(2));
+    expect(a.meals.map((m) => m.recipeId)).not.toEqual(b.meals.map((m) => m.recipeId));
+    expect(draft(inp(1))).toEqual(a);
+    expect(a.seed).toBe(1);
+  });
+
+  it('keeps fixed meals verbatim, accepts leftovers of fixed meals, and refuses violating ones', () => {
+    const L0 = '2027-01-04:lunch:shared:all';
+    const D0 = '2027-01-04:dinner:shared:all';
+    const L1 = '2027-01-05:lunch:shared:all';
+    const d = draft(
+      input({
+        recipes: pool(20),
+        fixed: [
+          { key: D0, recipeId: 'r-010' },
+          { key: L1, recipeId: 'r-010', leftoverOf: D0 },
+        ],
+      }),
+    );
+    expect(d.meals.find((m) => m.key === D0)).toMatchObject({ recipeId: 'r-010', why: ['fixed'] });
+    expect(d.meals.find((m) => m.key === L1)).toMatchObject({
+      recipeId: 'r-010',
+      leftoverOf: D0,
+      why: ['leftover'],
+    });
+    expect(d.meals.find((m) => m.key === L0)?.recipeId).not.toBeNull();
+
+    const bad = generateWeek(
+      input({
+        recipes: [recipe('r-milk', { contains: ['milk'] }), ...pool(3)],
+        eaters: [eater('m-a'), eater('m-b', { sensitivities: [{ id: 'milk', level: 'allergy' }] })],
+        fixed: [
+          { key: L0, recipeId: 'r-000' },
+          { key: D0, recipeId: 'r-milk' },
+        ],
+      }),
+    );
+    expect(bad).toEqual({
+      ok: false,
+      error: 'fixedViolates',
+      issues: [{ code: 'fixedViolates', path: 'fixed[1]' }],
+      personal: { 'm-b': [{ code: 'fixedViolates', path: 'fixed[1]' }] },
+    });
+    if (!bad.ok && bad.error === 'fixedViolates') {
+      expect(fixedRefusalFor(bad, 'm-a')).toEqual([{ code: 'fixedViolates', path: 'fixed[1]' }]);
+      expect(fixedRefusalFor(bad, 'm-b')).toEqual([{ code: 'fixedViolates', path: 'fixed[1]' }]);
+    }
+  });
+
+  it('puts packable recipes in lunch boxes and says so', () => {
+    const recipes = [...pool(10), ...pool(10, () => ({ tags: [] })).map(renamed('np'))];
+    const d = draft(
+      input({
+        recipes,
+        days: days(['m-a', 'm-b'], () => ({ lunch: { diners: ['m-a'], lunchboxes: ['m-b'] } })),
+      }),
+    );
+    const boxes = d.meals.filter((m) => m.kind === 'lunchbox');
+    expect(boxes).toHaveLength(7);
+    for (const m of boxes) {
+      expect(m.cook).toBeNull();
+      expect(m.recipeId?.startsWith('r-0')).toBe(true);
+      expect(m.why).toContain('packable');
+    }
+  });
+
+  it('returns private servings per eater with a plan and unmet min rules as ruleShort', () => {
+    const rules: PlanRulesContent = {
+      ...PLAN,
+      rules: [
+        ...PLAN.rules,
+        {
+          kind: 'count',
+          id: 'peixe-semana',
+          subject: { type: 'tag', id: 'fishy' },
+          per: 'week',
+          min: 3,
+          text: 'Peixe 3 vezes por semana',
+        },
+      ],
+    };
+    const d = draft(
+      input({
+        recipes: [...pool(10), recipe('r-fishy', { tags: ['packable', 'fishy'] })],
+        days: mondayOnly(['m-a', 'm-b'], ['lunch', 'dinner']),
+        eaters: [eater('m-a', { rules }), eater('m-b')],
+      }),
+    );
+    expect(Object.keys(d.personal)).toEqual(['m-a', 'm-b']);
+    expect(d.personal['m-b']).toMatchObject({ servings: [], ruleShort: [] });
+    // No breakfast or snack recipes: m-b's default personal slots (030b) stay unfilled.
+    for (const m of d.personal['m-b']?.meals ?? []) expect(m.unfilled).toBe('noEligibleRecipe');
+    const mine = d.personal['m-a'];
+    expect(mine?.ruleShort).toEqual(['peixe-semana']);
+    expect(mine?.servings.map((s) => s.key)).toEqual(filled(d).map((m) => m.key));
+    for (const s of mine?.servings ?? []) for (const w of s.why) expect(DIET_WHY).toContain(w);
+    // The lunch picks an exact recipe for PLAN's lunch; dinner has no `fishy` pressure left to use.
+    const lunch = mine?.servings.find((s) => s.key.includes(':lunch:'));
+    expect(lunch?.fit === 'within' || lunch?.fit === 'gaps').toBe(true);
+    expect(d.meals.some((m) => m.recipeId === 'r-fishy')).toBe(true);
+  });
+
+  it('gives noSlot servings when the day type has no slot for the meal', () => {
+    const rules: PlanRulesContent = { ...PLAN, rules: [] };
+    const d = draft(
+      input({
+        recipes: pool(10),
+        days: mondayOnly(['m-a', 'm-b'], ['lunch', 'dinner']),
+        eaters: [
+          eater('m-a', {
+            rules,
+            dayTypes: ['training', 'rest', 'rest', 'rest', 'rest', 'rest', 'rest'],
+          }),
+          eater('m-b'),
+        ],
+      }),
+    );
+    // PLAN has a training lunch but no training dinner.
+    const dinner = d.personal['m-a']?.servings.find((s) => s.key.includes(':dinner:'));
+    expect(dinner).toEqual({
+      key: '2027-01-04:dinner:shared:all',
+      scale: 1,
+      gaps: [],
+      fit: 'noSlot',
+      why: ['noSlot'],
+    });
+  });
+});
+
+function renamed(prefix: string) {
+  return (r: PlannerRecipe, i: number): PlannerRecipe => ({
+    ...r,
+    id: `r-${prefix}${String(i).padStart(3, '0')}`,
+  });
+}

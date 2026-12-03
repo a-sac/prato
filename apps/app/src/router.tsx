@@ -1,0 +1,244 @@
+import {
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  redirect,
+} from '@tanstack/react-router';
+import type { RouterHistory } from '@tanstack/react-router';
+import type { ReactElement } from 'react';
+import type { QueryClient } from '@tanstack/react-query';
+import type { AuthApi, Me } from '@/auth/api';
+import { HOME, afterAuth, entrarRedirect } from '@/auth/continuation';
+import { meQuery } from '@/auth/session';
+import { LoadingState, RouteError } from '@/components/states';
+import { createHouseholdApi } from '@/household/api';
+import type { HouseholdApi } from '@/household/api';
+import { captureInviteToken, pendingInvite, sessionTokenStorage } from '@/household/invite-token';
+import { Convite } from '@/screens/Convite';
+import { CriarCasa } from '@/screens/CriarCasa';
+import { parseSearch, stringifySearch } from '@/lib/search';
+import { Autorizar } from '@/screens/Autorizar';
+import { CriarConta } from '@/screens/CriarConta';
+import { Entrar } from '@/screens/Entrar';
+import { Compras } from '@/screens/Compras';
+import { Eu } from '@/screens/Eu';
+import { Hoje } from '@/screens/Hoje';
+import { NotFound } from '@/screens/NotFound';
+import { Semana } from '@/screens/Semana';
+import { AppError, AppLayout, AppPending } from '@/shell/AppLayout';
+import { AuthLayout } from '@/shell/AuthLayout';
+import { OnboardingLayout } from '@/shell/OnboardingLayout';
+import { RootLayout } from '@/shell/RootLayout';
+
+export interface RouterContext {
+  queryClient: QueryClient;
+  auth: AuthApi;
+  household: HouseholdApi;
+}
+
+export const CRIAR_CASA = '/casa/nova';
+export const CONVITE = '/convite';
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({
+  component: RootLayout,
+  notFoundComponent: NotFound,
+});
+
+const indexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  beforeLoad: () => {
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirect contract
+    throw redirect({ to: HOME, replace: true });
+  },
+});
+
+// Session check (spec 011b, AC3), shared by `_app` and `_onboarding`. UX only: 011a's
+// `requireSession` and 012's scoping are the authority. A failed check (network, 5xx, malformed)
+// throws into `errorComponent`, never redirects. A cached session is used at once and revalidated
+// in the background (a transient failure on a tab change must not take the app down offline);
+// `useSessionWatch` acts on the result. Only a cold or signed-out cache waits for the server,
+// without retries so offline fails promptly. `next` is the target for a signed-out visitor.
+async function requireMe(context: RouterContext, next: string): Promise<Me> {
+  const { queryClient, auth } = context;
+  const options = meQuery(auth);
+  const cached = queryClient.getQueryData(options.queryKey);
+  if (cached) {
+    queryClient.query(options).catch(() => undefined);
+    return cached;
+  }
+  const me = await queryClient.query({ ...options, retry: false });
+  // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirect contract
+  if (!me) throw redirect(entrarRedirect(next));
+  return me;
+}
+
+// The tabs need a household (spec 012c, AC2): without one, a pending invite goes to Aceitar
+// convite, anything else to Criar casa.
+const appLayoutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: '_app',
+  beforeLoad: async ({ context, location }) => {
+    const me = await requireMe(context, location.href);
+    if (!me.household) {
+      const to = pendingInvite(sessionTokenStorage()) ? CONVITE : CRIAR_CASA;
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirect contract
+      throw redirect({ to, replace: true });
+    }
+    return { me: { ...me, household: me.household } };
+  },
+  component: AppLayout,
+  pendingComponent: AppPending,
+  errorComponent: AppError,
+});
+
+// Criar casa and Aceitar convite (spec 012c, AC2): a session but no household required, no bottom
+// nav. The invite fragment is captured here, not in `/convite`'s own `beforeLoad`, because a
+// parent's `beforeLoad` runs first and its session check must never see (or forward) the token:
+// capture → strip with a `replace` redirect → session check (`next` without a hash) → render.
+const onboardingLayoutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: '_onboarding',
+  beforeLoad: async ({ context, location }) => {
+    // Case and trailing slashes do not change the route, so they must not skip the capture.
+    const path = location.pathname.toLowerCase().replace(/\/+$/, '');
+    if (path === CONVITE && location.hash !== '') {
+      captureInviteToken(location.hash, sessionTokenStorage());
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirect contract
+      throw redirect({ href: CONVITE, replace: true });
+    }
+    return { me: await requireMe(context, location.pathname + location.searchStr) };
+  },
+  component: OnboardingLayout,
+  pendingComponent: AppPending,
+  errorComponent: AppError,
+});
+
+const criarCasaRoute = createRoute({
+  getParentRoute: () => onboardingLayoutRoute,
+  path: CRIAR_CASA,
+  beforeLoad: ({ context }) => {
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirect contract
+    if (context.me.household) throw redirect({ to: HOME, replace: true });
+  },
+  component: CriarCasa,
+});
+
+const conviteRoute = createRoute({
+  getParentRoute: () => onboardingLayoutRoute,
+  path: CONVITE,
+  component: Convite,
+});
+
+// Public auth screens (Entrar, Criar conta): siblings of `_app`, no bottom nav.
+const authLayoutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: '_auth',
+  component: AuthLayout,
+});
+
+/** Entrar reads only `next`; every other search param (013a's OAuth query) is kept unchanged. */
+export type EntrarSearch = Record<string, unknown> & { next?: unknown };
+
+// AC4 (011b) / AC5 (011d): already signed in → continue. If `/api/me` fails, the form renders.
+async function continueIfSignedIn({
+  context,
+  location,
+}: {
+  context: RouterContext;
+  location: { searchStr: string };
+}) {
+  let me;
+  try {
+    me = await context.queryClient.query({ ...meQuery(context.auth), retry: false });
+  } catch {
+    return;
+  }
+  if (!me) return;
+  const next = afterAuth(location.searchStr);
+  // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirect contract
+  if (next.kind === 'app') throw redirect({ href: next.href, replace: true });
+}
+
+const entrarRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: '/entrar',
+  validateSearch: (search: Record<string, unknown>): EntrarSearch => search,
+  beforeLoad: continueIfSignedIn,
+  component: Entrar,
+});
+
+/** Like Entrar: every search param (`next`, 013a's OAuth query) is kept unchanged. */
+const criarContaRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: '/criar-conta',
+  validateSearch: (search: Record<string, unknown>): EntrarSearch => search,
+  beforeLoad: continueIfSignedIn,
+  component: CriarConta,
+});
+
+/**
+ * OAuth consent (spec 013a): public route (the screen asks the server, which requires a session),
+ * no bottom nav. Every search param is the signed OAuth query and is kept unchanged.
+ */
+const autorizarRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: '/autorizar',
+  validateSearch: (search: Record<string, unknown>): Record<string, unknown> => search,
+  component: Autorizar,
+});
+
+const tab = <P extends string>(path: P, component: () => ReactElement) =>
+  createRoute({ getParentRoute: () => appLayoutRoute, path, component });
+
+const routeTree = rootRoute.addChildren([
+  indexRoute,
+  authLayoutRoute.addChildren([entrarRoute, criarContaRoute, autorizarRoute]),
+  onboardingLayoutRoute.addChildren([criarCasaRoute, conviteRoute]),
+  appLayoutRoute.addChildren([
+    tab('/hoje', Hoje),
+    tab('/semana', Semana),
+    tab('/compras', Compras),
+    tab('/eu', Eu),
+  ]),
+]);
+
+export const routerDefaults = {
+  defaultPendingComponent: LoadingState,
+  defaultErrorComponent: RouteError,
+  defaultPendingMs: 1000,
+  defaultPendingMinMs: 300,
+  defaultPreload: 'intent',
+  defaultPreloadStaleTime: 0,
+  scrollRestoration: true,
+  // 013a: keep the signed OAuth query byte-for-byte (see `@/lib/search`).
+  parseSearch,
+  stringifySearch,
+} as const;
+
+export function createAppRouter({
+  history,
+  queryClient,
+  auth,
+  household = createHouseholdApi(),
+}: {
+  history?: RouterHistory;
+  queryClient: QueryClient;
+  auth: AuthApi;
+  household?: HouseholdApi;
+}) {
+  return createRouter({
+    routeTree,
+    ...(history ? { history } : {}),
+    context: { queryClient, auth, household },
+    ...routerDefaults,
+  });
+}
+
+export type AppRouter = ReturnType<typeof createAppRouter>;
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: AppRouter;
+  }
+}

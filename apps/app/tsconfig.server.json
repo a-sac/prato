@@ -1,0 +1,21 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    "lib": ["ES2023", "DOM"]
+  },
+  "include": [
+    "server",
+    "scripts",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "drizzle.config.ts",
+    "playwright.config.ts",
+    "e2e",
+    "src/i18n/pt-PT.ts",
+    "src/pwa/options.ts",
+    "src/auth/limits.ts"
+  ]
+}

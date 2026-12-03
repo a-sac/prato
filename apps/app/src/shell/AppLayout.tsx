@@ -1,0 +1,46 @@
+import { Outlet } from '@tanstack/react-router';
+import type { ReactNode } from 'react';
+import { useSessionWatch } from '@/auth/session-watch';
+import { LoadingState, RouteError } from '@/components/states';
+import { BottomNav } from './BottomNav';
+
+function AppMain({ children, nav = false }: { children: ReactNode; nav?: boolean }) {
+  return (
+    <main
+      id="conteudo"
+      tabIndex={-1}
+      className={`mx-auto max-w-xl p-4 focus:outline-none ${nav ? 'pb-[calc(4.5rem+env(safe-area-inset-bottom))]' : ''}`}
+    >
+      {children}
+    </main>
+  );
+}
+
+export function AppLayout() {
+  useSessionWatch();
+  return (
+    <>
+      <AppMain nav>
+        <Outlet />
+      </AppMain>
+      <BottomNav />
+    </>
+  );
+}
+
+export function AppPending() {
+  return (
+    <AppMain>
+      <LoadingState />
+    </AppMain>
+  );
+}
+
+/** The session check failed (network, 5xx, malformed): no redirect and no tab content. */
+export function AppError() {
+  return (
+    <AppMain>
+      <RouteError />
+    </AppMain>
+  );
+}

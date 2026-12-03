@@ -6,15 +6,29 @@ on:
     branches: [develop, main]
   schedule:
     - cron: '17 4 * * 1'
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   security-events: write
   contents: read
+  actions: read
 jobs:
   analyze:
+    name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, actions]
     steps:
-      - uses: actions/checkout@v4
-      - uses: github/codeql-action/init@v3
+      - uses: actions/checkout@v7
+      - uses: github/codeql-action/init@v4
         with:
-          languages: javascript-typescript
-      - uses: github/codeql-action/analyze@v3
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+          config-file: ./.github/codeql-config.yml
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
