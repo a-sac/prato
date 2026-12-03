@@ -111,6 +111,7 @@ describe('db import boundary (012 AC7)', () => {
       'scopeResolver',
       'createHousehold',
       'onboardingFor',
+      'grantsFor',
       'readMe',
     ])('bans deriving the Db type from %s', async (fn) => {
       const named = `import { ${fn} } from '../db/scoped.ts';\nexport type D = Parameters<typeof ${fn}>[0];\n`;

@@ -38,6 +38,7 @@ export const OAUTH_PATHS: readonly AuthPath[] = [
 
 export const REGISTER_PATH = '/oauth2/register';
 export const AUTHORIZE_PATH = '/oauth2/authorize';
+export const TOKEN_PATH = '/oauth2/token';
 /** The SPA's consent page; OAuth errors with no usable redirect land on it (013a). */
 export const CONSENT_PAGE = '/autorizar';
 
@@ -162,6 +163,11 @@ export interface AuthHandler {
   sessionUserId: (headers: Headers) => Promise<string | null>;
   /** The MCP resource (`mcpResource(config)`), the default `resource` on authorize. */
   mcpResource: string;
+  /**
+   * The refresh pre-check (`refreshGrantAllowed` in server/db/oauth-grants.ts): false (after
+   * deleting the token) when a known refresh token has no consent in its lineage.
+   */
+  refreshGrantAllowed: (refreshToken: string) => Promise<boolean>;
 }
 
 /**
@@ -325,6 +331,31 @@ async function precheckRegister(
   };
 }
 
+/**
+ * The `refresh_token` of a `grant_type=refresh_token` token request, read from a clone so Better
+ * Auth still reads the body (already capped by `authLimit`). Null for any other grant or an
+ * unreadable body, which Better Auth then answers itself.
+ */
+export async function refreshTokenOf(req: Request): Promise<string | null> {
+  let params: Record<string, unknown>;
+  try {
+    const text = await req.clone().text();
+    if ((req.headers.get('content-type') ?? '').includes('application/json')) {
+      const body: unknown = JSON.parse(text);
+      if (typeof body !== 'object' || body === null) return null;
+      params = { ...body };
+    } else {
+      params = Object.fromEntries(new URLSearchParams(text));
+    }
+  } catch {
+    return null;
+  }
+  const token = params.refresh_token;
+  return params.grant_type === 'refresh_token' && typeof token === 'string' && token !== ''
+    ? token
+    : null;
+}
+
 /** The path relative to `/api/auth` (`''` outside it): the one value routing and limits use. */
 function relativeAuthPath(url: string): string {
   const pathname = new URL(url).pathname;
@@ -375,6 +406,14 @@ export function mountAuth(auth: AuthHandler | null): Hono {
         const pre = await precheckRegister(req);
         if (!pre.ok) return json({ error: pre.error }, pre.status);
         req = pre.req;
+      }
+      if (path === TOKEN_PATH) {
+        // Fail closed (013c): a refresh token whose consent was revoked never rotates, even
+        // when a reconnect created a new consent after it.
+        const token = await refreshTokenOf(req);
+        if (token !== null && !(await auth.refreshGrantAllowed(token))) {
+          return json({ error: 'invalid_grant', error_description: 'invalid refresh token' }, 400);
+        }
       }
       await auth.gate(req.headers);
       if (path === CONSENT_PATH) {

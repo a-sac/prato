@@ -13,6 +13,7 @@ import {
   MAX_REGISTER_BODY_BYTES,
   PUBLIC_AUTH_CODES,
   publicAuthError,
+  refreshTokenOf,
   registerPrecheck,
   resolveAuthConfig,
   validateCredentials,
@@ -24,6 +25,7 @@ const SIGN_UP = '/sign-up/email';
 const SIGN_IN = '/sign-in/email';
 const noGate = () => Promise.resolve();
 const noUser = () => Promise.resolve(null);
+const anyRefresh = () => Promise.resolve(true);
 const MCP = 'https://prato.example/mcp';
 
 describe('AUTH_PATHS (AC8)', () => {
@@ -101,12 +103,16 @@ describe('AUTH_PATHS (AC8)', () => {
 
   it('property: mountAuth answers JSON 404 for anything outside AUTH_PATHS', async () => {
     const handler = vi.fn(() => Promise.resolve(new Response('null')));
-    const app = new Hono()
-      .basePath('/api')
-      .route(
-        '/auth',
-        mountAuth({ handler, gate: noGate, sessionUserId: noUser, mcpResource: MCP }),
-      );
+    const app = new Hono().basePath('/api').route(
+      '/auth',
+      mountAuth({
+        handler,
+        gate: noGate,
+        sessionUserId: noUser,
+        mcpResource: MCP,
+        refreshGrantAllowed: anyRefresh,
+      }),
+    );
     const method = fc.constantFrom('GET', 'POST', 'PUT', 'DELETE', 'PATCH');
     const seg = fc.stringMatching(/^[a-z-]{0,12}$/);
     await fc.assert(
@@ -298,6 +304,7 @@ describe('mountAuth (AC2)', () => {
         gate: noGate,
         sessionUserId: noUser,
         mcpResource: MCP,
+        refreshGrantAllowed: anyRefresh,
         handler: () =>
           Promise.resolve(new Response('{"message":"secret detail"}', { status: 500 })),
       }),
@@ -319,9 +326,16 @@ describe('mountAuth (AC2)', () => {
       order.push('gate');
       return Promise.resolve();
     });
-    const app = new Hono()
-      .basePath('/api')
-      .route('/auth', mountAuth({ handler, gate, sessionUserId: noUser, mcpResource: MCP }));
+    const app = new Hono().basePath('/api').route(
+      '/auth',
+      mountAuth({
+        handler,
+        gate,
+        sessionUserId: noUser,
+        mcpResource: MCP,
+        refreshGrantAllowed: anyRefresh,
+      }),
+    );
     expect((await app.request('/api/auth/get-session')).status).toBe(200);
     expect(order).toEqual(['gate', 'handler']);
     expect((await app.request('/api/auth/nope')).status).toBe(404);
@@ -333,6 +347,7 @@ describe('mountAuth (AC2)', () => {
       mountAuth({
         handler,
         mcpResource: MCP,
+        refreshGrantAllowed: anyRefresh,
         sessionUserId: noUser,
         gate: () => Promise.reject(new Error('db down a@example.com')),
       }),
@@ -455,9 +470,16 @@ describe('registerPrecheck (013 AC6)', () => {
 
 describe('mountAuth: register body cap (013 AC6)', () => {
   const handler = vi.fn(() => Promise.resolve(new Response('{}', { status: 201 })));
-  const app = new Hono()
-    .basePath('/api')
-    .route('/auth', mountAuth({ handler, gate: noGate, sessionUserId: noUser, mcpResource: MCP }));
+  const app = new Hono().basePath('/api').route(
+    '/auth',
+    mountAuth({
+      handler,
+      gate: noGate,
+      sessionUserId: noUser,
+      mcpResource: MCP,
+      refreshGrantAllowed: anyRefresh,
+    }),
+  );
   const big = JSON.stringify({
     redirect_uris: ['http://127.0.0.1/cb'],
     client_name: 'x'.repeat(MAX_REGISTER_BODY_BYTES),
@@ -507,6 +529,7 @@ describe('mountAuth: register body cap (013 AC6)', () => {
         gate: noGate,
         sessionUserId: noUser,
         mcpResource: MCP,
+        refreshGrantAllowed: anyRefresh,
         handler: async (req) => {
           forwarded = await req.json();
           return new Response('{}', { status: 201 });
@@ -543,9 +566,16 @@ describe('publicAuthError: signed OAuth query (013)', () => {
 
 describe('mountAuth: body cap on every other POST (013 AC6)', () => {
   const handler = vi.fn(() => Promise.resolve(new Response('{}', { status: 200 })));
-  const app = new Hono()
-    .basePath('/api')
-    .route('/auth', mountAuth({ handler, gate: noGate, sessionUserId: noUser, mcpResource: MCP }));
+  const app = new Hono().basePath('/api').route(
+    '/auth',
+    mountAuth({
+      handler,
+      gate: noGate,
+      sessionUserId: noUser,
+      mcpResource: MCP,
+      refreshGrantAllowed: anyRefresh,
+    }),
+  );
   const big = new URLSearchParams({
     grant_type: 'refresh_token',
     refresh_token: 'x'.repeat(MAX_AUTH_BODY_BYTES),
@@ -588,6 +618,7 @@ describe('mountAuth: body cap on every other POST (013 AC6)', () => {
         gate: noGate,
         sessionUserId: noUser,
         mcpResource: MCP,
+        refreshGrantAllowed: anyRefresh,
         handler: async (req) => {
           forwarded = await req.text();
           return new Response('{}', { status: 200 });
@@ -607,9 +638,16 @@ describe('mountAuth: body cap on every other POST (013 AC6)', () => {
 
 describe('mountAuth: body cap on 011 routes keeps the { code } contract (013 AC6)', () => {
   const handler = vi.fn(() => Promise.resolve(new Response('{}', { status: 200 })));
-  const app = new Hono()
-    .basePath('/api')
-    .route('/auth', mountAuth({ handler, gate: noGate, sessionUserId: noUser, mcpResource: MCP }));
+  const app = new Hono().basePath('/api').route(
+    '/auth',
+    mountAuth({
+      handler,
+      gate: noGate,
+      sessionUserId: noUser,
+      mcpResource: MCP,
+      refreshGrantAllowed: anyRefresh,
+    }),
+  );
   const big = JSON.stringify({ email: 'a@example.com', password: 'p'.repeat(MAX_AUTH_BODY_BYTES) });
 
   it.each([
@@ -638,6 +676,7 @@ describe('mountAuth: authorize failures redirect to the consent page (013a)', ()
         gate: noGate,
         sessionUserId: noUser,
         mcpResource: MCP,
+        refreshGrantAllowed: anyRefresh,
         handler: () =>
           Promise.resolve(
             new Response(
@@ -674,6 +713,7 @@ describe('mountAuth: authorize failures redirect to the consent page (013a)', ()
         gate: noGate,
         sessionUserId: noUser,
         mcpResource: MCP,
+        refreshGrantAllowed: anyRefresh,
         handler: () =>
           Promise.resolve(
             new Response(null, {
@@ -686,5 +726,69 @@ describe('mountAuth: authorize failures redirect to the consent page (013a)', ()
     const res = await app.request('/api/auth/oauth2/authorize', { method: 'GET' });
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe('https://prato.example/entrar');
+  });
+});
+
+describe('mountAuth: refresh pre-check (013c)', () => {
+  const form = (fields: Record<string, string>) => ({
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(fields).toString(),
+  });
+
+  it('reads refresh_token only for grant_type=refresh_token', async () => {
+    const req = (init: RequestInit) => new Request('https://prato.example/x', init);
+    expect(
+      await refreshTokenOf(req(form({ grant_type: 'refresh_token', refresh_token: 'r' }))),
+    ).toBe('r');
+    expect(
+      await refreshTokenOf(req(form({ grant_type: 'authorization_code', refresh_token: 'r' }))),
+    ).toBeNull();
+    expect(await refreshTokenOf(req(form({ grant_type: 'refresh_token' })))).toBeNull();
+    const json = (body: string) =>
+      req({ method: 'POST', headers: { 'content-type': 'application/json' }, body });
+    expect(await refreshTokenOf(json('{"grant_type":"refresh_token","refresh_token":"j"}'))).toBe(
+      'j',
+    );
+    expect(
+      await refreshTokenOf(json('{"grant_type":"refresh_token","refresh_token":1}')),
+    ).toBeNull();
+    expect(await refreshTokenOf(json('not json'))).toBeNull();
+    expect(await refreshTokenOf(json('null'))).toBeNull();
+  });
+
+  it('a refused refresh token is invalid_grant, no-store, and never reaches Better Auth', async () => {
+    const handler = vi.fn(async (r: Request) => new Response(await r.text(), { status: 200 }));
+    const seen: string[] = [];
+    const app = new Hono().basePath('/api').route(
+      '/auth',
+      mountAuth({
+        handler,
+        gate: noGate,
+        sessionUserId: noUser,
+        mcpResource: MCP,
+        refreshGrantAllowed: (t) => {
+          seen.push(t);
+          return Promise.resolve(t === 'good');
+        },
+      }),
+    );
+    const bad = await app.request(
+      '/api/auth/oauth2/token',
+      form({ grant_type: 'refresh_token', refresh_token: 'orphan', client_id: 'c' }),
+    );
+    expect(bad.status).toBe(400);
+    expect(bad.headers.get('cache-control')).toBe('no-store');
+    expect(((await bad.json()) as { error: string }).error).toBe('invalid_grant');
+    expect(handler).not.toHaveBeenCalled();
+
+    // Allowed: Better Auth still reads the whole body.
+    const fields = { grant_type: 'refresh_token', refresh_token: 'good', client_id: 'c' };
+    const ok = await app.request('/api/auth/oauth2/token', form(fields));
+    expect(ok.status).toBe(200);
+    expect(await ok.text()).toBe(new URLSearchParams(fields).toString());
+    // Other grants are not checked.
+    await app.request('/api/auth/oauth2/token', form({ grant_type: 'authorization_code' }));
+    expect(seen).toEqual(['orphan', 'good']);
   });
 });

@@ -6,6 +6,7 @@
  * passes closures built in `server/db` (ADR-051).
  */
 import type { MiddlewareHandler } from 'hono';
+import type { Grants, GrantsBinder } from '../db/oauth-grants.ts';
 import type { Onboarding, OnboardingBinder } from '../db/onboarding.ts';
 import type { ScopedDb, ScopeResolver } from '../db/scoped.ts';
 import type { SessionVariables } from './session.ts';
@@ -17,6 +18,8 @@ export interface ScopeVariables extends SessionVariables {
   sdb: ScopedDb;
   /** Set only by `provideOnboarding`. */
   onboarding: Onboarding;
+  /** Set only by `provideGrants` (013c): the session user's Claude connections. */
+  grants: Grants;
 }
 export interface ScopeEnv {
   Variables: ScopeVariables;
@@ -44,6 +47,14 @@ export function provideOnboarding(bind: OnboardingBinder | null): MiddlewareHand
   return async (c, next) => {
     const { id, email, name } = c.var.user;
     c.set('onboarding', (bind ?? unconfigured)({ id, email, name }));
+    await next();
+  };
+}
+
+/** Binds the Claude connections (013c) to the session user; needs no household. */
+export function provideGrants(bind: GrantsBinder | null): MiddlewareHandler<ScopeEnv> {
+  return async (c, next) => {
+    c.set('grants', (bind ?? unconfigured)(c.var.user.id));
     await next();
   };
 }

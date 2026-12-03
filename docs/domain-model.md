@@ -56,6 +56,18 @@ Privacy: every person-owned table carries `personId`, and all access goes throug
 - `user`: `user_id uuid NOT NULL` → auth_user `ON DELETE CASCADE`; one login's auth rows, read only by Better Auth and session code (011).
 - `system`: no `person_id` or `household_id`; listed in the commented `SYSTEM_TABLES` allowlist (`deploy_target`, `auth_user`, `auth_verification`, `auth_rate_limit`, `auth_jwks` and the `oauth_*` system tables). No `user_id` either, except the nullable, unused one Better Auth puts on `oauth_client` and `oauth_access_token` (`SYSTEM_TABLES_WITH_OPTIONAL_USER`).
 
+### Claude connections (013c)
+
+`server/db/oauth-grants.ts` (trusted zone) is bound to the session user and reaches routes only as `c.var.grants` (`provideGrants`); it needs a session, not a household. A connection is one `oauth_consent` row: `{ id, client, clientHost, clientName, since }`, where `id` is the consent id, `client` is `claude` / `claudeLocal` only for the pinned Claude CIMD ids and `unverified` otherwise, `clientHost` is the `client_id` URL host (CIMD) or the first redirect URI host (DCR), `clientName` is the client's self-declared name (never a label on its own) and `since` is the consent's `created_at`. Revoking deletes, in one transaction, the consent(s) for that user and client, every refresh and opaque access token of theirs (deleted, not flagged `revoked`, so a replayed old refresh token is unknown rather than reuse that would make Better Auth delete a later reconnect's tokens) and the user's pending authorization codes for that client (`auth_verification` rows, parsed in TypeScript; an unparsable row is skipped), since Better Auth's code grant never reads `oauth_consent`; revoke-all does the same for every client of the user. An `after` hook on `/oauth2/consent` deletes the consenting user's tokens older than their (user, client) consent, so a token that outlived a revoke (an in-flight exchange or rotation) is not revived by a reconnect.
+
+| route | response |
+|---|---|
+| `GET /api/me/claude` | `{ connections }` of the caller only |
+| `DELETE /api/me/claude/:id` | 204; 404 `{ code: "NOT_FOUND" }` for an unknown, malformed, already revoked or other user's id |
+| `DELETE /api/me/claude` | 204, always (idempotent) |
+
+All three are behind `requireSession` and `cache-control: no-store`; the DELETEs are behind the origin guard.
+
 ## Scoping (012, ADR-051)
 
 Route and MCP code reach data only through `ScopedDb` (`server/db/scoped.ts`); the db import-boundary lint (`eslint/db-boundary.js`) keeps `Db`, tables and drivers out of `server/routes`, `server/http` and `server/mcp`.
