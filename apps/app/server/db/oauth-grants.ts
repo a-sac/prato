@@ -1,13 +1,13 @@
 /**
  * Claude connections (spec 013c). Trusted zone: binds the OAuth grant tables to one session user
  * and is exposed to routes only as `c.var.grants`. A connection is one consent row; revoking it
- * deletes the consent(s) for that user and client and revokes their refresh and opaque access
- * tokens in one transaction, so 013b's grant gate rejects the client's unexpired JWTs at once and
- * the next refresh is `invalid_grant`. It also deletes the user's unexchanged authorization codes
+ * deletes the consent(s) for that user and client and their refresh and opaque access tokens in
+ * one transaction, so 013b's grant gate rejects the client's unexpired JWTs at once and the next
+ * refresh is `invalid_grant` (an unknown token, so never Better Auth's reuse family teardown). It also deletes the user's unexchanged authorization codes
  * for those clients, so a code issued before the revoke cannot mint new tokens. Never reads or
  * writes another user's rows. Logs nothing.
  */
-import { and, asc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, like, lt, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import {
   auth_verification,
@@ -70,7 +70,26 @@ export function connectionClient(clientId: string): ConsentClientKind {
   return 'unverified';
 }
 
-export function grantsFor(db: Db, clock: () => Date): GrantsBinder {
+function isCodeFor(value: string, userId: string, clients: readonly string[] | null): boolean {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return false;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return false;
+  const code = parsed as {
+    type?: unknown;
+    userId?: unknown;
+    query?: { client_id?: unknown } | null;
+  };
+  if (code.type !== 'authorization_code' || code.userId !== userId) return false;
+  if (clients === null) return true;
+  const clientId = code.query?.client_id;
+  return typeof clientId === 'string' && clients.includes(clientId);
+}
+
+export function grantsFor(db: Db): GrantsBinder {
   return (userId) => ({
     async list() {
       const rows = await db
@@ -96,7 +115,6 @@ export function grantsFor(db: Db, clock: () => Date): GrantsBinder {
 
     async revoke(id) {
       if (id !== undefined && !UUID.test(id)) return false;
-      const now = clock();
       return db.transaction(async (tx) => {
         let clients: string[] | null = null;
         if (id !== undefined) {
@@ -113,39 +131,24 @@ export function grantsFor(db: Db, clock: () => Date): GrantsBinder {
         await tx
           .delete(oauth_consent)
           .where(and(eq(oauth_consent.userId, userId), forClients(oauth_consent.clientId)));
-        await tx
-          .update(oauth_refresh_token)
-          .set({ revoked: now })
-          .where(
-            and(
-              eq(oauth_refresh_token.userId, userId),
-              isNull(oauth_refresh_token.revoked),
-              forClients(oauth_refresh_token.clientId),
-            ),
-          );
-        // Better Auth's code grant never reads `oauth_consent`: drop the pending codes too. The
-        // value is Better Auth's JSON (`type` first); the CASE keeps other rows from being parsed.
-        const codeClient = sql`(${auth_verification.value}::jsonb -> 'query' ->> 'client_id')`;
-        await tx.delete(auth_verification).where(
-          sql`case when ${auth_verification.value} like '{"type":"authorization_code",%' then (${auth_verification.value}::jsonb ->> 'userId') = ${userId} and ${
-            clients
-              ? sql`${codeClient} in (${sql.join(
-                  clients.map((c) => sql`${c}`),
-                  sql`, `,
-                )})`
-              : sql`true`
-          } else false end`,
-        );
-        await tx
-          .update(oauth_access_token)
-          .set({ revoked: now })
-          .where(
-            and(
-              eq(oauth_access_token.userId, userId),
-              isNull(oauth_access_token.revoked),
-              forClients(oauth_access_token.clientId),
-            ),
-          );
+        // Delete, never flag: Better Auth treats a replayed `revoked` refresh token as reuse and
+        // tears down the whole (user, client) family, including a later reconnect's tokens. An
+        // unknown token is plain `invalid_grant`. Access tokens first (they reference refreshes).
+        for (const table of [oauth_access_token, oauth_refresh_token]) {
+          await tx.delete(table).where(and(eq(table.userId, userId), forClients(table.clientId)));
+        }
+        // Better Auth's code grant never reads `oauth_consent`: drop the pending codes too. Their
+        // value is Better Auth's JSON of the requester-controlled authorize query, so it is parsed
+        // here, never cast to `jsonb` in SQL (one unparsable row, say a `\u0000` in `state`, would
+        // abort the revoke); an unparsable row is skipped.
+        const pending = await tx
+          .select({ id: auth_verification.id, value: auth_verification.value })
+          .from(auth_verification)
+          .where(like(auth_verification.value, '{"type":"authorization_code",%'));
+        const codes = pending.filter((r) => isCodeFor(r.value, userId, clients)).map((r) => r.id);
+        if (codes.length > 0) {
+          await tx.delete(auth_verification).where(inArray(auth_verification.id, codes));
+        }
         return true;
       });
     },
@@ -153,21 +156,19 @@ export function grantsFor(db: Db, clock: () => Date): GrantsBinder {
 }
 
 /**
- * A live token older than its (user, client) consent is an orphan: it outlived a revoke (an
- * in-flight code exchange or refresh rotation) and a reconnect must not revive it. Called after
- * every `/oauth2/consent`, so the reconnect's new consent revokes such tokens before its own code
- * is issued. Tokens minted under a consent are never older than it (both are stored in whole
+ * A token older than its (user, client) consent is an orphan: it outlived a revoke (an in-flight
+ * code exchange or refresh rotation) and a reconnect must not revive it. Called after every
+ * `/oauth2/consent`, so the reconnect's new consent deletes such tokens (deleted, not flagged, for
+ * the same reason as in `revoke`) before its own code is issued. Tokens minted under a consent are never older than it (both are stored in whole
  * seconds, so the comparison is strict). Only this user's rows. Logs nothing.
  */
-export async function revokeOrphanTokens(db: Db, userId: string, now: Date): Promise<void> {
-  for (const table of [oauth_refresh_token, oauth_access_token]) {
+export async function revokeOrphanTokens(db: Db, userId: string): Promise<void> {
+  for (const table of [oauth_access_token, oauth_refresh_token]) {
     await db
-      .update(table)
-      .set({ revoked: now })
+      .delete(table)
       .where(
         and(
           eq(table.userId, userId),
-          isNull(table.revoked),
           sql`exists (select 1 from ${oauth_consent} where ${oauth_consent.userId} = ${userId} and ${oauth_consent.clientId} = ${table.clientId} and ${lt(table.createdAt, oauth_consent.createdAt)})`,
         ),
       );

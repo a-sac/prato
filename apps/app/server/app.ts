@@ -147,7 +147,7 @@ export function createApp({
   const onboarding = provideOnboarding(db ? onboardingFor(db, clock) : null);
   app.route(
     '/me/claude',
-    claudeRoutes({ provideGrants: provideGrants(db ? grantsFor(db, clock) : null) }),
+    claudeRoutes({ provideGrants: provideGrants(db ? grantsFor(db) : null) }),
   );
   app.route(
     '/me',

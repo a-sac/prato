@@ -199,7 +199,7 @@ export function authOptions(
       after: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== CONSENT_PATH) return;
         const session = await getSessionFromCtx(ctx);
-        if (session) await revokeOrphanTokens(db, session.user.id, new Date());
+        if (session) await revokeOrphanTokens(db, session.user.id);
       }),
     },
     databaseHooks: {

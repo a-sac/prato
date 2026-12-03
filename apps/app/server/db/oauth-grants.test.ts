@@ -1,5 +1,5 @@
 /**
- * Spec 013c data layer: `grantsFor(db, clock)(userId)` lists and revokes only that user's Claude
+ * Spec 013c data layer: `grantsFor(db)(userId)` lists and revokes only that user's Claude
  * connections. Synthetic users and clients only.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -14,7 +14,6 @@ import { userIdOf } from '../http/test/api.ts';
 import { clientHost, connectionClient, grantsFor } from './oauth-grants.ts';
 import { createTestDb, type TestDb } from './test/pglite.ts';
 
-const NOW = new Date('2026-03-01T10:00:00Z');
 const TIMEOUT = 120_000;
 
 let t: TestDb;
@@ -34,7 +33,7 @@ afterAll(async () => {
   await t.close();
 });
 
-const grants = (userId: string) => grantsFor(t.db, () => NOW)(userId);
+const grants = (userId: string) => grantsFor(t.db)(userId);
 
 async function rowsOf(userId: string): Promise<string> {
   const rows = await t.query(
@@ -110,17 +109,20 @@ describe('013c grants', () => {
     expect([await rowsOf(a), await rowsOf(b)]).toEqual(before);
   });
 
-  it('revoke(id) deletes that consent and revokes its tokens only; B is untouched', async () => {
+  it('revoke(id) deletes that consent and its tokens only; B is untouched', async () => {
     const beforeB = await rowsOf(b);
     const cimd = (await grants(a).list()).find((c) => c.clientHost === 'claude.ai');
     expect(await liveRefresh(a, CLAUDE_CIMD_CLIENT_ID)).toBe(1);
     expect(await grants(a).revoke(cimd?.id)).toBe(true);
     expect(await liveRefresh(a, cimdA.clientId)).toBe(0);
     expect(await liveRefresh(a, dcrA.clientId)).toBe(1);
-    const revoked = await t.query<{ revoked: string }>(
-      `select revoked from oauth_refresh_token where user_id = '${a}' and client_id = '${cimdA.clientId}'`,
-    );
-    expect(revoked.map((r) => new Date(r.revoked).toISOString())).toEqual([NOW.toISOString()]);
+    // Deleted, not flagged: a replayed revoked token must not trigger Better Auth's reuse teardown.
+    for (const table of ['oauth_refresh_token', 'oauth_access_token']) {
+      const rows = await t.query(
+        `select id from ${table} where user_id = '${a}' and client_id = '${cimdA.clientId}'`,
+      );
+      expect(rows).toEqual([]);
+    }
     expect((await grants(a).list()).map((c) => c.clientHost)).toEqual(['127.0.0.1']);
     expect(await grants(a).revoke(cimd?.id)).toBe(false);
     expect(await rowsOf(b)).toBe(beforeB);

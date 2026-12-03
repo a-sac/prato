@@ -233,7 +233,10 @@ describe('013c DELETE /api/me/claude/:id', () => {
       expect(again?.since).toBe('2026-03-01T10:00:10.000Z');
       expect(await mcpStatus(fresh.accessToken)).toBe(200);
       expect(await mcpStatus(old.accessToken)).toBe(401);
-      expect((await refresh(old)).status).toBe(400);
+      // The old refresh token is unknown (deleted), not reused: no family teardown.
+      await expectInvalidGrant(await refresh(old));
+      expect((await refresh(fresh)).status).toBe(200);
+      expect(await mcpStatus(fresh.accessToken)).toBe(200);
     },
     TIMEOUT,
   );
@@ -274,11 +277,49 @@ describe('013c no consent, no live token', () => {
 
       const fresh = await issueTestToken(hh.h.app, USER_A);
       expect(await mcpStatus(fresh.accessToken)).toBe(200);
-      expect((await refresh(fresh)).status).toBe(200);
+      const rotated = await refresh(fresh);
+      expect(rotated.status).toBe(200);
+      const next = (await rotated.json()) as { refresh_token: string };
       expect((await refresh(tokB)).status).toBe(200);
-      // Replaying a revoked token makes Better Auth revoke the whole (user, client) family.
+      // The survivor was deleted by the reconnect: unknown, so no reuse teardown of `fresh`.
       await expectInvalidGrant(await refresh(survivor));
       expect(await mcpStatus(survivor.accessToken)).toBe(401);
+      expect((await refresh({ ...fresh, refreshToken: next.refresh_token })).status).toBe(200);
+    },
+    TIMEOUT,
+  );
+});
+
+describe('013c a pending code with a NUL in state', () => {
+  it(
+    'never blocks a revoke: B’s poisoned code leaves A’s revoke-one and revoke-all working',
+    async () => {
+      const NUL_STATE = 'x\u0000y';
+      const cimd = await issueTestToken(hh.h.app, USER_A);
+      const dcr = await issueTestToken(hh.h.app, USER_A, { client: 'dcr' });
+      const flowB = await authorizeCode(hh.h.app, USER_B, { state: NUL_STATE });
+      const flowA = await authorizeCode(hh.h.app, USER_A, { state: NUL_STATE });
+      expect(flowB.state).toBe(NUL_STATE);
+      const conn = (await list(hh.cookies.a)).find((c) => c.client === 'claude');
+      advance(5);
+
+      const one = await api(hh.h.app, 'DELETE', `/api/me/claude/${conn?.id ?? ''}`, {
+        cookie: hh.cookies.a,
+      });
+      expect(one.status).toBe(204);
+      expect(await mcpStatus(cimd.accessToken)).toBe(401);
+      await expectInvalidGrant(await refresh(cimd));
+      // A's own NUL-state code is deleted with the connection.
+      await expectInvalidGrant(await exchange(flowA));
+      expect(await mcpStatus(dcr.accessToken)).toBe(200);
+
+      const all = await api(hh.h.app, 'DELETE', '/api/me/claude', { cookie: hh.cookies.a });
+      expect(all.status).toBe(204);
+      expect(await mcpStatus(dcr.accessToken)).toBe(401);
+      await expectInvalidGrant(await refresh(dcr));
+      expect(await list(hh.cookies.a)).toEqual([]);
+      // B's pending code is not A's to delete.
+      expect((await exchange(flowB)).status).toBe(200);
     },
     TIMEOUT,
   );

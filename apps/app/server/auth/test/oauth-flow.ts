@@ -217,7 +217,13 @@ export async function authorizeCode(
     client = 'cimd',
     clientId,
     resource,
-  }: { client?: 'cimd' | 'dcr'; clientId?: string; resource?: string | null } = {},
+    state = 'estado-1',
+  }: {
+    client?: 'cimd' | 'dcr';
+    clientId?: string;
+    resource?: string | null;
+    state?: string;
+  } = {},
 ): Promise<FlowResult> {
   const id = clientId ?? (client === 'cimd' ? CIMD_CLIENT_ID : await registerDcr(app));
   const redirectUri = client === 'cimd' ? CLAUDE_CALLBACK : LOOPBACK_REDIRECT_PORT;
@@ -226,7 +232,7 @@ export async function authorizeCode(
     clientId: id,
     redirectUri,
     pkce: p,
-    state: 'estado-1',
+    state,
     resource,
   });
   if (login.status !== 302) throw new Error(`authorize: ${String(login.status)}`);
