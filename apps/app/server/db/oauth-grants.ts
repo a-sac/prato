@@ -7,6 +7,7 @@
  * for those clients, so a code issued before the revoke cannot mint new tokens. Never reads or
  * writes another user's rows. Logs nothing.
  */
+import { createHash } from 'node:crypto';
 import { and, asc, eq, inArray, like, lt, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import {
@@ -140,7 +141,8 @@ export function grantsFor(db: Db): GrantsBinder {
         // Better Auth's code grant never reads `oauth_consent`: drop the pending codes too. Their
         // value is Better Auth's JSON of the requester-controlled authorize query, so it is parsed
         // here, never cast to `jsonb` in SQL (one unparsable row, say a `\u0000` in `state`, would
-        // abort the revoke); an unparsable row is skipped.
+        // abort the revoke); an unparsable row is skipped. Guarded by claude.contract.test.ts
+        // ('a code issued before the revoke cannot be exchanged, …' and the NUL-state test).
         const pending = await tx
           .select({ id: auth_verification.id, value: auth_verification.value })
           .from(auth_verification)
@@ -173,4 +175,47 @@ export async function revokeOrphanTokens(db: Db, userId: string): Promise<void> 
         ),
       );
   }
+}
+
+/** How Better Auth stores a refresh token (`storeTokens: "hashed"`, its default): SHA-256, base64url. */
+export function storedRefreshToken(token: string): string {
+  return createHash('sha256').update(token).digest('base64url');
+}
+
+/**
+ * The `/oauth2/token` refresh pre-check (013c). Better Auth's refresh grant never reads
+ * `oauth_consent`, so a refresh token that outlived a revoke (an in-flight rotation) would keep
+ * rotating. A known refresh token may rotate only while its (user, client) holds a consent that
+ * includes `prato` and is no newer than the token (`created_at`, truncated to the second, like
+ * 013b's grant gate): every token in the consent's rotation lineage is at least as new as it.
+ * Otherwise the token (and, by cascade, its access tokens) is deleted, not flagged (see `revoke`),
+ * and the caller answers `invalid_grant`. An unknown token is left to Better Auth. Logs nothing.
+ */
+export async function refreshGrantAllowed(db: Db, token: string): Promise<boolean> {
+  const [row] = await db
+    .select({
+      id: oauth_refresh_token.id,
+      userId: oauth_refresh_token.userId,
+      clientId: oauth_refresh_token.clientId,
+      createdAt: oauth_refresh_token.createdAt,
+    })
+    .from(oauth_refresh_token)
+    .where(eq(oauth_refresh_token.token, storedRefreshToken(token)))
+    .limit(1);
+  if (row === undefined) return true;
+  const [consent] = await db
+    .select({ id: oauth_consent.id })
+    .from(oauth_consent)
+    .where(
+      and(
+        eq(oauth_consent.userId, row.userId),
+        eq(oauth_consent.clientId, row.clientId),
+        sql`'prato' = any(${oauth_consent.scopes})`,
+        sql`date_trunc('second', ${oauth_consent.createdAt}) <= ${row.createdAt}`,
+      ),
+    )
+    .limit(1);
+  if (consent !== undefined) return true;
+  await db.delete(oauth_refresh_token).where(eq(oauth_refresh_token.id, row.id));
+  return false;
 }

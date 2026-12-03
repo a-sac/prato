@@ -11,7 +11,7 @@ import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './
 import { hitMcpRateLimit, resolveMcpPrincipal } from './db/mcp-principal.ts';
 import { type Me, readMe } from './db/me.ts';
 import { findConsentClient } from './db/oauth-clients.ts';
-import { grantsFor } from './db/oauth-grants.ts';
+import { grantsFor, refreshGrantAllowed } from './db/oauth-grants.ts';
 import { onboardingFor } from './db/onboarding.ts';
 import { HOUSEHOLD_TIME_ZONE, mcpScopeResolver, scopeResolver } from './db/scoped.ts';
 import type { Db } from './db/types.ts';
@@ -122,7 +122,7 @@ export function createApp({
   app.route(
     '/auth',
     mountAuth(
-      authInstance && authConfig
+      authInstance && authConfig && db
         ? {
             handler: authInstance.handler,
             gate: authSessionGate(authInstance, authConfig),
@@ -136,6 +136,7 @@ export function createApp({
                   )?.user.id ?? null)
                 : null,
             mcpResource: mcpResource(authConfig),
+            refreshGrantAllowed: (token) => refreshGrantAllowed(db, token),
           }
         : null,
     ),

@@ -290,6 +290,63 @@ describe('013c no consent, no live token', () => {
   );
 });
 
+describe('013c an orphan refresh token never rotates', () => {
+  async function expectRejected(res: Response): Promise<void> {
+    expect(res.status).toBe(400);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.error).toBe('invalid_grant');
+    expect(body).not.toHaveProperty('access_token');
+    expect(body).not.toHaveProperty('refresh_token');
+  }
+
+  it(
+    'a refresh token that outlived the revoke is rejected and deleted; B is untouched',
+    async () => {
+      const survivor = await issueTestToken(hh.h.app, USER_A);
+      const tokB = await issueTestToken(hh.h.app, USER_B);
+      advance(5);
+      // The race's end state: the consent is gone but a refresh token is still live.
+      await t.query(`delete from oauth_consent where user_id = '${hh.users.a}'`);
+      const beforeB = await rowsOf(hh.users.b);
+
+      await expectRejected(await refresh(survivor));
+      expect(
+        await t.query(`select 1 from oauth_refresh_token where user_id = '${hh.users.a}'`),
+      ).toEqual([]);
+      await expectInvalidGrant(await refresh(survivor));
+      expect(await rowsOf(hh.users.b)).toBe(beforeB);
+      expect((await refresh(tokB)).status).toBe(200);
+      expect(await mcpStatus(tokB.accessToken)).toBe(200);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'a reconnect in the same second does not let the orphan rotate; the new tokens work',
+    async () => {
+      const survivor = await issueTestToken(hh.h.app, USER_A);
+      advance(5);
+      await t.query(`delete from oauth_consent where user_id = '${hh.users.a}'`);
+      advance(5);
+
+      // Before the fix, this rotation got a fresh `created_at` in the reconnect's second, so the
+      // reconnect's orphan sweep (strictly older) kept it and its JWT reached /mcp.
+      await expectRejected(await refresh(survivor));
+      const fresh = await issueTestToken(hh.h.app, USER_A);
+      await expectRejected(await refresh(survivor));
+
+      expect(await mcpStatus(fresh.accessToken)).toBe(200);
+      const rotated = await refresh(fresh);
+      expect(rotated.status).toBe(200);
+      const next = (await rotated.json()) as { access_token: string; refresh_token: string };
+      expect(await mcpStatus(next.access_token)).toBe(200);
+      expect((await refresh({ ...fresh, refreshToken: next.refresh_token })).status).toBe(200);
+    },
+    TIMEOUT,
+  );
+});
+
 describe('013c a pending code with a NUL in state', () => {
   it(
     'never blocks a revoke: B’s poisoned code leaves A’s revoke-one and revoke-all working',
