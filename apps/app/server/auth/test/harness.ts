@@ -1,8 +1,8 @@
 /**
  * Synthetic auth test harness (spec 011): PGlite, a fixed 32-char secret, `https://prato.example`
- * and a fast counting hasher so tests can prove every rejection costs a hash or verify (AC6).
+ * and a cheap counting scrypt hasher so tests can prove every rejection costs a hash or verify (AC6).
  */
-import { createHash } from 'node:crypto';
+import { scryptSync } from 'node:crypto';
 import { type AppOptions, createApp } from '../../app.ts';
 import type { Db } from '../../db/types.ts';
 import { type ClientMetadataFetch, createAuth, type PasswordHasher } from '../auth.ts';
@@ -30,7 +30,10 @@ export interface HashCalls {
 
 export function countingHasher(): { calls: HashCalls; hasher: PasswordHasher } {
   const calls: HashCalls = { hash: 0, verify: 0 };
-  const digest = (p: string) => `test$${createHash('sha256').update(p).digest('hex')}`;
+  // scrypt at a deliberately low cost: a real password KDF, cheap enough for thousands of test
+  // sign-ins. Production uses Better Auth's default hasher (auth.ts), never this one.
+  const digest = (p: string) =>
+    `test$${scryptSync(p, 'prato-test-salt', 32, { N: 1024, r: 8, p: 1 }).toString('hex')}`;
   return {
     calls,
     hasher: {
