@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { t } from '@/i18n';
-import { acceptFailure, createFailure } from './errors.ts';
+import { acceptFailure, createFailure, inviteFailure, renameFailure } from './errors.ts';
 import type { HouseholdError } from './api.ts';
 
 const error = fc.oneof(
@@ -91,6 +91,103 @@ describe('acceptFailure (012c AC8)', () => {
         expect(['invalid', 'already', 'retry']).toContain(acceptFailure(e));
       }),
       { numRuns: 300, seed: 12_034 },
+    );
+  });
+});
+
+const INVITE_CODES = [
+  'INVITE_EMAIL_INVALID',
+  'INVITE_EMAIL_SELF',
+  'INVITE_EMAIL_NOT_ALLOWED',
+  'HOUSEHOLD_FULL',
+  'FORBIDDEN_ROLE',
+  'INVALID_HOUSEHOLD_NAME',
+];
+const anyError = fc.oneof(
+  error,
+  fc.record({
+    status: fc.integer({ min: 0, max: 599 }),
+    code: fc.constantFrom(...INVITE_CODES),
+  }),
+);
+
+describe('inviteFailure (012e AC14)', () => {
+  it.each([
+    [
+      { status: 400, code: 'INVITE_EMAIL_INVALID' },
+      { kind: 'field', key: 'screens.household.invite.errors.emailInvalid' },
+    ],
+    [
+      { status: 400, code: 'INVITE_EMAIL_SELF' },
+      { kind: 'field', key: 'screens.household.invite.errors.emailSelf' },
+    ],
+    [
+      { status: 400, code: 'INVITE_EMAIL_NOT_ALLOWED' },
+      { kind: 'field', key: 'screens.household.invite.errors.emailNotAllowed' },
+    ],
+    [
+      { status: 409, code: 'HOUSEHOLD_FULL' },
+      { kind: 'refetch', key: 'screens.household.invite.errors.full' },
+    ],
+    [
+      { status: 403, code: 'FORBIDDEN_ROLE' },
+      { kind: 'refetch', key: 'screens.household.invite.errors.forbidden' },
+    ],
+    [
+      { status: 500, code: undefined },
+      { kind: 'form', key: 'screens.household.invite.errors.failed' },
+    ],
+    [
+      { status: 400, code: 'INVALID_BODY' },
+      { kind: 'form', key: 'screens.household.invite.errors.failed' },
+    ],
+    ['network', { kind: 'form', key: 'screens.household.invite.errors.failed' }],
+  ] as const)('%j → %j', (e, out) => {
+    expect(inviteFailure(e)).toEqual(out);
+  });
+
+  it('T3: total; a catalog key for any error, never the raw code', () => {
+    fc.assert(
+      fc.property(anyError, (e) => {
+        const f = inviteFailure(e);
+        expect(['field', 'refetch', 'form']).toContain(f.kind);
+        expect(() => t(f.key)).not.toThrow();
+        const code = codeOf(e);
+        if (code && /^[A-Z_]{4,}$/.test(code)) expect(t(f.key)).not.toContain(code);
+      }),
+      { numRuns: 300, seed: 12_051 },
+    );
+  });
+});
+
+describe('renameFailure (012e AC15)', () => {
+  it.each([
+    [
+      { status: 400, code: 'INVALID_HOUSEHOLD_NAME' },
+      { kind: 'field', key: 'screens.household.rename.errors.nameTooLong' },
+    ],
+    [
+      { status: 403, code: 'FORBIDDEN_ROLE' },
+      { kind: 'refetch', key: 'screens.household.rename.errors.failed' },
+    ],
+    [
+      { status: 500, code: undefined },
+      { kind: 'form', key: 'screens.household.rename.errors.failed' },
+    ],
+    ['network', { kind: 'form', key: 'screens.household.rename.errors.failed' }],
+  ] as const)('%j → %j', (e, out) => {
+    expect(renameFailure(e)).toEqual(out);
+  });
+
+  it('T3: total; a catalog key for any error, never the raw code', () => {
+    fc.assert(
+      fc.property(anyError, (e) => {
+        const f = renameFailure(e);
+        expect(() => t(f.key)).not.toThrow();
+        const code = codeOf(e);
+        if (code && /^[A-Z_]{4,}$/.test(code)) expect(t(f.key)).not.toContain(code);
+      }),
+      { numRuns: 300, seed: 12_052 },
     );
   });
 });

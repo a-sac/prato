@@ -1,5 +1,5 @@
 /**
- * Household error → what the screen does (spec 012c, AC3 and AC8). Pure and total: any status and
+ * Household error → what the screen does (spec 012c AC3 and AC8, 012e AC14 and AC15). Pure and total: any status and
  * code map to a catalog key or an outcome, and a raw code is never shown.
  */
 import type { MessageKey } from '@/i18n';
@@ -36,4 +36,43 @@ export function acceptFailure(error: HouseholdError): AcceptFailure {
   if (status === 400) return 'invalid';
   if (status === 409 && codeOf(error) === 'ALREADY_IN_HOUSEHOLD') return 'already';
   return 'retry';
+}
+
+/**
+ * `field`: shown on the email field (or the name field for rename), with focus. `refetch`: a
+ * Notice, and the household is refetched (the panel may no longer apply). `form`: a Notice.
+ */
+export interface FormFailure {
+  kind: 'field' | 'refetch' | 'form';
+  key: MessageKey;
+}
+
+/** Invite creation (012e AC14). Total: anything unknown is the generic failure. */
+export function inviteFailure(error: HouseholdError): FormFailure {
+  switch (codeOf(error)) {
+    case 'INVITE_EMAIL_INVALID':
+      return { kind: 'field', key: 'screens.household.invite.errors.emailInvalid' };
+    case 'INVITE_EMAIL_SELF':
+      return { kind: 'field', key: 'screens.household.invite.errors.emailSelf' };
+    case 'INVITE_EMAIL_NOT_ALLOWED':
+      return { kind: 'field', key: 'screens.household.invite.errors.emailNotAllowed' };
+    case 'HOUSEHOLD_FULL':
+      return { kind: 'refetch', key: 'screens.household.invite.errors.full' };
+    case 'FORBIDDEN_ROLE':
+      return { kind: 'refetch', key: 'screens.household.invite.errors.forbidden' };
+    default:
+      return { kind: 'form', key: 'screens.household.invite.errors.failed' };
+  }
+}
+
+/** Rename (012e AC15). A role change since load refetches, so the field goes away. */
+export function renameFailure(error: HouseholdError): FormFailure {
+  switch (codeOf(error)) {
+    case 'INVALID_HOUSEHOLD_NAME':
+      return { kind: 'field', key: 'screens.household.rename.errors.nameTooLong' };
+    case 'FORBIDDEN_ROLE':
+      return { kind: 'refetch', key: 'screens.household.rename.errors.failed' };
+    default:
+      return { kind: 'form', key: 'screens.household.rename.errors.failed' };
+  }
 }
