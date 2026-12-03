@@ -23,7 +23,6 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixes
 - Use `replaceAll` in the db-boundary selector template (CodeQL incomplete sanitization) (#43)
-- Accessibility and copy fixes in the account screens (#50)
 
 ### Docs
 - Design rules checklist, ADR-057 component library (shadcn/ui on React Aria) and UI polish pass (002c)
