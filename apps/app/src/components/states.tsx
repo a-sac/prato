@@ -1,6 +1,6 @@
 import { useRouter } from '@tanstack/react-router';
 import { WifiOff } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { t } from '@/i18n';
 import { NoticeBox } from '@/components/notice';
@@ -18,6 +18,20 @@ export function LoadingState() {
       </div>
     </div>
   );
+}
+
+/** `LoadingState` after `delayMs`, so fast responses never flash a skeleton (DR-35). */
+export function DelayedLoadingState({ delayMs = 300 }: { delayMs?: number }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => {
+      setShown(true);
+    }, delayMs);
+    return () => {
+      clearTimeout(id);
+    };
+  }, [delayMs]);
+  return shown ? <LoadingState /> : null;
 }
 
 export function EmptyState({
