@@ -296,3 +296,50 @@ describe('HouseholdApi.createInvite / revokeInvite / rename (012e AC11, AC13, AC
     expect((await r.household.rename('x')).ok).toBe(false);
   });
 });
+
+describe('HouseholdApi.setSharing (012f AC18, P3)', () => {
+  const SHARING = {
+    personalMeals: true,
+    portions: true,
+    plan: true,
+    goals: false,
+    logs: false,
+    supplements: false,
+    training: false,
+    measurements: 'off',
+  };
+
+  it('PATCHes /api/me/sharing with only the changed key (no person id) and returns the parsed sharing', async () => {
+    const { fetchImpl, household } = api(() =>
+      Promise.resolve(json(200, { sharing: { ...SHARING, personId: 'p-x', email: 'x@y' } })),
+    );
+    expect(await household.setSharing({ plan: true })).toEqual({ ok: true, sharing: SHARING });
+    const [url, init] = fetchImpl.mock.calls[0] ?? [];
+    expect(url).toBe('/api/me/sharing');
+    expect(init?.method).toBe('PATCH');
+    expect(init?.credentials).toBe('same-origin');
+    expect(JSON.parse(init?.body as string)).toEqual({ plan: true });
+  });
+
+  it('errors are { status, code } only; a malformed 200 is a failure; a rejected fetch is network', async () => {
+    const cases: [() => Promise<Response>, unknown][] = [
+      [
+        () => Promise.resolve(json(400, { code: 'INVALID_SHARING' })),
+        { ok: false, error: { status: 400, code: 'INVALID_SHARING' } },
+      ],
+      [
+        () => Promise.resolve(json(200, { sharing: { ...SHARING, measurements: 'some' } })),
+        { ok: false, error: { status: 200, code: undefined } },
+      ],
+      [
+        () => Promise.resolve(json(200, {})),
+        { ok: false, error: { status: 200, code: undefined } },
+      ],
+      [() => Promise.reject(new TypeError('Failed to fetch')), { ok: false, error: 'network' }],
+    ];
+    for (const [res, out] of cases) {
+      const { household } = api(res);
+      expect(await household.setSharing({ measurements: 'trend' })).toEqual(out);
+    }
+  });
+});

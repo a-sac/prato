@@ -3,7 +3,7 @@ import { ptPT } from '../src/i18n/pt-PT.ts';
 import { EXTERNAL, expect, expectNoAxeViolations, test } from './fixtures.ts';
 import { USER_D, USER_E, USER_F } from './users.ts';
 
-// Household onboarding (spec 012c). Local only: it creates households and invites. The journey
+// Household onboarding (spec 012c, 012e, 012f). Local only: it creates households and invites. The journey
 // changes D's and E's state once per server run, so it runs on `mobile-360` only (like 011d's).
 test.skip(EXTERNAL, 'needs the synthetic API; never creates households on a deployment');
 
@@ -25,6 +25,7 @@ const storedToken = (page: Page) => page.evaluate((k) => sessionStorage.getItem(
 
 const home = ptPT.screens.household.home;
 const invite = ptPT.screens.household.invite;
+const sharing = ptPT.screens.household.sharing;
 
 const tokenOf = (url: string) => new URL(url).hash.slice(1);
 
@@ -246,6 +247,38 @@ test.describe('household onboarding journey', () => {
     await expect(dPage.getByRole('list', { name: home.members })).toContainText(USER_E.name);
     await expect(dPage.getByRole('heading', { name: invite.title })).toHaveCount(0);
     await expect(dPage.locator('body')).not.toContainText(USER_E.email);
+
+    // 012f: E turns "Plano alimentar" on (Space) → D's reload lists it; off → D's reload does not.
+    const plan = ePage.getByRole('switch', { name: sharing.plan.label, exact: true });
+    await expect(plan).not.toBeChecked();
+    await expect(
+      ePage.getByRole('list', { name: home.members }).getByRole('listitem').filter({
+        hasText: USER_D.name,
+      }),
+    ).toContainText(sharing.sharesNothing);
+    await plan.focus();
+    await ePage.keyboard.press('Space');
+    await expect(ePage.getByRole('status').filter({ hasText: sharing.saved })).toBeVisible();
+    await expect(plan).toBeChecked();
+    await expect(plan).not.toHaveAttribute('aria-disabled');
+    await expectAxeBothSchemes(ePage);
+    const eRow = dPage
+      .getByRole('list', { name: home.members })
+      .getByRole('listitem')
+      .filter({ hasText: USER_E.name });
+    await dPage.reload();
+    await expect(eRow).toContainText(`Partilha contigo: ${sharing.plan.label}`);
+    await plan.click();
+    await expect(plan).not.toBeChecked();
+    await expect(plan).not.toHaveAttribute('aria-disabled');
+    await expect(ePage.getByRole('status').filter({ hasText: sharing.saved })).toBeVisible();
+    await dPage.reload();
+    await expect(eRow).toContainText(sharing.sharesNothing);
+    await expect(eRow).not.toContainText(sharing.plan.label);
+    // D's own switches are D's: E's change never moved them.
+    await expect(
+      dPage.getByRole('switch', { name: sharing.plan.label, exact: true }),
+    ).not.toBeChecked();
 
     // F opens the same link: the one uniform invalid copy, token dropped.
     const f = await newContext();

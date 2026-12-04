@@ -7,6 +7,7 @@ import { DelayedLoadingState, ErrorState } from '@/components/states';
 import { InvitePanel } from '@/household/InvitePanel';
 import { MemberList } from '@/household/MemberList';
 import { RenameForm } from '@/household/RenameForm';
+import { SharingSection } from '@/household/SharingSection';
 import { householdQuery } from '@/household/query';
 import { Notice } from '@/components/notice';
 import { t } from '@/i18n';
@@ -28,7 +29,8 @@ function BackToEu() {
 /**
  * Eu → Casa (spec 012e AC9–AC15). The caller's role comes from the fresh `GET /api/household`
  * (their own member row), not from a cached `me`: a partner's DOM never has the invite panel or
- * the rename field (not hidden: absent).
+ * the rename field (not hidden: absent). "O que partilho" (012f) shows only the caller's own switches,
+ * seeded from their own row; no own row means no switches (fail closed).
  */
 export function Casa() {
   const { household } = useRouter().options.context;
@@ -72,6 +74,7 @@ export function Casa() {
             </section>
             <Notice tone="danger">{outcome ? t(outcome) : null}</Notice>
             {canInvite ? <InvitePanel invite={view.invite} onError={setOutcome} /> : null}
+            {self ? <SharingSection sharing={self.sharing} /> : null}
           </div>
         ) : (
           <DelayedLoadingState />
