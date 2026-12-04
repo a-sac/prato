@@ -35,6 +35,16 @@ test.describe('owner A', () => {
         page.getByRole('heading', { name: ptPT.screens.household.invite.title }),
       ).toHaveCount(0);
       await expect(page.locator('body')).not.toContainText(USER_B.email);
+      // 012f: the switch rows and Medidas radios are ≥ 44 px and part of the axe run.
+      const sharing = ptPT.screens.household.sharing;
+      await expect(page.getByRole('heading', { name: sharing.title, exact: true })).toBeVisible();
+      for (const label of [sharing.plan.label, sharing.personalMeals.label]) {
+        const row = page
+          .getByRole('switch', { name: label, exact: true })
+          .locator('xpath=ancestor::label');
+        expect((await row.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+      }
+      await expect(page.getByRole('group', { name: sharing.measurements.legend })).toBeVisible();
       await expectNoAxeViolations(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         page.viewportSize()?.width ?? 0,
