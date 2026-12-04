@@ -17,11 +17,11 @@ function AppMain({ children, nav = false }: { children: ReactNode; nav?: boolean
 }
 
 export function AppLayout() {
-  useSessionWatch();
+  const generation = useSessionWatch();
   return (
     <>
       <AppMain nav>
-        <Outlet />
+        <Outlet key={generation} />
       </AppMain>
       <BottomNav />
     </>

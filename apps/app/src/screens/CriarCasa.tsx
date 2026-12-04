@@ -2,7 +2,6 @@ import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import type { SubmitEvent } from 'react';
-import { HOME } from '@/auth/continuation';
 import { meQuery } from '@/auth/session';
 import { useSignOut } from '@/auth/use-sign-out';
 import { Button, TextField } from '@/components/form';
@@ -42,7 +41,7 @@ export function CriarCasa() {
     setRefreshFailed(false);
     try {
       await queryClient.query({ ...meQuery(auth), staleTime: 0 });
-      await router.navigate({ to: HOME, replace: true });
+      await router.navigate({ to: '/eu/casa', replace: true });
     } catch {
       // The household exists but `me` could not be refreshed: retry the refetch, never the POST.
       unlock();

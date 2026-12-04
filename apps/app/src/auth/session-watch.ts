@@ -6,7 +6,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { clearPendingInvite, sessionTokenStorage } from '../household/invite-token.ts';
 import { entrarRedirect } from './continuation.ts';
 import { meKey, meQuery } from './session.ts';
@@ -22,12 +22,16 @@ export function useSessionWatch() {
   const { auth } = router.options.context;
   const { data } = useQuery(meQuery(auth));
   const lastUserId = useRef<string | undefined>(undefined);
+  // Bumped on every identity change; the layout keys its outlet on it so mounted screens (and
+  // their component state) are rebuilt instead of keeping the previous identity's data.
+  const [generation, setGeneration] = useState(0);
 
   useEffect(() => {
     if (data === undefined) return;
     if (data === null) {
       lastUserId.current = undefined;
       clearOtherQueries(queryClient);
+      setGeneration((g) => g + 1);
       // Read once: the pending location changes while this navigation runs.
       const { resolvedLocation, location } = router.state;
       const at = resolvedLocation ?? location;
@@ -39,10 +43,12 @@ export function useSessionWatch() {
     lastUserId.current = data.userId;
     if (previous !== undefined && previous !== data.userId) {
       clearOtherQueries(queryClient);
+      setGeneration((g) => g + 1);
       // A token captured for the previous identity must not be offered to the new one.
       clearPendingInvite(sessionTokenStorage());
       // Re-run the guard and loaders so the route context carries the new `me`.
       void router.invalidate();
     }
   }, [data, queryClient, router]);
+  return generation;
 }

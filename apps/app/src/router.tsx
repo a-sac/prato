@@ -18,6 +18,7 @@ import { Convite } from '@/screens/Convite';
 import { CriarCasa } from '@/screens/CriarCasa';
 import { parseSearch, stringifySearch } from '@/lib/search';
 import { Autorizar } from '@/screens/Autorizar';
+import { Casa } from '@/screens/Casa';
 import { CriarConta } from '@/screens/CriarConta';
 import { Entrar } from '@/screens/Entrar';
 import { Compras } from '@/screens/Compras';
@@ -200,6 +201,8 @@ const routeTree = rootRoute.addChildren([
     tab('/semana', Semana),
     tab('/compras', Compras),
     tab('/eu', Eu),
+    // Eu → Casa (012e): under the Eu tab, which stays current (`aria-current="page"`).
+    tab('/eu/casa', Casa),
   ]),
 ]);
 
