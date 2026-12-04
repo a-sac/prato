@@ -415,6 +415,8 @@ describe('invite panel (012e AC11, AC12)', () => {
     const user = await created();
     const writeText = vi.fn<(s: string) => Promise<void>>(() => Promise.resolve());
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    // Native button: `outline-none` would hide the global :focus-visible ring (React Aria-only class).
+    expect(btn('screens.household.invite.share').className).not.toMatch(/\boutline-none\b/);
     await user.click(btn('screens.household.invite.share'));
     expect(share).toHaveBeenCalledExactlyOnceWith({
       title: t('screens.household.invite.shareTitle'),

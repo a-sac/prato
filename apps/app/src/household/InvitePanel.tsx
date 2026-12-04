@@ -2,7 +2,7 @@ import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { SubmitEvent } from 'react';
-import { neutralButtonClass } from '@/components/button-classes';
+import { nativeNeutralButtonClass } from '@/components/button-classes';
 import { Button, TextField } from '@/components/form';
 import { Notice } from '@/components/notice';
 import { t } from '@/i18n';
@@ -250,7 +250,7 @@ export function InvitePanel({ invite }: { invite: HouseholdInvite | null }) {
             </Button>
             {canShare ? (
               <Button
-                className={neutralButtonClass}
+                className={nativeNeutralButtonClass}
                 onClick={() => {
                   void share(created.url);
                 }}
@@ -273,9 +273,9 @@ export function InvitePanel({ invite }: { invite: HouseholdInvite | null }) {
             {newLinkButton(invite.email)}
             <Suspense
               fallback={
-                <button type="button" aria-disabled="true" className={neutralButtonClass}>
+                <Button aria-disabled="true" className={nativeNeutralButtonClass}>
                   {t('screens.household.invite.cancel')}
-                </button>
+                </Button>
               }
             >
               <AlertDialog

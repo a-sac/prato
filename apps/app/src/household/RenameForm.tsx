@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import type { SubmitEvent } from 'react';
 import { meKey } from '@/auth/session';
 import type { Me } from '@/auth/api';
+import { nativeNeutralButtonClass } from '@/components/button-classes';
 import { Button, TextField } from '@/components/form';
 import { Notice } from '@/components/notice';
 import { t } from '@/i18n';
@@ -95,7 +96,7 @@ export function RenameForm({ name: initial }: { name: string | null }) {
       <Button
         type="submit"
         aria-disabled={pending || undefined}
-        className="self-start border border-line bg-surface text-ink"
+        className={`self-start ${nativeNeutralButtonClass}`}
       >
         {pending ? t('screens.household.rename.saving') : t('screens.household.rename.save')}
       </Button>
