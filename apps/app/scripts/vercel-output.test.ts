@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { posix, sep } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, join, posix, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import fc from 'fast-check';
@@ -11,6 +13,7 @@ import {
   buildCsp,
   LEAK_MARKERS,
   ESM_REQUIRE_BANNER,
+  REACT_ARIA_STYLE_HASHES,
   funcConfig,
   headersFor,
   securityHeaders,
@@ -129,6 +132,36 @@ describe('vercel output', () => {
       expect(csp).toContain(d);
     }
     expect(csp).not.toMatch(/unsafe-inline|unsafe-eval|\*/);
+  });
+
+  it('style-src allows exactly the two React Aria runtime styles by hash, matching the installed package', () => {
+    // react-aria is a dependency of react-aria-components; resolve it from there.
+    const fromApp = createRequire(new URL('../package.json', import.meta.url));
+    const rac = fromApp.resolve('react-aria-components/package.json');
+    const reactAria = dirname(createRequire(rac).resolve('react-aria/package.json'));
+    /** The `style.textContent` the library sets at runtime, as it will reach the CSP check. */
+    const styleText = (file: string) => {
+      const src = readFileSync(join(reactAria, 'dist/private', file), 'utf8');
+      const tpl = /style\.textContent = `([\s\S]*?)`\.trim\(\)/.exec(src)?.[1];
+      expect(tpl, file).toBeDefined();
+      return (tpl ?? '')
+        .replace(/\$\{([$\w]+)\}/g, (_, name: string) => {
+          const escaped = name.replaceAll('$', '\\$');
+          const value = new RegExp(`const ${escaped} = '([^']*)'`).exec(src)?.[1];
+          expect(value, name).toBeDefined();
+          return value ?? '';
+        })
+        .trim();
+    };
+    const hash = (text: string) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
+
+    expect(hash(styleText('interactions/usePress.mjs'))).toBe(REACT_ARIA_STYLE_HASHES.press);
+    expect(hash(styleText('overlays/usePreventScroll.mjs'))).toBe(
+      REACT_ARIA_STYLE_HASHES.preventScroll,
+    );
+    expect(buildCsp()).toContain(
+      `style-src 'self' ${REACT_ARIA_STYLE_HASHES.press} ${REACT_ARIA_STYLE_HASHES.preventScroll};`,
+    );
   });
 
   it('built index.html has no inline script or style', () => {

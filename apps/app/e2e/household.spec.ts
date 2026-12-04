@@ -56,6 +56,31 @@ function watch(page: Page) {
   };
 }
 
+/**
+ * Collect CSP violations (and console errors) on every page of `context`. React Aria prepends
+ * `<style>` elements at runtime; the strict CSP allows exactly those by hash (ADR-063, 012e).
+ */
+async function watchCsp(context: BrowserContext) {
+  await context.addInitScript(() => {
+    const w = window as unknown as { __csp: string[] };
+    w.__csp = [];
+    document.addEventListener('securitypolicyviolation', (e) => {
+      w.__csp.push(`${e.violatedDirective} ${e.blockedURI} ${e.sample}`);
+    });
+  });
+  const errors: string[] = [];
+  context.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  return {
+    async expectNone(page: Page) {
+      const csp = await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp);
+      expect(csp).toEqual([]);
+      expect(errors.filter((e) => /content security policy/i.test(e))).toEqual([]);
+    },
+  };
+}
+
 /** Owner panel states and the dialog must be axe-clean in both schemes. */
 async function expectAxeBothSchemes(page: Page) {
   for (const colorScheme of ['dark', 'light'] as const) {
@@ -96,6 +121,7 @@ test.describe('household onboarding journey', () => {
 
     // D: no household → Criar casa → Eu → Casa (012e AC9).
     const d = await newContext();
+    const dCsp = await watchCsp(d);
     await d.grantPermissions(['clipboard-read', 'clipboard-write']);
     await signInRequest(d.request, baseURL, USER_D);
     const dPage = await d.newPage();
@@ -136,6 +162,9 @@ test.describe('household onboarding journey', () => {
     const dialog = dPage.getByRole('alertdialog', { name: invite.dialog.title });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: invite.dialog.keep })).toBeFocused();
+    // State (c) mounts a React Aria Button and the dialog is open: no CSP violation.
+    await expect(dPage.locator('style#react-aria-pressable-style')).toHaveCount(1);
+    await dCsp.expectNone(dPage);
     await expectAxeBothSchemes(dPage);
     await dPage.keyboard.press('Tab');
     await expect(dialog.getByRole('button', { name: invite.dialog.confirm })).toBeFocused();
