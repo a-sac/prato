@@ -2,12 +2,12 @@ import { MEASUREMENT_LEVELS } from '@prato/domain';
 import type { MeasurementLevel, SharingPrefs } from '@prato/domain';
 import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { SwitchField } from '@/components/form';
 import { Notice, NoticeBox } from '@/components/notice';
 import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
-import { updateHousehold } from './query.ts';
+import { householdKey, updateHousehold } from './query.ts';
 
 type SwitchKey = Exclude<keyof SharingPrefs, 'measurements'>;
 
@@ -75,9 +75,12 @@ type Feedback = { tone: 'success' | 'warning' | 'danger'; key: MessageKey } | nu
 /**
  * "O que partilho" (spec 012f AC16–AC19): the caller's own switches, saved on change with no
  * confirmation (DR-30, ADR-063). What is shown is the cached server value (`sharing`, the caller's
- * own `isSelf` row) overlaid by the in-flight values: success writes the response into the cache,
- * any failure just drops the overlay, so the control reverts to the last server value. Writes go
- * only through `PATCH /api/me/sharing` with the one changed key (never a person id).
+ * own `isSelf` row) overlaid by the in-flight values. Success merges only the key that was sent
+ * (an older response must never overwrite a newer one's key). Any in-flight `GET /api/household` is
+ * cancelled before a PATCH, and once no PATCH is in flight the view is re-read, so the final state
+ * always comes from the server. A failure may still have been applied (lost response), so the
+ * control stays `aria-disabled` until that re-read settles and then shows the server value. Writes
+ * go only through `PATCH /api/me/sharing` with the one changed key (never a person id).
  */
 export function SharingSection({ sharing }: { sharing: SharingPrefs }) {
   const queryClient = useQueryClient();
@@ -86,8 +89,24 @@ export function SharingSection({ sharing }: { sharing: SharingPrefs }) {
   const radioName = useId();
   const [inFlight, setInFlight] = useState<Partial<SharingPrefs>>({});
   const [feedback, setFeedback] = useState<Feedback>(null);
+  // Keys whose save failed: held until the re-read settles, since the change may have been applied.
+  const [awaitingServer, setAwaitingServer] = useState<ReadonlySet<keyof SharingPrefs>>(new Set());
+  const requests = useRef(0);
   const shown: SharingPrefs = { ...sharing, ...inFlight };
-  const pending = (k: keyof SharingPrefs) => Object.hasOwn(inFlight, k);
+  const pending = (k: keyof SharingPrefs) => Object.hasOwn(inFlight, k) || awaitingServer.has(k);
+
+  function rereadWhenIdle() {
+    if (requests.current > 0) return;
+    void queryClient.invalidateQueries({ queryKey: householdKey }).finally(() => {
+      // A PATCH started meanwhile cancels this read; its own completion re-reads again.
+      if (requests.current === 0) setAwaitingServer(new Set());
+    });
+  }
+
+  function failed(key: keyof SharingPrefs) {
+    setAwaitingServer((s) => new Set(s).add(key));
+    setFeedback({ tone: 'danger', key: 'screens.household.sharing.failed' });
+  }
 
   function settle(key: keyof SharingPrefs) {
     setInFlight((o) => {
@@ -107,25 +126,32 @@ export function SharingSection({ sharing }: { sharing: SharingPrefs }) {
     patch[key] = value;
     setInFlight((o) => ({ ...o, ...patch }));
     setFeedback(null);
+    requests.current += 1;
+    // A GET that started before this PATCH must not land after it with older values.
+    void queryClient.cancelQueries({ queryKey: householdKey });
     household
       .setSharing(patch)
       .then((res) => {
         if (res.ok) {
-          const saved = res.sharing;
+          const saved = res.sharing[key];
           updateHousehold(queryClient, (v) => ({
             ...v,
-            members: v.members.map((m) => (m.isSelf ? { ...m, sharing: saved } : m)),
+            members: v.members.map((m) =>
+              m.isSelf ? { ...m, sharing: { ...m.sharing, [key]: saved } } : m,
+            ),
           }));
           setFeedback({ tone: 'success', key: 'screens.household.sharing.saved' });
         } else {
-          setFeedback({ tone: 'danger', key: 'screens.household.sharing.failed' });
+          failed(key);
         }
       })
       .catch(() => {
-        setFeedback({ tone: 'danger', key: 'screens.household.sharing.failed' });
+        failed(key);
       })
       .finally(() => {
+        requests.current -= 1;
         settle(key);
+        rereadWhenIdle();
       });
   }
 

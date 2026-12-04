@@ -61,12 +61,22 @@ const axeClean = async () => {
   expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
 };
 
-/** A fake whose `setSharing` waits for the test to settle it. */
+/**
+ * A fake whose `setSharing` waits for the test to settle it, backed by a fake server row: `commit`
+ * applies a patch to it (as the real PATCH does before answering) and `get` reads it back.
+ */
 function deferredSharing(view: HouseholdView = OWNER_FULL) {
-  const household = fakeHousehold({ ok: true }, view);
+  const server = structuredClone(view);
+  const household = fakeHousehold({ ok: true }, () => Promise.resolve(structuredClone(server)));
   const settle: ((r: SharingResult) => void)[] = [];
   household.setSharing.mockImplementation(() => new Promise<SharingResult>((r) => settle.push(r)));
-  return { household, settle };
+  const commit = (patch: Partial<SharingPrefs>): SharingPrefs => {
+    const self = server.members.find((m) => m.isSelf);
+    if (!self) throw new Error('no own row');
+    self.sharing = { ...self.sharing, ...patch };
+    return { ...self.sharing };
+  };
+  return { household, settle, commit };
 }
 
 describe('"O que partilho" copy and controls (012f AC16, AC17, AC19)', () => {
@@ -138,7 +148,7 @@ describe('"O que partilho" copy and controls (012f AC16, AC17, AC19)', () => {
 
 describe('save on change (012f AC18, P3)', () => {
   it('Space toggles; only that key is sent; aria-disabled while in flight; "Guardado." after 200', async () => {
-    const { household, settle } = deferredSharing();
+    const { household, settle, commit } = deferredSharing();
     const { queryClient } = await setup({ household });
     const plan = sw('plan');
     plan.focus();
@@ -151,7 +161,7 @@ describe('save on change (012f AC18, P3)', () => {
     await userEvent.click(plan);
     expect(plan).toBeChecked();
     expect(household.setSharing).toHaveBeenCalledTimes(1);
-    settle[0]?.({ ok: true, sharing: { ...DEFAULT_SHARING, plan: true } });
+    settle[0]?.({ ok: true, sharing: commit({ plan: true }) });
     await waitFor(() => {
       expect(plan).not.toHaveAttribute('aria-disabled');
     });
@@ -162,15 +172,133 @@ describe('save on change (012f AC18, P3)', () => {
     expect(cached?.members.find((m) => !m.isSelf)?.sharing.plan).toBe(false);
   });
 
-  it('the control shows the response sharing, not the optimistic value', async () => {
+  it('the control shows the response value of the sent key, and takes no other key from it', async () => {
     const { household, settle } = deferredSharing();
     await setup({ household });
     await userEvent.click(sw('goals'));
     settle[0]?.({ ok: true, sharing: { ...DEFAULT_SHARING, goals: false, training: true } });
     await waitFor(() => {
-      expect(sw('training')).toBeChecked();
+      expect(sw('goals')).not.toHaveAttribute('aria-disabled');
     });
     expect(sw('goals')).not.toBeChecked();
+    expect(sw('training')).not.toBeChecked();
+  });
+
+  it('two saves settled in reverse order: both controls and the cache end on the server value', async () => {
+    const { household, settle, commit } = deferredSharing();
+    const { queryClient } = await setup({ household });
+    // Hold the re-read so the merge itself is checked before the final GET lands.
+    const gets: (() => void)[] = [];
+    const real = household.get.getMockImplementation();
+    household.get.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          gets.push(() => {
+            real?.().then(resolve, reject);
+          });
+        }),
+    );
+    await userEvent.click(sw('plan'));
+    await userEvent.click(sw('goals'));
+    expect(household.setSharing).toHaveBeenCalledTimes(2);
+    // The server commits plan first, then goals; the responses arrive goals first.
+    const afterPlan = commit({ plan: true });
+    const afterGoals = commit({ goals: true });
+    settle[1]?.({ ok: true, sharing: afterGoals });
+    settle[0]?.({ ok: true, sharing: afterPlan });
+    await waitFor(() => {
+      expect(sw('plan')).not.toHaveAttribute('aria-disabled');
+    });
+    expect(sw('goals')).not.toHaveAttribute('aria-disabled');
+    expect(sw('plan')).toBeChecked();
+    expect(sw('goals')).toBeChecked();
+    let self = queryClient.getQueryData<HouseholdView>(householdKey)?.members.find((m) => m.isSelf);
+    expect(self?.sharing).toMatchObject({ plan: true, goals: true });
+    // One re-read once nothing is in flight.
+    expect(gets).toHaveLength(1);
+    gets[0]?.();
+    await waitFor(() => {
+      expect(queryClient.getQueryState(householdKey)?.fetchStatus).toBe('idle');
+    });
+    self = queryClient.getQueryData<HouseholdView>(householdKey)?.members.find((m) => m.isSelf);
+    expect(self?.sharing).toMatchObject({ plan: true, goals: true });
+    expect(sw('goals')).toBeChecked();
+  });
+
+  it('a GET that started before the save and resolves after it is discarded', async () => {
+    const { household, settle, commit } = deferredSharing();
+    const { queryClient } = await setup({ household });
+    let stale: ((v: HouseholdView) => void) | undefined;
+    household.get.mockImplementationOnce(
+      () =>
+        new Promise<HouseholdView>((r) => {
+          stale = r;
+        }),
+    );
+    void queryClient.invalidateQueries({ queryKey: householdKey });
+    await waitFor(() => {
+      expect(stale).toBeDefined();
+    });
+    await userEvent.click(sw('plan'));
+    settle[0]?.({ ok: true, sharing: commit({ plan: true }) });
+    stale?.(structuredClone(OWNER_FULL));
+    await waitFor(() => {
+      expect(sw('plan')).not.toHaveAttribute('aria-disabled');
+    });
+    await waitFor(() => {
+      expect(queryClient.getQueryState(householdKey)?.fetchStatus).toBe('idle');
+    });
+    expect(sw('plan')).toBeChecked();
+    const self = queryClient
+      .getQueryData<HouseholdView>(householdKey)
+      ?.members.find((m) => m.isSelf);
+    expect(self?.sharing.plan).toBe(true);
+  });
+
+  it('a failure that the server did apply shows the applied value after a re-read', async () => {
+    const { household, settle, commit } = deferredSharing();
+    await setup({ household });
+    const gets = household.get.mock.calls.length;
+    await userEvent.click(sw('plan'));
+    // The PATCH committed but the response was lost.
+    commit({ plan: true });
+    settle[0]?.({ ok: false, error: 'network' });
+    await waitFor(() => {
+      expect(within(section()).getByRole('alert')).toHaveTextContent(s('failed'));
+    });
+    await waitFor(() => {
+      expect(sw('plan')).not.toHaveAttribute('aria-disabled');
+    });
+    expect(household.get.mock.calls.length).toBeGreaterThan(gets);
+    expect(sw('plan')).toBeChecked();
+  });
+
+  it('after a failure the control stays aria-disabled until the re-read settles', async () => {
+    const { household, settle } = deferredSharing();
+    await setup({ household });
+    let release: (() => void) | undefined;
+    const real = household.get.getMockImplementation();
+    household.get.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          release = () => {
+            real?.().then(resolve, reject);
+          };
+        }),
+    );
+    await userEvent.click(sw('logs'));
+    settle[0]?.({ ok: false, error: { status: 500, code: undefined } });
+    await waitFor(() => {
+      expect(release).toBeDefined();
+    });
+    expect(sw('logs')).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(sw('logs'));
+    expect(household.setSharing).toHaveBeenCalledTimes(1);
+    release?.();
+    await waitFor(() => {
+      expect(sw('logs')).not.toHaveAttribute('aria-disabled');
+    });
+    expect(sw('logs')).not.toBeChecked();
   });
 
   it('any failure reverts to the last server value with a danger Notice', async () => {
@@ -201,6 +329,9 @@ describe('save on change (012f AC18, P3)', () => {
     await waitFor(() => {
       expect(within(section()).getByRole('alert')).toHaveTextContent(s('failed'));
     });
+    await waitFor(() => {
+      expect(sw('logs')).not.toHaveAttribute('aria-disabled');
+    });
     expect(sw('logs')).not.toBeChecked();
   });
 
@@ -221,7 +352,7 @@ describe('save on change (012f AC18, P3)', () => {
   });
 
   it('Medidas radios: arrows select and save only { measurements }; all three aria-disabled in flight', async () => {
-    const { household, settle } = deferredSharing();
+    const { household, settle, commit } = deferredSharing();
     await setup({ household });
     radio('off').focus();
     await userEvent.keyboard('{ArrowDown}');
@@ -230,7 +361,7 @@ describe('save on change (012f AC18, P3)', () => {
     for (const k of ['off', 'trend', 'full'] as const) {
       expect(radio(k)).toHaveAttribute('aria-disabled', 'true');
     }
-    settle[0]?.({ ok: true, sharing: { ...DEFAULT_SHARING, measurements: 'trend' } });
+    settle[0]?.({ ok: true, sharing: commit({ measurements: 'trend' }) });
     await waitFor(() => {
       expect(radio('full')).not.toHaveAttribute('aria-disabled');
     });
