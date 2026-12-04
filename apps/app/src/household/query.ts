@@ -10,7 +10,12 @@ import type { HouseholdApi, HouseholdView } from './api.ts';
 export const householdKey = ['household'] as const;
 
 export function householdQuery(api: HouseholdApi) {
-  return queryOptions({ queryKey: householdKey, queryFn: () => api.get() });
+  return queryOptions({
+    queryKey: householdKey,
+    queryFn: () => api.get(),
+    // Offline cold start: fail into the error state, never a paused skeleton (AC9).
+    networkMode: 'always',
+  });
 }
 
 /** Patch the cached view (no-op when nothing is cached). */

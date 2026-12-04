@@ -144,6 +144,29 @@ describe('Eu → Casa route (012e AC9)', () => {
     await userEvent.click(retry);
     await loaded();
   });
+
+  it('offline cold start with nothing cached shows ErrorState, not an endless skeleton; retry works', async () => {
+    // createQueryClient seeds onlineManager from navigator.onLine.
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    let fail = true;
+    const household = fakeHousehold({ ok: true }, () =>
+      fail
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : Promise.resolve(structuredClone(OWNER_ALONE)),
+    );
+    await setup({ household });
+    const retry = await screen.findByRole(
+      'button',
+      { name: t('states.error.retry') },
+      { timeout: 4000 },
+    );
+    expect(onlineManager.isOnline()).toBe(false);
+    expect(household.get).toHaveBeenCalled();
+    onlineManager.setOnline(true);
+    fail = false;
+    await userEvent.click(retry);
+    await loaded();
+  });
 });
 
 describe('members (012e AC10, P2)', () => {
