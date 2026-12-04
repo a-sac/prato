@@ -3,7 +3,7 @@
  * endpoints. The router context carries a `HouseholdApi`, so tests pass a fake. Errors are
  * `{ status, code }` only: server text is never rendered or logged. Parsers are strict: they keep
  * exactly the documented keys (never an email of another member, a user id or a token) and throw
- * on anything malformed (fail closed). 012f adds sharing.
+ * on anything malformed (fail closed). 012f adds the caller's own sharing switches.
  */
 import { HOUSEHOLD_ROLES, MEASUREMENT_LEVELS } from '@prato/domain';
 import type { HouseholdRole, SharingPrefs } from '@prato/domain';
@@ -47,6 +47,9 @@ export type CreateInviteResult =
 export type RenameResult =
   { ok: true; household: HouseholdInfo } | { ok: false; error: HouseholdError };
 
+export type SharingResult =
+  { ok: true; sharing: SharingPrefs } | { ok: false; error: HouseholdError };
+
 export interface HouseholdApi {
   /** `GET /api/household`; throws on a network failure, a non-200 or a malformed body. */
   get(): Promise<HouseholdView>;
@@ -60,6 +63,11 @@ export interface HouseholdApi {
   revokeInvite(): Promise<HouseholdResult>;
   /** `PATCH /api/household` (owner); `null` clears the name. */
   rename(name: string | null): Promise<RenameResult>;
+  /**
+   * `PATCH /api/me/sharing` (012f AC18): the caller's own row only. The body carries just the
+   * changed key(s), never a person id; the server scopes it to the session (012b).
+   */
+  setSharing(patch: Partial<SharingPrefs>): Promise<SharingResult>;
 }
 
 export class HouseholdParseError extends Error {
@@ -237,6 +245,16 @@ export function createHouseholdApi(
       const body = await jsonOf(res);
       try {
         return { ok: true, household: parseInfo(isRecord(body) ? body.household : undefined) };
+      } catch {
+        return { ok: false, error: { status: res.status, code: undefined } };
+      }
+    },
+    async setSharing(patch) {
+      const res = await send('PATCH', '/api/me/sharing', patch);
+      if (res === 'network' || !res.ok) return failure(res);
+      const body = await jsonOf(res);
+      try {
+        return { ok: true, sharing: parseSharing(isRecord(body) ? body.sharing : undefined) };
       } catch {
         return { ok: false, error: { status: res.status, code: undefined } };
       }

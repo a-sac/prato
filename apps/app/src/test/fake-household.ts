@@ -51,5 +51,16 @@ export function fakeHousehold(
   const rename = vi.fn<HouseholdApi['rename']>((name) =>
     Promise.resolve({ ok: true, household: { id: 'h-1', name } }),
   );
-  return { get, create, acceptInvite, createInvite, revokeInvite, rename } satisfies HouseholdApi;
+  const setSharing = vi.fn<HouseholdApi['setSharing']>((patch) =>
+    Promise.resolve({ ok: true, sharing: { ...FAKE_SHARING, ...patch } }),
+  );
+  return {
+    get,
+    create,
+    acceptInvite,
+    createInvite,
+    revokeInvite,
+    rename,
+    setSharing,
+  } satisfies HouseholdApi;
 }
