@@ -1,13 +1,16 @@
 import { HOUSEHOLD_MAX_MEMBERS, can } from '@prato/domain';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useRouter } from '@tanstack/react-router';
+import { useState } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import { DelayedLoadingState, ErrorState } from '@/components/states';
 import { InvitePanel } from '@/household/InvitePanel';
 import { MemberList } from '@/household/MemberList';
 import { RenameForm } from '@/household/RenameForm';
 import { householdQuery } from '@/household/query';
+import { Notice } from '@/components/notice';
 import { t } from '@/i18n';
+import type { MessageKey } from '@/i18n';
 import { Screen } from '@/shell/Screen';
 
 function BackToEu() {
@@ -30,6 +33,9 @@ function BackToEu() {
 export function Casa() {
   const { household } = useRouter().options.context;
   const query = useQuery(householdQuery(household));
+  // Lives here, not in the panels: the refetch that follows HOUSEHOLD_FULL / FORBIDDEN_ROLE removes
+  // them, and the message must outlive that.
+  const [outcome, setOutcome] = useState<MessageKey | null>(null);
 
   if (query.isError && !query.data) {
     return (
@@ -62,9 +68,10 @@ export function Casa() {
                 {view.household.name ?? t('screens.household.home.unnamed')}
               </h2>
               <MemberList members={view.members} />
-              {canRename ? <RenameForm name={view.household.name} /> : null}
+              {canRename ? <RenameForm name={view.household.name} onError={setOutcome} /> : null}
             </section>
-            {canInvite ? <InvitePanel invite={view.invite} /> : null}
+            <Notice tone="danger">{outcome ? t(outcome) : null}</Notice>
+            {canInvite ? <InvitePanel invite={view.invite} onError={setOutcome} /> : null}
           </div>
         ) : (
           <DelayedLoadingState />

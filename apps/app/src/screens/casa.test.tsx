@@ -21,6 +21,7 @@ import {
   OWNER_ALONE,
   OWNER_FULL,
   PARTNER_VIEW,
+  FAKE_SHARING,
   fakeHousehold,
 } from '@/test/fake-household';
 
@@ -522,21 +523,32 @@ describe('invite errors (012e AC14)', () => {
   });
 
   it.each([
-    ['HOUSEHOLD_FULL', 409, 'screens.household.invite.errors.full'],
-    ['FORBIDDEN_ROLE', 403, 'screens.household.invite.errors.forbidden'],
-  ] as const)('%s: danger notice and a household refetch', async (code, status, key) => {
-    const household = fakeHousehold();
-    household.createInvite.mockResolvedValue({ ok: false, error: { status, code } });
-    await setup({ household });
-    await loaded();
-    await userEvent.type(emailInput(), 'e@example.com');
-    await userEvent.click(btn('screens.household.invite.create'));
-    const notice = await screen.findByText(t(key));
-    expect(notice.closest('[role]')).toHaveAttribute('role', 'alert');
-    await waitFor(() => {
-      expect(household.get).toHaveBeenCalledTimes(2);
-    });
-  });
+    ['HOUSEHOLD_FULL', 409, 'screens.household.invite.errors.full', OWNER_FULL],
+    ['FORBIDDEN_ROLE', 403, 'screens.household.invite.errors.forbidden', PARTNER_VIEW],
+  ] as const)(
+    '%s: danger notice survives the refetch that removes the panel',
+    async (code, status, key, after) => {
+      // The real post-refetch state: the panel no longer applies.
+      let calls = 0;
+      const household = fakeHousehold({ ok: true }, () =>
+        Promise.resolve(structuredClone(calls++ === 0 ? OWNER_ALONE : after)),
+      );
+      household.createInvite.mockResolvedValue({ ok: false, error: { status, code } });
+      await setup({ household });
+      await loaded();
+      await userEvent.type(emailInput(), 'e@example.com');
+      await userEvent.click(btn('screens.household.invite.create'));
+      await waitFor(() => {
+        expect(household.get).toHaveBeenCalledTimes(2);
+      });
+      await waitFor(() => {
+        expect(panel()).toBeNull();
+      });
+      const notice = screen.getByText(t(key));
+      expect(notice.closest('[role]')).toHaveAttribute('role', 'alert');
+      expect(notice).toBeVisible();
+    },
+  );
 
   it.each([
     ['network', 'network' as const],
@@ -631,5 +643,76 @@ describe('rename (012e AC15)', () => {
     const alert = await screen.findByText(t('screens.household.rename.errors.failed'));
     expect(alert.closest('[role]')).toHaveAttribute('role', 'alert');
     expect(nameInput()).toHaveValue('Casa Teste!');
+  });
+
+  it('FORBIDDEN_ROLE: the danger notice survives the refetch that removes the field', async () => {
+    let calls = 0;
+    const household = fakeHousehold({ ok: true }, () =>
+      Promise.resolve(structuredClone(calls++ === 0 ? OWNER_FULL : PARTNER_VIEW)),
+    );
+    household.rename.mockResolvedValue({
+      ok: false,
+      error: { status: 403, code: 'FORBIDDEN_ROLE' },
+    });
+    await setup({ household });
+    await loaded();
+    await userEvent.type(nameInput(), '!');
+    await userEvent.click(btn('screens.household.rename.save'));
+    await waitFor(() => {
+      expect(screen.queryByLabelText(t('screens.household.rename.label'))).toBeNull();
+    });
+    const alert = screen.getByText(t('screens.household.rename.errors.failed'));
+    expect(alert.closest('[role]')).toHaveAttribute('role', 'alert');
+    expect(alert).toBeVisible();
+  });
+});
+
+describe('identity change (011b AC3)', () => {
+  it('a different user on the same device: nothing of the previous household is kept', async () => {
+    const OTHER_ME: Me = {
+      ...FAKE_ME,
+      userId: 'u-z',
+      name: 'Pessoa Z',
+      email: 'z@example.com',
+      household: { id: 'h-9', name: 'Outra Casa', role: 'owner' },
+    };
+    const OTHER_VIEW: HouseholdView = {
+      household: { id: 'h-9', name: 'Outra Casa' },
+      members: [
+        { id: 'p-z', displayName: 'Pessoa Z', role: 'owner', isSelf: true, sharing: FAKE_SHARING },
+      ],
+      invite: null,
+    };
+    let who: Me = FAKE_ME;
+    const auth = fakeAuth(() => Promise.resolve(who));
+    const household = fakeHousehold({ ok: true }, () =>
+      Promise.resolve(structuredClone(who === FAKE_ME ? OPEN : OTHER_VIEW)),
+    );
+    const queryClient = createQueryClient();
+    const history = createMemoryHistory({ initialEntries: ['/hoje', '/eu/casa'] });
+    const router = createAppRouter({ history, queryClient, auth, household });
+    await router.load();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    await loaded();
+    await userEvent.click(btn('screens.household.invite.newLink'));
+    await waitFor(() => {
+      expect(linkInput()).toHaveValue(INVITE_URL);
+    });
+    expect(screen.getByText('Pessoa A')).toBeInTheDocument();
+
+    who = OTHER_ME;
+    household.get.mockClear();
+    await queryClient.invalidateQueries({ queryKey: meKey });
+    await screen.findByRole('heading', { level: 2, name: 'Outra Casa' });
+    expect(screen.queryByText('Pessoa A')).toBeNull();
+    expect(screen.queryByLabelText(t('screens.household.invite.link'))).toBeNull();
+    expect(document.body.textContent).not.toContain('e@example.com');
+    expect(document.body.textContent).not.toContain(INVITE_URL);
+    expect(screen.getByText('Pessoa Z')).toBeInTheDocument();
+    expect(household.get).toHaveBeenCalled();
   });
 });

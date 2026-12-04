@@ -18,7 +18,14 @@ const FAILED: MessageKey = 'screens.household.rename.errors.failed';
  * Owner rename (spec 012e AC15). A blank name saves `null` ("A tua casa"). The typed name is kept
  * on every failure (DR-26); a second submit while one is pending is ignored.
  */
-export function RenameForm({ name: initial }: { name: string | null }) {
+export function RenameForm({
+  name: initial,
+  onError,
+}: {
+  name: string | null;
+  /** The danger outcome lives in the parent: a refetch can unmount this form. */
+  onError: (key: MessageKey | null) => void;
+}) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { household } = router.options.context;
@@ -27,7 +34,7 @@ export function RenameForm({ name: initial }: { name: string | null }) {
   const [pending, setPending] = useState(false);
   const [name, setName] = useState(initial ?? '');
   const [nameError, setNameError] = useState<MessageKey | null>(null);
-  const [formError, setFormError] = useState<MessageKey | null>(null);
+  const setFormError = onError;
   const [saved, setSaved] = useState(false);
 
   function unlock() {
@@ -92,7 +99,6 @@ export function RenameForm({ name: initial }: { name: string | null }) {
         error={nameError ? t(nameError) : undefined}
       />
       <Notice tone="success">{saved ? t('screens.household.rename.saved') : null}</Notice>
-      <Notice tone="danger">{formError ? t(formError) : null}</Notice>
       <Button
         type="submit"
         aria-disabled={pending || undefined}

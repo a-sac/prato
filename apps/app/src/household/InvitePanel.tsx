@@ -47,7 +47,14 @@ type FocusTarget = 'email' | 'link' | null;
  * link or cancel; (d) expired: plus a new link. The link lives only in this component's state:
  * never in the Query cache, storage, the URL or logs.
  */
-export function InvitePanel({ invite }: { invite: HouseholdInvite | null }) {
+export function InvitePanel({
+  invite,
+  onError,
+}: {
+  invite: HouseholdInvite | null;
+  /** The danger outcome lives in the parent: a refetch can unmount this panel. */
+  onError: (key: MessageKey | null) => void;
+}) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { household } = router.options.context;
@@ -58,7 +65,7 @@ export function InvitePanel({ invite }: { invite: HouseholdInvite | null }) {
   const [created, setCreated] = useState<Link | null>(null);
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState<MessageKey | null>(null);
-  const [error, setError] = useState<MessageKey | null>(null);
+  const setError = onError;
   const [warning, setWarning] = useState<MessageKey | null>(null);
   const [status, setStatus] = useState<MessageKey | null>(null);
   // Set together with the state change that removes the pressed button; applied after render.
@@ -300,7 +307,6 @@ export function InvitePanel({ invite }: { invite: HouseholdInvite | null }) {
       ) : null}
       <Notice tone="success">{status ? t(status) : null}</Notice>
       <Notice tone="warning">{warning ? t(warning) : null}</Notice>
-      <Notice tone="danger">{error ? t(error) : null}</Notice>
     </section>
   );
 }
