@@ -1,0 +1,221 @@
+import { MEASUREMENT_LEVELS } from '@prato/domain';
+import type { MeasurementLevel, SharingPrefs } from '@prato/domain';
+import { onlineManager, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from '@tanstack/react-router';
+import { useId, useState } from 'react';
+import { SwitchField } from '@/components/form';
+import { Notice, NoticeBox } from '@/components/notice';
+import { t } from '@/i18n';
+import type { MessageKey } from '@/i18n';
+import { updateHousehold } from './query.ts';
+
+type SwitchKey = Exclude<keyof SharingPrefs, 'measurements'>;
+
+const MEAL_SWITCHES = ['personalMeals', 'portions'] as const satisfies readonly SwitchKey[];
+const DIET_SWITCHES = [
+  'plan',
+  'goals',
+  'logs',
+  'supplements',
+  'training',
+] as const satisfies readonly SwitchKey[];
+
+const SWITCH_COPY: Record<SwitchKey, { label: MessageKey; description: MessageKey }> = {
+  personalMeals: {
+    label: 'screens.household.sharing.personalMeals.label',
+    description: 'screens.household.sharing.personalMeals.description',
+  },
+  portions: {
+    label: 'screens.household.sharing.portions.label',
+    description: 'screens.household.sharing.portions.description',
+  },
+  plan: {
+    label: 'screens.household.sharing.plan.label',
+    description: 'screens.household.sharing.plan.description',
+  },
+  goals: {
+    label: 'screens.household.sharing.goals.label',
+    description: 'screens.household.sharing.goals.description',
+  },
+  logs: {
+    label: 'screens.household.sharing.logs.label',
+    description: 'screens.household.sharing.logs.description',
+  },
+  supplements: {
+    label: 'screens.household.sharing.supplements.label',
+    description: 'screens.household.sharing.supplements.description',
+  },
+  training: {
+    label: 'screens.household.sharing.training.label',
+    description: 'screens.household.sharing.training.description',
+  },
+};
+
+const LEVEL_COPY: Record<MeasurementLevel, { label: MessageKey; description?: MessageKey }> = {
+  off: { label: 'screens.household.sharing.measurements.off' },
+  trend: {
+    label: 'screens.household.sharing.measurements.trend',
+    description: 'screens.household.sharing.measurements.trendDescription',
+  },
+  full: {
+    label: 'screens.household.sharing.measurements.full',
+    description: 'screens.household.sharing.measurements.fullDescription',
+  },
+};
+
+const NOTES: readonly MessageKey[] = [
+  'screens.household.sharing.notes.readOnly',
+  'screens.household.sharing.notes.noUnsee',
+  'screens.household.sharing.notes.shopping',
+  'screens.household.sharing.notes.claude',
+];
+
+type Feedback = { tone: 'success' | 'warning' | 'danger'; key: MessageKey } | null;
+
+/**
+ * "O que partilho" (spec 012f AC16–AC19): the caller's own switches, saved on change with no
+ * confirmation (DR-30, ADR-063). What is shown is the cached server value (`sharing`, the caller's
+ * own `isSelf` row) overlaid by the in-flight values: success writes the response into the cache,
+ * any failure just drops the overlay, so the control reverts to the last server value. Writes go
+ * only through `PATCH /api/me/sharing` with the one changed key (never a person id).
+ */
+export function SharingSection({ sharing }: { sharing: SharingPrefs }) {
+  const queryClient = useQueryClient();
+  const { household } = useRouter().options.context;
+  const titleId = useId();
+  const radioName = useId();
+  const [inFlight, setInFlight] = useState<Partial<SharingPrefs>>({});
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const shown: SharingPrefs = { ...sharing, ...inFlight };
+  const pending = (k: keyof SharingPrefs) => Object.hasOwn(inFlight, k);
+
+  function settle(key: keyof SharingPrefs) {
+    setInFlight((o) => {
+      const next = { ...o };
+      Reflect.deleteProperty(next, key);
+      return next;
+    });
+  }
+
+  function change<K extends keyof SharingPrefs>(key: K, value: SharingPrefs[K]) {
+    if (pending(key)) return;
+    if (!onlineManager.isOnline()) {
+      setFeedback({ tone: 'warning', key: 'screens.household.sharing.offline' });
+      return;
+    }
+    const patch: Partial<SharingPrefs> = {};
+    patch[key] = value;
+    setInFlight((o) => ({ ...o, ...patch }));
+    setFeedback(null);
+    household
+      .setSharing(patch)
+      .then((res) => {
+        if (res.ok) {
+          const saved = res.sharing;
+          updateHousehold(queryClient, (v) => ({
+            ...v,
+            members: v.members.map((m) => (m.isSelf ? { ...m, sharing: saved } : m)),
+          }));
+          setFeedback({ tone: 'success', key: 'screens.household.sharing.saved' });
+        } else {
+          setFeedback({ tone: 'danger', key: 'screens.household.sharing.failed' });
+        }
+      })
+      .catch(() => {
+        setFeedback({ tone: 'danger', key: 'screens.household.sharing.failed' });
+      })
+      .finally(() => {
+        settle(key);
+      });
+  }
+
+  const switches = (keys: readonly SwitchKey[]) =>
+    keys.map((k) => (
+      <SwitchField
+        key={k}
+        label={t(SWITCH_COPY[k].label)}
+        description={t(SWITCH_COPY[k].description)}
+        checked={shown[k]}
+        pending={pending(k)}
+        onCheckedChange={(on) => {
+          change(k, on);
+        }}
+      />
+    ));
+
+  const measurementsPending = pending('measurements');
+
+  return (
+    <section aria-labelledby={titleId} className="flex flex-col gap-3">
+      <h2 id={titleId} className="text-xl">
+        {t('screens.household.sharing.title')}
+      </h2>
+      <p>{t('screens.household.sharing.intro')}</p>
+      <p className="text-sm text-ink-muted">{t('screens.household.sharing.privateByDefault')}</p>
+
+      <h3 className="mt-2 font-semibold text-ink-muted">
+        {t('screens.household.sharing.groups.meals')}
+      </h3>
+      <div className="flex flex-col divide-y divide-line">{switches(MEAL_SWITCHES)}</div>
+
+      <h3 className="mt-2 font-semibold text-ink-muted">
+        {t('screens.household.sharing.groups.diet')}
+      </h3>
+      <div className="flex flex-col divide-y divide-line">
+        {switches(DIET_SWITCHES)}
+        <fieldset className="flex flex-col py-2">
+          <legend className="font-semibold">
+            {t('screens.household.sharing.measurements.legend')}
+          </legend>
+          {MEASUREMENT_LEVELS.map((level) => {
+            const copy = LEVEL_COPY[level];
+            const id = `${radioName}-${level}`;
+            return (
+              <label
+                key={level}
+                htmlFor={id}
+                className="flex min-h-11 cursor-pointer items-start gap-3 py-2"
+              >
+                <input
+                  id={id}
+                  type="radio"
+                  name={radioName}
+                  value={level}
+                  checked={shown.measurements === level}
+                  aria-labelledby={`${id}-nome`}
+                  aria-describedby={copy.description ? `${id}-dica` : undefined}
+                  aria-disabled={measurementsPending || undefined}
+                  onChange={() => {
+                    if (!measurementsPending) change('measurements', level);
+                  }}
+                  className="mt-1 size-6 shrink-0 accent-primary aria-disabled:opacity-70"
+                />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span id={`${id}-nome`}>{t(copy.label)}</span>
+                  {copy.description ? (
+                    <span id={`${id}-dica`} className="text-sm text-ink-muted">
+                      {t(copy.description)}
+                    </span>
+                  ) : null}
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
+      </div>
+
+      <Notice tone="danger">{feedback?.tone === 'danger' ? t(feedback.key) : null}</Notice>
+      <div role="status">
+        {feedback && feedback.tone !== 'danger' ? (
+          <NoticeBox tone={feedback.tone}>{t(feedback.key)}</NoticeBox>
+        ) : null}
+      </div>
+
+      <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-ink-muted">
+        {NOTES.map((k) => (
+          <li key={k}>{t(k)}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}

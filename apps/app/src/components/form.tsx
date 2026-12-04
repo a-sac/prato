@@ -164,3 +164,64 @@ export function PasswordField({ label, error, hint, ref, className, ...props }: 
     </div>
   );
 }
+
+declare module 'react' {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- declaration merging needs React's exact type parameter list
+  interface InputHTMLAttributes<T> {
+    /**
+     * WebKit's native switch (DR-41). React 19 passes unknown attributes through, so `""` renders
+     * `switch=""`; browsers without support show a checkbox (still `role="switch"`).
+     */
+    switch?: '' | undefined;
+  }
+}
+
+/**
+ * A native on/off switch (spec 012f AC17, DR-41): the whole row is the label (≥ 44 px), the name
+ * labels the input and the description is linked by `aria-describedby`. While `pending` the input
+ * is `aria-disabled` and a change is ignored (the controlled value stays).
+ */
+export function SwitchField({
+  label,
+  description,
+  checked,
+  pending,
+  onCheckedChange,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  pending: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <label
+      htmlFor={id}
+      className="flex min-h-11 cursor-pointer items-start gap-3 rounded-input py-2"
+    >
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span id={`${id}-nome`} className="font-semibold [overflow-wrap:anywhere]">
+          {label}
+        </span>
+        <span id={`${id}-dica`} className="text-sm text-ink-muted">
+          {description}
+        </span>
+      </span>
+      <input
+        id={id}
+        type="checkbox"
+        switch=""
+        role="switch"
+        checked={checked}
+        aria-labelledby={`${id}-nome`}
+        aria-describedby={`${id}-dica`}
+        aria-disabled={pending || undefined}
+        onChange={(e) => {
+          if (!pending) onCheckedChange(e.target.checked);
+        }}
+        className="mt-1 size-6 shrink-0 accent-primary aria-disabled:opacity-70"
+      />
+    </label>
+  );
+}
