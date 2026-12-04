@@ -3,6 +3,8 @@
  * spec 012e AC13). For destructive actions that cannot be undone (DR-31): the safe choice has
  * the initial focus, Escape keeps things as they were, a tap outside does nothing, and focus
  * returns to the trigger. Labels name the outcome, never "Sim/Não".
+ *
+ * Import it lazily (`React.lazy`): React Aria is ~31 kB gzip and must stay out of the entry chunk.
  */
 import { useId } from 'react';
 import {
@@ -14,12 +16,7 @@ import {
   ModalOverlay,
 } from 'react-aria-components';
 import { cn } from '@/lib/utils';
-
-const buttonBase =
-  'flex min-h-11 min-w-11 items-center justify-center rounded-input px-4 font-semibold outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-primary data-[focus-visible]:ring-offset-2';
-
-export const neutralButtonClass = cn(buttonBase, 'border border-line bg-surface text-ink');
-const primaryButtonClass = cn(buttonBase, 'bg-primary text-on-primary');
+import { neutralButtonClass, primaryButtonClass } from './button-classes';
 
 export function AlertDialog({
   triggerLabel,

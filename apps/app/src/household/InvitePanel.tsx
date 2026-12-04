@@ -1,8 +1,8 @@
 import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { SubmitEvent } from 'react';
-import { AlertDialog, neutralButtonClass } from '@/components/alert-dialog';
+import { neutralButtonClass } from '@/components/button-classes';
 import { Button, TextField } from '@/components/form';
 import { Notice } from '@/components/notice';
 import { t } from '@/i18n';
@@ -10,6 +10,11 @@ import type { MessageKey } from '@/i18n';
 import type { HouseholdInvite } from './api.ts';
 import { inviteFailure } from './errors.ts';
 import { householdKey, updateHousehold } from './query.ts';
+
+// React Aria stays out of the entry chunk (ADR-063, 012e notes); the PWA still precaches the chunk.
+const AlertDialog = lazy(() =>
+  import('@/components/alert-dialog').then((m) => ({ default: m.AlertDialog })),
+);
 
 const FAILED: MessageKey = 'screens.household.invite.errors.failed';
 
@@ -266,14 +271,22 @@ export function InvitePanel({ invite }: { invite: HouseholdInvite | null }) {
           </p>
           <div className="flex flex-wrap gap-3">
             {newLinkButton(invite.email)}
-            <AlertDialog
-              triggerLabel={t('screens.household.invite.cancel')}
-              title={t('screens.household.invite.dialog.title')}
-              description={t('screens.household.invite.dialog.body')}
-              cancelLabel={t('screens.household.invite.dialog.keep')}
-              actionLabel={t('screens.household.invite.dialog.confirm')}
-              onAction={cancel}
-            />
+            <Suspense
+              fallback={
+                <button type="button" aria-disabled="true" className={neutralButtonClass}>
+                  {t('screens.household.invite.cancel')}
+                </button>
+              }
+            >
+              <AlertDialog
+                triggerLabel={t('screens.household.invite.cancel')}
+                title={t('screens.household.invite.dialog.title')}
+                description={t('screens.household.invite.dialog.body')}
+                cancelLabel={t('screens.household.invite.dialog.keep')}
+                actionLabel={t('screens.household.invite.dialog.confirm')}
+                onAction={cancel}
+              />
+            </Suspense>
           </div>
         </div>
       ) : null}

@@ -76,6 +76,16 @@ const panel = () =>
 const emailInput = () => screen.getByLabelText(t('screens.household.invite.email'));
 const linkInput = () => screen.getByLabelText(t('screens.household.invite.link'));
 const btn = (key: Parameters<typeof t>[0]) => screen.getByRole('button', { name: t(key) });
+/** The lazily loaded dialog trigger (the Suspense fallback is `aria-disabled`). */
+const cancelTrigger = () =>
+  waitFor(
+    () => {
+      const b = btn('screens.household.invite.cancel');
+      expect(b).not.toHaveAttribute('aria-disabled');
+      return b;
+    },
+    { timeout: 5000 },
+  );
 const axeClean = async () => {
   expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
 };
@@ -306,7 +316,7 @@ describe('invite panel (012e AC11, AC12)', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText(t('screens.household.invite.email'))).toBeNull();
-    expect(btn('screens.household.invite.cancel')).toBeInTheDocument();
+    await cancelTrigger();
     await axeClean();
     await userEvent.click(btn('screens.household.invite.newLink'));
     await waitFor(() => {
@@ -408,7 +418,7 @@ describe('cancel invite (012e AC13)', () => {
     const household = fakeHousehold({ ok: true }, OPEN);
     await setup({ household });
     await loaded();
-    const trigger = btn('screens.household.invite.cancel');
+    const trigger = await cancelTrigger();
     await userEvent.click(trigger);
     const dialog = await screen.findByRole('alertdialog', {
       name: t('screens.household.invite.dialog.title'),
@@ -435,7 +445,7 @@ describe('cancel invite (012e AC13)', () => {
     });
     await setup({ household });
     await loaded();
-    await userEvent.click(btn('screens.household.invite.cancel'));
+    await userEvent.click(await cancelTrigger());
     const dialog = await screen.findByRole('alertdialog');
     await userEvent.click(
       within(dialog).getByRole('button', { name: t('screens.household.invite.dialog.confirm') }),
@@ -453,7 +463,7 @@ describe('cancel invite (012e AC13)', () => {
     household.revokeInvite.mockResolvedValue({ ok: false, error: 'network' });
     await setup({ household });
     await loaded();
-    await userEvent.click(btn('screens.household.invite.cancel'));
+    await userEvent.click(await cancelTrigger());
     const dialog = await screen.findByRole('alertdialog');
     await userEvent.click(
       within(dialog).getByRole('button', { name: t('screens.household.invite.dialog.confirm') }),
