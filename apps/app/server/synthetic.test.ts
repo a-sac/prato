@@ -252,6 +252,34 @@ describe('client contract: real /api/me through the SPA parser (012c AC1)', () =
   });
 });
 
+const { parseHousehold } = (await import(
+  new URL('../src/household/api.ts', import.meta.url).href
+)) as {
+  parseHousehold: (body: unknown) => {
+    household: { id: string; name: string | null };
+    members: { displayName: string; role: string; isSelf: boolean }[];
+    invite: unknown;
+  };
+};
+
+describe('client contract: real GET /api/household through the SPA parser (012e AC10)', () => {
+  it.each([
+    [USER_A, 'owner'],
+    [USER_B, 'partner'],
+  ] as const)('$email: names only, never an email or user id', async (u, role) => {
+    const { pair } = cookieOf(await signIn(app, u));
+    const res = await app.request(`${ORIGIN}/api/household`, { headers: { cookie: pair } });
+    expect(res.status).toBe(200);
+    const view = parseHousehold(await res.json());
+    expect(view.members.map((m) => m.displayName).sort()).toEqual([USER_A.name, USER_B.name]);
+    expect(view.members.find((m) => m.isSelf)?.role).toBe(role);
+    expect(view.invite).toBeNull();
+    const text = JSON.stringify(view);
+    for (const other of [USER_A, USER_B]) expect(text).not.toContain(other.email);
+    expect(text).not.toMatch(/userId|"email"/);
+  });
+});
+
 describe('privacy (011c)', () => {
   it('logs no email, name, password, cookie or IP', () => {
     const all = logged.join('\n');

@@ -232,7 +232,7 @@ describe('Criar casa (012c AC3)', () => {
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
   });
 
-  it('201: sends the typed name, refetches me and continues to /hoje (replace)', async () => {
+  it('201: sends the typed name, refetches me and continues to /eu/casa (replace; 012e AC9)', async () => {
     const { auth, join } = joiningAuth();
     const household = fakeHousehold();
     household.create.mockImplementation(() => {
@@ -244,11 +244,11 @@ describe('Criar casa (012c AC3)', () => {
     await userEvent.type(nameInput(), 'Casa Azul');
     await userEvent.click(createBtn());
     await waitFor(() => {
-      expect(router.state.location.href).toBe('/hoje');
+      expect(router.state.location.href).toBe('/eu/casa');
     });
     expect(household.create).toHaveBeenCalledWith('Casa Azul');
     expect(router.history.length).toBe(length);
-    await screen.findByRole('heading', { level: 1, name: t('nav.today') });
+    await screen.findByRole('heading', { level: 1, name: t('screens.household.home.title') });
   });
 
   it('a second submit while pending is ignored (aria-disabled, one request)', async () => {
@@ -312,7 +312,7 @@ describe('Criar casa (012c AC3)', () => {
     const { router } = await setup('/casa/nova', { auth, household });
     await userEvent.click(createBtn());
     await waitFor(() => {
-      expect(router.state.location.href).toBe('/hoje');
+      expect(router.state.location.href).toBe('/eu/casa');
     });
   });
 
@@ -412,7 +412,7 @@ describe('Aceitar convite (012c AC7)', () => {
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
   });
 
-  it('201: the token goes only in the body, is removed, me is refetched → /hoje (replace)', async () => {
+  it('201: the token goes only in the body, is removed, me is refetched → /eu/casa (replace; 012e AC9)', async () => {
     sessionStorage.setItem(INVITE_STORAGE_KEY, TOKEN);
     const { auth, join } = joiningAuth();
     const household = fakeHousehold();
@@ -424,7 +424,7 @@ describe('Aceitar convite (012c AC7)', () => {
     const length = router.history.length;
     await userEvent.click(joinBtn());
     await waitFor(() => {
-      expect(router.state.location.href).toBe('/hoje');
+      expect(router.state.location.href).toBe('/eu/casa');
     });
     expect(household.acceptInvite).toHaveBeenCalledExactlyOnceWith(TOKEN);
     expect(sessionStorage.getItem(INVITE_STORAGE_KEY)).toBeNull();
@@ -679,7 +679,7 @@ describe('me refetch fails after a successful POST (review S2)', () => {
     recover();
     await userEvent.click(screen.getByRole('button', { name: t('states.error.retry') }));
     await waitFor(() => {
-      expect(router.state.location.href).toBe('/hoje');
+      expect(router.state.location.href).toBe('/eu/casa');
     });
     expect(household.acceptInvite).toHaveBeenCalledTimes(1);
   });
@@ -699,7 +699,7 @@ describe('me refetch fails after a successful POST (review S2)', () => {
     recover();
     await userEvent.click(screen.getByRole('button', { name: t('states.error.retry') }));
     await waitFor(() => {
-      expect(router.state.location.href).toBe('/hoje');
+      expect(router.state.location.href).toBe('/eu/casa');
     });
     expect(household.create).toHaveBeenCalledTimes(1);
   });

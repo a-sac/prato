@@ -87,7 +87,7 @@ function ConviteScreen() {
     setRefreshFailed(false);
     try {
       await queryClient.query({ ...meQuery(auth), staleTime: 0 });
-      await router.navigate({ to: HOME, replace: true });
+      await router.navigate({ to: '/eu/casa', replace: true });
     } catch {
       unlock();
       setRefreshFailed(true);

@@ -1,4 +1,5 @@
-import { getRouteApi } from '@tanstack/react-router';
+import { Link, getRouteApi } from '@tanstack/react-router';
+import { ChevronRight, House } from 'lucide-react';
 import { useSignOut } from '@/auth/use-sign-out';
 import { Button } from '@/components/form';
 import { Notice } from '@/components/notice';
@@ -8,8 +9,8 @@ import { Screen } from '@/shell/Screen';
 const appRoute = getRouteApi('/_app');
 
 /**
- * Eu (spec 011d, AC6–AC7): the caller's own account and sign-out. Only `me` from the `_app`
- * context is read, so nothing about another member can appear here.
+ * Eu (spec 011d, AC6–AC7): the caller's own account and sign-out, and the way to Casa (012e AC9).
+ * Only `me` from the `_app` context is read, so nothing about another member can appear here.
  */
 export function Eu() {
   const { me } = appRoute.useRouteContext();
@@ -17,6 +18,18 @@ export function Eu() {
 
   return (
     <Screen title={t('nav.me')}>
+      <ul className="mt-6 flex flex-col">
+        <li>
+          <Link
+            to="/eu/casa"
+            className="flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold"
+          >
+            <House aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+            <span className="flex-1">{t('screens.household.home.title')}</span>
+            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+          </Link>
+        </li>
+      </ul>
       <section aria-labelledby="conta" className="mt-6 flex flex-col gap-3">
         <h2 id="conta" className="text-xl">
           {t('screens.me.account.title')}

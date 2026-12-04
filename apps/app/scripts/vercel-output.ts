@@ -12,11 +12,23 @@ export interface Route {
   continue?: boolean;
 }
 
+/**
+ * The two constant `<style>` elements React Aria (react-aria 3.54.0, pinned via
+ * react-aria-components 1.23.0) prepends to `document.head` at runtime: the press `touch-action`
+ * rule (any React Aria Button) and the iOS WebKit scroll lock behind a modal. Allowed by hash so
+ * `style-src` stays strict: no 'unsafe-inline', no static nonce (ADR-063, 012e notes).
+ * `vercel-output.test.ts` recomputes both from the installed package and fails on drift.
+ */
+export const REACT_ARIA_STYLE_HASHES = {
+  press: "'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o='",
+  preventScroll: "'sha256-gYiS/BvZvRcK27JIXTuwhZ3hs2+VJ1X+2gUlE+farlg='",
+} as const;
+
 /** CSP directives. Extend here (MCP/OAuth in 013). */
 export const cspDirectives: Record<string, string[]> = {
   'default-src': ["'self'"],
   'script-src': ["'self'"],
-  'style-src': ["'self'"],
+  'style-src': ["'self'", REACT_ARIA_STYLE_HASHES.press, REACT_ARIA_STYLE_HASHES.preventScroll],
   'img-src': ["'self'", 'data:'],
   'font-src': ["'self'"],
   'connect-src': ["'self'"],

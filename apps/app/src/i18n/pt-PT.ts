@@ -156,6 +156,125 @@ export const ptPT = {
         goToday: 'Ir para Hoje',
         failed: 'Não foi possível aceitar o convite. Tenta outra vez.',
       },
+      home: {
+        title: 'Casa',
+        back: 'Eu',
+        unnamed: 'A tua casa',
+        members: 'Pessoas da casa',
+        self: '(tu)',
+        owner: 'Gere a casa',
+      },
+      invite: {
+        title: 'Convidar alguém',
+        email: 'Email da pessoa',
+        create: 'Criar ligação',
+        creating: 'A criar ligação…',
+        link: 'Ligação do convite',
+        copy: 'Copiar ligação',
+        share: 'Partilhar',
+        validUntil: 'Válida até {date}',
+        onceHint: 'Por segurança, só mostramos esta ligação agora. Partilha-a só com essa pessoa.',
+        open: 'Convite para {email} · válido até {date}',
+        expired: 'O convite para {email} expirou.',
+        newLink: 'Criar nova ligação',
+        cancel: 'Cancelar convite',
+        cancelling: 'A cancelar…',
+        copied: 'Ligação copiada.',
+        copyFailed: 'Não foi possível copiar. Seleciona a ligação e copia-a.',
+        shareTitle: 'Convite para o Prato',
+        shareText: 'Junta-te à minha casa no Prato.',
+        cancelled: 'Convite cancelado.',
+        cancelFailed: 'Não foi possível cancelar o convite. Tenta outra vez.',
+        dialog: {
+          title: 'Cancelar o convite?',
+          body: 'A ligação deixa de funcionar. Podes criar uma nova quando quiseres.',
+          keep: 'Manter convite',
+          confirm: 'Cancelar convite',
+        },
+        errors: {
+          emailInvalid: 'Escreve um email válido.',
+          emailSelf: 'Esse é o teu email. Escreve o da pessoa que queres convidar.',
+          emailNotAllowed: 'Este email não tem acesso ao Prato. Fala com quem gere o Prato.',
+          full: 'A casa já tem duas pessoas.',
+          forbidden: 'Só quem gere a casa pode convidar.',
+          failed: 'Não foi possível criar a ligação. Tenta outra vez.',
+        },
+      },
+      rename: {
+        label: 'Nome da casa',
+        hint: 'Opcional.',
+        save: 'Guardar nome',
+        saving: 'A guardar…',
+        saved: 'Nome guardado.',
+        errors: {
+          nameTooLong: 'O nome pode ter até 80 caracteres.',
+          failed: 'Não foi possível guardar o nome. Tenta outra vez.',
+        },
+      },
+      sharing: {
+        title: 'O que partilho',
+        intro: 'Só é partilhado o que ativares aqui. Podes desligar quando quiseres.',
+        privateByDefault: 'Os teus dados de dieta e saúde são privados até os ativares.',
+        groups: {
+          meals: 'Refeições',
+          diet: 'Dieta e saúde',
+        },
+        personalMeals: {
+          label: 'Nomes das refeições pessoais',
+          description: 'O nome, a receita e a porção do que só tu comes.',
+        },
+        portions: {
+          label: 'Porções nas refeições da casa',
+          description: 'A tua porção nas refeições que comem juntos.',
+        },
+        plan: {
+          label: 'Plano alimentar',
+          description: 'A estrutura do teu plano: refeições, porções e equivalentes.',
+        },
+        goals: {
+          label: 'Objetivos',
+          description: 'Os teus objetivos diários e intervalos estimados.',
+        },
+        logs: {
+          label: 'Registos e cumprimento',
+          description: 'O que registaste e como correu face ao plano.',
+        },
+        supplements: {
+          label: 'Suplementos',
+          description: 'A lista, a dose e quando os tomas.',
+        },
+        training: {
+          label: 'Treino',
+          description: 'Os teus dias, horários e tipo de treino.',
+        },
+        measurements: {
+          legend: 'Medidas',
+          off: 'Não partilhar',
+          trend: 'Só a tendência',
+          trendDescription:
+            'Se subiu, desceu ou ficou igual, só por semanas completas. Sem valores nem dias.',
+          full: 'Valores',
+          fullDescription:
+            'As medidas com datas, e a altura, o sexo e o ano de nascimento usados nas estimativas.',
+        },
+        notes: {
+          readOnly: 'A outra pessoa vê quais destas opções tens ativas, e só pode ler.',
+          noUnsee: 'Desligar impede que veja daqui para a frente, mas não apaga o que já viu.',
+          shopping:
+            'Os ingredientes das tuas refeições pessoais entram sempre na lista de compras da casa.',
+          claude:
+            'O Claude da outra pessoa segue estas mesmas opções. Só as podes mudar aqui, na app.',
+        },
+        saved: 'Guardado.',
+        failed: 'Não foi possível guardar. Tenta outra vez.',
+        unconfirmed:
+          'Não foi possível confirmar o que ficou guardado. Voltamos a verificar quando houver ligação.',
+        offline: 'Sem ligação. Liga-te à internet para alterar.',
+        sharesWithYou: 'Partilha contigo: {list}',
+        sharesNothing: 'Não partilha dados de dieta contigo.',
+        sharedMeasurementsTrend: 'Medidas (só a tendência)',
+        sharedMeasurements: 'Medidas',
+      },
     },
     me: {
       account: {
