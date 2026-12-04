@@ -94,6 +94,9 @@ export function SharingSection({ sharing }: { sharing: SharingPrefs }) {
   // Keys whose save failed: held until the re-read settles, since the change may have been applied.
   const [awaitingServer, setAwaitingServer] = useState<ReadonlySet<keyof SharingPrefs>>(new Set());
   const requests = useRef(0);
+  // Mirrors "a failed save is not yet confirmed by a re-read", for unmount (state is gone by then).
+  const unconfirmed = useRef(false);
+  const mounted = useRef(true);
   const shown: SharingPrefs = { ...sharing, ...inFlight };
   const pending = (k: keyof SharingPrefs) => Object.hasOwn(inFlight, k) || awaitingServer.has(k);
 
@@ -103,11 +106,17 @@ export function SharingSection({ sharing }: { sharing: SharingPrefs }) {
       () => {
         // A PATCH started meanwhile cancels this read; its own completion re-reads again.
         if (requests.current > 0) return;
+        unconfirmed.current = false;
         setAwaitingServer(new Set());
         setFeedback((f) => (f?.key === 'screens.household.sharing.unconfirmed' ? null : f));
       },
       () => {
         if (requests.current > 0) return;
+        // Unmounted: the hold is gone, so drop the stale cached row (a remount must reload).
+        if (!mounted.current && unconfirmed.current) {
+          queryClient.removeQueries({ queryKey: householdKey });
+          return;
+        }
         // The server value is unknown: keep the failed controls held (never show a stale value).
         setFeedback({ tone: 'danger', key: 'screens.household.sharing.unconfirmed' });
       },
@@ -118,6 +127,15 @@ export function SharingSection({ sharing }: { sharing: SharingPrefs }) {
   useEffect(() => {
     reread.current = rereadWhenIdle;
   });
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      // Fail closed (ADR-063): leaving while a save is unconfirmed must not leave the stale own
+      // row in the cache, or a remount would show an enabled switch on an unconfirmed value.
+      if (unconfirmed.current) queryClient.removeQueries({ queryKey: householdKey });
+    };
+  }, [queryClient]);
   const holding = awaitingServer.size > 0;
   useEffect(() => {
     if (!holding) return;
@@ -133,6 +151,7 @@ export function SharingSection({ sharing }: { sharing: SharingPrefs }) {
   }, [holding]);
 
   function failed(key: keyof SharingPrefs) {
+    unconfirmed.current = true;
     setAwaitingServer((s) => new Set(s).add(key));
     setFeedback({ tone: 'danger', key: 'screens.household.sharing.failed' });
   }

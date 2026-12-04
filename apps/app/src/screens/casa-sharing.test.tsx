@@ -335,6 +335,38 @@ describe('save on change (012f AC18, P3)', () => {
     expect(within(section()).getByRole('alert')).not.toHaveTextContent(s('unconfirmed'));
   }, 10_000);
 
+  it('leaving while unconfirmed and re-entering never shows the stale switch (fail closed)', async () => {
+    const { household, settle, commit } = deferredSharing();
+    const { router, queryClient } = await setup({ household });
+    const real = household.get.getMockImplementation();
+    household.get.mockRejectedValue(new Error('offline'));
+    await userEvent.click(sw('logs'));
+    commit({ logs: true });
+    settle[0]?.({ ok: false, error: 'network' });
+    await waitFor(
+      () => {
+        expect(within(section()).getByRole('alert')).toHaveTextContent(s('unconfirmed'));
+      },
+      { timeout: 4000 },
+    );
+    await router.navigate({ to: '/eu' });
+    await waitFor(() => {
+      expect(screen.queryByRole('switch', { name: s('logs.label') })).not.toBeInTheDocument();
+    });
+    expect(queryClient.getQueryData(householdKey)).toBeUndefined();
+    // Re-enter with the read still failing: the error state with retry, never the stale row.
+    await router.navigate({ to: '/eu/casa' });
+    await screen.findByRole('button', { name: t('states.error.retry') }, { timeout: 5000 });
+    expect(screen.queryByRole('switch', { name: s('logs.label') })).not.toBeInTheDocument();
+    // The read recovers: the server value, enabled.
+    if (real) household.get.mockImplementation(real);
+    await userEvent.click(screen.getByRole('button', { name: t('states.error.retry') }));
+    await waitFor(() => {
+      expect(sw('logs')).toBeChecked();
+    });
+    expect(sw('logs')).not.toHaveAttribute('aria-disabled');
+  }, 20_000);
+
   it('any failure reverts to the last server value with a danger Notice', async () => {
     const failures: SharingResult[] = [
       { ok: false, error: 'network' },
