@@ -1,8 +1,8 @@
 import { MEASUREMENT_LEVELS } from '@prato/domain';
 import type { MeasurementLevel, SharingPrefs } from '@prato/domain';
-import { onlineManager, useQueryClient } from '@tanstack/react-query';
+import { focusManager, onlineManager, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { SwitchField } from '@/components/form';
 import { Notice, NoticeBox } from '@/components/notice';
 import { t } from '@/i18n';
@@ -79,8 +79,10 @@ type Feedback = { tone: 'success' | 'warning' | 'danger'; key: MessageKey } | nu
  * (an older response must never overwrite a newer one's key). Any in-flight `GET /api/household` is
  * cancelled before a PATCH, and once no PATCH is in flight the view is re-read, so the final state
  * always comes from the server. A failure may still have been applied (lost response), so the
- * control stays `aria-disabled` until that re-read settles and then shows the server value. Writes
- * go only through `PATCH /api/me/sharing` with the one changed key (never a person id).
+ * control stays `aria-disabled` until a re-read succeeds and then shows the server value. If that
+ * re-read fails too, the control stays held with an "could not confirm" notice and the re-read is
+ * retried on reconnect or focus. Writes go only through `PATCH /api/me/sharing` with the one changed
+ * key (never a person id).
  */
 export function SharingSection({ sharing }: { sharing: SharingPrefs }) {
   const queryClient = useQueryClient();
@@ -97,11 +99,38 @@ export function SharingSection({ sharing }: { sharing: SharingPrefs }) {
 
   function rereadWhenIdle() {
     if (requests.current > 0) return;
-    void queryClient.invalidateQueries({ queryKey: householdKey }).finally(() => {
-      // A PATCH started meanwhile cancels this read; its own completion re-reads again.
-      if (requests.current === 0) setAwaitingServer(new Set());
-    });
+    queryClient.refetchQueries({ queryKey: householdKey }, { throwOnError: true }).then(
+      () => {
+        // A PATCH started meanwhile cancels this read; its own completion re-reads again.
+        if (requests.current > 0) return;
+        setAwaitingServer(new Set());
+        setFeedback((f) => (f?.key === 'screens.household.sharing.unconfirmed' ? null : f));
+      },
+      () => {
+        if (requests.current > 0) return;
+        // The server value is unknown: keep the failed controls held (never show a stale value).
+        setFeedback({ tone: 'danger', key: 'screens.household.sharing.unconfirmed' });
+      },
+    );
   }
+
+  const reread = useRef(rereadWhenIdle);
+  useEffect(() => {
+    reread.current = rereadWhenIdle;
+  });
+  const holding = awaitingServer.size > 0;
+  useEffect(() => {
+    if (!holding) return;
+    const retry = () => {
+      if (onlineManager.isOnline() && focusManager.isFocused()) reread.current();
+    };
+    const offOnline = onlineManager.subscribe(retry);
+    const offFocus = focusManager.subscribe(retry);
+    return () => {
+      offOnline();
+      offFocus();
+    };
+  }, [holding]);
 
   function failed(key: keyof SharingPrefs) {
     setAwaitingServer((s) => new Set(s).add(key));

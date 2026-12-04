@@ -301,6 +301,40 @@ describe('save on change (012f AC18, P3)', () => {
     expect(sw('logs')).not.toBeChecked();
   });
 
+  it('lost response plus a failed re-read: the control stays held until a re-read succeeds', async () => {
+    const { household, settle, commit } = deferredSharing();
+    const { queryClient } = await setup({ household });
+    const real = household.get.getMockImplementation();
+    household.get.mockRejectedValue(new Error('offline'));
+    await userEvent.click(sw('logs'));
+    // The server turned logs on, but the response and the re-read are both lost.
+    commit({ logs: true });
+    settle[0]?.({ ok: false, error: 'network' });
+    await waitFor(
+      () => {
+        expect(within(section()).getByRole('alert')).toHaveTextContent(s('unconfirmed'));
+      },
+      { timeout: 4000 },
+    );
+    const self = queryClient
+      .getQueryData<HouseholdView>(householdKey)
+      ?.members.find((m) => m.isSelf);
+    expect(self?.sharing.logs).toBe(false);
+    // Never re-enabled on the stale "off" value.
+    expect(sw('logs')).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(sw('logs'));
+    expect(household.setSharing).toHaveBeenCalledTimes(1);
+    // Back online: the re-read succeeds and the control shows the server value.
+    if (real) household.get.mockImplementation(real);
+    onlineManager.setOnline(false);
+    onlineManager.setOnline(true);
+    await waitFor(() => {
+      expect(sw('logs')).not.toHaveAttribute('aria-disabled');
+    });
+    expect(sw('logs')).toBeChecked();
+    expect(within(section()).getByRole('alert')).not.toHaveTextContent(s('unconfirmed'));
+  }, 10_000);
+
   it('any failure reverts to the last server value with a danger Notice', async () => {
     const failures: SharingResult[] = [
       { ok: false, error: 'network' },

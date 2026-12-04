@@ -267,6 +267,8 @@ export const ptPT = {
         },
         saved: 'Guardado.',
         failed: 'Não foi possível guardar. Tenta outra vez.',
+        unconfirmed:
+          'Não foi possível confirmar o que ficou guardado. Voltamos a verificar quando houver ligação.',
         offline: 'Sem ligação. Liga-te à internet para alterar.',
         sharesWithYou: 'Partilha contigo: {list}',
         sharesNothing: 'Não partilha dados de dieta contigo.',
