@@ -70,6 +70,7 @@ describe('Ligar ao Claude: entry and guide (AC1–AC4, AC9)', () => {
     const claude = fakeClaude();
     claude.list.mockImplementation(() => new Promise(() => undefined));
     await setup({ claude });
+    expect(document.title).toBe(t('shell.pageTitle', { page: t('screens.claude.title') }));
     const back = within(document.querySelector('main') ?? document.body).getAllByRole('link', {
       name: 'Eu',
     });
@@ -133,6 +134,35 @@ describe('Ligar ao Claude: entry and guide (AC1–AC4, AC9)', () => {
     await user.click(screen.getByRole('button', { name: t('screens.claude.url.copy') }));
     expect(await screen.findByText(t('screens.claude.url.copyFailed'))).toBeInTheDocument();
     expect(window.getSelection()?.toString()).toBe(`${window.location.origin}/mcp`);
+  });
+
+  it('falls back to a warning when writeText rejects', async () => {
+    const user = userEvent.setup();
+    await setup();
+    const writeText = vi.fn(() => Promise.reject(new Error('denied')));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await user.click(screen.getByRole('button', { name: t('screens.claude.url.copy') }));
+    expect(writeText).toHaveBeenCalled();
+    expect(await screen.findByText(t('screens.claude.url.copyFailed'))).toBeInTheDocument();
+    expect(window.getSelection()?.toString()).toBe(`${window.location.origin}/mcp`);
+  });
+
+  it('shows the URL and copy button offline with no request from the guide', async () => {
+    const fetchSpy = vi.fn(() => Promise.reject(new Error('no network')));
+    vi.stubGlobal('fetch', fetchSpy);
+    try {
+      const claude = fakeClaude();
+      claude.list.mockImplementation(() => new Promise(() => undefined));
+      onlineManager.setOnline(false);
+      await setup({ claude });
+      expect(screen.getByText(`${window.location.origin}/mcp`)).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: t('screens.claude.url.copy') }),
+      ).toBeInTheDocument();
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
