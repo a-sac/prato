@@ -276,6 +276,57 @@ export const ptPT = {
         sharedMeasurements: 'Medidas',
       },
     },
+    claude: {
+      title: 'Ligar ao Claude',
+      back: 'Eu',
+      row: 'Ligar ao Claude',
+      intro:
+        'Liga o teu Claude ao Prato para planear e registar refeições a conversar. É opcional: tudo funciona na app sem o Claude.',
+      url: {
+        title: 'Endereço do conector',
+        copy: 'Copiar endereço',
+        copied: 'Endereço copiado.',
+        copyFailed: 'Não foi possível copiar. Seleciona o endereço e copia-o.',
+      },
+      steps: {
+        title: 'Como ligar',
+        where:
+          'Faz isto no claude.ai, no navegador do computador ou do telemóvel. Depois, o Prato também aparece na app do Claude.',
+        one: 'Abre os conectores no claude.ai: «Customize» → «Connectors».',
+        oneLink: 'Abrir os conectores',
+        two: 'Toca em «Add custom connector». Em «Name» escreve Prato, em «URL» cola o endereço acima e toca em «Add».',
+        three: 'Toca em «Connect» no Prato. Se o Prato pedir, entra com a tua conta.',
+        four: 'No ecrã «Dar acesso ao Prato?», confirma que aparece o teu nome e toca em «Permitir».',
+        freePlan: 'No plano gratuito do Claude só podes ter um conector personalizado.',
+      },
+      privacy:
+        'O teu Claude vê os teus dados e os da casa, como as refeições e a lista de compras. Dos dados de dieta e saúde da outra pessoa, só vê o que ela partilhar contigo em Eu → Casa.',
+      list: {
+        title: 'As tuas ligações',
+        claude: 'Claude (claude.ai)',
+        claudeLocal: 'Claude Code (no teu computador)',
+        unverified: 'Aplicação não verificada',
+        unverifiedHint: 'Não é o Claude. Se não reconheces esta ligação, desliga-a.',
+        since: 'Ligado em {date}',
+        disconnect: 'Desligar',
+        disconnecting: 'A desligar…',
+        disconnectLabel: 'Desligar {label}, ligado em {date}',
+        disconnectLabelNoDate: 'Desligar {label}',
+        disconnectAll: 'Desligar todos',
+        disconnected:
+          'Desligado. Esse Claude deixou de ter acesso ao Prato. Para voltar a ligar, segue os passos acima.',
+        disconnectedAll:
+          'Todas as ligações foram desligadas. Para voltar a ligar, segue os passos acima.',
+        emptyTitle: 'Ainda não ligaste nenhum Claude',
+        emptyBody: 'Quando ligares, a ligação aparece aqui e podes desligá-la quando quiseres.',
+        loadFailed: 'Não foi possível mostrar as tuas ligações. Tenta outra vez.',
+        retry: 'Tentar outra vez',
+        revokeFailed: 'Não foi possível desligar. Tenta outra vez.',
+        offlineRevoke: 'Sem ligação. Liga-te à internet para desligar.',
+        offlineLoad:
+          'Sem ligação à internet. As tuas ligações aparecem quando voltares a estar online.',
+      },
+    },
     me: {
       account: {
         title: 'Conta',
