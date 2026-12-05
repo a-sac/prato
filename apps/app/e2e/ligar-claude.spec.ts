@@ -17,21 +17,32 @@ async function stubCallback(page: Page) {
   );
 }
 
+async function connect(args: {
+  page: Page;
+  playwright: Parameters<typeof registerClient>[0]['playwright'];
+  baseURL: string | undefined;
+  extraHTTPHeaders: Record<string, string> | undefined;
+}) {
+  const { page, playwright, baseURL, extraHTTPHeaders } = args;
+  const clientId = await registerClient({ playwright, baseURL, extraHTTPHeaders });
+  await stubCallback(page);
+  await page.goto(authorizePath(clientId));
+  await page.getByRole('button', { name: ptPT.oauth.allow, exact: true }).click();
+  await page.waitForURL('https://claude.ai/**');
+}
+
 test.describe('A connects and disconnects', () => {
   test.use({ storageState: STATE.a });
 
   test('guide, unverified row, Desligar; axe clean in light and dark', async ({
     page,
+    browser,
     playwright,
     extraHTTPHeaders,
     baseURL,
     errors,
   }) => {
-    const clientId = await registerClient({ playwright, baseURL, extraHTTPHeaders });
-    await stubCallback(page);
-    await page.goto(authorizePath(clientId));
-    await page.getByRole('button', { name: ptPT.oauth.allow, exact: true }).click();
-    await page.waitForURL('https://claude.ai/**');
+    await connect({ page, playwright, baseURL, extraHTTPHeaders });
 
     await page.goto('/eu');
     const row = page.getByRole('main').getByRole('link', { name: c.row, exact: true });
@@ -60,7 +71,26 @@ test.describe('A connects and disconnects', () => {
       page.viewportSize()?.width ?? 0,
     );
 
+    // Privacy: while A's consent is live (A's row is on screen), B, in the same household, sees
+    // the empty state and nothing of A's.
     const disconnect = page.getByRole('button', { name: /^Desligar (?!todos)/ }).first();
+    await expect(disconnect).toBeVisible();
+    const bContext = await browser.newContext({
+      storageState: STATE.b,
+      ...(baseURL ? { baseURL } : {}),
+      ...(extraHTTPHeaders ? { extraHTTPHeaders } : {}),
+    });
+    try {
+      const bPage = await bContext.newPage();
+      await bPage.goto('/eu/claude');
+      await expect(bPage.getByText(c.list.emptyTitle, { exact: true })).toBeVisible();
+      await expect(bPage.getByText(c.list.unverified, { exact: true })).toHaveCount(0);
+      await expect(bPage.getByRole('button', { name: /^Desligar/ })).toHaveCount(0);
+      await expectNoAxeViolations(bPage);
+    } finally {
+      await bContext.close();
+    }
+
     expect((await disconnect.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     await disconnect.click();
     const status = page.getByText(c.list.disconnected, { exact: true });
@@ -72,15 +102,36 @@ test.describe('A connects and disconnects', () => {
   });
 });
 
-test.describe('B in the same household', () => {
-  test.use({ storageState: STATE.b });
+test.describe('keyboard only', () => {
+  test.use({ storageState: STATE.a });
 
-  test("never sees A's connection: the empty state", async ({ page, errors }) => {
+  test('tab order and Desligar with the keyboard', async ({
+    page,
+    playwright,
+    extraHTTPHeaders,
+    baseURL,
+    errors,
+  }) => {
+    await connect({ page, playwright, baseURL, extraHTTPHeaders });
     await page.goto('/eu/claude');
-    await expect(page.getByText(c.list.emptyTitle, { exact: true })).toBeVisible();
-    await expect(page.getByText(c.list.unverified, { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /^Desligar/ })).toHaveCount(0);
-    await expectNoAxeViolations(page);
+    const disconnect = page.getByRole('button', { name: /^Desligar (?!todos)/ }).first();
+    await expect(disconnect).toBeVisible();
+
+    const back = page.getByRole('link', { name: 'Eu', exact: true }).first();
+    await back.focus();
+    await expect(back).toBeFocused();
+    const order = [
+      page.getByRole('button', { name: ptPT.screens.claude.url.copy }),
+      page.getByRole('link', { name: ptPT.screens.claude.steps.oneLink }),
+    ];
+    for (const target of order) {
+      await page.keyboard.press('Tab');
+      await expect(target).toBeFocused();
+    }
+    await page.keyboard.press('Tab');
+    await expect(disconnect).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByText(c.list.disconnected, { exact: true })).toBeVisible();
     expect(errors).toEqual([]);
   });
 });

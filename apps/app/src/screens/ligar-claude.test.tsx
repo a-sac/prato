@@ -88,6 +88,34 @@ describe('Ligar ao Claude: entry and guide (AC1–AC4, AC9)', () => {
     expect(screen.getByText(t('screens.claude.intro'))).toBeInTheDocument();
   });
 
+  it('AC9: no skeleton before 300 ms, one after; the guide is there throughout', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 5 });
+    try {
+      const claude = fakeClaude();
+      claude.list.mockImplementation(() => new Promise(() => undefined));
+      await setup({ claude });
+      const guide = () => {
+        expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+        expect(screen.getByText(`${window.location.origin}/mcp`)).toBeInTheDocument();
+        expect(document.querySelector('ol')?.querySelectorAll(':scope > li')).toHaveLength(4);
+      };
+      guide();
+      expect(screen.queryByText(t('states.loading'))).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(150);
+      });
+      expect(screen.queryByText(t('states.loading'))).toBeNull();
+      guide();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(screen.getByText(t('states.loading')).closest('[role="status"]')).not.toBeNull();
+      guide();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('copies the URL and announces it', async () => {
     const user = userEvent.setup();
     await setup();
@@ -302,6 +330,26 @@ describe('Ligar ao Claude: load errors (AC10)', () => {
     expect(await screen.findByText(t('screens.claude.list.claude'))).toBeInTheDocument();
   });
 
+  it('cold offline load: shows the warning at once and refetches on reconnect', async () => {
+    let online = false;
+    vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => online);
+    const claude = fakeClaude([CONN_CLAUDE]);
+    claude.list
+      .mockRejectedValueOnce(new ClaudeLoadError(0))
+      .mockRejectedValueOnce(new ClaudeLoadError(0));
+    await setup({ claude });
+    expect(onlineManager.isOnline()).toBe(false);
+    expect(
+      await screen.findByText(t('screens.claude.list.offlineLoad'), {}, { timeout: 4000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(t('screens.claude.list.loadFailed'))).toBeNull();
+    online = true;
+    act(() => {
+      onlineManager.setOnline(true);
+    });
+    expect(await screen.findByText(t('screens.claude.list.claude'))).toBeInTheDocument();
+  });
+
   it('a 401 on load invalidates me', async () => {
     const claude = fakeClaude();
     claude.list.mockRejectedValue(new ClaudeLoadError(401));
@@ -318,13 +366,18 @@ describe('Ligar ao Claude: load errors (AC10)', () => {
 });
 
 describe('Ligar ao Claude: privacy and a11y', () => {
-  it('an identity switch drops the connections cache', async () => {
+  it('an identity switch drops the connections cache and never shows A rows to B', async () => {
     const other: Me = { ...FAKE_ME, userId: 'u-b', name: 'Pessoa B', email: 'b@example.com' };
     let current: Me = FAKE_ME;
     const auth = fakeAuth(() => Promise.resolve(current));
-    const { queryClient } = await setup({ claude: fakeClaude([CONN_CLAUDE]), auth });
+    const claude = fakeClaude();
+    claude.list.mockImplementation(() =>
+      Promise.resolve(current === FAKE_ME ? [CONN_CLAUDE] : [CONN_UNVERIFIED]),
+    );
+    const { queryClient } = await setup({ claude, auth });
     await screen.findByText(t('screens.claude.list.claude'));
-    expect(queryClient.getQueryData(connectionsKey)).toBeDefined();
+    expect(connectionsKey[0]).not.toBe('me');
+    expect(queryClient.getQueryData(connectionsKey)).toEqual([CONN_CLAUDE]);
     current = other;
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: meKey });
@@ -332,6 +385,10 @@ describe('Ligar ao Claude: privacy and a11y', () => {
     await waitFor(() => {
       expect(screen.queryByText(t('screens.claude.list.claude'))).toBeNull();
     });
+    // The cache is gone or holds only B's rows: never A's.
+    expect(queryClient.getQueryData(connectionsKey)).not.toContainEqual(CONN_CLAUDE);
+    await screen.findByText(t('screens.claude.list.unverified'));
+    expect(screen.queryByText(t('screens.claude.list.claude'))).toBeNull();
   });
 
   it('axe clean with rows', async () => {
