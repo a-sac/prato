@@ -7,6 +7,7 @@ import { Button, TextField } from '@/components/form';
 import { Notice } from '@/components/notice';
 import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
+import { writeClipboard } from '@/lib/clipboard';
 import type { HouseholdInvite } from './api.ts';
 import { inviteFailure } from './errors.ts';
 import { householdKey, updateHousehold } from './query.ts';
@@ -158,13 +159,9 @@ export function InvitePanel({
   async function copy(url: string) {
     setStatus(null);
     setWarning(null);
-    try {
-      // `clipboard` is missing outside a secure context; the fallback keeps the link selectable.
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- see above
-      if (!navigator.clipboard) throw new Error('no_clipboard');
-      await navigator.clipboard.writeText(url);
+    if (await writeClipboard(url)) {
       setStatus('screens.household.invite.copied');
-    } catch {
+    } else {
       linkRef.current?.focus();
       linkRef.current?.select();
       setWarning('screens.household.invite.copyFailed');

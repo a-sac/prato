@@ -1,63 +1,13 @@
-import { createHash, randomBytes } from 'node:crypto';
-import type { Page, PlaywrightWorkerArgs, Route } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { ptPT } from '../src/i18n/pt-PT.ts';
 import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures.ts';
+import { CALLBACK, authorizePath, registerClient } from './oauth.ts';
 import { USER_A } from './users.ts';
 
 // The OAuth consent screen (spec 013a) against the synthetic API. A DCR test client uses
 // claude.ai's callback; `page.route` captures the callback, so the test never reaches claude.ai.
 // Local only: it registers clients and signs in synthetic users.
 test.skip(EXTERNAL, 'needs the synthetic API; never registers clients on a deployment');
-
-const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
-
-/**
- * Registers like a real DCR client: server to server, with no cookies and no `Origin` (the test's
- * `request` carries A's session, and Better Auth rejects a cookie without an `Origin`). Keeps the
- * test's own client IP header.
- */
-async function registerClient({
-  playwright,
-  baseURL,
-  extraHTTPHeaders,
-}: {
-  playwright: PlaywrightWorkerArgs['playwright'];
-  baseURL: string | undefined;
-  extraHTTPHeaders: Record<string, string> | undefined;
-}): Promise<string> {
-  const client = await playwright.request.newContext({
-    // The test runner would otherwise apply the describe's `storageState` here too.
-    storageState: { cookies: [], origins: [] },
-    ...(baseURL ? { baseURL } : {}),
-    ...(extraHTTPHeaders ? { extraHTTPHeaders } : {}),
-  });
-  const res = await client.post('/api/auth/oauth2/register', {
-    data: {
-      redirect_uris: [CALLBACK],
-      token_endpoint_auth_method: 'none',
-      grant_types: ['authorization_code', 'refresh_token'],
-      client_name: 'Cliente e2e',
-    },
-  });
-  expect(res.status()).toBe(201);
-  const { client_id } = (await res.json()) as { client_id: string };
-  await client.dispose();
-  return client_id;
-}
-
-function authorizePath(clientId: string, redirectUri = CALLBACK): string {
-  const verifier = randomBytes(32).toString('base64url');
-  const q = new URLSearchParams({
-    response_type: 'code',
-    client_id: clientId,
-    redirect_uri: redirectUri,
-    state: 'estado-e2e',
-    scope: 'prato offline_access',
-    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
-    code_challenge_method: 'S256',
-  });
-  return `/api/auth/oauth2/authorize?${q.toString()}`;
-}
 
 /** Captures the claude.ai callback URL instead of loading it. */
 async function captureCallback(page: Page): Promise<() => URL | null> {

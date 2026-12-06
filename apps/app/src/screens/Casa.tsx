@@ -1,8 +1,7 @@
 import { HOUSEHOLD_MAX_MEMBERS, can } from '@prato/domain';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useRouter } from '@tanstack/react-router';
+import { useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
-import { ChevronLeft } from 'lucide-react';
 import { DelayedLoadingState, ErrorState } from '@/components/states';
 import { InvitePanel } from '@/household/InvitePanel';
 import { MemberList } from '@/household/MemberList';
@@ -12,19 +11,8 @@ import { householdQuery } from '@/household/query';
 import { Notice } from '@/components/notice';
 import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
+import { BackToEu } from '@/shell/BackToEu';
 import { Screen } from '@/shell/Screen';
-
-function BackToEu() {
-  return (
-    <Link
-      to="/eu"
-      className="-ml-2 inline-flex min-h-11 min-w-11 items-center gap-1 px-2 font-semibold text-primary"
-    >
-      <ChevronLeft aria-hidden="true" className="size-5" />
-      {t('screens.household.home.back')}
-    </Link>
-  );
-}
 
 /**
  * Eu → Casa (spec 012e AC9–AC15). The caller's role comes from the fresh `GET /api/household`
