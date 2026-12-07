@@ -10,7 +10,7 @@ import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
 import { useOnline } from '@/lib/use-online';
 import { ClaudeLoadError } from './api.ts';
-import type { ConnectionClient } from './api.ts';
+import type { Connection, ConnectionClient } from './api.ts';
 import { connectionsKey, connectionsQuery } from './query.ts';
 
 const dateFormat = new Intl.DateTimeFormat('pt-PT', {
@@ -87,6 +87,10 @@ export function ConnectionList() {
           setDanger('screens.claude.list.revokeFailed');
           return;
         }
+        // The server says it is gone: drop it locally so a failed refetch cannot show it again.
+        queryClient.setQueryData<Connection[]>(connectionsKey, (old) =>
+          old && id !== undefined ? old.filter((c) => c.id !== id) : [],
+        );
         await queryClient.invalidateQueries({ queryKey: connectionsKey });
         setStatus(
           id === undefined
