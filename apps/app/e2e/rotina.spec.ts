@@ -171,7 +171,9 @@ test.describe('Rotina da casa', () => {
       await page.goto('/eu/rotina');
       await expect(page.getByRole('heading', { level: 2, name: r.equipment.title })).toBeVisible();
       await big(
-        page.getByRole('link', { name: ptPT.screens.household.home.back, exact: true }),
+        page
+          .getByRole('main')
+          .getByRole('link', { name: ptPT.screens.household.home.back, exact: true }),
         'back link',
       );
       const oven = page.getByRole('checkbox', { name: ptPT.equipment.oven });
@@ -240,7 +242,7 @@ test.describe('Rotina da casa', () => {
         const was = await oven.isChecked();
         await oven.focus();
         await savedIn(page, r.equipment.title, () => page.keyboard.press('Space'));
-        expect(await oven.isChecked()).toBe(!was);
+        await expect(oven).toBeChecked({ checked: !was });
         await savedIn(page, r.equipment.title, () => page.keyboard.press('Space')); // restore
         await expect(oven).toBeChecked({ checked: was });
         const lunch = page.getByRole('group', { name: groupName('segunda', USER_A.name) });
