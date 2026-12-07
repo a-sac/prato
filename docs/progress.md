@@ -48,3 +48,4 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 | 2026-12-07 | 014b Connections list drops the revoked row locally (setQueryData before invalidate) so a failed refetch keeps a correct list | done | PR #73 | 3 | – (UI only; no API, MCP or i18n change; status set before the un-awaited refetch; workflow stopped after its local gate stalled, CI was the gate — led to PR #74) |
 
 Note (012c): develop → main must not ship 012c without 012e and 012f. The Aceitar convite privacy copy points to Eu → Casa, which those items build.
+| 2026-12-07 | 026b Receitas da casa list + detail (accent-insensitive search, Contém line fail-closed, Bimby toggle per device, archived/not-found/offline states, Eu row + Semana link) | done | PR #75 | 3 | 1 should-fix (e2e axe dark + keyboard order on the list) moved to 026c; first run on the CI-gated workflow (ADR-066) |
