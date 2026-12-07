@@ -4,6 +4,7 @@ import { useSignOut } from '@/auth/use-sign-out';
 import { Button } from '@/components/form';
 import { Notice } from '@/components/notice';
 import { t } from '@/i18n';
+import { InstallRow } from '@/install/InstallHint';
 import { Screen } from '@/shell/Screen';
 
 const appRoute = getRouteApi('/_app');
@@ -39,6 +40,7 @@ export function Eu() {
             <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
           </Link>
         </li>
+        <InstallRow />
       </ul>
       <section aria-labelledby="conta" className="mt-6 flex flex-col gap-3">
         <h2 id="conta" className="text-xl">
