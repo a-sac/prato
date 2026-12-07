@@ -6,9 +6,10 @@ import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { markSignedOut } from '@/auth/continuation';
 import { meKey } from '@/auth/session';
-import { ContextLoadError } from '@/context/api';
+import { ContextLoadError, createContextApi } from '@/context/api';
 import type { ContextApi, OpsResult } from '@/context/api';
 import { contextKey } from '@/context/query';
+import { HouseholdLoadError } from '@/household/api';
 import type { HouseholdView } from '@/household/api';
 import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
@@ -40,11 +41,20 @@ async function setup<C extends ContextApi = ReturnType<typeof fakeContext>>({
   context = fakeContext() as unknown as C,
   view = VIEW,
   path = '/eu/rotina',
-}: { context?: C; view?: HouseholdView; path?: string } = {}) {
+  householdApi,
+  offline = false,
+}: {
+  context?: C;
+  view?: HouseholdView;
+  path?: string;
+  householdApi?: ReturnType<typeof fakeHousehold>;
+  offline?: boolean;
+} = {}) {
   const queryClient = createQueryClient();
+  if (offline) onlineManager.setOnline(false);
   const history = createMemoryHistory({ initialEntries: ['/hoje', path] });
   const auth = fakeAuth(FAKE_ME);
-  const household = fakeHousehold({ ok: true }, view);
+  const household = householdApi ?? fakeHousehold({ ok: true }, view);
   const router = createAppRouter({ history, queryClient, auth, household, context });
   await router.load();
   render(
@@ -310,6 +320,100 @@ describe('write errors (AC6)', () => {
     });
   });
 
+  it('a failed write is not replaced by a later successful write\'s "Guardado."', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext();
+    const real = ctx.householdOps.getMockImplementation();
+    if (!real) throw new Error('impl');
+    const resolvers: (() => void)[] = [];
+    let calls = 0;
+    ctx.householdOps.mockImplementation((ops) => {
+      calls += 1;
+      const failIt = calls === 1;
+      return new Promise((resolve) => {
+        resolvers.push(() => {
+          resolve(failIt ? { ok: false, error: { status: 500, code: undefined } } : real(ops));
+        });
+      });
+    });
+    await setup({ context: ctx });
+    await ready();
+    await user.click(chip('Forno'));
+    await user.click(chip('Bimby'));
+    await waitFor(() => {
+      expect(resolvers).toHaveLength(1);
+    });
+    act(() => resolvers[0]?.());
+    await waitFor(() => {
+      expect(resolvers).toHaveLength(2);
+    });
+    act(() => resolvers[1]?.());
+    await flush();
+    expect(await screen.findByText(t('screens.routine.errors.generic'))).toBeVisible();
+    expect(screen.queryByText(t('screens.routine.status.saved'))).toBeNull();
+  });
+
+  it('after a network failure the context is fetched again', async () => {
+    const user = userEvent.setup();
+    const ctx = failing({ ok: false, error: 'network' });
+    await setup({ context: ctx });
+    await ready();
+    const before = ctx.household.mock.calls.length;
+    await user.click(chip('Forno'));
+    await screen.findByText(t('screens.routine.errors.generic'));
+    await waitFor(() => {
+      expect(ctx.household.mock.calls.length).toBeGreaterThan(before);
+    });
+  });
+
+  it('a malformed 200 from the write also refetches', async () => {
+    const user = userEvent.setup();
+    const ctx = failing({ ok: false, error: { status: 200, code: undefined } });
+    await setup({ context: ctx });
+    await ready();
+    const before = ctx.household.mock.calls.length;
+    await user.click(chip('Forno'));
+    await screen.findByText(t('screens.routine.errors.generic'));
+    await waitFor(() => {
+      expect(ctx.household.mock.calls.length).toBeGreaterThan(before);
+    });
+  });
+
+  it.each([
+    ['unknown issue list', { status: 400, code: 'CONTEXT_INVALID', issues: [] }],
+    ['no issue list', { status: 400, code: 'CONTEXT_INVALID' }],
+  ])('400 with %s maps to the generic issue message', async (_n, error) => {
+    const user = userEvent.setup();
+    await setup({ context: failing({ ok: false, error }) });
+    await ready();
+    await user.click(chip('Forno'));
+    expect(await screen.findByText(t('screens.routine.errors.issue.other'))).toBeVisible();
+  });
+
+  it('a local domain failure sends nothing and shows the mapped message', async () => {
+    const user = userEvent.setup();
+    const { context, queryClient } = await setup();
+    await ready();
+    const stored = queryClient.getQueryData<{
+      context: ReturnType<typeof syntheticContext>;
+      rev: number;
+    }>(contextKey);
+    if (!stored) throw new Error('cache');
+    act(() => {
+      queryClient.setQueryData(contextKey, {
+        rev: stored.rev,
+        context: {
+          ...stored.context,
+          equipment: [],
+          rhythm: { ...stored.context.rhythm, useFreezer: true },
+        },
+      });
+    });
+    await user.click(chip('Forno'));
+    expect(await screen.findByText(t('screens.routine.errors.issue.needsFreezer'))).toBeVisible();
+    expect(context.householdOps).not.toHaveBeenCalled();
+  });
+
   it('offline sends nothing and warns', async () => {
     const user = userEvent.setup();
     const { context } = await setup();
@@ -322,7 +426,118 @@ describe('write errors (AC6)', () => {
   });
 });
 
+describe('write cache (AC5)', () => {
+  it('a response replaces the cache; the refetch waits until nothing is pending', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext();
+    const real = ctx.householdOps.getMockImplementation();
+    if (!real) throw new Error('impl');
+    const resolvers: (() => void)[] = [];
+    ctx.householdOps.mockImplementation(
+      (ops) =>
+        new Promise((resolve) => {
+          resolvers.push(() => {
+            resolve(real(ops));
+          });
+        }),
+    );
+    const { queryClient } = await setup({ context: ctx });
+    await ready();
+    const loads = ctx.household.mock.calls.length;
+    await user.click(chip('Forno'));
+    await user.click(chip('Bimby'));
+    await waitFor(() => {
+      expect(resolvers).toHaveLength(1);
+    });
+    act(() => resolvers[0]?.());
+    await waitFor(() => {
+      expect(resolvers).toHaveLength(2);
+    });
+    expect(queryClient.getQueryData<{ rev: number }>(contextKey)?.rev).toBe(1);
+    await flush();
+    expect(ctx.household.mock.calls.length).toBe(loads);
+    act(() => resolvers[1]?.());
+    await waitFor(() => {
+      expect(ctx.household.mock.calls.length).toBe(loads + 1);
+    });
+    expect(queryClient.getQueryData<{ rev: number }>(contextKey)?.rev).toBe(2);
+  });
+});
+
 describe('load states (AC7)', () => {
+  it('shows nothing, then the loading state after 300 ms', async () => {
+    const ctx = fakeContext();
+    ctx.household.mockImplementation(() => new Promise(() => undefined));
+    await setup({ context: ctx });
+    expect(screen.queryByText(t('states.loading'))).toBeNull();
+    expect(await screen.findByText(t('states.loading'))).toBeVisible();
+  });
+
+  it('a malformed context body shows ErrorState', async () => {
+    const ctx = fakeContext();
+    const api = createContextApi(() =>
+      Promise.resolve(new Response(JSON.stringify({ context: {}, rev: 1 }), { status: 200 })),
+    );
+    ctx.household.mockImplementation(() => api.household());
+    await setup({ context: ctx });
+    expect(
+      await screen.findByRole('button', { name: t('states.error.retry') }, { timeout: 4000 }),
+    ).toBeVisible();
+  });
+
+  it('a failing household (names) load shows ErrorState', async () => {
+    const householdApi = fakeHousehold({ ok: true }, () =>
+      Promise.reject(new HouseholdLoadError(500)),
+    );
+    await setup({ householdApi });
+    expect(
+      await screen.findByRole('button', { name: t('states.error.retry') }, { timeout: 4000 }),
+    ).toBeVisible();
+  });
+
+  it('401 on the names load invalidates `me`', async () => {
+    const householdApi = fakeHousehold({ ok: true }, () =>
+      Promise.reject(new HouseholdLoadError(401)),
+    );
+    const { queryClient } = await setup({ householdApi });
+    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+    await waitFor(
+      () => {
+        expect(spy).toHaveBeenCalledWith({ queryKey: meKey });
+      },
+      { timeout: 4000 },
+    );
+  });
+
+  it('a cached copy still renders offline, under the offline banner', async () => {
+    await setup();
+    await ready();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    expect(await screen.findByText(t('states.offline'))).toBeVisible();
+    expect(chip('Forno')).toBeVisible();
+  });
+
+  it('a cold start offline shows ErrorState and refetches on reconnect', async () => {
+    const ctx = fakeContext();
+    const good = ctx.household.getMockImplementation();
+    if (!good) throw new Error('impl');
+    ctx.household.mockRejectedValueOnce(new ContextLoadError(0));
+    ctx.household.mockRejectedValueOnce(new ContextLoadError(0));
+    await setup({ context: ctx, offline: true });
+    expect(await screen.findByText(t('states.offline'))).toBeVisible();
+    expect(
+      await screen.findByRole('button', { name: t('states.error.retry') }, { timeout: 4000 }),
+    ).toBeVisible();
+    const before = ctx.household.mock.calls.length;
+    act(() => {
+      onlineManager.setOnline(true);
+    });
+    await ready();
+    expect(ctx.household.mock.calls.length).toBeGreaterThan(before);
+  });
+
   it('a failing context load shows ErrorState with retry', async () => {
     const user = userEvent.setup();
     const ctx = fakeContext();

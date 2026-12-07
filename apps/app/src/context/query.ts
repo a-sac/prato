@@ -103,7 +103,8 @@ export function useHouseholdContextWrite(section: Section, stored: StoredContext
           context: result.context,
           rev: result.rev,
         });
-        setOutcome({ kind: 'saved' });
+        // A failure stays visible until the next user-initiated write is queued.
+        setOutcome((prev) => (prev.kind === 'failed' ? prev : { kind: 'saved' }));
         // Our own mutation still counts as pending here.
         if (queryClient.isMutating({ mutationKey: WRITE_KEY }) <= 1) {
           void queryClient.invalidateQueries({ queryKey: contextKey });
@@ -114,12 +115,15 @@ export function useHouseholdContextWrite(section: Section, stored: StoredContext
       if (error !== 'network' && error.status === 401) {
         void queryClient.invalidateQueries({ queryKey: meKey });
       }
-      if (error !== 'network' && error.status === 409) {
+      // The server may have applied the op (lost response, 5xx after commit, malformed 200):
+      // converge on its value. Only a 400 (rejected) or 401 (signed out) cannot have changed it.
+      if (error === 'network' || (error.status !== 400 && error.status !== 401)) {
         void queryClient.invalidateQueries({ queryKey: contextKey });
       }
       setOutcome({ kind: 'failed', ...writeFailure(error) });
     },
     onError: () => {
+      void queryClient.invalidateQueries({ queryKey: contextKey });
       setOutcome({ kind: 'failed', ...writeFailure('network') });
     },
   });
@@ -147,6 +151,8 @@ export function useHouseholdContextWrite(section: Section, stored: StoredContext
     mutation.mutate({ ops, section });
   }
 
-  const notice: WriteNotice = saving ? { kind: 'saving' } : outcome;
+  // A stored failure wins over "saving" so a later write never hides it.
+  const notice: WriteNotice =
+    outcome.kind === 'failed' ? outcome : saving ? { kind: 'saving' } : outcome;
   return { context, write, notice };
 }

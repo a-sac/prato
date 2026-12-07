@@ -28,12 +28,6 @@ async function savedIn(page: Page, section: string, act: () => Promise<void>) {
   ).toBeVisible();
 }
 
-function isoDay(offset: number): string {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() + offset);
-  return d.toISOString().slice(0, 10);
-}
-
 test.describe('Rotina da casa', () => {
   test.skip(({ viewport }) => (viewport?.width ?? 0) > 400, 'mobile-360 only');
 
@@ -97,39 +91,60 @@ test.describe('Rotina da casa', () => {
     const ctxA = await browser.newContext({ storageState: STATE.a });
     const ctxB = await browser.newContext({ storageState: STATE.b });
     const headers = { origin: baseURL ?? '' };
-    // Far from the current week: the household week B legitimately receives lists this week's
-    // dates, so only dates no other response carries prove the mode stays private.
-    const from = isoDay(400);
-    const to = isoDay(401);
+    interface HouseholdBody {
+      week: { days: { date: string }[]; own: { viewerId: string; sick: string[] } | null };
+    }
+    const householdOf = async (ctx: typeof ctxA) => {
+      const res = await ctx.request.get('/api/household/context');
+      expect(res.status()).toBe(200);
+      const text = await res.text();
+      return { text, body: JSON.parse(text) as HouseholdBody };
+    };
     try {
+      // Two dates inside the current week (the last two days, so never in the past).
+      const before = await householdOf(ctxB);
+      const days = before.body.week.days.map((d) => d.date);
+      const [from, to] = [days[5] ?? '', days[6] ?? ''];
+      expect(from).not.toBe('');
       const put = await ctxA.request.post('/api/me/context/ops', {
         headers,
         data: { ops: [{ op: 'putPrivateMode', mode: { id: MARKER, kind: 'sick', from, to } }] },
       });
       expect(put.status()).toBe(200);
-      // Control: A's own response carries it.
-      const own = await ctxA.request.get('/api/me/context');
-      expect(await own.text()).toContain(MARKER);
+
+      // Control: on the very path checked for B, A's own view carries the mode.
+      const a = await householdOf(ctxA);
+      const aOwn = a.body.week.own;
+      expect(aOwn).not.toBeNull();
+      expect(aOwn?.sick).toEqual(expect.arrayContaining([from, to]));
+      const aId = aOwn?.viewerId ?? '';
+      expect(aId).not.toBe('');
+
+      // B's shared week is unchanged by A's private mode.
+      const after = await householdOf(ctxB);
+      expect(after.body.week.own?.viewerId).not.toBe(aId);
+      expect(after.body.week.own?.sick ?? []).toEqual([]);
+      expect(after.text).not.toContain(MARKER);
+      expect(JSON.stringify(after.body.week.days)).toBe(JSON.stringify(before.body.week.days));
 
       const b = await ctxB.newPage();
-      const bodies: string[] = [];
+      const reads: Promise<string>[] = [];
       b.on('response', (res) => {
-        if (res.url().includes('/api/')) {
-          void res.text().then(
-            (x) => bodies.push(x),
-            () => undefined,
-          );
-        }
+        if (res.url().includes('/api/')) reads.push(res.text().catch(() => ''));
       });
       await b.goto('/eu/rotina');
       await expect(b.getByRole('heading', { level: 2, name: r.equipment.title })).toBeVisible();
       const page = (await b.locator('body').innerText()) + (await b.title());
       expect(page).not.toContain(MARKER);
-      expect(page).not.toContain(from);
+      expect(page).not.toContain('Doente');
+      const bodies = await Promise.all(reads);
       expect(bodies.length).toBeGreaterThan(0);
-      for (const body of bodies) {
-        expect(body).not.toContain(MARKER);
-        expect(body).not.toContain(from);
+      for (const body of bodies) expect(body).not.toContain(MARKER);
+      const own = bodies.find((x) => x.includes('"week"'));
+      if (own) {
+        const parsed = JSON.parse(own) as HouseholdBody;
+        expect(parsed.week.own?.viewerId).not.toBe(aId);
+        expect(parsed.week.own?.sick ?? []).toEqual([]);
       }
     } finally {
       await ctxA.request.post('/api/me/context/ops', {
