@@ -225,7 +225,7 @@ test.describe('add a recipe (026c)', () => {
         360,
       );
 
-      await row2.getByRole('radio', { name: e.ingredients.some }).check();
+      await row2.getByRole('radio', { name: e.ingredients.some, exact: true }).check();
       await row2.getByRole('checkbox', { name: 'soja' }).check();
       await pa.getByRole('button', { name: e.save }).click();
       await expect(pa).toHaveURL(/\/receitas\/[0-9a-f-]{36}$/);

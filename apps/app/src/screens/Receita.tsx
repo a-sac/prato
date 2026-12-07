@@ -218,7 +218,7 @@ export function Receita() {
     <>
       {back}
       <Notice tone="success">{saved ? t('screens.recipes.editor.saved') : null}</Notice>
-      <Screen title={title}>
+      <Screen title={title} focusOnMount={missing}>
         {recipe === undefined ? (
           <DelayedLoadingState />
         ) : recipe === null ? (
