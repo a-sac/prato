@@ -17,6 +17,8 @@ import { createContextApi } from '@/context/api';
 import type { ContextApi } from '@/context/api';
 import { createRecipesApi } from '@/recipes/api';
 import type { RecipesApi } from '@/recipes/api';
+import { createWeekApi } from '@/week/api';
+import type { WeekApi } from '@/week/api';
 import { createHouseholdApi } from '@/household/api';
 import type { HouseholdApi } from '@/household/api';
 import { captureInviteToken, pendingInvite, sessionTokenStorage } from '@/household/invite-token';
@@ -48,6 +50,7 @@ export interface RouterContext {
   household: HouseholdApi;
   claude: ClaudeApi;
   recipes: RecipesApi;
+  week: WeekApi;
   context: ContextApi;
 }
 
@@ -247,6 +250,7 @@ export function createAppRouter({
   household = createHouseholdApi(),
   claude = createClaudeApi(),
   recipes = createRecipesApi(),
+  week = createWeekApi(),
   context = createContextApi(),
 }: {
   history?: RouterHistory;
@@ -255,12 +259,13 @@ export function createAppRouter({
   household?: HouseholdApi;
   claude?: ClaudeApi;
   recipes?: RecipesApi;
+  week?: WeekApi;
   context?: ContextApi;
 }) {
   return createRouter({
     routeTree,
     ...(history ? { history } : {}),
-    context: { queryClient, auth, household, claude, recipes, context },
+    context: { queryClient, auth, household, claude, recipes, week, context },
     ...routerDefaults,
   });
 }
