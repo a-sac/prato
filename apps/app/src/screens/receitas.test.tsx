@@ -32,7 +32,8 @@ async function setup({
 }: { recipes?: RecipesApi; path?: string } = {}) {
   const queryClient = createQueryClient();
   const history = createMemoryHistory({ initialEntries: ['/hoje', path] });
-  const router = createAppRouter({ history, queryClient, auth: fakeAuth(FAKE_ME), recipes });
+  const auth = fakeAuth(FAKE_ME);
+  const router = createAppRouter({ history, queryClient, auth, recipes });
   await router.load();
   render(
     <QueryClientProvider client={queryClient}>
@@ -40,7 +41,7 @@ async function setup({
     </QueryClientProvider>,
   );
   await screen.findByRole('heading', { level: 1 });
-  return { router, queryClient, recipes };
+  return { router, queryClient, recipes, auth };
 }
 
 const h1 = () => screen.getByRole('heading', { level: 1 });
@@ -407,16 +408,20 @@ describe('not found, loading, errors (AC12, AC13)', () => {
 });
 
 describe('privacy / session (AC privacy)', () => {
-  it('recipes keys are not `me`, so the session watch drops them on an identity change', async () => {
-    const { queryClient } = await setup();
+  it('the real session watch drops the recipes cache when the identity changes', async () => {
+    const recipes = fakeRecipes();
+    const { queryClient, auth } = await setup({ recipes });
     await screen.findByRole('list', { name: t('screens.recipes.listLabel') });
-    const keys = queryClient
-      .getQueryCache()
-      .getAll()
-      .map((q) => q.queryKey[0]);
-    expect(keys).toContain('recipes');
-    queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== meKey[0] });
-    expect(queryClient.getQueryCache().findAll({ queryKey: ['recipes'] })).toHaveLength(0);
-    expect(queryClient.getQueryData(meKey)).toBeDefined();
+    expect(queryClient.getQueryCache().findAll({ queryKey: ['recipes'] }).length).toBeGreaterThan(
+      0,
+    );
+    const calls = recipes.list.mock.calls.length;
+    auth.getMe.mockResolvedValue({ ...FAKE_ME, userId: 'u-b', email: 'b@example.com' });
+    await queryClient.invalidateQueries({ queryKey: meKey });
+    await waitFor(() => {
+      expect(recipes.list.mock.calls.length).toBeGreaterThan(calls);
+    });
+    expect(queryClient.getQueryData(meKey)).toMatchObject({ userId: 'u-b' });
+    await screen.findByRole('list', { name: t('screens.recipes.listLabel') });
   });
 });
