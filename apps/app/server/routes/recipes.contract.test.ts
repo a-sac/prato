@@ -488,6 +488,21 @@ describe('allergens', () => {
     );
     expect(got.recipe.derived.contains).toContain('gluten');
   });
+
+  it('AC9: the catalog wins over an explicit "none" (contains: [])', async () => {
+    const res = await create(
+      a(),
+      recipe('Massa sem alergénios?', {
+        ingredients: [{ key: 'massa', name: 'Massa cozida', qty: 150, unit: 'g', contains: [] }],
+      }),
+    );
+    expect(res.status).toBe(201);
+    const { id } = await json<{ id: string }>(res);
+    const got = await json<{ recipe: { derived: { contains: string[] } } }>(
+      await api(a().app, 'GET', `/api/recipes/${id}`, { cookie: a().cookie }),
+    );
+    expect(got.recipe.derived.contains).toContain('gluten');
+  });
 });
 
 describe('derived fields and Bimby', () => {
