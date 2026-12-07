@@ -576,8 +576,21 @@ describe('privacy and cache (AC8)', () => {
     await ready();
     const cached = queryClient.getQueryData<Record<string, unknown>>(contextKey);
     expect(Object.keys(cached ?? {}).sort()).toEqual(['context', 'rev']);
-    expect(contextKey[0]).not.toBe(meKey[0]);
     expect(Object.keys(ctx).sort()).toEqual(['household', 'householdOps', 'state']);
+  });
+
+  it('an identity change drops the shared context cache but keeps `me`', async () => {
+    const { queryClient } = await setup();
+    await ready();
+    expect(queryClient.getQueryData(contextKey)).toBeDefined();
+    const other = { ...FAKE_ME, userId: `${FAKE_ME.userId}-other` };
+    act(() => {
+      queryClient.setQueryData(meKey, other);
+    });
+    await waitFor(() => {
+      expect(queryClient.getQueryData(contextKey)).toBeUndefined();
+    });
+    expect(queryClient.getQueryData(meKey)).toEqual(other);
   });
 
   it('has no axe violations', async () => {

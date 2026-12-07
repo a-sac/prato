@@ -156,6 +156,73 @@ test.describe('Rotina da casa', () => {
     }
   });
 
+  test('targets, gaps, focus ring, 200% text and the notice stays in view', async ({ browser }) => {
+    const ctx = await browser.newContext({ storageState: STATE.a });
+    try {
+      const page = await ctx.newPage();
+      const big = async (loc: ReturnType<Page['locator']>, what: string) => {
+        const box = await loc.boundingBox();
+        expect(box, what).not.toBeNull();
+        expect(box?.height ?? 0, `${what} height`).toBeGreaterThanOrEqual(44);
+        expect(box?.width ?? 0, `${what} width`).toBeGreaterThanOrEqual(44);
+      };
+      await page.goto('/eu');
+      await big(page.getByRole('main').getByRole('link', { name: r.row, exact: true }), 'row');
+      await page.goto('/eu/rotina');
+      await expect(page.getByRole('heading', { level: 2, name: r.equipment.title })).toBeVisible();
+      await big(
+        page.getByRole('link', { name: ptPT.screens.household.home.back, exact: true }),
+        'back link',
+      );
+      const oven = page.getByRole('checkbox', { name: ptPT.equipment.oven });
+      await big(oven.locator('xpath=ancestor::label[1]'), 'checkbox chip');
+      const lunch = page.getByRole('group', { name: groupName('segunda', USER_A.name) });
+      const radios = lunch.locator('label');
+      await big(radios.first(), 'radio chip');
+      const first = await radios.nth(0).boundingBox();
+      const second = await radios.nth(1).boundingBox();
+      expect(first && second).toBeTruthy();
+      const gap = (second?.x ?? 0) - ((first?.x ?? 0) + (first?.width ?? 0));
+      expect(gap).toBeGreaterThanOrEqual(8);
+      await lunch.getByRole('radio').first().focus();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Shift+Tab');
+      const outline = await radios
+        .first()
+        .evaluate((el) => Number.parseFloat(getComputedStyle(el).outlineWidth));
+      expect(outline).toBeGreaterThan(0);
+
+      // The notice must be on screen after changing a radio low on the page.
+      const low = page
+        .getByRole('group')
+        .filter({ hasText: ptPT.screens.routine.meal.dinner })
+        .filter({ has: page.getByRole('radio') });
+      const lastDinner = low.last();
+      await lastDinner.scrollIntoViewIfNeeded();
+      const checked = lastDinner.getByRole('radio', { checked: true });
+      const start = (await checked.getAttribute('value')) ?? '';
+      const other = lastDinner.locator(`input:not([value="${start}"])`);
+      await savedIn(page, r.pattern.title, () => other.first().check({ force: true }));
+      await expect(
+        page
+          .getByRole('region', { name: r.pattern.title })
+          .getByText(r.status.saved, { exact: true }),
+      ).toBeInViewport();
+      await savedIn(page, r.pattern.title, () =>
+        lastDinner.locator(`input[value="${start}"]`).check({ force: true }),
+      );
+
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '200%';
+      });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        page.viewportSize()?.width ?? 0,
+      );
+    } finally {
+      await ctx.close();
+    }
+  });
+
   for (const scheme of ['light', 'dark'] as const) {
     test(`axe, no horizontal scroll and keyboard in ${scheme}`, async ({ browser }) => {
       const ctx = await browser.newContext({ storageState: STATE.a, colorScheme: scheme });

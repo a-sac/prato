@@ -55,7 +55,6 @@ export function PatternSection({
         {t('screens.routine.shared')}
       </p>
       <p className="text-ink-muted">{t('screens.routine.pattern.hint')}</p>
-      <SectionStatus notice={notice} sticky />
       {patternMembers(members, stored).map((member) => {
         const week = context.pattern[member.id];
         if (!week) return null;
@@ -104,6 +103,7 @@ export function PatternSection({
           </div>
         );
       })}
+      <SectionStatus notice={notice} sticky />
     </section>
   );
 }
