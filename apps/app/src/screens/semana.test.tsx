@@ -80,6 +80,26 @@ describe('empty and no-recipes states (AC8)', () => {
     expect(main().queryByRole('button', { name: t('screens.week.generate') })).toBeNull();
   });
 
+  it('shows loading, not "Gerar semana", while the recipe count is unknown', async () => {
+    const recipes = fakeRecipes();
+    recipes.list = vi.fn(() => new Promise(() => undefined));
+    await setup({ recipes });
+    await waitFor(() => {
+      expect(recipes.list).toHaveBeenCalled();
+    });
+    expect(main().queryByRole('button', { name: t('screens.week.generate') })).toBeNull();
+    expect(main().queryByText(t('screens.week.emptyTitle'))).toBeNull();
+  });
+
+  it('a recipes error falls back to the generate button', async () => {
+    const recipes = fakeRecipes();
+    recipes.list = vi.fn(() => Promise.reject(new Error('x')));
+    await setup({ recipes });
+    expect(
+      await main().findByRole('button', { name: t('screens.week.generate') }),
+    ).toBeInTheDocument();
+  });
+
   it('NO_RECIPES from the server switches to the no-recipes state', async () => {
     const week = fakeWeek(
       {},
@@ -273,6 +293,13 @@ describe('polling, session and past days (AC8)', () => {
   it('keeps the week screen (empty state) while the week endpoint answers 404', async () => {
     const api = createWeekApi(() => Promise.resolve(new Response('', { status: 404 })));
     await expect(api.get('2026-12-07')).resolves.toBeNull();
+  });
+
+  it('a 404 with a documented code other than WEEK_NOT_FOUND is a load error', async () => {
+    const mk = (code: string) =>
+      createWeekApi(() => Promise.resolve(new Response(JSON.stringify({ code }), { status: 404 })));
+    await expect(mk('WEEK_NOT_FOUND').get('2026-12-07')).resolves.toBeNull();
+    await expect(mk('WEEK_OUT_OF_RANGE').get('2026-12-07')).rejects.toThrow();
   });
 });
 

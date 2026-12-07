@@ -185,6 +185,13 @@ export function parseWeekBody(body: unknown): WeekView | null {
   };
 }
 
+/**
+ * TEMPORARY (033b): until the endpoint exists, a 404 without a documented error code reads as
+ * "no week yet". Remove this flag and the `/api/weeks/:start` e2e allowlist entry in fixtures.ts
+ * when 033b lands (tracked in the 033b backlog row).
+ */
+const ENDPOINT_NOT_DEPLOYED_READS_EMPTY = Boolean(1);
+
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 export function createWeekApi(fetchImpl: FetchLike = (url, init) => fetch(url, init)): WeekApi {
@@ -240,10 +247,22 @@ export function createWeekApi(fetchImpl: FetchLike = (url, init) => fetch(url, i
         throw new WeekLoadError(0);
       }
       if (res.status === 404) {
-        // TODO(033b): remove with the e2e whitelist entry once the real endpoint exists. Until then
-        // a missing endpoint reads as "no week yet", so the screen shows its empty state.
-        await res.text().catch(() => undefined);
-        return null;
+        const text = await res.text().catch(() => '');
+        let code: unknown;
+        try {
+          const parsed = JSON.parse(text) as unknown;
+          code = isRecord(parsed) ? parsed.code : undefined;
+        } catch {
+          code = undefined;
+        }
+        if (code === 'WEEK_NOT_FOUND') return null;
+        // Only a body without a documented code (endpoint not deployed yet) reads as "no week yet".
+        if (
+          ENDPOINT_NOT_DEPLOYED_READS_EMPTY &&
+          !(WEEK_ERROR_CODES as readonly unknown[]).includes(code)
+        )
+          return null;
+        throw new WeekLoadError(404);
       }
       if (res.status !== 200) {
         await res.text().catch(() => undefined);

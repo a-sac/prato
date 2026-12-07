@@ -73,7 +73,11 @@ export function Semana() {
   const start = weekStarts(nowMs)[which];
   const query = useQuery(weekQuery(api, start));
   const week: WeekView | null | undefined = query.data;
-  const recipeList = useQuery({ ...recipeListQuery(recipes), enabled: week === null });
+  const recipeList = useQuery({
+    ...recipeListQuery(recipes),
+    enabled: week === null,
+    retry: false,
+  });
 
   const status = query.error instanceof WeekLoadError ? query.error.status : 0;
   useEffect(() => {
@@ -165,11 +169,12 @@ export function Semana() {
         {busy ? <p>{t('screens.week.generating')}</p> : null}
         {week ? <ProposalBanner week={week} /> : null}
       </div>
-      <Notice tone={message === 'screens.week.stale' ? 'warning' : 'danger'}>
-        {message ? t(message) : null}
+      <Notice tone="danger">
+        {message && message !== 'screens.week.stale' ? t(message) : null}
       </Notice>
+      <Notice tone="warning">{message === 'screens.week.stale' ? t(message) : null}</Notice>
 
-      {week === undefined ? (
+      {week === undefined || (week === null && recipeList.isPending && !noRecipes) ? (
         <DelayedLoadingState />
       ) : week === null ? (
         noRecipesNow ? (
