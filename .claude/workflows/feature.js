@@ -96,11 +96,16 @@ const ctx = `Spec: ${A.spec}. Branch: ${BRANCH}. Worktree: ${WT} (run all comman
 // ---- helpers ------------------------------------------------------------
 async function runChecks(label) {
   return agent(
-    `${ctx}\nIn ${WT} run \`pnpm check\` (and \`pnpm test:e2e\` if files under apps/app/src changed and Playwright is configured). ` +
-      `Run both OUTSIDE the sandbox (the sandbox blocks local port binding: \`listen EPERM\` in scripts/serve-output.test.ts is environmental). ` +
-      `For e2e, skip the \`mobile-360-webkit\` project (\`--project\` for the others): WebKit cannot launch on this macOS 13 machine and CI runs it. ` +
-      `Environment-only failures (EPERM port binding, a browser that cannot launch) do NOT make pass=false; note them in failures. ` +
-      `Report pass=true only if everything else is green. On failure, put the relevant failing output (≤ 3000 chars) in failures.`,
+    // The full gate runs on CI, not locally: this 4-CPU / 8 GB machine swaps when it runs the full
+    // pnpm check + e2e in a worktree (lint ~20 min, typecheck hangs), so local checks stalled for hours.
+    `${ctx}\nCI is the check gate; do NOT run pnpm check, lint, tests or e2e locally. Run git and gh OUTSIDE the sandbox (gh needs TLS, and the worktree gitdir is not writable in it). In ${WT}:\n` +
+      `1. If there are uncommitted changes, commit them (conventional commit). Bring the branch up to date with \`git fetch origin && git merge --no-edit origin/develop\` ` +
+      `(never rebase, never reset --hard, never force-push), then \`git push -u origin ${BRANCH}\`.\n` +
+      `2. If no PR exists for ${BRANCH} (\`gh pr view ${BRANCH}\`), open a DRAFT one: \`gh pr create --draft --base develop --head ${BRANCH} --title "${A.id}: wip" --body "Draft: CI gate for the feature workflow."\`.\n` +
+      `3. Wait for CI on the pushed head: \`gh pr checks ${BRANCH} --watch --fail-fast --interval 30\` (if it returns before checks start, wait briefly and run it again). ` +
+      `Use a long Bash timeout; if the call is moved to the background, wait for it rather than starting a second copy.\n` +
+      `Report pass=true only if every check is green (CodeQL "skipping" or "neutral" is fine). On failure, get the failing output with \`gh run view <run-id> --log-failed\` ` +
+      `and put the relevant part (≤ 3000 chars) in failures.`,
     { label, phase: 'Checks', schema: CHECK, model: M.check, effort: 'low', agentType: 'scout' },
   )
 }
@@ -238,8 +243,10 @@ const report = [
 ].filter(Boolean).join('\n\n')
 
 const ship = await agent(
-  `${ctx}\nIn ${WT}: push ${BRANCH}, then open a PR into develop with \`gh pr create --base develop --head ${BRANCH}\`, ` +
-    `title "${A.id}: <short conventional title from spec>", and this body (append the line "🤖 Generated with [Claude Code](https://claude.com/claude-code)"):\n\n${report}\n\n` +
+  `${ctx}\nIn ${WT} (git and gh OUTSIDE the sandbox): push ${BRANCH} (normal push, never force). The Checks step already opened a draft PR into develop: ` +
+    `set its title to "${A.id}: <short conventional title from spec>" and its body to the text below with \`gh pr edit ${BRANCH} --title ... --body-file <file>\`, then \`gh pr ready ${BRANCH}\`. ` +
+    `If no PR exists, open one with \`gh pr create --base develop --head ${BRANCH}\` and that title and body. ` +
+    `Body (append the line "🤖 Generated with [Claude Code](https://claude.com/claude-code)"):\n\n${report}\n\n` +
     (blockingLeft.length
       ? `Blocking findings remain: add label "needs-you" and DO NOT enable auto-merge.`
       : holdLeft.length
