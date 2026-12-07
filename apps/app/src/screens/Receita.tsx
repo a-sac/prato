@@ -186,6 +186,18 @@ export function Receita() {
     select: (l) => (l.state as { recipeSaved?: unknown }).recipeSaved === true,
   });
 
+  // Mount the live region empty, then fill it after the first paint so it is announced.
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => {
+      setSavedMsg(t('screens.recipes.editor.saved'));
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [saved]);
+
   const status = query.error instanceof RecipesLoadError ? query.error.status : 0;
   useEffect(() => {
     if (status === 401) void queryClient.invalidateQueries({ queryKey: meKey });
@@ -197,6 +209,7 @@ export function Receita() {
     return (
       <>
         {back}
+        <Notice tone="success">{savedMsg}</Notice>
         <ErrorState
           onRetry={() => {
             void query.refetch();
@@ -217,7 +230,7 @@ export function Receita() {
   return (
     <>
       {back}
-      <Notice tone="success">{saved ? t('screens.recipes.editor.saved') : null}</Notice>
+      <Notice tone="success">{savedMsg}</Notice>
       <Screen title={title} focusOnMount={missing}>
         {recipe === undefined ? (
           <DelayedLoadingState />

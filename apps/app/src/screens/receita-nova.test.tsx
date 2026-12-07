@@ -326,10 +326,21 @@ describe('server outcomes (AC9, AC10)', () => {
     const { router, queryClient, recipes } = await setup();
     const spy = vi.spyOn(queryClient, 'invalidateQueries');
     await fillMinimal(u);
+    // Record the status region's text each time a status node is present in a mutation.
+    const seen: string[] = [];
+    const observer = new MutationObserver(() => {
+      for (const el of document.querySelectorAll('[role=status]')) seen.push(el.textContent);
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
     await u.click(save());
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/receitas/r-new-1');
     });
+    await screen.findByText('Receita guardada.');
+    observer.disconnect();
+    // The region was in the DOM empty before its text appeared.
+    expect(seen).toContain('');
+    expect(seen.indexOf('')).toBeLessThan(seen.findIndex((x) => x.includes('Receita guardada.')));
     expect(spy).toHaveBeenCalledWith({ queryKey: ['recipes'] });
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Arroz de teste' }),
