@@ -77,7 +77,7 @@ export function ConnectionList() {
     setPending(id ?? 'all');
     claude
       .revoke(id)
-      .then(async (res) => {
+      .then((res) => {
         if (!res.ok && res.error !== 'network' && res.error.status === 401) {
           void queryClient.invalidateQueries({ queryKey: meKey });
         }
@@ -91,13 +91,14 @@ export function ConnectionList() {
         queryClient.setQueryData<Connection[]>(connectionsKey, (old) =>
           old && id !== undefined ? old.filter((c) => c.id !== id) : [],
         );
-        await queryClient.invalidateQueries({ queryKey: connectionsKey });
         setStatus(
           id === undefined
             ? 'screens.claude.list.disconnectedAll'
             : 'screens.claude.list.disconnected',
         );
         headingRef.current?.focus();
+        // Not awaited: a slow or failing refetch must not delay the status (the cache is right).
+        void queryClient.invalidateQueries({ queryKey: connectionsKey });
       })
       .catch(() => {
         setDanger('screens.claude.list.revokeFailed');

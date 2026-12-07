@@ -342,9 +342,12 @@ describe('Ligar ao Claude: revoke drops the row when the refetch fails (014b)', 
     await screen.findAllByText(/^Ligado em /);
     await user.click(must(disconnectButtons()[0]));
     expect(await screen.findByText(t('screens.claude.list.disconnected'))).toBeInTheDocument();
-    await waitFor(() => {
-      expect(claude.list.mock.calls.length).toBeGreaterThanOrEqual(3); // load, refetch, retry
-    });
+    await waitFor(
+      () => {
+        expect(claude.list.mock.calls.length).toBeGreaterThanOrEqual(3); // load, refetch, retry
+      },
+      { timeout: 4000 },
+    );
     expect(screen.queryByText(t('screens.claude.list.claude'))).toBeNull();
     expect(screen.getByText(t('screens.claude.list.unverified'))).toBeInTheDocument();
     expect(screen.queryByText(t('screens.claude.list.loadFailed'))).toBeNull();
@@ -360,9 +363,12 @@ describe('Ligar ao Claude: revoke drops the row when the refetch fails (014b)', 
       await screen.findByRole('button', { name: t('screens.claude.list.disconnectAll') }),
     );
     expect(await screen.findByText(t('screens.claude.list.disconnectedAll'))).toBeInTheDocument();
-    await waitFor(() => {
-      expect(claude.list.mock.calls.length).toBeGreaterThanOrEqual(3); // load, refetch, retry
-    });
+    await waitFor(
+      () => {
+        expect(claude.list.mock.calls.length).toBeGreaterThanOrEqual(3); // load, refetch, retry
+      },
+      { timeout: 4000 },
+    );
     expect(screen.getByText(t('screens.claude.list.emptyTitle'))).toBeInTheDocument();
     expect(screen.queryByText(t('screens.claude.list.loadFailed'))).toBeNull();
   });
@@ -376,9 +382,12 @@ describe('Ligar ao Claude: revoke drops the row when the refetch fails (014b)', 
     await screen.findAllByText(/^Ligado em /);
     await user.click(must(disconnectButtons()[0]));
     expect(await screen.findByText(t('screens.claude.list.disconnected'))).toBeInTheDocument();
-    await waitFor(() => {
-      expect(claude.list.mock.calls.length).toBeGreaterThanOrEqual(3); // load, refetch, retry
-    });
+    await waitFor(
+      () => {
+        expect(claude.list.mock.calls.length).toBeGreaterThanOrEqual(3); // load, refetch, retry
+      },
+      { timeout: 4000 },
+    );
     expect(screen.queryByText(t('screens.claude.list.claude'))).toBeNull();
     expect(screen.queryByText(t('screens.claude.list.loadFailed'))).toBeNull();
   });
