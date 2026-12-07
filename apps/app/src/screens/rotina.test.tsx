@@ -1,0 +1,601 @@
+import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
+import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { markSignedOut } from '@/auth/continuation';
+import { meKey } from '@/auth/session';
+import { ContextLoadError, createContextApi } from '@/context/api';
+import type { ContextApi, OpsResult } from '@/context/api';
+import { contextKey } from '@/context/query';
+import { HouseholdLoadError } from '@/household/api';
+import type { HouseholdView } from '@/household/api';
+import { t } from '@/i18n';
+import { createQueryClient } from '@/lib/query-client';
+import { createAppRouter } from '@/router';
+import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
+import { MEMBER_A, MEMBER_B, fakeContext, syntheticContext } from '@/test/fake-context';
+import { FAKE_SHARING, fakeHousehold } from '@/test/fake-household';
+
+const axeOpts = { rules: { 'color-contrast': { enabled: false } } };
+
+afterEach(() => {
+  cleanup();
+  markSignedOut(false);
+  vi.restoreAllMocks();
+  onlineManager.setOnline(true);
+  document.title = '';
+});
+
+const VIEW: HouseholdView = {
+  household: { id: 'h-1', name: null },
+  members: [
+    { id: MEMBER_B, displayName: 'Bruno', role: 'partner', isSelf: false, sharing: FAKE_SHARING },
+    { id: MEMBER_A, displayName: 'Ana', role: 'owner', isSelf: true, sharing: FAKE_SHARING },
+  ],
+  invite: null,
+};
+
+async function setup<C extends ContextApi = ReturnType<typeof fakeContext>>({
+  context = fakeContext() as unknown as C,
+  view = VIEW,
+  path = '/eu/rotina',
+  householdApi,
+  offline = false,
+}: {
+  context?: C;
+  view?: HouseholdView;
+  path?: string;
+  householdApi?: ReturnType<typeof fakeHousehold>;
+  offline?: boolean;
+} = {}) {
+  const queryClient = createQueryClient();
+  if (offline) onlineManager.setOnline(false);
+  const history = createMemoryHistory({ initialEntries: ['/hoje', path] });
+  const auth = fakeAuth(FAKE_ME);
+  const household = householdApi ?? fakeHousehold({ ok: true }, view);
+  const router = createAppRouter({ history, queryClient, auth, household, context });
+  await router.load();
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return { router, queryClient, context };
+}
+
+const ready = () =>
+  screen.findByRole('heading', { level: 2, name: t('screens.routine.equipment.title') });
+const chip = (name: string) => screen.getByRole('checkbox', { name });
+const group = (meal: 'lunch' | 'dinner', day: string, who: string) =>
+  screen.getByRole('group', {
+    name: t('screens.routine.pattern.group', {
+      refeicao: t(`screens.routine.meal.${meal}`),
+      dia: day,
+      nome: who,
+    }),
+  });
+const flush = () => act(() => new Promise((r) => setTimeout(r, 0)));
+
+function failing(result: OpsResult) {
+  const ctx = fakeContext();
+  ctx.householdOps.mockImplementation(() => Promise.resolve(result));
+  return ctx;
+}
+
+describe('entry and layout (AC1, AC2)', () => {
+  it('Eu has the row under Casa; the screen has h1, title, back link and sections in order', async () => {
+    const user = userEvent.setup();
+    await setup({ path: '/eu' });
+    const links = within(screen.getByRole('main'))
+      .getAllByRole('link')
+      .map((l) => l.textContent);
+    expect(links[links.indexOf(t('screens.household.home.title')) + 1]).toBe(
+      t('screens.routine.row'),
+    );
+    await user.click(screen.getByRole('link', { name: t('screens.routine.row') }));
+    await ready();
+    const h1 = screen.getByRole('heading', { level: 1 });
+    expect(h1).toHaveTextContent(t('screens.routine.title'));
+    await waitFor(() => {
+      expect(h1).toHaveFocus();
+    });
+    expect(document.title).toBe(t('shell.pageTitle', { page: t('screens.routine.title') }));
+    expect(
+      within(screen.getByRole('main')).getByRole('link', {
+        name: t('screens.household.home.back'),
+      }),
+    ).toBeVisible();
+    expect(
+      within(screen.getByRole('navigation')).getByRole('link', { name: t('nav.me') }),
+    ).toHaveAttribute('aria-current', 'page');
+    const h2s = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(h2s).toEqual([t('screens.routine.equipment.title'), t('screens.routine.pattern.title')]);
+    expect(screen.getAllByText(t('screens.routine.shared'))).toHaveLength(2);
+  });
+});
+
+describe('equipment (AC3, AC5)', () => {
+  it('shows 9 checkboxes in EQUIPMENT order and sends setEquipment', async () => {
+    const user = userEvent.setup();
+    const { context } = await setup();
+    await ready();
+    const fieldset = screen.getByRole('group', { name: t('screens.routine.equipment.title') });
+    const boxes = within(fieldset).getAllByRole('checkbox');
+    expect(boxes.map((b) => b.closest('label')?.textContent)).toEqual([
+      'Forno',
+      'Micro-ondas',
+      'Air fryer',
+      'Bimby',
+      'Panela de pressão',
+      'Panela de cozedura lenta',
+      'Liquidificadora',
+      'Grelhador',
+      'Congelador',
+    ]);
+    await user.click(chip('Forno'));
+    expect(chip('Forno')).toBeChecked(); // before the response resolves
+    await waitFor(() => {
+      expect(context.householdOps).toHaveBeenCalledWith([
+        { op: 'setEquipment', item: 'oven', enabled: true },
+      ]);
+    });
+    expect(await screen.findByText(t('screens.routine.status.saved'))).toBeVisible();
+  });
+
+  it('unchecking Congelador with useFreezer sends both ops in one request', async () => {
+    const ctx = fakeContext();
+    ctx.state.context = {
+      ...ctx.state.context,
+      equipment: ['freezer'],
+      rhythm: { ...ctx.state.context.rhythm, useFreezer: true },
+    };
+    const user = userEvent.setup();
+    await setup({ context: ctx });
+    await ready();
+    await user.click(chip('Congelador'));
+    await waitFor(() => {
+      expect(ctx.householdOps).toHaveBeenCalledTimes(1);
+    });
+    const ops = ctx.householdOps.mock.calls[0]?.[0];
+    expect(ops?.map((o) => o.op)).toEqual(['setRhythm', 'setEquipment']);
+    expect(await screen.findByText(t('screens.routine.status.saved'))).toBeVisible();
+    expect(ctx.state.context.rhythm.useFreezer).toBe(false);
+  });
+
+  it('serialises writes: one in flight at a time, in order', async () => {
+    const ctx = fakeContext();
+    const resolvers: (() => void)[] = [];
+    const real = ctx.householdOps.getMockImplementation();
+    if (!real) throw new Error('impl');
+    let inflight = 0;
+    let maxInflight = 0;
+    ctx.householdOps.mockImplementation((ops) => {
+      inflight += 1;
+      maxInflight = Math.max(maxInflight, inflight);
+      return new Promise((resolve) => {
+        resolvers.push(() => {
+          inflight -= 1;
+          resolve(real(ops));
+        });
+      });
+    });
+    const user = userEvent.setup();
+    await setup({ context: ctx });
+    await ready();
+    await user.click(chip('Forno'));
+    await user.click(chip('Bimby'));
+    expect(chip('Forno')).toBeChecked();
+    expect(chip('Bimby')).toBeChecked();
+    expect(screen.getByText(t('screens.routine.status.saving'))).toBeVisible();
+    await waitFor(() => {
+      expect(resolvers).toHaveLength(1);
+    });
+    await flush();
+    expect(ctx.householdOps).toHaveBeenCalledTimes(1);
+    act(() => resolvers[0]?.());
+    await waitFor(() => {
+      expect(resolvers).toHaveLength(2);
+    });
+    act(() => resolvers[1]?.());
+    expect(await screen.findByText(t('screens.routine.status.saved'))).toBeVisible();
+    expect(maxInflight).toBe(1);
+    expect(ctx.state.context.equipment).toEqual(['oven', 'bimby']);
+  });
+});
+
+describe('usual attendance (AC4)', () => {
+  it('lists the caller first with "(tu)", then the others; 7 days; no Marmita at dinner', async () => {
+    await setup();
+    await ready();
+    const h3s = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(h3s).toEqual(['Ana (tu)', 'Bruno']);
+    expect(screen.getAllByText(t('weekdays.long.mon'))).toHaveLength(2);
+    expect(screen.getAllByText(t('weekdays.long.sun'))).toHaveLength(2);
+    const lunch = within(group('lunch', 'segunda', 'Ana')).getAllByRole('radio');
+    expect(lunch.map((r) => r.closest('label')?.textContent)).toEqual(['Casa', 'Fora', 'Marmita']);
+    const dinner = within(group('dinner', 'segunda', 'Ana')).getAllByRole('radio');
+    expect(dinner.map((r) => r.closest('label')?.textContent)).toEqual(['Casa', 'Fora']);
+    expect(group('lunch', 'segunda', 'Ana')).toHaveTextContent(t('screens.routine.meal.lunch'));
+  });
+
+  it('a one-member household shows one block', async () => {
+    const ctx = fakeContext({ ...fakeContext().state.context });
+    await setup({ context: ctx, view: { ...VIEW, members: [VIEW.members[1] as never] } });
+    await ready();
+    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1);
+  });
+
+  it('fails closed: a pattern key with no member, or a member with no pattern, is not shown', async () => {
+    const ctx = fakeContext(syntheticContext([MEMBER_A]));
+    await setup({ context: ctx });
+    await ready();
+    expect(screen.queryByText('Bruno')).toBeNull();
+    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1);
+  });
+
+  it('changing a radio sends setPattern for that member, including the partner', async () => {
+    const user = userEvent.setup();
+    const { context } = await setup();
+    await ready();
+    await user.click(
+      within(group('lunch', 'terça', 'Bruno')).getByRole('radio', { name: 'Marmita' }),
+    );
+    expect(
+      within(group('lunch', 'terça', 'Bruno')).getByRole('radio', { name: 'Marmita' }),
+    ).toBeChecked();
+    await waitFor(() => {
+      expect(context.householdOps).toHaveBeenCalledWith([
+        { op: 'setPattern', memberId: MEMBER_B, weekday: 1, meal: 'lunch', value: 'lunchbox' },
+      ]);
+    });
+    expect(await screen.findByText(t('screens.routine.status.saved'))).toBeVisible();
+  });
+
+  it('"Guardado." appears in the section that sent the op only', async () => {
+    const user = userEvent.setup();
+    await setup();
+    await ready();
+    await user.click(chip('Forno'));
+    const saved = await screen.findByText(t('screens.routine.status.saved'));
+    expect(saved.closest('section')).toBe(
+      screen
+        .getByRole('heading', { level: 2, name: t('screens.routine.equipment.title') })
+        .closest('section'),
+    );
+    expect(screen.getAllByText(t('screens.routine.status.saved'))).toHaveLength(1);
+  });
+});
+
+describe('write errors (AC6)', () => {
+  it('400 CONTEXT_INVALID shows the mapped message and the control returns to the server value', async () => {
+    const user = userEvent.setup();
+    const ctx = failing({
+      ok: false,
+      error: { status: 400, code: 'CONTEXT_INVALID', issues: ['needsFreezer'] },
+    });
+    await setup({ context: ctx });
+    await ready();
+    await user.click(chip('Forno'));
+    expect(await screen.findByText(t('screens.routine.errors.issue.needsFreezer'))).toBeVisible();
+    expect(chip('Forno')).not.toBeChecked();
+  });
+
+  it('409 shows the conflict message and refetches', async () => {
+    const user = userEvent.setup();
+    const ctx = failing({ ok: false, error: { status: 409, code: 'CONTEXT_CONFLICT' } });
+    await setup({ context: ctx });
+    await ready();
+    const before = ctx.household.mock.calls.length;
+    await user.click(chip('Forno'));
+    expect(await screen.findByText(t('screens.routine.errors.conflict'))).toBeVisible();
+    await waitFor(() => {
+      expect(ctx.household.mock.calls.length).toBeGreaterThan(before);
+    });
+  });
+
+  it.each([
+    ['network', 'network' as const],
+    ['5xx', { status: 500, code: undefined }],
+    ['413', { status: 413, code: 'PAYLOAD_TOO_LARGE' }],
+  ])('%s shows the generic message', async (_n, error) => {
+    const user = userEvent.setup();
+    await setup({ context: failing({ ok: false, error }) });
+    await ready();
+    await user.click(chip('Forno'));
+    expect(await screen.findByText(t('screens.routine.errors.generic'))).toBeVisible();
+  });
+
+  it('401 invalidates `me`', async () => {
+    const user = userEvent.setup();
+    const { queryClient } = await setup({
+      context: failing({ ok: false, error: { status: 401, code: undefined } }),
+    });
+    await ready();
+    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+    await user.click(chip('Forno'));
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledWith({ queryKey: meKey });
+    });
+  });
+
+  it('a failed write is not replaced by a later successful write\'s "Guardado."', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext();
+    const real = ctx.householdOps.getMockImplementation();
+    if (!real) throw new Error('impl');
+    const resolvers: (() => void)[] = [];
+    let calls = 0;
+    ctx.householdOps.mockImplementation((ops) => {
+      calls += 1;
+      const failIt = calls === 1;
+      return new Promise((resolve) => {
+        resolvers.push(() => {
+          resolve(failIt ? { ok: false, error: { status: 500, code: undefined } } : real(ops));
+        });
+      });
+    });
+    await setup({ context: ctx });
+    await ready();
+    await user.click(chip('Forno'));
+    await user.click(chip('Bimby'));
+    await waitFor(() => {
+      expect(resolvers).toHaveLength(1);
+    });
+    act(() => resolvers[0]?.());
+    await waitFor(() => {
+      expect(resolvers).toHaveLength(2);
+    });
+    act(() => resolvers[1]?.());
+    await flush();
+    expect(await screen.findByText(t('screens.routine.errors.generic'))).toBeVisible();
+    expect(screen.queryByText(t('screens.routine.status.saved'))).toBeNull();
+  });
+
+  it('after a network failure the context is fetched again', async () => {
+    const user = userEvent.setup();
+    const ctx = failing({ ok: false, error: 'network' });
+    await setup({ context: ctx });
+    await ready();
+    const before = ctx.household.mock.calls.length;
+    await user.click(chip('Forno'));
+    await screen.findByText(t('screens.routine.errors.generic'));
+    await waitFor(() => {
+      expect(ctx.household.mock.calls.length).toBeGreaterThan(before);
+    });
+  });
+
+  it('a malformed 200 from the write also refetches', async () => {
+    const user = userEvent.setup();
+    const ctx = failing({ ok: false, error: { status: 200, code: undefined } });
+    await setup({ context: ctx });
+    await ready();
+    const before = ctx.household.mock.calls.length;
+    await user.click(chip('Forno'));
+    await screen.findByText(t('screens.routine.errors.generic'));
+    await waitFor(() => {
+      expect(ctx.household.mock.calls.length).toBeGreaterThan(before);
+    });
+  });
+
+  it.each([
+    ['unknown issue list', { status: 400, code: 'CONTEXT_INVALID', issues: [] }],
+    ['no issue list', { status: 400, code: 'CONTEXT_INVALID' }],
+  ])('400 with %s maps to the generic issue message', async (_n, error) => {
+    const user = userEvent.setup();
+    await setup({ context: failing({ ok: false, error }) });
+    await ready();
+    await user.click(chip('Forno'));
+    expect(await screen.findByText(t('screens.routine.errors.issue.other'))).toBeVisible();
+  });
+
+  it('a local domain failure sends nothing and shows the mapped message', async () => {
+    const user = userEvent.setup();
+    const { context, queryClient } = await setup();
+    await ready();
+    const stored = queryClient.getQueryData<{
+      context: ReturnType<typeof syntheticContext>;
+      rev: number;
+    }>(contextKey);
+    if (!stored) throw new Error('cache');
+    act(() => {
+      queryClient.setQueryData(contextKey, {
+        rev: stored.rev,
+        context: {
+          ...stored.context,
+          equipment: [],
+          rhythm: { ...stored.context.rhythm, useFreezer: true },
+        },
+      });
+    });
+    await user.click(chip('Forno'));
+    expect(await screen.findByText(t('screens.routine.errors.issue.needsFreezer'))).toBeVisible();
+    expect(context.householdOps).not.toHaveBeenCalled();
+  });
+
+  it('offline sends nothing and warns', async () => {
+    const user = userEvent.setup();
+    const { context } = await setup();
+    await ready();
+    onlineManager.setOnline(false);
+    await user.click(chip('Forno'));
+    expect(await screen.findByText(t('screens.routine.errors.offline'))).toBeVisible();
+    expect(context.householdOps).not.toHaveBeenCalled();
+    expect(chip('Forno')).not.toBeChecked();
+  });
+});
+
+describe('write cache (AC5)', () => {
+  it('a response replaces the cache; the refetch waits until nothing is pending', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext();
+    const real = ctx.householdOps.getMockImplementation();
+    if (!real) throw new Error('impl');
+    const resolvers: (() => void)[] = [];
+    ctx.householdOps.mockImplementation(
+      (ops) =>
+        new Promise((resolve) => {
+          resolvers.push(() => {
+            resolve(real(ops));
+          });
+        }),
+    );
+    const { queryClient } = await setup({ context: ctx });
+    await ready();
+    const loads = ctx.household.mock.calls.length;
+    await user.click(chip('Forno'));
+    await user.click(chip('Bimby'));
+    await waitFor(() => {
+      expect(resolvers).toHaveLength(1);
+    });
+    act(() => resolvers[0]?.());
+    await waitFor(() => {
+      expect(resolvers).toHaveLength(2);
+    });
+    expect(queryClient.getQueryData<{ rev: number }>(contextKey)?.rev).toBe(1);
+    await flush();
+    expect(ctx.household.mock.calls.length).toBe(loads);
+    act(() => resolvers[1]?.());
+    await waitFor(() => {
+      expect(ctx.household.mock.calls.length).toBe(loads + 1);
+    });
+    expect(queryClient.getQueryData<{ rev: number }>(contextKey)?.rev).toBe(2);
+  });
+});
+
+describe('load states (AC7)', () => {
+  it('shows nothing, then the loading state after 300 ms', async () => {
+    const ctx = fakeContext();
+    ctx.household.mockImplementation(() => new Promise(() => undefined));
+    await setup({ context: ctx });
+    expect(screen.queryByText(t('states.loading'))).toBeNull();
+    expect(await screen.findByText(t('states.loading'))).toBeVisible();
+  });
+
+  it('a malformed context body shows ErrorState', async () => {
+    const ctx = fakeContext();
+    const api = createContextApi(() =>
+      Promise.resolve(new Response(JSON.stringify({ context: {}, rev: 1 }), { status: 200 })),
+    );
+    ctx.household.mockImplementation(() => api.household());
+    await setup({ context: ctx });
+    expect(
+      await screen.findByRole('button', { name: t('states.error.retry') }, { timeout: 4000 }),
+    ).toBeVisible();
+  });
+
+  it('a failing household (names) load shows ErrorState', async () => {
+    const householdApi = fakeHousehold({ ok: true }, () =>
+      Promise.reject(new HouseholdLoadError(500)),
+    );
+    await setup({ householdApi });
+    expect(
+      await screen.findByRole('button', { name: t('states.error.retry') }, { timeout: 4000 }),
+    ).toBeVisible();
+  });
+
+  it('401 on the names load invalidates `me`', async () => {
+    const householdApi = fakeHousehold({ ok: true }, () =>
+      Promise.reject(new HouseholdLoadError(401)),
+    );
+    const { queryClient } = await setup({ householdApi });
+    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+    await waitFor(
+      () => {
+        expect(spy).toHaveBeenCalledWith({ queryKey: meKey });
+      },
+      { timeout: 4000 },
+    );
+  });
+
+  it('a cached copy still renders offline, under the offline banner', async () => {
+    await setup();
+    await ready();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    expect(await screen.findByText(t('states.offline'))).toBeVisible();
+    expect(chip('Forno')).toBeVisible();
+  });
+
+  it('a cold start offline shows ErrorState and refetches on reconnect', async () => {
+    const ctx = fakeContext();
+    const good = ctx.household.getMockImplementation();
+    if (!good) throw new Error('impl');
+    ctx.household.mockRejectedValueOnce(new ContextLoadError(0));
+    ctx.household.mockRejectedValueOnce(new ContextLoadError(0));
+    await setup({ context: ctx, offline: true });
+    expect(await screen.findByText(t('states.offline'))).toBeVisible();
+    expect(
+      await screen.findByRole('button', { name: t('states.error.retry') }, { timeout: 4000 }),
+    ).toBeVisible();
+    const before = ctx.household.mock.calls.length;
+    act(() => {
+      onlineManager.setOnline(true);
+    });
+    await ready();
+    expect(ctx.household.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it('a failing context load shows ErrorState with retry', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext();
+    const good = ctx.household.getMockImplementation();
+    ctx.household.mockRejectedValue(new ContextLoadError(500));
+    const { queryClient } = await setup({ context: ctx });
+    queryClient.setDefaultOptions({ queries: { retry: false } });
+    const retry = await screen.findByRole(
+      'button',
+      { name: t('states.error.retry') },
+      { timeout: 3000 },
+    );
+    if (good) ctx.household.mockImplementation(good);
+    await user.click(retry);
+    await ready();
+  });
+
+  it('401 on load invalidates `me`', async () => {
+    const ctx = fakeContext();
+    ctx.household.mockRejectedValue(new ContextLoadError(401));
+    const { queryClient } = await setup({ context: ctx });
+    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+    await waitFor(
+      () => {
+        expect(spy).toHaveBeenCalledWith({ queryKey: meKey });
+      },
+      { timeout: 4000 },
+    );
+  });
+});
+
+describe('privacy and cache (AC8)', () => {
+  it('never calls the private endpoint; the cache holds only context and rev', async () => {
+    const ctx = fakeContext();
+    const { queryClient } = await setup({ context: ctx });
+    await ready();
+    const cached = queryClient.getQueryData<Record<string, unknown>>(contextKey);
+    expect(Object.keys(cached ?? {}).sort()).toEqual(['context', 'rev']);
+    expect(Object.keys(ctx).sort()).toEqual(['household', 'householdOps', 'state']);
+  });
+
+  it('an identity change drops the shared context cache but keeps `me`', async () => {
+    const { queryClient } = await setup();
+    await ready();
+    expect(queryClient.getQueryData(contextKey)).toBeDefined();
+    const other = { ...FAKE_ME, userId: `${FAKE_ME.userId}-other` };
+    act(() => {
+      queryClient.setQueryData(meKey, other);
+    });
+    await waitFor(() => {
+      expect(queryClient.getQueryData(contextKey)).toBeUndefined();
+    });
+    expect(queryClient.getQueryData(meKey)).toEqual(other);
+  });
+
+  it('has no axe violations', async () => {
+    await setup();
+    await ready();
+    expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
+  });
+});

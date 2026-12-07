@@ -1,0 +1,265 @@
+import { ptPT } from '../src/i18n/pt-PT.ts';
+import type { Page } from '@playwright/test';
+import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures.ts';
+import { USER_A, USER_B } from './users.ts';
+
+// Eu → Rotina da casa (spec 029c). Every write is an idempotent set, so reruns are safe; the
+// journey runs on `mobile-360` only (the second browser context and the shared household doc).
+test.skip(EXTERNAL, 'needs the stored synthetic sessions');
+
+const r = ptPT.screens.routine;
+const MARKER = `e2e-sick-${Math.random().toString(36).slice(2, 10)}`;
+
+const groupName = (day: string, who: string) =>
+  r.pattern.group.replace('{refeicao}', r.meal.lunch).replace('{dia}', day).replace('{nome}', who);
+
+/** Waits for the household write `act` triggers to succeed and the section to say so. */
+async function savedIn(page: Page, section: string, act: () => Promise<void>) {
+  const done = page.waitForResponse(
+    (res) =>
+      res.url().endsWith('/api/household/context/ops') &&
+      res.request().method() === 'POST' &&
+      res.ok(),
+  );
+  await act();
+  await done;
+  await expect(
+    page.getByRole('region', { name: section }).getByText(r.status.saved, { exact: true }),
+  ).toBeVisible();
+}
+
+test.describe('Rotina da casa', () => {
+  test.skip(({ viewport }) => (viewport?.width ?? 0) > 400, 'mobile-360 only');
+
+  test('A sets equipment; B sets own lunch; the partner sees it', async ({ browser, baseURL }) => {
+    const ctxA = await browser.newContext({ storageState: STATE.a });
+    const ctxB = await browser.newContext({ storageState: STATE.b });
+    try {
+      const a = await ctxA.newPage();
+      await a.goto('/eu');
+      await a.getByRole('main').getByRole('link', { name: r.row, exact: true }).click();
+      await expect(a).toHaveURL(/\/eu\/rotina$/);
+      await expect(a.locator('h1')).toHaveText(r.title);
+      await expect(a.locator('h1')).toBeFocused();
+      await expect(
+        a.getByRole('navigation').getByRole('link', { name: ptPT.nav.me, exact: true }),
+      ).toHaveAttribute('aria-current', 'page');
+      // The household doc is shared across projects and reruns: toggle from whatever it is now.
+      const oven = () => a.getByRole('checkbox', { name: ptPT.equipment.oven });
+      const had = await oven().isChecked();
+      await savedIn(a, r.equipment.title, () => oven().setChecked(!had, { force: true }));
+      await a.reload();
+      await expect(oven()).toBeChecked({ checked: !had });
+      await savedIn(a, r.equipment.title, () => oven().setChecked(had, { force: true }));
+
+      const b = await ctxB.newPage();
+      await b.goto('/eu/rotina');
+      const bGroup = b.getByRole('group', { name: groupName('segunda', USER_B.name) });
+      const lunchbox = bGroup.getByRole('radio', { name: r.attendance.lunchbox });
+      // A failed earlier run may have left it set: start from home.
+      if (await lunchbox.isChecked()) {
+        await savedIn(b, r.pattern.title, () =>
+          bGroup.getByRole('radio', { name: r.attendance.home }).check({ force: true }),
+        );
+      }
+      await savedIn(b, r.pattern.title, () => lunchbox.check({ force: true }));
+      await a.reload();
+      await expect(
+        a
+          .getByRole('group', { name: groupName('segunda', USER_B.name) })
+          .getByRole('radio', { name: r.attendance.lunchbox }),
+      ).toBeChecked();
+      // Leave the household as we found it for reruns.
+      await savedIn(b, r.pattern.title, () =>
+        bGroup.getByRole('radio', { name: r.attendance.home }).check({ force: true }),
+      );
+
+      await a.reload();
+      await expect(
+        a
+          .getByRole('group', { name: groupName('segunda', USER_B.name) })
+          .getByRole('radio', { name: r.attendance.home }),
+      ).toBeChecked();
+      expect(baseURL).toBeTruthy();
+    } finally {
+      await ctxA.close();
+      await ctxB.close();
+    }
+  });
+
+  test("A's private sick mode never reaches B", async ({ browser, baseURL }) => {
+    const ctxA = await browser.newContext({ storageState: STATE.a });
+    const ctxB = await browser.newContext({ storageState: STATE.b });
+    const headers = { origin: baseURL ?? '' };
+    interface HouseholdBody {
+      week: { days: { date: string }[]; own: { viewerId: string; sick: string[] } | null };
+    }
+    const householdOf = async (ctx: typeof ctxA) => {
+      const res = await ctx.request.get('/api/household/context');
+      expect(res.status()).toBe(200);
+      const text = await res.text();
+      return { text, body: JSON.parse(text) as HouseholdBody };
+    };
+    try {
+      // Two dates inside the current week (the last two days, so never in the past).
+      const before = await householdOf(ctxB);
+      const days = before.body.week.days.map((d) => d.date);
+      const [from, to] = [days[5] ?? '', days[6] ?? ''];
+      expect(from).not.toBe('');
+      const put = await ctxA.request.post('/api/me/context/ops', {
+        headers,
+        data: { ops: [{ op: 'putPrivateMode', mode: { id: MARKER, kind: 'sick', from, to } }] },
+      });
+      expect(put.status()).toBe(200);
+
+      // Control: on the very path checked for B, A's own view carries the mode.
+      const a = await householdOf(ctxA);
+      const aOwn = a.body.week.own;
+      expect(aOwn).not.toBeNull();
+      expect(aOwn?.sick).toEqual(expect.arrayContaining([from, to]));
+      const aId = aOwn?.viewerId ?? '';
+      expect(aId).not.toBe('');
+
+      // B's shared week is unchanged by A's private mode.
+      const after = await householdOf(ctxB);
+      expect(after.body.week.own?.viewerId).not.toBe(aId);
+      expect(after.body.week.own?.sick ?? []).toEqual([]);
+      expect(after.text).not.toContain(MARKER);
+      expect(JSON.stringify(after.body.week.days)).toBe(JSON.stringify(before.body.week.days));
+
+      const b = await ctxB.newPage();
+      const reads: Promise<string>[] = [];
+      b.on('response', (res) => {
+        if (res.url().includes('/api/')) reads.push(res.text().catch(() => ''));
+      });
+      await b.goto('/eu/rotina');
+      await expect(b.getByRole('heading', { level: 2, name: r.equipment.title })).toBeVisible();
+      const page = (await b.locator('body').innerText()) + (await b.title());
+      expect(page).not.toContain(MARKER);
+      expect(page).not.toContain('Doente');
+      const bodies = await Promise.all(reads);
+      expect(bodies.length).toBeGreaterThan(0);
+      for (const body of bodies) expect(body).not.toContain(MARKER);
+      const own = bodies.find((x) => x.includes('"week"'));
+      if (own) {
+        const parsed = JSON.parse(own) as HouseholdBody;
+        expect(parsed.week.own?.viewerId).not.toBe(aId);
+        expect(parsed.week.own?.sick ?? []).toEqual([]);
+      }
+    } finally {
+      await ctxA.request.post('/api/me/context/ops', {
+        headers,
+        data: { ops: [{ op: 'removePrivateMode', id: MARKER }] },
+      });
+      await ctxA.close();
+      await ctxB.close();
+    }
+  });
+
+  test('targets, gaps, focus ring, 200% text and the notice stays in view', async ({ browser }) => {
+    const ctx = await browser.newContext({ storageState: STATE.a });
+    try {
+      const page = await ctx.newPage();
+      const big = async (loc: ReturnType<Page['locator']>, what: string) => {
+        const box = await loc.boundingBox();
+        expect(box, what).not.toBeNull();
+        expect(box?.height ?? 0, `${what} height`).toBeGreaterThanOrEqual(44);
+        expect(box?.width ?? 0, `${what} width`).toBeGreaterThanOrEqual(44);
+      };
+      await page.goto('/eu');
+      await big(page.getByRole('main').getByRole('link', { name: r.row, exact: true }), 'row');
+      await page.goto('/eu/rotina');
+      await expect(page.getByRole('heading', { level: 2, name: r.equipment.title })).toBeVisible();
+      await big(
+        page
+          .getByRole('main')
+          .getByRole('link', { name: ptPT.screens.household.home.back, exact: true }),
+        'back link',
+      );
+      const oven = page.getByRole('checkbox', { name: ptPT.equipment.oven });
+      await big(oven.locator('xpath=ancestor::label[1]'), 'checkbox chip');
+      const lunch = page.getByRole('group', { name: groupName('segunda', USER_A.name) });
+      const radios = lunch.locator('label');
+      await big(radios.first(), 'radio chip');
+      const first = await radios.nth(0).boundingBox();
+      const second = await radios.nth(1).boundingBox();
+      expect(first && second).toBeTruthy();
+      const gap = (second?.x ?? 0) - ((first?.x ?? 0) + (first?.width ?? 0));
+      expect(gap).toBeGreaterThanOrEqual(8);
+      await lunch.getByRole('radio').first().focus();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Shift+Tab');
+      const outline = await radios
+        .first()
+        .evaluate((el) => Number.parseFloat(getComputedStyle(el).outlineWidth));
+      expect(outline).toBeGreaterThan(0);
+
+      // The notice must be on screen after changing a radio low on the page.
+      const low = page
+        .getByRole('group')
+        .filter({ hasText: ptPT.screens.routine.meal.dinner })
+        .filter({ has: page.getByRole('radio') });
+      const lastDinner = low.last();
+      await lastDinner.scrollIntoViewIfNeeded();
+      const checked = lastDinner.getByRole('radio', { checked: true });
+      const start = (await checked.getAttribute('value')) ?? '';
+      const other = lastDinner.locator(`input:not([value="${start}"])`);
+      await savedIn(page, r.pattern.title, () => other.first().check({ force: true }));
+      await expect(
+        page
+          .getByRole('region', { name: r.pattern.title })
+          .getByText(r.status.saved, { exact: true }),
+      ).toBeInViewport();
+      await savedIn(page, r.pattern.title, () =>
+        lastDinner.locator(`input[value="${start}"]`).check({ force: true }),
+      );
+
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '200%';
+      });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        page.viewportSize()?.width ?? 0,
+      );
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`axe, no horizontal scroll and keyboard in ${scheme}`, async ({ browser }) => {
+      const ctx = await browser.newContext({ storageState: STATE.a, colorScheme: scheme });
+      try {
+        const page = await ctx.newPage();
+        await page.goto('/eu/rotina');
+        await expect(
+          page.getByRole('heading', { level: 2, name: r.equipment.title }),
+        ).toBeVisible();
+        await expectNoAxeViolations(page);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+          page.viewportSize()?.width ?? 0,
+        );
+        const oven = page.getByRole('checkbox', { name: ptPT.equipment.oven });
+        const was = await oven.isChecked();
+        await oven.focus();
+        await savedIn(page, r.equipment.title, () => page.keyboard.press('Space'));
+        await expect(oven).toBeChecked({ checked: !was });
+        await savedIn(page, r.equipment.title, () => page.keyboard.press('Space')); // restore
+        await expect(oven).toBeChecked({ checked: was });
+        const lunch = page.getByRole('group', { name: groupName('segunda', USER_A.name) });
+        const checked = lunch.getByRole('radio', { checked: true });
+        const start = await checked.getAttribute('value');
+        await checked.focus();
+        const step = start === 'lunchbox' ? 'ArrowLeft' : 'ArrowRight';
+        const back = step === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft';
+        await savedIn(page, r.pattern.title, () => page.keyboard.press(step));
+        await savedIn(page, r.pattern.title, () => page.keyboard.press(back)); // restore
+        await expect(lunch.getByRole('radio', { checked: true })).toHaveAttribute(
+          'value',
+          start ?? '',
+        );
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+});

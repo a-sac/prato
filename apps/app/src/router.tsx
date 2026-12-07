@@ -13,6 +13,8 @@ import { meQuery } from '@/auth/session';
 import { LoadingState, RouteError } from '@/components/states';
 import { createClaudeApi } from '@/claude/api';
 import type { ClaudeApi } from '@/claude/api';
+import { createContextApi } from '@/context/api';
+import type { ContextApi } from '@/context/api';
 import { createRecipesApi } from '@/recipes/api';
 import type { RecipesApi } from '@/recipes/api';
 import { createHouseholdApi } from '@/household/api';
@@ -31,6 +33,7 @@ import { Eu } from '@/screens/Eu';
 import { Hoje } from '@/screens/Hoje';
 import { NotFound } from '@/screens/NotFound';
 import { ReceitaNova } from '@/screens/ReceitaNova';
+import { Rotina } from '@/screens/Rotina';
 import { Receita } from '@/screens/Receita';
 import { Receitas } from '@/screens/Receitas';
 import { Semana } from '@/screens/Semana';
@@ -45,6 +48,7 @@ export interface RouterContext {
   household: HouseholdApi;
   claude: ClaudeApi;
   recipes: RecipesApi;
+  context: ContextApi;
 }
 
 export const CRIAR_CASA = '/casa/nova';
@@ -214,6 +218,8 @@ const routeTree = rootRoute.addChildren([
     // Eu → Casa (012e): under the Eu tab, which stays current (`aria-current="page"`).
     tab('/eu/casa', Casa),
     tab('/eu/claude', LigarClaude),
+    // Rotina da casa (029c): the shared household context; the Eu tab stays current.
+    tab('/eu/rotina', Rotina),
     // Receitas da casa (026b): reached from Semana and Eu, so no tab is current.
     tab('/receitas', Receitas),
     tab('/receitas/nova', ReceitaNova),
@@ -241,6 +247,7 @@ export function createAppRouter({
   household = createHouseholdApi(),
   claude = createClaudeApi(),
   recipes = createRecipesApi(),
+  context = createContextApi(),
 }: {
   history?: RouterHistory;
   queryClient: QueryClient;
@@ -248,11 +255,12 @@ export function createAppRouter({
   household?: HouseholdApi;
   claude?: ClaudeApi;
   recipes?: RecipesApi;
+  context?: ContextApi;
 }) {
   return createRouter({
     routeTree,
     ...(history ? { history } : {}),
-    context: { queryClient, auth, household, claude, recipes },
+    context: { queryClient, auth, household, claude, recipes, context },
     ...routerDefaults,
   });
 }
