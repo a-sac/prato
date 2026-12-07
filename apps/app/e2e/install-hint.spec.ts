@@ -23,7 +23,7 @@ test.describe('install hint', () => {
       await page.emulateMedia({ colorScheme: scheme });
       await expectNoAxeViolations(page);
     }
-    await page.getByRole('button', { name: ptPT.install.notNow }).click();
+    await page.getByRole('button', { name: ptPT.pwa.later }).click();
     await expect(title).toBeHidden();
     await page.reload();
     await page.evaluate(() => {

@@ -44,7 +44,7 @@ describe('InstallCard (014a)', () => {
     expect(screen.getByText(t('install.iosSteps'))).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: t('install.install') })).toBeNull();
     expect((await axe.run(container, axeOpts)).violations).toEqual([]);
-    await userEvent.click(screen.getByRole('button', { name: t('install.notNow') }));
+    await userEvent.click(screen.getByRole('button', { name: t('pwa.later') }));
     expect(container).toBeEmptyDOMElement();
   });
 

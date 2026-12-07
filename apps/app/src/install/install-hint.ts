@@ -6,6 +6,7 @@ export const DISMISS_KEY = 'prato.installHint.dismissed';
 
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<unknown>;
+  userChoice?: Promise<{ outcome?: string } | undefined>;
 }
 
 /** The slice of `window` this store reads, so tests can inject a fake. */
@@ -22,12 +23,13 @@ export interface InstallEnv {
   addEventListener: (type: string, listener: (event: Event) => void) => void;
 }
 
-export type InstallMode = 'prompt' | 'ios' | 'none';
+/** `menu`: the native prompt was declined, so only a hint to use the browser menu remains. */
+export type InstallMode = 'prompt' | 'ios' | 'menu' | 'none';
 
 export interface InstallSnapshot {
   /** `none` when installed or when no install path exists (AC1, AC6). */
   mode: InstallMode;
-  /** The Hoje card: an install path exists and it was not dismissed. */
+  /** The Hoje card: a prompt or iOS path exists and it was not dismissed. */
   showCard: boolean;
   /** The Eu row: an install path exists; dismissal does not hide it. */
   showRow: boolean;
@@ -63,6 +65,7 @@ function readDismissed(env: InstallEnv): boolean {
 export function createInstallStore(env: InstallEnv): InstallStore {
   let kept: BeforeInstallPromptEvent | null = null;
   let installed = false;
+  let declined = false;
   let dismissed = readDismissed(env);
   const listeners = new Set<() => void>();
   let snapshot: InstallSnapshot = { mode: 'none', showCard: false, showRow: false };
@@ -71,9 +74,14 @@ export function createInstallStore(env: InstallEnv): InstallStore {
     let mode: InstallMode = 'none';
     if (!installed && !isStandalone(env)) {
       if (kept) mode = 'prompt';
+      else if (declined) mode = 'menu';
       else if (isIos(env)) mode = 'ios';
     }
-    return { mode, showCard: mode !== 'none' && !dismissed, showRow: mode !== 'none' };
+    return {
+      mode,
+      showCard: (mode === 'prompt' || mode === 'ios') && !dismissed,
+      showRow: mode !== 'none',
+    };
   };
 
   const update = () => {
@@ -123,9 +131,13 @@ export function createInstallStore(env: InstallEnv): InstallStore {
       kept = null;
       try {
         await event.prompt();
-      } finally {
-        update();
+        const choice = await event.userChoice;
+        if (choice?.outcome === 'dismissed') declined = true;
+      } catch {
+        // A rejected prompt (e.g. already used) falls back to the menu hint.
+        declined = true;
       }
+      update();
     },
   };
 }

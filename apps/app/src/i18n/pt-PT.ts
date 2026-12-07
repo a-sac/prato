@@ -16,7 +16,7 @@ export const ptPT = {
     cardBody: 'Assim abre como uma app, sem a barra do navegador.',
     iosSteps: 'Toca em Partilhar e depois em «Adicionar ao ecrã principal»',
     install: 'Instalar',
-    notNow: 'Agora não',
+    menuHint: 'Usa o menu do navegador e escolhe «Instalar app».',
     row: 'Instalar a app',
   },
   nav: {
