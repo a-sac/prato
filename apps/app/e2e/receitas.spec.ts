@@ -139,8 +139,13 @@ test.describe('household recipes', () => {
       await expect(pb.locator('h1')).toHaveText(feijoada);
 
       // Unknown id
-      await pb.goto('/receitas/00000000-0000-4000-8000-000000000000');
+      await pb.goto('/receitas');
+      await pb.evaluate(() => {
+        window.history.pushState({}, '', '/receitas/00000000-0000-4000-8000-000000000000');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
       await expect(pb.locator('h1')).toHaveText(r.notFound.title);
+      await expect(pb.locator('h1')).toBeFocused();
       await expect(pb.getByRole('link', { name: r.notFound.link })).toBeVisible();
       expect(errors).toEqual([]);
     } finally {

@@ -189,7 +189,7 @@ export function Receita() {
 
   const back = <BackLink to="/receitas" label={t('screens.recipes.back')} />;
 
-  if (query.isError && !query.data) {
+  if (query.isError && query.data === undefined) {
     return (
       <>
         {back}

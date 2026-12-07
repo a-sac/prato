@@ -130,6 +130,30 @@ describe('list (AC2-AC4)', () => {
   });
 });
 
+describe('focus on navigation (AC2, AC5, AC12)', () => {
+  it('focuses the h1 of the list, the detail and the not-found state', async () => {
+    const { router } = await setup({ path: '/eu' });
+    await router.navigate({ to: '/receitas' });
+    await screen.findByRole('list', { name: t('screens.recipes.listLabel') });
+    await waitFor(() => {
+      expect(h1()).toHaveFocus();
+    });
+    await router.navigate({ to: '/receitas/$id', params: { id: 'r-001' } });
+    await screen.findByRole('heading', { level: 1, name: 'Feijoada teste' });
+    await waitFor(() => {
+      expect(h1()).toHaveFocus();
+    });
+    await router.navigate({ to: '/receitas/$id', params: { id: 'desconhecida' } });
+    const heading = await screen.findByRole('heading', {
+      level: 1,
+      name: t('screens.recipes.notFound.title'),
+    });
+    await waitFor(() => {
+      expect(heading).toHaveFocus();
+    });
+  });
+});
+
 describe('detail (AC5-AC10)', () => {
   it('summary, allergens, ingredients, notes and source', async () => {
     await setup({ path: '/receitas/r-001' });
@@ -307,6 +331,68 @@ describe('not found, loading, errors (AC12, AC13)', () => {
       },
       { timeout: 4000 },
     );
+  });
+
+  it('a cached 404 stays not-found when a refetch fails', async () => {
+    const recipes = fakeRecipes();
+    const { queryClient } = await setup({ recipes, path: '/receitas/desconhecida' });
+    await screen.findByText(t('screens.recipes.notFound.body'));
+    recipes.get.mockRejectedValue(new RecipesLoadError(503));
+    const calls = recipes.get.mock.calls.length;
+    void queryClient.invalidateQueries({ queryKey: ['recipes'] });
+    await waitFor(() => {
+      expect(recipes.get.mock.calls.length).toBeGreaterThan(calls);
+    });
+    await waitFor(
+      () => {
+        expect(queryClient.isFetching()).toBe(0);
+      },
+      { timeout: 4000 },
+    );
+    expect(screen.getByText(t('screens.recipes.notFound.body'))).toBeInTheDocument();
+    expect(screen.queryByText(t('states.error.body'))).toBeNull();
+  });
+
+  it('offline with a cached recipe still renders the detail', async () => {
+    const recipes = fakeRecipes();
+    const { queryClient } = await setup({ recipes, path: '/receitas/r-001' });
+    await screen.findByRole('heading', { level: 1, name: 'Feijoada teste' });
+    onlineManager.setOnline(false);
+    recipes.get.mockRejectedValue(new RecipesLoadError(0));
+    const calls = recipes.get.mock.calls.length;
+    void queryClient.invalidateQueries({ queryKey: ['recipes'] });
+    await waitFor(() => {
+      expect(recipes.get.mock.calls.length).toBeGreaterThan(calls);
+    });
+    await waitFor(
+      () => {
+        expect(queryClient.isFetching()).toBe(0);
+      },
+      { timeout: 4000 },
+    );
+    expect(screen.getByRole('heading', { level: 1, name: 'Feijoada teste' })).toBeInTheDocument();
+    expect(screen.queryByText(t('states.error.body'))).toBeNull();
+  });
+
+  it('a cold offline load shows the error state', async () => {
+    const recipes = fakeRecipes();
+    recipes.list.mockRejectedValue(new RecipesLoadError(0));
+    onlineManager.setOnline(false);
+    await setup({ recipes });
+    await screen.findByText(t('states.error.body'), {}, { timeout: 4000 });
+  });
+
+  it('reconnecting refetches a stale list', async () => {
+    const recipes = fakeRecipes();
+    const { queryClient } = await setup({ recipes });
+    await screen.findByRole('list', { name: t('screens.recipes.listLabel') });
+    onlineManager.setOnline(false);
+    await queryClient.invalidateQueries({ queryKey: ['recipes'], refetchType: 'none' });
+    const calls = recipes.list.mock.calls.length;
+    onlineManager.setOnline(true);
+    await waitFor(() => {
+      expect(recipes.list.mock.calls.length).toBeGreaterThan(calls);
+    });
   });
 
   it('offline with cached data still renders the list', async () => {
