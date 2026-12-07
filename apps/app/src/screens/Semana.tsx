@@ -1,18 +1,256 @@
-import { Link } from '@tanstack/react-router';
-import { EmptyState } from '@/components/states';
+import { addDays, localIsoDate, weekStart } from '@prato/domain';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useRouter } from '@tanstack/react-router';
+import { Suspense, lazy, useEffect, useState } from 'react';
+import { meKey } from '@/auth/session';
+import { nativeNeutralButtonClass } from '@/components/button-classes';
+import { Button } from '@/components/form';
+import { Notice } from '@/components/notice';
+import { DelayedLoadingState, EmptyState, ErrorState } from '@/components/states';
 import { t } from '@/i18n';
+import type { MessageKey } from '@/i18n';
+import { useOnline } from '@/lib/use-online';
+import { cn } from '@/lib/utils';
+import { recipeListQuery } from '@/recipes/query';
 import { Screen } from '@/shell/Screen';
+import { WeekLoadError } from '@/week/api';
+import type { WeekError, WeekResult, WeekView } from '@/week/api';
+import { DayCard } from '@/week/DayCard';
+import { ProposalBanner } from '@/week/ProposalBanner';
+import { weekKey, weekQuery } from '@/week/query';
 
+// React Aria stays out of the entry chunk (ADR-063).
+const AlertDialog = lazy(() =>
+  import('@/components/alert-dialog').then((m) => ({ default: m.AlertDialog })),
+);
+
+const primaryLinkClass =
+  'flex min-h-11 w-full items-center justify-center rounded-input bg-primary px-4 font-semibold text-on-primary';
+const actionBar =
+  'sticky bottom-[calc(var(--prato-nav-h)+env(safe-area-inset-bottom)+0.5rem)] mt-2';
+const rangeFormat = new Intl.DateTimeFormat('pt-PT', {
+  timeZone: 'UTC',
+  day: 'numeric',
+  month: 'short',
+});
+const fmt = (date: string) => rangeFormat.format(Date.parse(`${date}T00:00:00Z`));
+
+/** This and next Lisbon Monday. */
+export function weekStarts(nowMs: number): { this: string; next: string } {
+  const monday = weekStart(localIsoDate(nowMs, 'Europe/Lisbon'));
+  return { this: monday, next: addDays(monday, 7) };
+}
+
+type Which = 'this' | 'next';
+
+const isCode = (error: WeekError, code: string) => typeof error === 'object' && error.code === code;
+
+/**
+ * Semana (spec 033c): this or next week as a stored proposal that both members review and approve.
+ * The viewer's own meals come from the server already scoped to them. Built against `WeekApi`
+ * (033b contract).
+ */
 export function Semana() {
+  const { week: api, recipes } = useRouter().options.context;
+  const queryClient = useQueryClient();
+  const online = useOnline();
+  const [which, setWhich] = useState<Which>('this');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<MessageKey | null>(null);
+  const [noRecipes, setNoRecipes] = useState(false);
+  // Refreshed when the tab becomes visible again, so a screen left open overnight rolls over.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') setNowMs(Date.now());
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+  const today = localIsoDate(nowMs, 'Europe/Lisbon');
+  const start = weekStarts(nowMs)[which];
+  const query = useQuery(weekQuery(api, start));
+  const recipeList = useQuery(recipeListQuery(recipes));
+
+  const status = query.error instanceof WeekLoadError ? query.error.status : 0;
+  useEffect(() => {
+    if (status === 401) void queryClient.invalidateQueries({ queryKey: meKey });
+  }, [status, queryClient]);
+
+  const week: WeekView | null | undefined = query.data;
+
+  async function run(action: () => Promise<WeekResult>) {
+    if (!online) {
+      setMessage('screens.week.needsConnection');
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    const res = await action();
+    setBusy(false);
+    if (res.ok) {
+      if (res.week) queryClient.setQueryData([...weekKey, start], res.week);
+      else await queryClient.invalidateQueries({ queryKey: [...weekKey, start] });
+      return;
+    }
+    if (isCode(res.error, 'NO_RECIPES')) {
+      setNoRecipes(true);
+      return;
+    }
+    const stale = isCode(res.error, 'WEEK_STALE');
+    setMessage(stale ? 'screens.week.stale' : 'screens.week.failed');
+    if (stale) await queryClient.invalidateQueries({ queryKey: [...weekKey, start] });
+  }
+
+  const generate = () => {
+    void run(() => api.generate(start, week?.rev ?? null));
+  };
+  const approve = (approved: boolean) => {
+    if (week) void run(() => api.approve(start, week.rev, approved));
+  };
+
+  if (query.isError && week === undefined) {
+    return (
+      <ErrorState
+        onRetry={() => {
+          void query.refetch();
+        }}
+      />
+    );
+  }
+
+  const noRecipesNow = noRecipes || (recipeList.data?.length === 0 && week === null);
+  const self = week?.members.find((m) => m.isSelf);
+
   return (
     <Screen title={t('nav.week')}>
-      <Link
-        to="/receitas"
-        className="-ml-2 inline-flex min-h-11 min-w-11 items-center px-2 font-semibold text-primary underline"
-      >
-        {t('screens.recipes.weekLink')}
-      </Link>
-      <EmptyState title={t('screens.week.emptyTitle')} body={t('screens.week.emptyBody')} />
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <div role="group" aria-label={t('screens.week.pickWeek')} className="flex gap-2">
+          {(['this', 'next'] as const).map((w) => (
+            <button
+              key={w}
+              type="button"
+              aria-pressed={which === w}
+              onClick={() => {
+                setWhich(w);
+                setMessage(null);
+                setNoRecipes(false);
+              }}
+              className={cn(
+                'min-h-11 min-w-11 rounded-input border px-3 font-semibold',
+                which === w
+                  ? 'border-primary bg-primary text-on-primary'
+                  : 'border-line bg-surface text-ink',
+              )}
+            >
+              {t(w === 'this' ? 'screens.week.thisWeek' : 'screens.week.nextWeek')}
+            </button>
+          ))}
+        </div>
+        <Link
+          to="/receitas"
+          className="inline-flex min-h-11 min-w-11 items-center px-2 font-semibold text-primary underline"
+        >
+          {t('screens.recipes.weekLink')}
+        </Link>
+      </div>
+      <p className="mt-1 text-sm text-ink-muted">
+        {t('screens.week.range', { from: fmt(start), to: fmt(addDays(start, 6)) })}
+      </p>
+
+      <div role="status" aria-live="polite" className="mt-2 flex flex-col gap-2">
+        {busy ? <p>{t('screens.week.generating')}</p> : null}
+        {week ? <ProposalBanner week={week} /> : null}
+      </div>
+      {message ? (
+        <Notice tone={message === 'screens.week.stale' ? 'warning' : 'danger'}>{t(message)}</Notice>
+      ) : null}
+
+      {week === undefined ? (
+        <DelayedLoadingState />
+      ) : week === null ? (
+        noRecipesNow ? (
+          <EmptyState
+            title={t('screens.week.noRecipesTitle')}
+            body={t('screens.week.noRecipesBody')}
+            action={
+              <Link to="/receitas/nova" className={primaryLinkClass}>
+                {t('screens.week.addRecipe')}
+              </Link>
+            }
+          />
+        ) : (
+          <>
+            <EmptyState title={t('screens.week.emptyTitle')} body={t('screens.week.emptyBody')} />
+            <div className={actionBar}>
+              <Button
+                aria-disabled={busy}
+                className="w-full"
+                onClick={() => {
+                  if (!busy) generate();
+                }}
+              >
+                {t('screens.week.generate')}
+              </Button>
+            </div>
+          </>
+        )
+      ) : (
+        <div className="mt-3 flex flex-col gap-3">
+          {week.drift ? <Notice tone="warning">{t('screens.week.drift')}</Notice> : null}
+          {week.relaxed ? <Notice tone="info">{t('screens.week.relaxed')}</Notice> : null}
+          <div
+            role="group"
+            aria-label={t('screens.week.daysLabel')}
+            className="flex flex-col gap-3"
+          >
+            {Array.from({ length: 7 }, (_, i) => addDays(start, i))
+              .filter(
+                (d) =>
+                  d >= today ||
+                  week.meals.some((c) => c.date === d) ||
+                  week.mine.meals.some((m) => m.date === d),
+              )
+              .map((d) => (
+                <DayCard key={d} week={week} date={d} />
+              ))}
+          </div>
+          <div className={cn(actionBar, 'flex flex-col gap-2')}>
+            {self?.approved ? (
+              <Button
+                aria-disabled={busy}
+                className={nativeNeutralButtonClass}
+                onClick={() => {
+                  if (!busy) approve(false);
+                }}
+              >
+                {t('screens.week.undoApprove')}
+              </Button>
+            ) : (
+              <Button
+                aria-disabled={busy}
+                onClick={() => {
+                  if (!busy) approve(true);
+                }}
+              >
+                {t('screens.week.approve')}
+              </Button>
+            )}
+            <Suspense fallback={null}>
+              <AlertDialog
+                triggerLabel={t('screens.week.regenerate')}
+                title={t('screens.week.regenerateTitle')}
+                description={t('screens.week.regenerateBody')}
+                cancelLabel={t('screens.week.regenerateKeep')}
+                actionLabel={t('screens.week.regenerate')}
+                onAction={generate}
+              />
+            </Suspense>
+          </div>
+        </div>
+      )}
     </Screen>
   );
 }

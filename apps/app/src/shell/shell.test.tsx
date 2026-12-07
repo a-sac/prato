@@ -54,7 +54,7 @@ const tabs = [
 
 const emptyKeys = {
   '/hoje': 'today',
-  '/semana': 'week',
+  // '/semana' loads asynchronously (033c): covered by screens/semana.test.tsx.
   '/compras': 'shopping',
   '/eu': null,
 } as const;
@@ -76,8 +76,10 @@ describe('shell', () => {
     expect(screen.getAllByRole('navigation')).toHaveLength(1);
     expect(document.title).toBe(t('shell.pageTitle', { page: t(key) }));
     expect(screen.getByRole('heading', { level: 1 })).not.toHaveFocus();
-    const k = emptyKeys[path];
-    if (k) {
+    const k = path === '/semana' ? undefined : emptyKeys[path];
+    if (path === '/semana') {
+      // Semana loads asynchronously (033c): its states are covered by screens/semana.test.tsx.
+    } else if (k) {
       expect(
         screen.getByRole('heading', { level: 2, name: t(`screens.${k}.emptyTitle`) }),
       ).toBeInTheDocument();

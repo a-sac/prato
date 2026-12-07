@@ -15,6 +15,8 @@ import { createClaudeApi } from '@/claude/api';
 import type { ClaudeApi } from '@/claude/api';
 import { createRecipesApi } from '@/recipes/api';
 import type { RecipesApi } from '@/recipes/api';
+import { createWeekApi } from '@/week/api';
+import type { WeekApi } from '@/week/api';
 import { createHouseholdApi } from '@/household/api';
 import type { HouseholdApi } from '@/household/api';
 import { captureInviteToken, pendingInvite, sessionTokenStorage } from '@/household/invite-token';
@@ -45,6 +47,7 @@ export interface RouterContext {
   household: HouseholdApi;
   claude: ClaudeApi;
   recipes: RecipesApi;
+  week: WeekApi;
 }
 
 export const CRIAR_CASA = '/casa/nova';
@@ -241,6 +244,7 @@ export function createAppRouter({
   household = createHouseholdApi(),
   claude = createClaudeApi(),
   recipes = createRecipesApi(),
+  week = createWeekApi(),
 }: {
   history?: RouterHistory;
   queryClient: QueryClient;
@@ -248,11 +252,12 @@ export function createAppRouter({
   household?: HouseholdApi;
   claude?: ClaudeApi;
   recipes?: RecipesApi;
+  week?: WeekApi;
 }) {
   return createRouter({
     routeTree,
     ...(history ? { history } : {}),
-    context: { queryClient, auth, household, claude, recipes },
+    context: { queryClient, auth, household, claude, recipes, week },
     ...routerDefaults,
   });
 }
