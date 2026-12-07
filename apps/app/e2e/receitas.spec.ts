@@ -62,13 +62,17 @@ test.describe('household recipes', () => {
         if (m.type() === 'error' && !m.text().includes('status of 404')) errors.push(m.text());
       });
       const bimby = { steps: ['Passo Bimby sintético.'], totalMinutes: 45, activeMinutes: 10 };
+      const headers = { origin: baseURL ?? '' };
       const created = await a.request.post('/api/recipes', {
+        headers,
         data: { content: recipe(feijoada, { bimby, equipment: ['oven', 'bimby'] }) },
       });
       expect(created.status()).toBe(201);
       const { id } = (await created.json()) as { id: string };
       expect(
-        (await a.request.post('/api/recipes', { data: { content: recipe(other) } })).status(),
+        (
+          await a.request.post('/api/recipes', { headers, data: { content: recipe(other) } })
+        ).status(),
       ).toBe(201);
 
       // Eu → Receitas da casa
