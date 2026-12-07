@@ -74,7 +74,7 @@ test.describe('Rotina da casa', () => {
       });
       expect(put.status()).toBe(200);
       // Control: A's own response carries it.
-      const own = await ctxA.request.get('/api/household/context');
+      const own = await ctxA.request.get('/api/me/context');
       expect(await own.text()).toContain(MARKER);
 
       const b = await ctxB.newPage();
