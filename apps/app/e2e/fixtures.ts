@@ -20,6 +20,7 @@ export const ROUTES = [
   { path: '/compras', h1: ptPT.nav.shopping, auth: true, nav: true },
   { path: '/eu', h1: ptPT.nav.me, auth: true, nav: true },
   { path: '/receitas', h1: ptPT.screens.recipes.title, auth: true, nav: true },
+  { path: '/receitas/nova', h1: ptPT.screens.recipes.editor.title, auth: true, nav: true },
   { path: '/entrar', h1: ptPT.auth.signIn.title, auth: false, nav: false },
   { path: '/criar-conta', h1: ptPT.auth.signUp.title, auth: false, nav: false },
   { path: '/qualquer/rota', h1: ptPT.notFound.title, auth: false, nav: false },
@@ -43,6 +44,8 @@ const EXPECTED_4XX = [
   /\/api\/invites\/accept$/,
   // 026b: an unknown recipe id is a 404, shown as the not-found state.
   /\/api\/recipes\/[^/]+$/,
+  // 026c: the create form shows a 400 (missing allergen choice) and a 409 (name taken) inline.
+  /\/api\/recipes$/,
 ];
 
 export const test = base.extend<{ errors: string[] }>({

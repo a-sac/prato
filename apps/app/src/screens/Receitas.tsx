@@ -17,6 +17,9 @@ function meta(r: RecipeSummary): string {
   });
 }
 
+const addLinkClass =
+  'flex min-h-11 w-full items-center justify-center rounded-input bg-primary px-4 font-semibold text-on-primary';
+
 /**
  * Receitas da casa (spec 026b AC2–AC4): the household's recipes, searchable by name. Household
  * data, shared by design: only `GET /api/recipes` is read and no person data is shown.
@@ -60,7 +63,15 @@ export function Receitas() {
       {!items ? (
         <DelayedLoadingState />
       ) : items.length === 0 ? (
-        <EmptyState title={t('screens.recipes.emptyTitle')} body={t('screens.recipes.emptyBody')} />
+        <EmptyState
+          title={t('screens.recipes.emptyTitle')}
+          body={t('screens.recipes.emptyBody')}
+          action={
+            <Link to="/receitas/nova" className={addLinkClass}>
+              {t('screens.recipes.add')}
+            </Link>
+          }
+        />
       ) : (
         <div className="mt-4 flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
@@ -96,6 +107,11 @@ export function Receitas() {
               </li>
             ))}
           </ul>
+          <div className="sticky bottom-[calc(var(--prato-nav-h)+env(safe-area-inset-bottom)+0.5rem)] mt-2">
+            <Link to="/receitas/nova" className={addLinkClass}>
+              {t('screens.recipes.add')}
+            </Link>
+          </div>
         </div>
       )}
     </Screen>

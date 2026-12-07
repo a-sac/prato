@@ -1,0 +1,535 @@
+import { RECIPE_EFFORTS, RECIPE_PROTEINS, SENSITIVITIES, validateRecipe } from '@prato/domain';
+import type { Issue, RecipeEffort, RecipeProtein, Sensitivity } from '@prato/domain';
+import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useRouter } from '@tanstack/react-router';
+import { useEffect, useRef, useState } from 'react';
+import type { SubmitEvent } from 'react';
+import { meKey } from '@/auth/session';
+import { nativeNeutralButtonClass } from '@/components/button-classes';
+import { Button, FieldGroup, SelectField, TextAreaField, TextField } from '@/components/form';
+import { Notice } from '@/components/notice';
+import { t } from '@/i18n';
+import type { MessageKey } from '@/i18n';
+import { useOnline } from '@/lib/use-online';
+import {
+  emptyIngredientRow,
+  emptyRecipeForm,
+  nextIngredientKey,
+  nextStepId,
+  toRecipeContent,
+} from './editor-form.ts';
+import type { IngredientRow, RecipeForm as FormState, UnitChoice } from './editor-form.ts';
+import { issueMessage, issueTarget, saveFailure } from './editor-issues.ts';
+import type { FieldId, IssueMaps } from './editor-issues.ts';
+import { labelAllergen, labelEffort, labelProtein, labelUnit } from './format.ts';
+import { recipesKey } from './query.ts';
+
+const m = (key: string, vars?: Record<string, string | number>) =>
+  t(`screens.recipes.editor.${key}` as MessageKey, vars);
+/** Needs the catalog: the server decides these, the client never does. */
+const FOOD_DEPENDENT = new Set(['missingContains', 'unknownFoodId', 'notConvertible']);
+const ADD_INGREDIENT = 'add-ingredient';
+const ADD_STEP = 'add-step';
+
+const choiceClass = 'flex min-h-11 cursor-pointer items-center gap-3 rounded-input';
+const inputControl = 'size-5 shrink-0 accent-primary';
+const secondaryButton = `self-start ${nativeNeutralButtonClass}`;
+
+function Radio({
+  name,
+  label,
+  checked,
+  onChange,
+  dataField,
+}: {
+  name: string;
+  label: string;
+  checked: boolean;
+  onChange: () => void;
+  dataField?: string | undefined;
+}) {
+  return (
+    <label className={choiceClass}>
+      <input
+        data-field={dataField}
+        type="radio"
+        name={name}
+        checked={checked}
+        onChange={onChange}
+        className={inputControl}
+      />
+      {label}
+    </label>
+  );
+}
+
+/** The order of the fields on screen: the first error in this order gets the focus (DR-24). */
+function fieldOrder(form: FormState): FieldId[] {
+  return [
+    'name',
+    'servings',
+    'meals',
+    'totalMinutes',
+    'activeMinutes',
+    'effort',
+    'protein',
+    ...form.ingredients.flatMap((r) =>
+      ['name', 'qty', 'unit', 'contains'].map((f) => `ing:${r.key}:${f}`),
+    ),
+    ...form.steps.map((s) => `step:${s.id}`),
+  ];
+}
+
+function dedupe(issues: Issue[]): Issue[] {
+  const seen = new Set<string>();
+  return issues.filter((i) => {
+    if (seen.has(i.path)) return false;
+    seen.add(i.path);
+    return true;
+  });
+}
+
+/**
+ * The minimal "add a recipe" form (spec 026c). State is local and never persisted. Validation
+ * here is a courtesy: the server links foods and validates again, and its issues land on the
+ * same fields.
+ */
+export function RecipeForm() {
+  const router = useRouter();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { recipes } = router.options.context;
+  const online = useOnline();
+
+  const [form, setForm] = useState<FormState>(emptyRecipeForm);
+  const [errors, setErrors] = useState<Record<FieldId, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusNext = useRef<FieldId | null>(null);
+
+  useEffect(() => {
+    const id = focusNext.current;
+    if (id === null) return;
+    focusNext.current = null;
+    formRef.current?.querySelector<HTMLElement>(`[data-field="${id}"]`)?.focus();
+  });
+
+  const err = (id: FieldId) => errors[id];
+  const clear = (id: FieldId) => {
+    setErrors((e) => {
+      if (!(id in e)) return e;
+      return Object.fromEntries(Object.entries(e).filter(([k]) => k !== id));
+    });
+  };
+  const patch = (p: Partial<FormState>, id?: FieldId) => {
+    setForm((f) => ({ ...f, ...p }));
+    if (id) clear(id);
+  };
+  const patchRow = (key: string, p: Partial<IngredientRow>, id?: FieldId) => {
+    setForm((f) => ({
+      ...f,
+      ingredients: f.ingredients.map((r) => (r.key === key ? { ...r, ...p } : r)),
+    }));
+    if (id) clear(id);
+  };
+
+  function show(issues: Issue[], maps: IssueMaps, snapshot: FormState) {
+    const next: Record<FieldId, string> = {};
+    let general = false;
+    for (const issue of dedupe(issues)) {
+      const target = issueTarget(issue, maps);
+      const msg = target === 'form' ? null : issueMessage(issue, target);
+      if (target === 'form' || msg === null) general = true;
+      else if (!(target in next)) next[target] = t(msg.key, msg.params);
+    }
+    setErrors(next);
+    setFormError(general ? m('errors.failed') : null);
+    focusNext.current = fieldOrder(snapshot).find((id) => id in next) ?? null;
+  }
+
+  async function save(snapshot: FormState) {
+    const built = toRecipeContent(snapshot);
+    const maps: IssueMaps = {
+      ingredientRow: built.ingredientRow,
+      stepRow: built.stepRow,
+      firstIngredient: snapshot.ingredients[0]?.key,
+      firstStep: snapshot.steps[0]?.id,
+    };
+    const local = [
+      ...built.issues,
+      ...validateRecipe(built.content, new Map()).errors.filter((i) => !FOOD_DEPENDENT.has(i.code)),
+    ];
+    if (local.length > 0) {
+      show(local, maps, snapshot);
+      return;
+    }
+    pendingRef.current = true;
+    setPending(true);
+    const res = await recipes
+      .create(built.content)
+      .catch(() => ({ ok: false as const, error: 'network' as const }));
+    if (res.ok) {
+      void queryClient.invalidateQueries({ queryKey: recipesKey });
+      // `HistoryState` is an open interface: the updater keeps the entry's own keys and adds the flag.
+      await navigate({
+        to: '/receitas/$id',
+        params: { id: res.id },
+        replace: true,
+        state: (prev) => ({ ...prev, recipeSaved: true }),
+      });
+      return;
+    }
+    pendingRef.current = false;
+    setPending(false);
+    const failure = saveFailure(res.error);
+    switch (failure.kind) {
+      case 'session':
+        void queryClient.invalidateQueries({ queryKey: meKey });
+        return;
+      case 'issues':
+        show(failure.issues, maps, snapshot);
+        return;
+      case 'field':
+        setErrors({ [failure.field]: t(failure.key) });
+        setFormError(null);
+        focusNext.current = failure.field;
+        return;
+      case 'form':
+        setFormError(t(failure.key));
+        return;
+    }
+  }
+
+  function onSubmit(e: SubmitEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (pendingRef.current || !online) return;
+    setErrors({});
+    setFormError(null);
+    save(form).catch(() => {
+      pendingRef.current = false;
+      setPending(false);
+      setFormError(m('errors.failed'));
+    });
+  }
+
+  const addIngredient = () => {
+    const row = emptyIngredientRow(form.ingredients.map((r) => r.key));
+    focusNext.current = `ing:${nextIngredientKey(form.ingredients.map((r) => r.key))}:name`;
+    setForm((f) => ({ ...f, ingredients: [...f.ingredients, row] }));
+  };
+  const removeIngredient = (idx: number) => {
+    const following = form.ingredients[idx + 1];
+    focusNext.current = following ? `ing:${following.key}:name` : ADD_INGREDIENT;
+    setForm((f) => ({ ...f, ingredients: f.ingredients.filter((_, i) => i !== idx) }));
+  };
+  const addStep = () => {
+    const id = nextStepId(form.steps.map((s) => s.id));
+    focusNext.current = `step:${id}`;
+    setForm((f) => ({ ...f, steps: [...f.steps, { id, text: '' }] }));
+  };
+  const removeStep = (idx: number) => {
+    const following = form.steps[idx + 1];
+    focusNext.current = following ? `step:${following.id}` : ADD_STEP;
+    setForm((f) => ({ ...f, steps: f.steps.filter((_, i) => i !== idx) }));
+  };
+
+  const toggleChip = (row: IngredientRow, s: Sensitivity, on: boolean) => {
+    patchRow(
+      row.key,
+      { contains: on ? [...row.contains, s] : row.contains.filter((x) => x !== s) },
+      `ing:${row.key}:contains`,
+    );
+  };
+
+  const offlineId = 'recipe-offline';
+  const blocked = pending || !online;
+
+  return (
+    <form
+      ref={formRef}
+      method="post"
+      noValidate
+      onSubmit={onSubmit}
+      className="mt-4 flex flex-col gap-6"
+    >
+      <TextField
+        data-field="name"
+        label={m('name')}
+        name="recipe-name"
+        autoComplete="off"
+        value={form.name}
+        onChange={(e) => {
+          patch({ name: e.target.value }, 'name');
+        }}
+        error={err('name')}
+      />
+      <TextField
+        data-field="servings"
+        label={m('servings')}
+        hint={m('servingsHint')}
+        name="recipe-servings"
+        inputMode="numeric"
+        autoComplete="off"
+        value={form.servings}
+        onChange={(e) => {
+          patch({ servings: e.target.value }, 'servings');
+        }}
+        error={err('servings')}
+      />
+      <FieldGroup legend={m('meals')} error={err('meals')}>
+        {(['lunch', 'dinner'] as const).map((meal) => (
+          <label key={meal} className={choiceClass}>
+            <input
+              data-field={meal === 'lunch' ? 'meals' : undefined}
+              type="checkbox"
+              checked={form[meal]}
+              onChange={(e) => {
+                patch({ [meal]: e.target.checked }, 'meals');
+              }}
+              className={inputControl}
+            />
+            {m(meal)}
+          </label>
+        ))}
+      </FieldGroup>
+      <div className="flex flex-wrap gap-x-4 gap-y-6">
+        <TextField
+          data-field="totalMinutes"
+          className="min-w-40 flex-1"
+          label={m('totalMinutes')}
+          hint={m('totalMinutesHint')}
+          name="recipe-total"
+          inputMode="numeric"
+          autoComplete="off"
+          value={form.totalMinutes}
+          onChange={(e) => {
+            patch({ totalMinutes: e.target.value }, 'totalMinutes');
+          }}
+          error={err('totalMinutes')}
+        />
+        <TextField
+          data-field="activeMinutes"
+          className="min-w-40 flex-1"
+          label={m('activeMinutes')}
+          hint={m('activeMinutesHint')}
+          name="recipe-active"
+          inputMode="numeric"
+          autoComplete="off"
+          value={form.activeMinutes}
+          onChange={(e) => {
+            patch({ activeMinutes: e.target.value }, 'activeMinutes');
+          }}
+          error={err('activeMinutes')}
+        />
+      </div>
+      <FieldGroup legend={m('effort')} error={err('effort')}>
+        {RECIPE_EFFORTS.map((effort: RecipeEffort, i) => (
+          <Radio
+            key={effort}
+            name="recipe-effort"
+            label={labelEffort(effort)}
+            checked={form.effort === effort}
+            dataField={i === 0 ? 'effort' : undefined}
+            onChange={() => {
+              patch({ effort }, 'effort');
+            }}
+          />
+        ))}
+      </FieldGroup>
+      <SelectField
+        data-field="protein"
+        label={m('protein')}
+        name="recipe-protein"
+        value={form.protein}
+        onChange={(e) => {
+          patch({ protein: e.target.value as RecipeProtein | '' }, 'protein');
+        }}
+        error={err('protein')}
+      >
+        <option value="">{m('proteinPlaceholder')}</option>
+        {RECIPE_PROTEINS.map((p) => (
+          <option key={p} value={p}>
+            {labelProtein(p)}
+          </option>
+        ))}
+      </SelectField>
+
+      <section aria-labelledby="recipe-ingredients" className="flex flex-col gap-3">
+        <h2 id="recipe-ingredients" className="text-xl">
+          {m('ingredients.title')}
+        </h2>
+        <p className="text-sm text-ink-muted">{m('ingredients.hint')}</p>
+        <ol className="flex flex-col gap-4">
+          {form.ingredients.map((row, idx) => {
+            const k = (f: string) => `ing:${row.key}:${f}`;
+            return (
+              <li key={row.key}>
+                <fieldset className="flex min-w-0 flex-col gap-4 rounded-card border border-line p-3">
+                  <legend className="px-1 font-semibold">
+                    {m('ingredients.legend', { n: idx + 1 })}
+                  </legend>
+                  <TextField
+                    data-field={k('name')}
+                    label={m('ingredients.name')}
+                    autoComplete="off"
+                    value={row.name}
+                    onChange={(e) => {
+                      patchRow(row.key, { name: e.target.value }, k('name'));
+                    }}
+                    error={err(k('name'))}
+                  />
+                  <div className="flex flex-wrap gap-x-4 gap-y-4">
+                    {row.unit === 'qb' ? null : (
+                      <TextField
+                        data-field={k('qty')}
+                        className="min-w-32 flex-1"
+                        label={m('ingredients.qty')}
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        value={row.qty}
+                        onChange={(e) => {
+                          patchRow(row.key, { qty: e.target.value }, k('qty'));
+                        }}
+                        error={err(k('qty'))}
+                      />
+                    )}
+                    <SelectField
+                      data-field={k('unit')}
+                      className="min-w-32 flex-1"
+                      label={m('ingredients.unit')}
+                      value={row.unit}
+                      onChange={(e) => {
+                        patchRow(row.key, { unit: e.target.value as UnitChoice }, k('unit'));
+                      }}
+                      error={err(k('unit'))}
+                    >
+                      <option value="g">{labelUnit('g')}</option>
+                      <option value="ml">{labelUnit('ml')}</option>
+                      <option value="unit">{labelUnit('unit')}</option>
+                      <option value="qb">{t('screens.recipes.ingredients.asNeeded')}</option>
+                    </SelectField>
+                  </div>
+                  <FieldGroup
+                    legend={m('ingredients.allergens')}
+                    hint={m('ingredients.allergensHint')}
+                    error={err(k('contains'))}
+                  >
+                    <Radio
+                      name={`allergens-${row.key}`}
+                      label={m('ingredients.none')}
+                      checked={row.choice === 'none'}
+                      dataField={k('contains')}
+                      onChange={() => {
+                        patchRow(row.key, { choice: 'none' }, k('contains'));
+                      }}
+                    />
+                    <Radio
+                      name={`allergens-${row.key}`}
+                      label={m('ingredients.some')}
+                      checked={row.choice === 'some'}
+                      onChange={() => {
+                        patchRow(row.key, { choice: 'some' }, k('contains'));
+                      }}
+                    />
+                    {row.choice === 'some' ? (
+                      <FieldGroup legend={m('ingredients.which')}>
+                        <div className="flex flex-wrap gap-2">
+                          {SENSITIVITIES.map((s) => (
+                            <label
+                              key={s}
+                              className="flex min-h-11 cursor-pointer items-center gap-2 rounded-chip border border-field-border bg-surface px-3"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={row.contains.includes(s)}
+                                onChange={(e) => {
+                                  toggleChip(row, s, e.target.checked);
+                                }}
+                                className={inputControl}
+                              />
+                              {labelAllergen(s)}
+                            </label>
+                          ))}
+                        </div>
+                      </FieldGroup>
+                    ) : null}
+                  </FieldGroup>
+                  {form.ingredients.length > 1 ? (
+                    <Button
+                      className={secondaryButton}
+                      onClick={() => {
+                        removeIngredient(idx);
+                      }}
+                    >
+                      {m('ingredients.remove')}
+                    </Button>
+                  ) : null}
+                </fieldset>
+              </li>
+            );
+          })}
+        </ol>
+        <Button data-field={ADD_INGREDIENT} className={secondaryButton} onClick={addIngredient}>
+          {m('ingredients.add')}
+        </Button>
+      </section>
+
+      <section aria-labelledby="recipe-steps" className="flex flex-col gap-3">
+        <h2 id="recipe-steps" className="text-xl">
+          {t('screens.recipes.steps.title')}
+        </h2>
+        {form.steps.map((s, idx) => (
+          <div key={s.id} className="flex flex-col gap-2">
+            <TextAreaField
+              data-field={`step:${s.id}`}
+              label={m('steps.step', { n: idx + 1 })}
+              rows={3}
+              value={s.text}
+              onChange={(e) => {
+                setForm((f) => ({
+                  ...f,
+                  steps: f.steps.map((x) => (x.id === s.id ? { ...x, text: e.target.value } : x)),
+                }));
+                clear(`step:${s.id}`);
+              }}
+              error={err(`step:${s.id}`)}
+            />
+            {form.steps.length > 1 ? (
+              <Button
+                className={secondaryButton}
+                onClick={() => {
+                  removeStep(idx);
+                }}
+              >
+                {m('steps.remove')}
+              </Button>
+            ) : null}
+          </div>
+        ))}
+        <Button data-field={ADD_STEP} className={secondaryButton} onClick={addStep}>
+          {m('steps.add')}
+        </Button>
+      </section>
+
+      <div className="flex flex-col gap-2">
+        <Notice tone="danger">{formError}</Notice>
+        {online ? null : (
+          <p id={offlineId} className="text-sm text-ink-muted">
+            {m('offline')}
+          </p>
+        )}
+        <Button
+          type="submit"
+          aria-disabled={blocked || undefined}
+          aria-describedby={online ? undefined : offlineId}
+          className="w-full"
+        >
+          {pending ? m('saving') : m('save')}
+        </Button>
+      </div>
+    </form>
+  );
+}

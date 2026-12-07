@@ -154,3 +154,111 @@ test.describe('household recipes', () => {
     }
   });
 });
+
+test.describe('add a recipe (026c)', () => {
+  test('A adds one with a linked and an unlinked ingredient; B sees it; axe; keyboard', async ({
+    browser,
+    baseURL,
+    extraHTTPHeaders,
+  }, info) => {
+    test.skip(info.project.name !== 'mobile-360', 'one journey per server run');
+    const e = r.editor;
+    const suffix = Math.random().toString(36).slice(2, 8);
+    const name = `Arroz de teste ${suffix}`;
+    const ctx = async (state: string) =>
+      browser.newContext({
+        storageState: state,
+        ...(baseURL ? { baseURL } : {}),
+        ...(extraHTTPHeaders ? { extraHTTPHeaders } : {}),
+        viewport: { width: 360, height: 640 },
+      });
+    const a = await ctx(STATE.a);
+    const b = await ctx(STATE.b);
+    try {
+      const pa = await a.newPage();
+      await pa.goto('/receitas');
+      await pa.getByRole('link', { name: r.add }).first().waitFor();
+      await pa.emulateMedia({ colorScheme: 'dark' });
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'light' });
+      await pa.getByRole('link', { name: r.add }).first().click();
+      await expect(pa).toHaveURL(/\/receitas\/nova$/);
+      await expect(pa.locator('h1')).toHaveText(e.title);
+      await expect(pa.locator('h1')).toBeFocused();
+
+      // Keyboard-only add and remove of a row
+      await pa.getByRole('button', { name: e.ingredients.add }).focus();
+      await pa.keyboard.press('Enter');
+      await expect(
+        pa.getByRole('group', { name: 'Ingrediente 2' }).getByLabel(e.ingredients.name),
+      ).toBeFocused();
+      await pa
+        .getByRole('group', { name: 'Ingrediente 2' })
+        .getByRole('button', { name: e.ingredients.remove })
+        .focus();
+      await pa.keyboard.press('Enter');
+      await expect(pa.getByRole('button', { name: e.ingredients.add })).toBeFocused();
+      await pa.getByRole('button', { name: e.ingredients.add }).click();
+
+      await pa.getByLabel(e.name, { exact: true }).first().fill(name);
+      await pa.getByLabel(e.servings).fill('2');
+      await pa.getByLabel(e.totalMinutes).fill('40');
+      await pa.getByLabel(e.activeMinutes).fill('15');
+      await pa.getByRole('radio', { name: r.efforts.easy }).check();
+      await pa.getByLabel(e.protein).selectOption('none');
+      const row1 = pa.getByRole('group', { name: 'Ingrediente 1' });
+      await row1.getByLabel(e.ingredients.name).fill('Arroz cozido');
+      await row1.getByLabel(e.ingredients.qty).fill('200');
+      const row2 = pa.getByRole('group', { name: 'Ingrediente 2' });
+      await row2.getByLabel(e.ingredients.name).fill(`Molho sintético ${suffix}`);
+      await row2.getByLabel(e.ingredients.qty).fill('1,5');
+      await pa.getByLabel('Passo 1').fill('Cozer.');
+
+      await pa.getByRole('button', { name: e.save }).click();
+      await expect(row2.getByText(e.issues.missingContains)).toBeVisible();
+      await expect(row2.getByRole('radio').first()).toBeFocused();
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'dark' });
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'light' });
+      expect(await pa.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        360,
+      );
+
+      await row2.getByRole('radio', { name: e.ingredients.some }).check();
+      await row2.getByRole('checkbox', { name: 'soja' }).check();
+      await pa.getByRole('button', { name: e.save }).click();
+      await expect(pa).toHaveURL(/\/receitas\/[0-9a-f-]{36}$/);
+      await expect(pa.locator('h1')).toHaveText(name);
+      await expect(pa.locator('h1')).toBeFocused();
+      await expect(pa.getByText(e.saved)).toBeVisible();
+      await expect(pa.getByText(/^Contém: .*soja/)).toBeVisible();
+
+      // The same name again
+      await pa.goto('/receitas/nova');
+      await pa.getByLabel(e.name, { exact: true }).first().fill(name);
+      await pa.getByLabel(e.servings).fill('2');
+      await pa.getByLabel(e.totalMinutes).fill('40');
+      await pa.getByLabel(e.activeMinutes).fill('15');
+      await pa.getByRole('radio', { name: r.efforts.easy }).check();
+      await pa.getByLabel(e.protein).selectOption('none');
+      const again = pa.getByRole('group', { name: 'Ingrediente 1' });
+      await again.getByLabel(e.ingredients.name).fill('Arroz cozido');
+      await again.getByLabel(e.ingredients.qty).fill('200');
+      await pa.getByLabel('Passo 1').fill('Cozer.');
+      await pa.getByRole('button', { name: e.save }).click();
+      await expect(pa.getByText(e.errors.nameTaken)).toBeVisible();
+      await expect(pa.getByLabel(e.name, { exact: true }).first()).toBeFocused();
+
+      // B, same household
+      const pb = await b.newPage();
+      await pb.goto('/receitas');
+      await expect(
+        pb.getByRole('list', { name: r.listLabel }).getByRole('link', { name: new RegExp(name) }),
+      ).toBeVisible();
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  });
+});

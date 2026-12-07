@@ -67,11 +67,23 @@ export function summaryOf(r: RecipeDetail): RecipeSummary {
   };
 }
 
-/** Fake `RecipesApi`; `get` answers `null` (404) for an unknown id. */
+/**
+ * Fake `RecipesApi`; `get` answers `null` (404) for an unknown id. `create` records the content it
+ * was given, stores it as a new recipe (`r-new-N`) and answers 201.
+ */
 export function fakeRecipes(details: RecipeDetail[] = [R_FEIJOADA, R_SOPA]) {
   const list = vi.fn<RecipesApi['list']>(() => Promise.resolve(details.map(summaryOf)));
   const get = vi.fn<RecipesApi['get']>((id) =>
     Promise.resolve(structuredClone(details.find((d) => d.id === id) ?? null)),
   );
-  return { list, get } satisfies RecipesApi;
+  let seq = 0;
+  const create = vi.fn<RecipesApi['create']>((content) => {
+    seq += 1;
+    const id = `r-new-${String(seq)}`;
+    const c = structuredClone(content) as RecipeDetail['content'];
+    const contains = [...new Set(c.ingredients.flatMap((i) => i.contains ?? []))];
+    details.push({ id, rev: 1, origin: 'own', archived: false, content: c, derived: { contains } });
+    return Promise.resolve({ ok: true, id, rev: 1 });
+  });
+  return { list, get, create } satisfies RecipesApi;
 }

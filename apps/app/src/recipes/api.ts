@@ -8,6 +8,7 @@
 import {
   EQUIPMENT,
   INGREDIENT_UNITS,
+  RECIPE_ERROR_CODES,
   RECIPE_EFFORTS,
   RECIPE_PROTEINS,
   RECIPE_TAGS,
@@ -16,6 +17,7 @@ import {
 import type {
   Equipment,
   Ingredient,
+  Issue,
   IngredientUnit,
   RecipeContent,
   RecipeEffort,
@@ -49,7 +51,16 @@ export interface RecipesApi {
   list(): Promise<RecipeSummary[]>;
   /** `GET /api/recipes/:id`; `null` is a 404 (unknown, malformed or another household's id). */
   get(id: string): Promise<RecipeDetail | null>;
+  /** `POST /api/recipes` (026c): the body is exactly `{ content }`; never throws. */
+  create(content: unknown): Promise<SaveResult>;
 }
+
+/** `network` = the request did not complete. `issues` are parsed strictly or dropped. */
+export type RecipeSaveError =
+  'network' | { status: number; code?: string | undefined; issues?: Issue[] | undefined };
+
+export type SaveResult =
+  { ok: true; id: string; rev: number } | { ok: false; error: RecipeSaveError };
 
 export class RecipesParseError extends Error {
   override readonly name = 'RecipesParseError';
@@ -175,6 +186,30 @@ export function parseRecipeDetail(body: unknown): RecipeDetail {
   };
 }
 
+const ERROR_CODES: readonly string[] = RECIPE_ERROR_CODES;
+
+/** Strict: every issue must be well formed, else none is kept (the screen then shows the generic failure). */
+function parseIssues(v: unknown): Issue[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out: Issue[] = [];
+  for (const x of v as unknown[]) {
+    if (!isRecord(x) || typeof x.code !== 'string' || !ERROR_CODES.includes(x.code))
+      return undefined;
+    if (typeof x.path !== 'string') return undefined;
+    let params: Record<string, number> | undefined;
+    if (x.params !== undefined) {
+      if (!isRecord(x.params)) return undefined;
+      params = {};
+      for (const [k, n] of Object.entries(x.params)) {
+        if (typeof n !== 'number' || !Number.isFinite(n)) return undefined;
+        params[k] = n;
+      }
+    }
+    out.push(params ? { code: x.code, path: x.path, params } : { code: x.code, path: x.path });
+  }
+  return out;
+}
+
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 export function createRecipesApi(
@@ -218,6 +253,39 @@ export function createRecipesApi(
         throw new RecipesLoadError(res.status);
       }
       return parseRecipeDetail(await json(res));
+    },
+    async create(content) {
+      let res: Response;
+      try {
+        res = await fetchImpl('/api/recipes', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify({ content }),
+        });
+      } catch {
+        return { ok: false, error: 'network' };
+      }
+      let body: unknown;
+      try {
+        body = (await res.json()) as unknown;
+      } catch {
+        body = undefined;
+      }
+      const rec = isRecord(body) ? body : {};
+      if (res.status === 201) {
+        return typeof rec.id === 'string' && typeof rec.rev === 'number'
+          ? { ok: true, id: rec.id, rev: rec.rev }
+          : { ok: false, error: { status: 201 } };
+      }
+      return {
+        ok: false,
+        error: {
+          status: res.status,
+          code: typeof rec.code === 'string' ? rec.code : undefined,
+          issues: parseIssues(rec.issues),
+        },
+      };
     },
   };
 }

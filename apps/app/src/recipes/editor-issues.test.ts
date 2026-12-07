@@ -1,0 +1,114 @@
+import { RECIPE_ERROR_CODES } from '@prato/domain';
+import type { Issue } from '@prato/domain';
+import { describe, expect, it } from 'vitest';
+import { t } from '@/i18n';
+import { issueMessage, issueTarget, saveFailure } from './editor-issues.ts';
+import type { IssueMaps } from './editor-issues.ts';
+
+const maps: IssueMaps = {
+  ingredientRow: ['i1', 'i3'],
+  stepRow: ['s2'],
+  firstIngredient: 'i1',
+  firstStep: 's1',
+};
+
+const PATHS = [
+  '', 'v', 'name', 'servings', 'meals', 'meals[0]', 'totalMinutes', 'activeMinutes', 'effort',
+  'protein', 'tags', 'tags[0]', 'equipment[1]', 'ingredients', 'ingredients[0]',
+  'ingredients[1].name', 'ingredients[1].qty', 'ingredients[1].unit', 'ingredients[1].key',
+  'ingredients[1].contains', 'ingredients[1].contains[0]', 'ingredients[9].name', 'steps',
+  'steps[0]', 'steps[4]', 'bimby.steps[0]', 'notes', 'source.url',
+]; // prettier-ignore
+
+describe('issueTarget', () => {
+  it('maps content indices back to row keys through the maps', () => {
+    const at = (path: string) => issueTarget({ code: 'blank', path }, maps);
+    expect(at('ingredients[1].contains')).toBe('ing:i3:contains');
+    expect(at('ingredients[0].qty')).toBe('ing:i1:qty');
+    expect(at('ingredients')).toBe('ing:i1:name');
+    expect(at('steps')).toBe('step:s1');
+    expect(at('steps[0]')).toBe('step:s2');
+    expect(at('meals[1]')).toBe('meals');
+    expect(at('ingredients[9].name')).toBe('form');
+    expect(at('bimby.steps[0]')).toBe('form');
+    expect(at('tags[0]')).toBe('form');
+  });
+});
+
+describe('issueMessage', () => {
+  it('is total: a catalog message or null, never a raw code', () => {
+    for (const code of RECIPE_ERROR_CODES) {
+      for (const path of PATHS) {
+        const issue: Issue = { code, path, params: { min: 1, max: 1500.5 } };
+        const target = issueTarget(issue, maps);
+        const m = issueMessage(issue, target);
+        if (m === null) continue;
+        const text = t(m.key, m.params);
+        expect(text).not.toContain(code);
+        expect(text).not.toMatch(/\{\w+\}/);
+      }
+    }
+  });
+
+  it('says the specified things', () => {
+    const msg = (issue: Issue) => {
+      const m = issueMessage(issue, issueTarget(issue, maps));
+      return m ? t(m.key, m.params) : null;
+    };
+    expect(msg({ code: 'badShape', path: 'servings' })).toBe('Preenche este campo.');
+    expect(msg({ code: 'badShape', path: 'effort' })).toBe('Escolhe uma opção.');
+    expect(msg({ code: 'outOfBounds', path: 'servings', params: { min: 1, max: 50 } })).toBe(
+      'Usa um número inteiro entre 1 e 50.',
+    );
+    expect(
+      msg({ code: 'outOfBounds', path: 'ingredients[0].qty', params: { min: 0, max: 5000 } }),
+    ).toBe('Usa uma quantidade maior que 0 e até 5000.');
+    expect(msg({ code: 'outOfBounds', path: 'ingredients[0].qty', params: { max: 5000 } })).toBe(
+      'Esta quantidade passa de 5000 g. Revê a quantidade ou a unidade.',
+    );
+    expect(msg({ code: 'outOfBounds', path: 'ingredients', params: { min: 1, max: 60 } })).toBe(
+      'Adiciona pelo menos um ingrediente.',
+    );
+    expect(msg({ code: 'tooMany', path: 'steps', params: { max: 40 } })).toBe(
+      'Usa no máximo 40 passos.',
+    );
+    expect(msg({ code: 'blank', path: 'ingredients[1].contains' })).toBe(
+      'Escolhe pelo menos um alergénio ou «Não tem alergénios».',
+    );
+    expect(msg({ code: 'missingContains', path: 'ingredients[1].contains' })).toBe(
+      'Indica se este ingrediente tem alergénios.',
+    );
+    expect(msg({ code: 'unknownFoodId', path: 'ingredients[0].foodId' })).toBeNull();
+  });
+});
+
+describe('saveFailure', () => {
+  it('maps every outcome', () => {
+    const issues: Issue[] = [{ code: 'noMeal', path: 'meals' }];
+    expect(saveFailure({ status: 400, code: 'INVALID_RECIPE', issues })).toEqual({
+      kind: 'issues',
+      issues,
+    });
+    expect(saveFailure({ status: 400, code: 'INVALID_RECIPE' })).toMatchObject({ kind: 'form' });
+    expect(saveFailure({ status: 400, code: 'INVALID_BODY' })).toMatchObject({ kind: 'form' });
+    expect(saveFailure({ status: 409, code: 'RECIPE_NAME_TAKEN' })).toMatchObject({
+      kind: 'field',
+      field: 'name',
+    });
+    expect(saveFailure({ status: 409, code: 'RECIPE_LIMIT' })).toMatchObject({
+      kind: 'form',
+      key: 'screens.recipes.editor.errors.limit',
+    });
+    expect(saveFailure({ status: 413 })).toMatchObject({
+      kind: 'form',
+      key: 'screens.recipes.editor.errors.tooBig',
+    });
+    expect(saveFailure({ status: 401 })).toEqual({ kind: 'session' });
+    for (const e of ['network', { status: 500 }, { status: 201 }] as const) {
+      expect(saveFailure(e)).toMatchObject({
+        kind: 'form',
+        key: 'screens.recipes.editor.errors.failed',
+      });
+    }
+  });
+});
