@@ -72,14 +72,13 @@ export function Semana() {
   const today = localIsoDate(nowMs, 'Europe/Lisbon');
   const start = weekStarts(nowMs)[which];
   const query = useQuery(weekQuery(api, start));
-  const recipeList = useQuery(recipeListQuery(recipes));
+  const week: WeekView | null | undefined = query.data;
+  const recipeList = useQuery({ ...recipeListQuery(recipes), enabled: week === null });
 
   const status = query.error instanceof WeekLoadError ? query.error.status : 0;
   useEffect(() => {
     if (status === 401) void queryClient.invalidateQueries({ queryKey: meKey });
   }, [status, queryClient]);
-
-  const week: WeekView | null | undefined = query.data;
 
   async function run(action: () => Promise<WeekResult>) {
     if (!online) {
@@ -91,6 +90,8 @@ export function Semana() {
     const res = await action();
     setBusy(false);
     if (res.ok) {
+      // A poll still in flight would land after this and overwrite it with an older revision.
+      await queryClient.cancelQueries({ queryKey: [...weekKey, start] });
       if (res.week) queryClient.setQueryData([...weekKey, start], res.week);
       else await queryClient.invalidateQueries({ queryKey: [...weekKey, start] });
       return;
@@ -164,9 +165,9 @@ export function Semana() {
         {busy ? <p>{t('screens.week.generating')}</p> : null}
         {week ? <ProposalBanner week={week} /> : null}
       </div>
-      {message ? (
-        <Notice tone={message === 'screens.week.stale' ? 'warning' : 'danger'}>{t(message)}</Notice>
-      ) : null}
+      <Notice tone={message === 'screens.week.stale' ? 'warning' : 'danger'}>
+        {message ? t(message) : null}
+      </Notice>
 
       {week === undefined ? (
         <DelayedLoadingState />

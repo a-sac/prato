@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { meKey } from '@/auth/session';
 import { markSignedOut } from '@/auth/continuation';
 import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
@@ -16,6 +17,9 @@ import { fakeWeek, weekFor } from '@/test/fake-week';
 import { WeekLoadError, parseWeekBody } from '@/week/api';
 import type { WeekApi, WeekView } from '@/week/api';
 import { attendanceOf } from '@/week/attendance';
+import { dayLabel } from '@/week/DayCard';
+import { createWeekApi } from '@/week/api';
+import { WEEK_POLL_MS } from '@/week/query';
 
 const axeOpts = { rules: { 'color-contrast': { enabled: false } } };
 const starts = weekStarts(Date.now());
@@ -213,6 +217,62 @@ describe('loading and error (AC8)', () => {
     );
     await userEvent.click(retry);
     expect(await main().findByText(t('screens.week.emptyTitle'))).toBeInTheDocument();
+  });
+});
+
+describe('polling, session and past days (AC8)', () => {
+  it('polls every 10 s so the other member approval shows without a reload', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const stored = weekFor(starts.this);
+      stored.members = stored.members.map((m) => (m.isSelf ? { ...m, approved: true } : m));
+      const week = fakeWeek({ [starts.this]: stored });
+      await setup({ week });
+      await main().findByText(t('screens.week.waitingFor', { name: 'Rui' }));
+      const calls = week.get.mock.calls.length;
+      week.weeks[starts.this] = weekFor(starts.this, {
+        rev: 2,
+        status: 'aprovada',
+        members: stored.members.map((m) => ({ ...m, approved: true })),
+      });
+      await vi.advanceTimersByTimeAsync(WEEK_POLL_MS + 100);
+      expect(week.get.mock.calls.length).toBeGreaterThan(calls);
+      expect(await main().findByText(t('screens.week.approved'))).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a 401 on the week load invalidates the session', async () => {
+    const week = fakeWeek();
+    week.get.mockRejectedValue(new WeekLoadError(401));
+    const { queryClient } = await setup({ week });
+    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+    await waitFor(
+      () => {
+        expect(spy).toHaveBeenCalledWith({ queryKey: meKey });
+      },
+      { timeout: 4000 },
+    );
+  });
+
+  it('hides past days without data, keeps today onwards and past days with meals', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-10T12:00:00Z'), toFake: ['Date'] });
+    try {
+      const start = '2026-12-07';
+      await setup({ week: fakeWeek({ [start]: weekFor(start) }) });
+      await main().findByRole('button', { name: t('screens.week.approve') });
+      expect(main().queryByText(dayLabel('2026-12-09'))).toBeNull();
+      expect(main().getByText(dayLabel('2026-12-07'))).toBeInTheDocument();
+      expect(main().getByText(dayLabel('2026-12-10'))).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the week screen (empty state) while the week endpoint answers 404', async () => {
+    const api = createWeekApi(() => Promise.resolve(new Response('', { status: 404 })));
+    await expect(api.get('2026-12-07')).resolves.toBeNull();
   });
 });
 

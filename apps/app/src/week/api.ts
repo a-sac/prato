@@ -239,6 +239,12 @@ export function createWeekApi(fetchImpl: FetchLike = (url, init) => fetch(url, i
       } catch {
         throw new WeekLoadError(0);
       }
+      if (res.status === 404) {
+        // TODO(033b): remove with the e2e whitelist entry once the real endpoint exists. Until then
+        // a missing endpoint reads as "no week yet", so the screen shows its empty state.
+        await res.text().catch(() => undefined);
+        return null;
+      }
       if (res.status !== 200) {
         await res.text().catch(() => undefined);
         throw new WeekLoadError(res.status);
