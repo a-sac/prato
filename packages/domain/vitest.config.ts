@@ -2,6 +2,8 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
+    // Local runs share a 4-CPU machine with parallel agents; CI keeps Vitest's default.
+    maxWorkers: process.env.CI ? undefined : 2,
     include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
     // Property tests (fast-check, 200 runs) can exceed the 5 s default on a loaded CI runner.
     testTimeout: 30_000,

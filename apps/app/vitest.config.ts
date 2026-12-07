@@ -11,6 +11,8 @@ const alias = {
 export default defineConfig({
   resolve: { alias },
   test: {
+    // Local runs share a 4-CPU machine with parallel agents; CI keeps Vitest's default.
+    maxWorkers: process.env.CI ? undefined : 2,
     passWithNoTests: true,
     projects: [
       {
