@@ -32,6 +32,7 @@ import { Compras } from '@/screens/Compras';
 import { Eu } from '@/screens/Eu';
 import { Hoje } from '@/screens/Hoje';
 import { NotFound } from '@/screens/NotFound';
+import { ReceitaNova } from '@/screens/ReceitaNova';
 import { Rotina } from '@/screens/Rotina';
 import { Receita } from '@/screens/Receita';
 import { Receitas } from '@/screens/Receitas';
@@ -221,6 +222,7 @@ const routeTree = rootRoute.addChildren([
     tab('/eu/rotina', Rotina),
     // Receitas da casa (026b): reached from Semana and Eu, so no tab is current.
     tab('/receitas', Receitas),
+    tab('/receitas/nova', ReceitaNova),
     tab('/receitas/$id', Receita),
   ]),
 ]);

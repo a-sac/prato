@@ -118,3 +118,8 @@
     }
   }
 }
+
+/* DR-43: a focused field is never left under the bottom nav or a sticky action. */
+html {
+  scroll-padding-bottom: calc(var(--prato-nav-h) + env(safe-area-inset-bottom) + 4rem);
+}
