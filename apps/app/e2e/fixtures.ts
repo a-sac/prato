@@ -47,6 +47,8 @@ const EXPECTED_4XX = [
   /\/api\/recipes\/[^/]+$/,
   // 026c: the create form shows a 400 (missing allergen choice) and a 409 (name taken) inline.
   /\/api\/recipes$/,
+  // 033c: the week endpoint lands with 033b; until then the 404 is shown as the load-error state.
+  /\/api\/weeks\/[^/]+$/,
 ];
 
 export const test = base.extend<{ errors: string[] }>({
