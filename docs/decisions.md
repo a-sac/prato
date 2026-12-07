@@ -733,3 +733,15 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Why**: 026's design was ~1,800 lines; allergen display must never silently lose data; a device preference avoids asking every time without new server state.
 - **Alternatives**: `/semana/receitas` or `/eu/receitas` (ties recipes to one tab); a 5 s snackbar for undo (lost if the person looks away); a per-person server preference for Bimby (new storage for a display toggle).
 - **Consequences**: 026b and 026c ship in the same release (026b alone has no way to add a recipe).
+
+## ADR-067: Stored week proposal, trusted planner capability and Semana defaults (spec 033)
+- **Date**: 2026-12-07 · **Status**: proposed (spec 033; 033a/033b/033d are critical and need owner approval)
+- **Decision**:
+  - A week is two documents: `week_plan` (household: resolved days, 030 meals, household servings, relaxation, approvals) and `week_plan_person` (person, `PEER_CATEGORY` `self`: personal meals, private `Serving`s, `ruleShort`). Both are untrusted jsonb read through fail-closed `load*` (ADR-056 pattern), with CAS on `rev`. Create-only migration.
+  - Generation reads every member's constraints through one trusted `sdb.weekPlanning` capability in `server/db` (never serialised, not on `McpScopedDb` until 035) and writes all members' rows in one transaction. The seed comes from an injected `newSeed` and is stored.
+  - First cut: only household recipes (`recipePool` with an empty bank); a member's active plan is used when 022a provides one, else `rules: null`; until 028 there are no sensitivities, blocked dishes or excluded foods, and `dayTypes` are `rest`.
+  - Weeks: only this and next Lisbon week; this week plans from today. Regenerate replaces everything (confirm dialog) and clears approvals.
+  - Approval: `aprovada` once every member approved, then it stays; while `proposta`, a shared-cell edit clears the other members' approvals. `listReady` is the hook for 040/042's "Fazer lista mesmo assim".
+  - Semana shows the other member's 030 cells projected (`mealName`/`portion`) but never their personal meals or diet badges (stricter than 012b; a projected peer view can come later via `sdb.peer`). Swap writes accept only server-computed options.
+- **Why**: the owner wants a first week now, with no plan and only their own recipes; privacy stays structural (person rows, one trusted capability, per-viewer projection) and every write is gated on `checkAll`.
+- **Alternatives**: one household doc with private parts stripped on read (one missed strip is a leak); free recipe choice on swap with refusals (enables probing the other member's constraints); blocking generation until 028 (delays the owner's first week; the pool is dishes the household already cooks).
