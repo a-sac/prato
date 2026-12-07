@@ -13,6 +13,8 @@ import { meQuery } from '@/auth/session';
 import { LoadingState, RouteError } from '@/components/states';
 import { createClaudeApi } from '@/claude/api';
 import type { ClaudeApi } from '@/claude/api';
+import { createRecipesApi } from '@/recipes/api';
+import type { RecipesApi } from '@/recipes/api';
 import { createHouseholdApi } from '@/household/api';
 import type { HouseholdApi } from '@/household/api';
 import { captureInviteToken, pendingInvite, sessionTokenStorage } from '@/household/invite-token';
@@ -28,6 +30,8 @@ import { Compras } from '@/screens/Compras';
 import { Eu } from '@/screens/Eu';
 import { Hoje } from '@/screens/Hoje';
 import { NotFound } from '@/screens/NotFound';
+import { Receita } from '@/screens/Receita';
+import { Receitas } from '@/screens/Receitas';
 import { Semana } from '@/screens/Semana';
 import { AppError, AppLayout, AppPending } from '@/shell/AppLayout';
 import { AuthLayout } from '@/shell/AuthLayout';
@@ -39,6 +43,7 @@ export interface RouterContext {
   auth: AuthApi;
   household: HouseholdApi;
   claude: ClaudeApi;
+  recipes: RecipesApi;
 }
 
 export const CRIAR_CASA = '/casa/nova';
@@ -208,6 +213,9 @@ const routeTree = rootRoute.addChildren([
     // Eu → Casa (012e): under the Eu tab, which stays current (`aria-current="page"`).
     tab('/eu/casa', Casa),
     tab('/eu/claude', LigarClaude),
+    // Receitas da casa (026b): reached from Semana and Eu, so no tab is current.
+    tab('/receitas', Receitas),
+    tab('/receitas/$id', Receita),
   ]),
 ]);
 
@@ -230,17 +238,19 @@ export function createAppRouter({
   auth,
   household = createHouseholdApi(),
   claude = createClaudeApi(),
+  recipes = createRecipesApi(),
 }: {
   history?: RouterHistory;
   queryClient: QueryClient;
   auth: AuthApi;
   household?: HouseholdApi;
   claude?: ClaudeApi;
+  recipes?: RecipesApi;
 }) {
   return createRouter({
     routeTree,
     ...(history ? { history } : {}),
-    context: { queryClient, auth, household, claude },
+    context: { queryClient, auth, household, claude, recipes },
     ...routerDefaults,
   });
 }

@@ -1,5 +1,5 @@
 import { Link, getRouteApi } from '@tanstack/react-router';
-import { ChevronRight, House, Plug } from 'lucide-react';
+import { ChefHat, ChevronRight, House, Plug } from 'lucide-react';
 import { useSignOut } from '@/auth/use-sign-out';
 import { Button } from '@/components/form';
 import { Notice } from '@/components/notice';
@@ -27,6 +27,16 @@ export function Eu() {
           >
             <House aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
             <span className="flex-1">{t('screens.household.home.title')}</span>
+            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+          </Link>
+        </li>
+        <li className="mt-2">
+          <Link
+            to="/receitas"
+            className="flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold"
+          >
+            <ChefHat aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+            <span className="flex-1">{t('screens.recipes.row')}</span>
             <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
           </Link>
         </li>
