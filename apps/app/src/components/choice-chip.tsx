@@ -18,6 +18,7 @@ export function ChoiceChip({
     <label
       className={cn(
         'relative inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-input border border-line bg-surface px-3 py-2 font-semibold text-ink',
+        'has-[[aria-disabled=true]]:cursor-not-allowed has-[[aria-disabled=true]]:border-dashed',
         'has-[:checked]:border-primary has-[:checked]:bg-primary has-[:checked]:text-on-primary',
         'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary',
         className,
