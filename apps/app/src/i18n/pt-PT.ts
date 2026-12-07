@@ -11,6 +11,14 @@ export const ptPT = {
     update: 'Atualizar',
     later: 'Agora não',
   },
+  install: {
+    cardTitle: 'Instala o Prato no ecrã principal',
+    cardBody: 'Assim abre como uma app, sem a barra do navegador.',
+    iosSteps: 'Toca em Partilhar e depois em «Adicionar ao ecrã principal»',
+    install: 'Instalar',
+    menuHint: 'Usa o menu do navegador e escolhe «Instalar app».',
+    row: 'Instalar a app',
+  },
   nav: {
     label: 'Navegação principal',
     today: 'Hoje',
