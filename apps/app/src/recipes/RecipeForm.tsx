@@ -123,6 +123,9 @@ export function RecipeForm() {
       return Object.fromEntries(Object.entries(e).filter(([k]) => k !== id));
     });
   };
+  const dropErrors = (match: (id: string) => boolean) => {
+    setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !match(k))));
+  };
   const patch = (p: Partial<FormState>, id?: FieldId) => {
     setForm((f) => ({ ...f, ...p }));
     if (id) clear(id);
@@ -222,6 +225,8 @@ export function RecipeForm() {
   const removeIngredient = (idx: number) => {
     const following = form.ingredients[idx + 1];
     focusNext.current = following ? `ing:${following.key}:name` : ADD_INGREDIENT;
+    const gone = form.ingredients[idx];
+    if (gone) dropErrors((k) => k.startsWith(`ing:${gone.key}:`));
     setForm((f) => ({ ...f, ingredients: f.ingredients.filter((_, i) => i !== idx) }));
   };
   const addStep = () => {
@@ -232,6 +237,8 @@ export function RecipeForm() {
   const removeStep = (idx: number) => {
     const following = form.steps[idx + 1];
     focusNext.current = following ? `step:${following.id}` : ADD_STEP;
+    const gone = form.steps[idx];
+    if (gone) dropErrors((k) => k === `step:${gone.id}`);
     setForm((f) => ({ ...f, steps: f.steps.filter((_, i) => i !== idx) }));
   };
 

@@ -1,3 +1,4 @@
+import type { Locator, Page } from '@playwright/test';
 import { ptPT } from '../src/i18n/pt-PT.ts';
 import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures.ts';
 
@@ -6,6 +7,19 @@ import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures
 test.skip(EXTERNAL, 'needs the stored synthetic sessions');
 
 const r = ptPT.screens.recipes;
+
+// Tab until each target holds focus, in the given order. A target reached out of order never
+// matches within the budget, so this proves the keyboard order follows the visual order.
+async function expectTabOrder(page: Page, targets: Locator[], budget = 40) {
+  for (const target of targets) {
+    let reached = false;
+    for (let i = 0; i < budget && !reached; i++) {
+      await page.keyboard.press('Tab');
+      reached = await target.evaluate((el) => el === document.activeElement);
+    }
+    expect(reached, `Tab reaches ${String(target)} in order`).toBe(true);
+  }
+}
 
 function recipe(name: string, over: Record<string, unknown> = {}) {
   return {
@@ -181,10 +195,38 @@ test.describe('add a recipe (026c)', () => {
       await pa.emulateMedia({ colorScheme: 'dark' });
       await expectNoAxeViolations(pa);
       await pa.emulateMedia({ colorScheme: 'light' });
+
+      // Keyboard order on the list: search, rows, "Adicionar receita", nav
+      await pa.locator('h1').focus();
+      await expectTabOrder(pa, [
+        pa.getByLabel(r.search),
+        pa.getByRole('list', { name: r.listLabel }).getByRole('link').first(),
+        pa.getByRole('link', { name: r.add }).first(),
+        pa.getByRole('navigation', { name: ptPT.nav.label }).getByRole('link').first(),
+      ]);
+
       await pa.getByRole('link', { name: r.add }).first().click();
       await expect(pa).toHaveURL(/\/receitas\/nova$/);
       await expect(pa.locator('h1')).toHaveText(e.title);
       await expect(pa.locator('h1')).toBeFocused();
+
+      // Keyboard order follows the visual order
+      await expectTabOrder(
+        pa,
+        [
+          pa.getByLabel(e.name, { exact: true }).first(),
+          pa.getByLabel(e.servings),
+          pa.getByRole('checkbox', { name: e.lunch }),
+          pa.getByRole('checkbox', { name: e.dinner }),
+          pa.getByLabel(e.totalMinutes),
+          pa.getByLabel(e.activeMinutes),
+          pa.getByRole('radio', { name: r.efforts.easy }),
+          pa.getByLabel(e.protein),
+          pa.getByRole('group', { name: 'Ingrediente 1' }).getByLabel(e.ingredients.name),
+          pa.getByRole('button', { name: e.save }),
+        ],
+        15,
+      );
 
       // Keyboard-only add and remove of a row
       await pa.getByRole('button', { name: e.ingredients.add }).focus();

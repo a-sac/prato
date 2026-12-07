@@ -269,6 +269,25 @@ describe('server outcomes (AC9, AC10)', () => {
     expect(field('Nome')).toHaveFocus();
   });
 
+  it('removing a row clears its error, so a reused key does not bring it back', async () => {
+    await setup();
+    const u = user();
+    const first = screen.getByRole('group', { name: 'Ingrediente 1' });
+    await u.type(within(first).getByRole('textbox', { name: 'Quantidade' }), '200');
+    await u.click(save());
+    expect(within(first).getByText(E('issues.required'))).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: E('ingredients.add') }));
+    await u.click(within(first).getByRole('button', { name: E('ingredients.remove') }));
+    await u.click(screen.getByRole('button', { name: E('ingredients.add') }));
+    for (const g of screen.getAllByRole('group', { name: /^Ingrediente \d+$/ })) {
+      expect(within(g).queryByText(E('issues.required'))).not.toBeInTheDocument();
+      expect(within(g).getByRole('textbox', { name: 'Nome' })).not.toHaveAttribute(
+        'aria-invalid',
+        'true',
+      );
+    }
+  });
+
   it('401 invalidates me', async () => {
     const u = user();
     const recipes = fakeRecipes();
