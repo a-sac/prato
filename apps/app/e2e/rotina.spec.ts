@@ -1,4 +1,5 @@
 import { ptPT } from '../src/i18n/pt-PT.ts';
+import type { Page } from '@playwright/test';
 import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures.ts';
 import { USER_A, USER_B } from './users.ts';
 
@@ -11,6 +12,21 @@ const MARKER = `e2e-sick-${Math.random().toString(36).slice(2, 10)}`;
 
 const groupName = (day: string, who: string) =>
   r.pattern.group.replace('{refeicao}', r.meal.lunch).replace('{dia}', day).replace('{nome}', who);
+
+/** Waits for the household write `act` triggers to succeed and the section to say so. */
+async function savedIn(page: Page, section: string, act: () => Promise<void>) {
+  const done = page.waitForResponse(
+    (res) =>
+      res.url().endsWith('/api/household/context/ops') &&
+      res.request().method() === 'POST' &&
+      res.ok(),
+  );
+  await act();
+  await done;
+  await expect(
+    page.getByRole('region', { name: section }).getByText(r.status.saved, { exact: true }),
+  ).toBeVisible();
+}
 
 function isoDay(offset: number): string {
   const d = new Date();
@@ -34,19 +50,35 @@ test.describe('Rotina da casa', () => {
       await expect(
         a.getByRole('navigation').getByRole('link', { name: ptPT.nav.me, exact: true }),
       ).toHaveAttribute('aria-current', 'page');
-      await a.getByRole('checkbox', { name: ptPT.equipment.oven }).check({ force: true });
-      await expect(a.getByText(r.status.saved)).toBeVisible();
+      // The household doc is shared across projects and reruns: toggle from whatever it is now.
+      const oven = () => a.getByRole('checkbox', { name: ptPT.equipment.oven });
+      const had = await oven().isChecked();
+      await savedIn(a, r.equipment.title, () => oven().setChecked(!had, { force: true }));
       await a.reload();
-      await expect(a.getByRole('checkbox', { name: ptPT.equipment.oven })).toBeChecked();
+      await expect(oven()).toBeChecked({ checked: !had });
+      await savedIn(a, r.equipment.title, () => oven().setChecked(had, { force: true }));
 
       const b = await ctxB.newPage();
       await b.goto('/eu/rotina');
       const bGroup = b.getByRole('group', { name: groupName('segunda', USER_B.name) });
-      await bGroup.getByRole('radio', { name: r.attendance.lunchbox }).check({ force: true });
-      await expect(b.getByText(r.status.saved)).toBeVisible();
+      const lunchbox = bGroup.getByRole('radio', { name: r.attendance.lunchbox });
+      // A failed earlier run may have left it set: start from home.
+      if (await lunchbox.isChecked()) {
+        await savedIn(b, r.pattern.title, () =>
+          bGroup.getByRole('radio', { name: r.attendance.home }).check({ force: true }),
+        );
+      }
+      await savedIn(b, r.pattern.title, () => lunchbox.check({ force: true }));
+      await a.reload();
+      await expect(
+        a
+          .getByRole('group', { name: groupName('segunda', USER_B.name) })
+          .getByRole('radio', { name: r.attendance.lunchbox }),
+      ).toBeChecked();
       // Leave the household as we found it for reruns.
-      await bGroup.getByRole('radio', { name: r.attendance.home }).check({ force: true });
-      await expect(b.getByText(r.status.saved)).toBeVisible();
+      await savedIn(b, r.pattern.title, () =>
+        bGroup.getByRole('radio', { name: r.attendance.home }).check({ force: true }),
+      );
 
       await a.reload();
       await expect(
@@ -65,8 +97,10 @@ test.describe('Rotina da casa', () => {
     const ctxA = await browser.newContext({ storageState: STATE.a });
     const ctxB = await browser.newContext({ storageState: STATE.b });
     const headers = { origin: baseURL ?? '' };
-    const from = isoDay(0);
-    const to = isoDay(1);
+    // Far from the current week: the household week B legitimately receives lists this week's
+    // dates, so only dates no other response carries prove the mode stays private.
+    const from = isoDay(400);
+    const to = isoDay(401);
     try {
       const put = await ctxA.request.post('/api/me/context/ops', {
         headers,
@@ -123,16 +157,22 @@ test.describe('Rotina da casa', () => {
         const oven = page.getByRole('checkbox', { name: ptPT.equipment.oven });
         const was = await oven.isChecked();
         await oven.focus();
-        await page.keyboard.press('Space');
-        await expect(page.getByText(r.status.saved)).toBeVisible();
+        await savedIn(page, r.equipment.title, () => page.keyboard.press('Space'));
         expect(await oven.isChecked()).toBe(!was);
-        await page.keyboard.press('Space'); // restore
+        await savedIn(page, r.equipment.title, () => page.keyboard.press('Space')); // restore
         await expect(oven).toBeChecked({ checked: was });
         const lunch = page.getByRole('group', { name: groupName('segunda', USER_A.name) });
-        await lunch.getByRole('radio').first().focus();
-        await page.keyboard.press('ArrowRight');
-        await expect(page.getByText(r.status.saved)).toBeVisible();
-        await page.keyboard.press('ArrowLeft'); // restore
+        const checked = lunch.getByRole('radio', { checked: true });
+        const start = await checked.getAttribute('value');
+        await checked.focus();
+        const step = start === 'lunchbox' ? 'ArrowLeft' : 'ArrowRight';
+        const back = step === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft';
+        await savedIn(page, r.pattern.title, () => page.keyboard.press(step));
+        await savedIn(page, r.pattern.title, () => page.keyboard.press(back)); // restore
+        await expect(lunch.getByRole('radio', { checked: true })).toHaveAttribute(
+          'value',
+          start ?? '',
+        );
       } finally {
         await ctx.close();
       }

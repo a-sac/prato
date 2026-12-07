@@ -85,6 +85,7 @@ export function PatternSection({
                             key={value}
                             type="radio"
                             name={`${member.id}-${String(weekday)}-${meal}`}
+                            value={value}
                             label={t(ATTENDANCE_KEY[value])}
                             checked={week[weekday][meal] === value}
                             onChange={() => {
