@@ -726,3 +726,10 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - No new dependency.
 - **Why**: one obvious action per screen and no dead ends, without a server change; labels that a self-registered client cannot spoof.
 - **Alternatives**: a server-provided URL from the protected-resource metadata (a request, and offline failure, for the same value in production); a build-time `VERCEL_ENV` flag to warn on previews (a new pattern for an owner-only case); a confirmation dialog (friction for a reversible action, against DR-31).
+
+## ADR-066: Receitas da casa screens — top-level routes, three-way split, strict parsing (spec 026b)
+- **Date**: 2026-12-07 · **Status**: accepted (loop default, spec 026b, not critical)
+- **Decision**: recipes live at top-level `/receitas` routes under `_app`, reached from Semana and Eu, with no bottom-nav tab marked current. The work is split: read-only list + detail (026b), editor (026c), archive/undo + food autocomplete (026d). The client parses recipe responses strictly with the domain vocabularies and fails closed on unknown values (never a shorter allergen list). The Bimby-steps choice is a per-device `localStorage` preference. Archive undo stays available on the detail with no timer.
+- **Why**: 026's design was ~1,800 lines; allergen display must never silently lose data; a device preference avoids asking every time without new server state.
+- **Alternatives**: `/semana/receitas` or `/eu/receitas` (ties recipes to one tab); a 5 s snackbar for undo (lost if the person looks away); a per-person server preference for Bimby (new storage for a display toggle).
+- **Consequences**: 026b and 026c ship in the same release (026b alone has no way to add a recipe).
