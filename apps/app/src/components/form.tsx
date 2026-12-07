@@ -4,15 +4,19 @@
  */
 import { CircleAlert, Eye, EyeOff } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
-import type { ButtonHTMLAttributes, InputHTMLAttributes, RefObject } from 'react';
+import type {
+  ComponentProps,
+  InputHTMLAttributes,
+  ReactNode,
+  Ref,
+  RefObject,
+  SelectHTMLAttributes,
+  TextareaHTMLAttributes,
+} from 'react';
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
 
-export function Button({
-  className,
-  type = 'button',
-  ...props
-}: ButtonHTMLAttributes<HTMLButtonElement>) {
+export function Button({ className, type = 'button', ...props }: ComponentProps<'button'>) {
   return (
     <button
       type={type}
@@ -31,16 +35,16 @@ type FieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'type'> & {
   error?: string | undefined;
   /** Already-translated, always-visible hint, linked by `aria-describedby`. */
   hint?: string | undefined;
-  ref: RefObject<HTMLInputElement | null>;
+  ref?: Ref<HTMLInputElement>;
 };
 
 /** `aria-describedby`: the error first (what to fix), then the hint. */
-function describedBy(id: string, error?: string, hint?: string): string | undefined {
+export function describedBy(id: string, error?: string, hint?: string): string | undefined {
   const ids = [error ? `${id}-erro` : '', hint ? `${id}-dica` : ''].filter(Boolean);
   return ids.length ? ids.join(' ') : undefined;
 }
 
-function FieldHint({ id, hint }: { id: string; hint?: string | undefined }) {
+export function FieldHint({ id, hint }: { id: string; hint?: string | undefined }) {
   if (!hint) return null;
   return (
     <p id={`${id}-dica`} className="text-sm text-ink-muted">
@@ -59,7 +63,7 @@ export const noAutoFix = {
 const inputClass =
   'min-h-11 w-full rounded-input border border-field-border bg-surface px-3 text-base text-ink aria-invalid:border-danger aria-invalid:border-2';
 
-function FieldError({ id, error }: { id: string; error?: string | undefined }) {
+export function FieldError({ id, error }: { id: string; error?: string | undefined }) {
   if (!error) return null;
   return (
     <p id={id} className="flex items-start gap-1.5 text-sm font-medium text-danger">
@@ -101,12 +105,117 @@ export function TextField({
   );
 }
 
+export function TextAreaField({
+  label,
+  error,
+  hint,
+  ref,
+  className,
+  ...props
+}: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'id'> & {
+  label: string;
+  error?: string | undefined;
+  hint?: string | undefined;
+  ref?: Ref<HTMLTextAreaElement>;
+}) {
+  const id = useId();
+  return (
+    <div className={cn('flex flex-col gap-1.5', className)}>
+      <label htmlFor={id} className="font-semibold">
+        {label}
+      </label>
+      <textarea
+        ref={ref}
+        id={id}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy(id, error, hint)}
+        className={cn(inputClass, 'py-2')}
+        {...props}
+      />
+      <FieldHint id={id} hint={hint} />
+      <FieldError id={`${id}-erro`} error={error} />
+    </div>
+  );
+}
+
+/** A native `<select>`; every option's text is already translated. */
+export function SelectField({
+  label,
+  error,
+  hint,
+  ref,
+  className,
+  children,
+  ...props
+}: Omit<SelectHTMLAttributes<HTMLSelectElement>, 'id'> & {
+  label: string;
+  error?: string | undefined;
+  hint?: string | undefined;
+  ref?: Ref<HTMLSelectElement>;
+}) {
+  const id = useId();
+  return (
+    <div className={cn('flex flex-col gap-1.5', className)}>
+      <label htmlFor={id} className="font-semibold">
+        {label}
+      </label>
+      <select
+        ref={ref}
+        id={id}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy(id, error, hint)}
+        className={inputClass}
+        {...props}
+      >
+        {children}
+      </select>
+      <FieldHint id={id} hint={hint} />
+      <FieldError id={`${id}-erro`} error={error} />
+    </div>
+  );
+}
+
+/** A `<fieldset>` whose legend names the group; the error is linked before the hint. */
+export function FieldGroup({
+  legend,
+  error,
+  hint,
+  className,
+  children,
+}: {
+  legend: string;
+  error?: string | undefined;
+  hint?: string | undefined;
+  className?: string;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <fieldset
+      aria-describedby={describedBy(id, error, hint)}
+      className={cn('flex min-w-0 flex-col gap-1.5', className)}
+    >
+      <legend className="mb-1.5 font-semibold">{legend}</legend>
+      <FieldHint id={id} hint={hint} />
+      <FieldError id={`${id}-erro`} error={error} />
+      {children}
+    </fieldset>
+  );
+}
+
 /**
  * Password input with a show/hide toggle. The toggle keeps value and focus, and the field is back
  * to `type="password"` on submit (synchronously, before the browser's password manager looks) and
  * on unmount. No `maxLength`: pasted passwords are never silently truncated.
  */
-export function PasswordField({ label, error, hint, ref, className, ...props }: FieldProps) {
+export function PasswordField({
+  label,
+  error,
+  hint,
+  ref,
+  className,
+  ...props
+}: Omit<FieldProps, 'ref'> & { ref: RefObject<HTMLInputElement | null> }) {
   const id = useId();
   const errId = `${id}-erro`;
   const [shown, setShown] = useState(false);

@@ -92,3 +92,57 @@ describe('createRecipesApi', () => {
     expect(f.mock.calls.map((c) => c[0])).toEqual(['/api/recipes', '/api/recipes/r-002']);
   });
 });
+
+describe('create (026c)', () => {
+  const content = { v: 1, name: 'Teste' };
+  const reply = (status: number, body: unknown) =>
+    vi.fn(() => Promise.resolve(new Response(JSON.stringify(body), { status })));
+
+  it('POSTs exactly { content } and parses 201', async () => {
+    const fetchImpl = reply(201, { id: 'r-9', rev: 1, extra: 'x' });
+    const res = await createRecipesApi(fetchImpl).create(content);
+    expect(res).toEqual({ ok: true, id: 'r-9', rev: 1 });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/recipes');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ content });
+  });
+
+  it('keeps well-formed issues and drops malformed ones', async () => {
+    const good = [{ code: 'noMeal', path: 'meals', params: { max: 2 } }];
+    const ok = await createRecipesApi(
+      reply(400, { code: 'INVALID_RECIPE', issues: good, message: 'server text' }),
+    ).create(content);
+    expect(ok).toEqual({ ok: false, error: { status: 400, code: 'INVALID_RECIPE', issues: good } });
+    for (const bad of [
+      [{ code: 'nope', path: 'x' }],
+      [{ code: 'noMeal', path: 3 }],
+      [{ code: 'noMeal', path: 'meals', params: { max: 'a' } }],
+      'x',
+    ]) {
+      const res = await createRecipesApi(
+        reply(400, { code: 'INVALID_RECIPE', issues: bad }),
+      ).create(content);
+      expect(res).toEqual({
+        ok: false,
+        error: { status: 400, code: 'INVALID_RECIPE', issues: undefined },
+      });
+    }
+  });
+
+  it('reports network failures, malformed 201 and non-JSON errors without throwing', async () => {
+    expect(await createRecipesApi(() => Promise.reject(new Error('x'))).create(content)).toEqual({
+      ok: false,
+      error: 'network',
+    });
+    expect(await createRecipesApi(reply(201, { id: 3 })).create(content)).toEqual({
+      ok: false,
+      error: { status: 201 },
+    });
+    const html = vi.fn(() => Promise.resolve(new Response('<html>', { status: 502 })));
+    expect(await createRecipesApi(html).create(content)).toEqual({
+      ok: false,
+      error: { status: 502, code: undefined, issues: undefined },
+    });
+  });
+});

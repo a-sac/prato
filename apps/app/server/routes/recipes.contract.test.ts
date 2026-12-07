@@ -3,6 +3,7 @@ import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { api, seedLinkedHouseholds, type Household } from '../http/test/api.ts';
 import { SENSITIVITIES } from '@prato/domain';
 import { foodReference } from '../foods/catalog.ts';
+import { emptyRecipeForm, toRecipeContent } from '../../src/recipes/editor-form.ts';
 import { MAX_BODY_BYTES, MAX_RECIPES } from './recipes.ts';
 
 let t: TestDb;
@@ -113,6 +114,65 @@ describe('create and read', () => {
       await api(a().app, 'GET', '/api/recipes', { cookie: a().cookie }),
     );
     expect(list.items.map((i) => i.name)).toEqual(['Alface', 'Zebra']);
+  });
+});
+
+describe('026c: documents built by the create form', () => {
+  it('accepts the form output: linked row without a choice, free-text row with one', async () => {
+    const { content, issues } = toRecipeContent({
+      ...emptyRecipeForm(),
+      name: 'Prato do formulário',
+      servings: '2',
+      totalMinutes: '30',
+      activeMinutes: '10',
+      effort: 'easy',
+      protein: 'none',
+      ingredients: [
+        { key: 'i1', name: 'Arroz cozido', qty: '200', unit: 'g', choice: 'unset', contains: [] },
+        {
+          key: 'i2',
+          name: 'Molho sintético',
+          qty: '',
+          unit: 'qb',
+          choice: 'some',
+          contains: ['soy'],
+        },
+      ],
+      steps: [{ id: 's1', text: 'Misturar.\r\nServir.' }],
+    });
+    expect(issues).toEqual([]);
+    const res = await create(a(), content);
+    expect(res.status).toBe(201);
+    const { id } = await json<{ id: string }>(res);
+    const got = await json<{ recipe: { derived: { contains: string[] } } }>(
+      await api(a().app, 'GET', `/api/recipes/${id}`, { cookie: a().cookie }),
+    );
+    expect(got.recipe.derived.contains).toContain('soy');
+  });
+
+  it('an unlinkable free-text row with no allergen choice is 400 missingContains at its path', async () => {
+    const { content } = toRecipeContent({
+      ...emptyRecipeForm(),
+      name: 'Prato sem alergénios',
+      servings: '2',
+      totalMinutes: '30',
+      activeMinutes: '10',
+      effort: 'easy',
+      protein: 'none',
+      ingredients: [
+        { key: 'i1', name: 'Arroz cozido', qty: '200', unit: 'g', choice: 'unset', contains: [] },
+        { key: 'i2', name: 'Molho sintético', qty: '1', unit: 'g', choice: 'unset', contains: [] },
+      ],
+      steps: [{ id: 's1', text: 'Misturar.' }],
+    });
+    const res = await create(a(), content);
+    expect(res.status).toBe(400);
+    const body = await json<{ code: string; issues: { code: string; path: string }[] }>(res);
+    expect(body.code).toBe('INVALID_RECIPE');
+    expect(body.issues).toContainEqual({
+      code: 'missingContains',
+      path: 'ingredients[1].contains',
+    });
   });
 });
 
@@ -422,6 +482,21 @@ describe('allergens', () => {
         ingredients: [{ key: 'massa', name: 'Massa cozida', qty: 150, unit: 'g' }],
       }),
     );
+    const { id } = await json<{ id: string }>(res);
+    const got = await json<{ recipe: { derived: { contains: string[] } } }>(
+      await api(a().app, 'GET', `/api/recipes/${id}`, { cookie: a().cookie }),
+    );
+    expect(got.recipe.derived.contains).toContain('gluten');
+  });
+
+  it('AC9: the catalog wins over an explicit "none" (contains: [])', async () => {
+    const res = await create(
+      a(),
+      recipe('Massa sem alergénios?', {
+        ingredients: [{ key: 'massa', name: 'Massa cozida', qty: 150, unit: 'g', contains: [] }],
+      }),
+    );
+    expect(res.status).toBe(201);
     const { id } = await json<{ id: string }>(res);
     const got = await json<{ recipe: { derived: { contains: string[] } } }>(
       await api(a().app, 'GET', `/api/recipes/${id}`, { cookie: a().cookie }),

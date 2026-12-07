@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams, useRouter } from '@tanstack/react-router';
+import { Link, useLocation, useParams, useRouter } from '@tanstack/react-router';
 import { useEffect, useId, useState } from 'react';
 import { meKey } from '@/auth/session';
 import { SwitchField } from '@/components/form';
@@ -181,6 +181,22 @@ export function Receita() {
   const { recipes } = useRouter().options.context;
   const queryClient = useQueryClient();
   const query = useQuery(recipeQuery(recipes, id));
+  // Set by the create form (026c); a persistent status region so it is announced.
+  const saved = useLocation({
+    select: (l) => (l.state as { recipeSaved?: unknown }).recipeSaved === true,
+  });
+
+  // Mount the live region empty, then fill it after the first paint so it is announced.
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => {
+      setSavedMsg(t('screens.recipes.editor.saved'));
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [saved]);
 
   const status = query.error instanceof RecipesLoadError ? query.error.status : 0;
   useEffect(() => {
@@ -193,6 +209,7 @@ export function Receita() {
     return (
       <>
         {back}
+        <Notice tone="success">{savedMsg}</Notice>
         <ErrorState
           onRetry={() => {
             void query.refetch();
@@ -213,7 +230,8 @@ export function Receita() {
   return (
     <>
       {back}
-      <Screen title={title}>
+      <Notice tone="success">{savedMsg}</Notice>
+      <Screen title={title} focusOnMount={missing}>
         {recipe === undefined ? (
           <DelayedLoadingState />
         ) : recipe === null ? (

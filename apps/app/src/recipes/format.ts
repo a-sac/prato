@@ -1,6 +1,12 @@
 /** Display helpers for the recipe screens (spec 026b). Labels come from the pt-PT catalog. */
 import { normaliseName } from '@prato/domain';
-import type { Equipment, IngredientUnit, RecipeEffort, Sensitivity } from '@prato/domain';
+import type {
+  Equipment,
+  IngredientUnit,
+  RecipeEffort,
+  RecipeProtein,
+  Sensitivity,
+} from '@prato/domain';
 import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
 
@@ -40,6 +46,18 @@ const EFFORT_KEYS: Record<RecipeEffort, MessageKey> = {
   involved: 'screens.recipes.efforts.involved',
 };
 
+const PROTEIN_KEYS: Record<RecipeProtein, MessageKey> = {
+  fish: 'screens.recipes.protein.fish',
+  seafood: 'screens.recipes.protein.seafood',
+  poultry: 'screens.recipes.protein.poultry',
+  redMeat: 'screens.recipes.protein.redMeat',
+  pork: 'screens.recipes.protein.pork',
+  eggs: 'screens.recipes.protein.eggs',
+  legumes: 'screens.recipes.protein.legumes',
+  dairy: 'screens.recipes.protein.dairy',
+  none: 'screens.recipes.protein.none',
+};
+
 const UNIT_KEYS: Record<IngredientUnit, MessageKey> = {
   g: 'screens.recipes.units.g',
   ml: 'screens.recipes.units.ml',
@@ -50,6 +68,7 @@ const UNIT_KEYS: Record<IngredientUnit, MessageKey> = {
 export const labelEquipment = (e: Equipment) => t(EQUIPMENT_KEYS[e]);
 export const labelAllergen = (s: Sensitivity) => t(ALLERGEN_KEYS[s]);
 export const labelEffort = (e: RecipeEffort) => t(EFFORT_KEYS[e]);
+export const labelProtein = (p: RecipeProtein) => t(PROTEIN_KEYS[p]);
 export const labelUnit = (u: IngredientUnit) => t(UNIT_KEYS[u]);
 
 export function formatMinutes(n: number): string {
