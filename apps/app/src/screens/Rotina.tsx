@@ -1,0 +1,64 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from '@tanstack/react-router';
+import { useEffect } from 'react';
+import { meKey } from '@/auth/session';
+import { DelayedLoadingState, ErrorState } from '@/components/states';
+import { ContextLoadError } from '@/context/api';
+import { EquipmentSection } from '@/context/EquipmentSection';
+import { PatternSection } from '@/context/PatternSection';
+import { householdContextQuery } from '@/context/query';
+import { householdQuery } from '@/household/query';
+import { t } from '@/i18n';
+import { HouseholdLoadError } from '@/household/api';
+import { BackToEu } from '@/shell/BackToEu';
+import { Screen } from '@/shell/Screen';
+
+/**
+ * Eu → Rotina da casa (spec 029c): the household's equipment and usual attendance. Shared
+ * logistics only (ADR-016): `GET /api/household/context` (the parser drops `week`) and
+ * `GET /api/household` for names. Every change saves at once.
+ */
+export function Rotina() {
+  const { context: contextApi, household } = useRouter().options.context;
+  const queryClient = useQueryClient();
+  const ctx = useQuery(householdContextQuery(contextApi));
+  const names = useQuery(householdQuery(household));
+
+  const unauthorised = [ctx.error, names.error].some(
+    (e) => (e instanceof ContextLoadError || e instanceof HouseholdLoadError) && e.status === 401,
+  );
+  useEffect(() => {
+    if (unauthorised) void queryClient.invalidateQueries({ queryKey: meKey });
+  }, [unauthorised, queryClient]);
+
+  if ((ctx.isError && !ctx.data) || (names.isError && !names.data)) {
+    return (
+      <>
+        <BackToEu />
+        <ErrorState
+          onRetry={() => {
+            void ctx.refetch();
+            void names.refetch();
+          }}
+        />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <BackToEu />
+      <Screen title={t('screens.routine.title')}>
+        {ctx.data && names.data ? (
+          <div className="mt-4 flex flex-col gap-8">
+            <p>{t('screens.routine.intro')}</p>
+            <EquipmentSection stored={ctx.data} />
+            <PatternSection stored={ctx.data} members={names.data.members} />
+          </div>
+        ) : (
+          <DelayedLoadingState />
+        )}
+      </Screen>
+    </>
+  );
+}

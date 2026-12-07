@@ -11,15 +11,15 @@ import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
 
 const EQUIPMENT_KEYS: Record<Equipment, MessageKey> = {
-  oven: 'screens.recipes.equipmentLabels.oven',
-  microwave: 'screens.recipes.equipmentLabels.microwave',
-  airFryer: 'screens.recipes.equipmentLabels.airFryer',
-  bimby: 'screens.recipes.equipmentLabels.bimby',
-  pressureCooker: 'screens.recipes.equipmentLabels.pressureCooker',
-  slowCooker: 'screens.recipes.equipmentLabels.slowCooker',
-  blender: 'screens.recipes.equipmentLabels.blender',
-  grill: 'screens.recipes.equipmentLabels.grill',
-  freezer: 'screens.recipes.equipmentLabels.freezer',
+  oven: 'equipment.oven',
+  microwave: 'equipment.microwave',
+  airFryer: 'equipment.airFryer',
+  bimby: 'equipment.bimby',
+  pressureCooker: 'equipment.pressureCooker',
+  slowCooker: 'equipment.slowCooker',
+  blender: 'equipment.blender',
+  grill: 'equipment.grill',
+  freezer: 'equipment.freezer',
 };
 
 const ALLERGEN_KEYS: Record<Sensitivity, MessageKey> = {
