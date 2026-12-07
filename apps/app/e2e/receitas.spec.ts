@@ -1,0 +1,147 @@
+import { ptPT } from '../src/i18n/pt-PT.ts';
+import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures.ts';
+
+// Receitas da casa (spec 026b): list and detail, read-only, household-shared. A seeds recipes over
+// the API; B (same household) sees and opens them. Synthetic data only.
+test.skip(EXTERNAL, 'needs the stored synthetic sessions');
+
+const r = ptPT.screens.recipes;
+
+function recipe(name: string, over: Record<string, unknown> = {}) {
+  return {
+    v: 1,
+    name,
+    servings: 2,
+    meals: ['lunch', 'dinner'],
+    totalMinutes: 90,
+    activeMinutes: 20,
+    effort: 'medium',
+    equipment: ['oven'],
+    protein: 'none',
+    tags: ['rice'],
+    ingredients: [
+      { key: 'arroz', name: 'Arroz cozido', qty: 200, unit: 'g' },
+      {
+        key: 'molho',
+        name: 'Molho sintético',
+        qty: 1.5,
+        unit: 'unit',
+        gramsEach: 50,
+        contains: ['soy'],
+      },
+      { key: 'sal', name: 'Sal sintético', qty: null, unit: 'g', contains: [] },
+    ],
+    steps: ['Passo principal sintético.'],
+    ...over,
+  };
+}
+
+test.describe('household recipes', () => {
+  test('A: list, search, detail, Bimby switch; B sees it; not found; axe', async ({
+    browser,
+    baseURL,
+    extraHTTPHeaders,
+  }, info) => {
+    test.skip(info.project.name !== 'mobile-360', 'one journey per server run');
+    const suffix = Math.random().toString(36).slice(2, 8);
+    const feijoada = `Feijoada ${suffix}`;
+    const other = `Sopa ${suffix}`;
+    const ctx = async (state: string) =>
+      browser.newContext({
+        storageState: state,
+        ...(baseURL ? { baseURL } : {}),
+        ...(extraHTTPHeaders ? { extraHTTPHeaders } : {}),
+        viewport: { width: 360, height: 640 },
+      });
+    const a = await ctx(STATE.a);
+    const b = await ctx(STATE.b);
+    try {
+      const pa = await a.newPage();
+      const errors: string[] = [];
+      pa.on('console', (m) => {
+        if (m.type() === 'error' && !m.text().includes('status of 404')) errors.push(m.text());
+      });
+      const bimby = { steps: ['Passo Bimby sintético.'], totalMinutes: 45, activeMinutes: 10 };
+      const created = await a.request.post('/api/recipes', {
+        data: { content: recipe(feijoada, { bimby, equipment: ['oven', 'bimby'] }) },
+      });
+      expect(created.status()).toBe(201);
+      const { id } = (await created.json()) as { id: string };
+      expect(
+        (await a.request.post('/api/recipes', { data: { content: recipe(other) } })).status(),
+      ).toBe(201);
+
+      // Eu → Receitas da casa
+      await pa.goto('/eu');
+      await pa.getByRole('main').getByRole('link', { name: r.row, exact: true }).click();
+      await expect(pa).toHaveURL(/\/receitas$/);
+      await expect(pa.locator('h1')).toHaveText(r.title);
+      await expect(pa.locator('h1')).toBeFocused();
+      const nav = pa.getByRole('navigation', { name: ptPT.nav.label });
+      await expect(nav.locator('[aria-current]')).toHaveCount(0);
+
+      // Search, accentless
+      await pa.getByLabel(r.search).fill(`feijoada ${suffix}`);
+      const list = pa.getByRole('list', { name: r.listLabel });
+      await expect(list.getByRole('listitem')).toHaveCount(1);
+      await expect(
+        pa.getByRole('status').filter({ hasText: '1 receita encontrada' }),
+      ).toBeVisible();
+      await expectNoAxeViolations(pa);
+      expect(await pa.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        360,
+      );
+
+      // Detail
+      await list.getByRole('link', { name: new RegExp(feijoada) }).click();
+      await expect(pa).toHaveURL(new RegExp(`/receitas/${id}$`));
+      await expect(pa.locator('h1')).toHaveText(feijoada);
+      await expect(pa.locator('h1')).toBeFocused();
+      const api = (await (await a.request.get(`/api/recipes/${id}`)).json()) as {
+        recipe: { derived: { contains: string[] } };
+      };
+      expect(api.recipe.derived.contains).toContain('soy');
+      await expect(pa.getByText(/^Contém: .*soja/)).toBeVisible();
+      await expect(pa.getByText('1,5 un.')).toBeVisible();
+      await expect(pa.getByText('q.b.')).toBeVisible();
+      await expectNoAxeViolations(pa);
+
+      // Bimby switch, keyboard, remembered across a reload
+      const sw = pa.getByRole('switch', { name: r.steps.bimby });
+      await sw.focus();
+      await pa.keyboard.press('Space');
+      await expect(pa.getByText('Passo Bimby sintético.')).toBeVisible();
+      await pa.reload();
+      await expect(pa.getByRole('switch', { name: r.steps.bimby })).toBeChecked();
+      await expect(pa.getByText('Passo Bimby sintético.')).toBeVisible();
+      await pa.emulateMedia({ colorScheme: 'dark' });
+      await expectNoAxeViolations(pa);
+      expect(await pa.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        360,
+      );
+
+      // Semana → Receitas
+      await pa.goto('/semana');
+      await pa.getByRole('link', { name: r.weekLink, exact: true }).click();
+      await expect(pa).toHaveURL(/\/receitas$/);
+
+      // B, same household
+      const pb = await b.newPage();
+      await pb.goto('/receitas');
+      await pb
+        .getByRole('list', { name: r.listLabel })
+        .getByRole('link', { name: new RegExp(feijoada) })
+        .click();
+      await expect(pb.locator('h1')).toHaveText(feijoada);
+
+      // Unknown id
+      await pb.goto('/receitas/00000000-0000-4000-8000-000000000000');
+      await expect(pb.locator('h1')).toHaveText(r.notFound.title);
+      await expect(pb.getByRole('link', { name: r.notFound.link })).toBeVisible();
+      expect(errors).toEqual([]);
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  });
+});

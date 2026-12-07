@@ -19,6 +19,7 @@ export const ROUTES = [
   { path: '/semana', h1: ptPT.nav.week, auth: true, nav: true },
   { path: '/compras', h1: ptPT.nav.shopping, auth: true, nav: true },
   { path: '/eu', h1: ptPT.nav.me, auth: true, nav: true },
+  { path: '/receitas', h1: ptPT.screens.recipes.title, auth: true, nav: true },
   { path: '/entrar', h1: ptPT.auth.signIn.title, auth: false, nav: false },
   { path: '/criar-conta', h1: ptPT.auth.signUp.title, auth: false, nav: false },
   { path: '/qualquer/rota', h1: ptPT.notFound.title, auth: false, nav: false },
@@ -40,6 +41,8 @@ const EXPECTED_4XX = [
   /\/api\/oauth\/consent-info\?/,
   // 012c: a no-longer-valid invite is a 400, shown as the invalid state.
   /\/api\/invites\/accept$/,
+  // 026b: an unknown recipe id is a 404, shown as the not-found state.
+  /\/api\/recipes\/[^/]+$/,
 ];
 
 export const test = base.extend<{ errors: string[] }>({
