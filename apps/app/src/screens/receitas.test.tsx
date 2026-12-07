@@ -52,12 +52,12 @@ const withRecipe = (patch: (r: RecipeDetail) => RecipeDetail) =>
   fakeRecipes([patch(structuredClone(R_FEIJOADA))]);
 
 describe('entry (AC1)', () => {
-  it('Eu has the row between Casa and Ligar ao Claude, no tab is current on /receitas', async () => {
+  it('Eu has the row after Rotina da casa and before Ligar ao Claude, no tab is current on /receitas', async () => {
     const { router } = await setup({ path: '/eu' });
     const main = within(screen.getByRole('main'));
     const links = main.getAllByRole('link').map((l) => l.textContent);
     const at = links.indexOf(t('screens.recipes.row'));
-    expect(links[at - 1]).toBe(t('screens.household.home.title'));
+    expect(links[at - 1]).toBe(t('screens.routine.row'));
     expect(links[at + 1]).toBe(t('screens.claude.row'));
     const row = main.getByRole('link', { name: t('screens.recipes.row') });
     expect(row).toHaveClass('min-h-11');

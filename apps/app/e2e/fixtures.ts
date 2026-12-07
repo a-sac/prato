@@ -19,6 +19,7 @@ export const ROUTES = [
   { path: '/semana', h1: ptPT.nav.week, auth: true, nav: true },
   { path: '/compras', h1: ptPT.nav.shopping, auth: true, nav: true },
   { path: '/eu', h1: ptPT.nav.me, auth: true, nav: true },
+  { path: '/eu/rotina', h1: ptPT.screens.routine.title, auth: true, nav: true },
   { path: '/receitas', h1: ptPT.screens.recipes.title, auth: true, nav: true },
   { path: '/entrar', h1: ptPT.auth.signIn.title, auth: false, nav: false },
   { path: '/criar-conta', h1: ptPT.auth.signUp.title, auth: false, nav: false },

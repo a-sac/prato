@@ -49,3 +49,4 @@ plan: max   <!-- set to `pro` after downgrading Claude; the feature workflow rea
 
 Note (012c): develop → main must not ship 012c without 012e and 012f. The Aceitar convite privacy copy points to Eu → Casa, which those items build.
 | 2026-12-07 | 026b Receitas da casa list + detail (accent-insensitive search, Contém line fail-closed, Bimby toggle per device, archived/not-found/offline states, Eu row + Semana link) | done | PR #75 | 3 | 1 should-fix (e2e axe dark + keyboard order on the list) moved to 026c; first run on the CI-gated workflow (ADR-066) |
+| 2026-12-07 | 029c Rotina da casa: Equipamento + Presenças habituais (save-on-change with domain overlay, serialised writes, strict parser drops `week`) | in-review | (branch feat/029c-rotina-da-casa) | 1 | – (ADR-068) |

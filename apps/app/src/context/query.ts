@@ -1,0 +1,152 @@
+/**
+ * The household context as one Query entry plus its write path (spec 029c). The key starts with
+ * `context`, not `me`, so the session watch drops it on any identity change. Writes are
+ * serialised (one in flight, a mutation `scope`) and every control shows the cached server
+ * document with the pending ops applied by the domain's `applyHouseholdOps`: no client-side copy
+ * of the rules.
+ */
+import { applyHouseholdOps } from '@prato/domain';
+import type { HouseholdContext, HouseholdOp } from '@prato/domain';
+import {
+  onlineManager,
+  queryOptions,
+  useMutation,
+  useMutationState,
+  useQueryClient,
+} from '@tanstack/react-query';
+import { useRouter } from '@tanstack/react-router';
+import { useMemo, useState } from 'react';
+import { meKey } from '@/auth/session';
+import type { NoticeTone } from '@/components/notice';
+import type { MessageKey } from '@/i18n';
+import type { ContextApi, OpsResult, StoredContext } from './api';
+import { ISSUE_MESSAGE, OFFLINE_FAILURE, writeFailure } from './errors';
+
+export const contextKey = ['context', 'household'] as const;
+const WRITE_KEY = ['context', 'household', 'write'] as const;
+const WRITE_SCOPE = { id: 'household-context' } as const;
+
+export function householdContextQuery(api: ContextApi) {
+  return queryOptions({
+    queryKey: contextKey,
+    queryFn: () => api.household(),
+    // Offline cold start: fail into the error state, never a paused skeleton.
+    networkMode: 'always',
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+  });
+}
+
+export type Section = 'equipment' | 'pattern';
+
+interface WriteVars {
+  ops: HouseholdOp[];
+  section: Section;
+}
+
+export type WriteNotice =
+  | { kind: 'idle' }
+  | { kind: 'saving' }
+  | { kind: 'saved' }
+  | { kind: 'failed'; tone: NoticeTone; key: MessageKey };
+
+/** `set` ops never mint ids; the overlay must never be asked to. */
+const noId = (): string => {
+  throw new Error('set ops do not mint ids');
+};
+
+export function overlay(
+  base: HouseholdContext,
+  pending: readonly (readonly HouseholdOp[])[],
+): HouseholdContext {
+  let doc = base;
+  const memberIds = Object.keys(base.pattern);
+  for (const ops of pending) {
+    const next = applyHouseholdOps(doc, ops, { memberIds, newId: noId });
+    if (next.ok) doc = next.value;
+  }
+  return doc;
+}
+
+/**
+ * The displayed document and the section's write function. `write` returns after queueing; the
+ * outcome lands in `notice` (a persistent live region in the section).
+ */
+export function useHouseholdContextWrite(section: Section, stored: StoredContext) {
+  const { context: api } = useRouter().options.context;
+  const queryClient = useQueryClient();
+  const [outcome, setOutcome] = useState<WriteNotice>({ kind: 'idle' });
+
+  const pendingVars = useMutationState({
+    filters: { mutationKey: WRITE_KEY, status: 'pending' },
+    select: (m) => m.state.variables as WriteVars,
+  });
+  const context = useMemo(
+    () =>
+      overlay(
+        stored.context,
+        pendingVars.map((v) => v.ops),
+      ),
+    [stored.context, pendingVars],
+  );
+  const saving = pendingVars.some((v) => v.section === section);
+
+  const mutation = useMutation<OpsResult, Error, WriteVars>({
+    mutationKey: WRITE_KEY,
+    scope: WRITE_SCOPE,
+    networkMode: 'always',
+    mutationFn: ({ ops }) => api.householdOps(ops),
+    onSuccess: (result) => {
+      if (result.ok) {
+        queryClient.setQueryData<StoredContext>(contextKey, {
+          context: result.context,
+          rev: result.rev,
+        });
+        setOutcome({ kind: 'saved' });
+        // Our own mutation still counts as pending here.
+        if (queryClient.isMutating({ mutationKey: WRITE_KEY }) <= 1) {
+          void queryClient.invalidateQueries({ queryKey: contextKey });
+        }
+        return;
+      }
+      const { error } = result;
+      if (error !== 'network' && error.status === 401) {
+        void queryClient.invalidateQueries({ queryKey: meKey });
+      }
+      if (error !== 'network' && error.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: contextKey });
+      }
+      setOutcome({ kind: 'failed', ...writeFailure(error) });
+    },
+    onError: () => {
+      setOutcome({ kind: 'failed', ...writeFailure('network') });
+    },
+  });
+
+  function write(ops: HouseholdOp[]): void {
+    if (!onlineManager.isOnline()) {
+      setOutcome({ kind: 'failed', ...OFFLINE_FAILURE });
+      return;
+    }
+    // Validate locally against what the user sees; nothing is sent when it cannot apply.
+    const trial = applyHouseholdOps(context, ops, {
+      memberIds: Object.keys(context.pattern),
+      newId: noId,
+    });
+    if (!trial.ok) {
+      const first = trial.issues?.[0]?.code;
+      setOutcome({
+        kind: 'failed',
+        tone: 'danger',
+        key: first ? ISSUE_MESSAGE[first] : writeFailure('network').key,
+      });
+      return;
+    }
+    setOutcome({ kind: 'idle' });
+    mutation.mutate({ ops, section });
+  }
+
+  const notice: WriteNotice = saving ? { kind: 'saving' } : outcome;
+  return { context, write, notice };
+}
