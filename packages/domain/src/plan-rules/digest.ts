@@ -2,7 +2,9 @@
  * Plan digests (spec 022): the brief summary `plan_rules get` returns and the `plan` line of the
  * `context` digest. Pure and deterministic; reads only the given person's versions and never
  * renders a version id. Plan text appears only with `detail: 'full'`, inside JSON strings, so
- * multi-line notes stay escaped and never add lines (ADR-027).
+ * multi-line notes stay escaped and never add lines (ADR-027), and `<`/`>` are written as JSON
+ * `\u003c`/`\u003e`, so plan text can never open or close a tag in the host's tool-result
+ * framing while `JSON.parse` still returns it unchanged (lossless get full → save_draft, ADR-077).
  */
 import type { IsoDate } from '../dates';
 import { effectiveTolerance } from './tolerance';
@@ -99,13 +101,18 @@ export function planRulesDigest(history: VersionHistory, personId: string): Plan
   return { active: active && summary(active), draft: draft && summary(draft) };
 }
 
-/** Compact single-line JSON; `full` adds each version's `content`. */
+/**
+ * Compact single-line JSON; `full` adds each version's `content`. No raw `<` or `>` ever appears:
+ * they can only occur inside strings, where the JSON escapes are equivalent (ADR-077).
+ */
 export function renderPlanRulesDigest(d: PlanRulesDigest, detail: 'brief' | 'full'): string {
   const pick = (s: PlanRulesDigest['active']) => {
     if (!s || detail === 'full') return s;
     return Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'content'));
   };
-  return JSON.stringify({ v: PLAN_DIGEST_VERSION, active: pick(d.active), draft: pick(d.draft) });
+  return JSON.stringify({ v: PLAN_DIGEST_VERSION, active: pick(d.active), draft: pick(d.draft) })
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e');
 }
 
 /** The `plan` line of the caller's `context` digest. */
