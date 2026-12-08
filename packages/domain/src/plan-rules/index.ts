@@ -22,6 +22,8 @@ export {
 export {
   IMPORT_ESTIMATE_METHOD,
   fromDraftInput,
+  toDraftInput,
+  toDraftMacros,
   type DraftGroup,
   type DraftMacroTargets,
   type DraftRule,

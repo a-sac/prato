@@ -881,14 +881,23 @@ export interface McpMember {
 }
 
 /**
+ * What an MCP transaction callback gets (spec 022b, ADR-074): the caller's own and shared data on
+ * one transaction, nothing else.
+ */
+export type McpTxDb = Pick<ScopedDb, 'scope' | 'own' | 'shared'>;
+
+/**
  * The capability MCP tools get (spec 013b): an ALLOW-LIST of the caller's own data, household-shared
- * data, the household and a reduced member list. Nothing else of `ScopedDb` (no `peer`, the other
- * member's data is never shared with Claude, 013a; no `transaction`, `setSharing`,
- * `renameHousehold` or `invites`). A new `ScopedDb` method is never exposed by default.
+ * data, the household, a reduced member list and a narrowed `transaction` (022b). Nothing else of
+ * `ScopedDb` (no `peer`, the other member's data is never shared with Claude, 013a; no
+ * `setSharing`, `renameHousehold` or `invites`). A new `ScopedDb` method is never exposed by
+ * default.
  */
 export type McpScopedDb = Pick<ScopedDb, 'scope' | 'own' | 'shared' | 'household'> & {
   /** The scope's household members, owner first: display name, role and `isSelf` only. */
   members(): Promise<McpMember[]>;
+  /** Runs `fn` on one transaction with only `scope`, `own` and `shared` (ADR-074). */
+  transaction<T>(fn: (tx: McpTxDb) => Promise<T>): Promise<T>;
 };
 
 /** The one key list the MCP capability is built from (and tested against). */
@@ -898,6 +907,7 @@ export const MCP_CAPABILITY_KEYS = [
   'shared',
   'household',
   'members',
+  'transaction',
 ] as const satisfies readonly (keyof McpScopedDb)[];
 
 export type McpScopeResolver = (userId: string) => Promise<McpScopedDb | null>;
@@ -925,6 +935,10 @@ export function mcpScopeResolver(db: Db, clock: Clock = systemClock): McpScopeRe
             isSelf: r.id === scope.personId,
           }));
       },
+      transaction: <T>(fn: (tx: McpTxDb) => Promise<T>) =>
+        full.transaction((tx) =>
+          fn(Object.freeze({ scope: tx.scope, own: tx.own, shared: tx.shared })),
+        ),
     } satisfies McpScopedDb;
     return Object.freeze(
       Object.fromEntries(MCP_CAPABILITY_KEYS.map((k) => [k, source[k]])) as McpScopedDb,

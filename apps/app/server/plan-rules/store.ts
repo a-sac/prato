@@ -19,12 +19,15 @@ import { isUniqueViolation } from '../db/errors.ts';
 import type { Clock } from '../db/invites.ts';
 import type { ScopedDb } from '../db/scoped.ts';
 
+/** What the store reads and writes through: the caller's scope and own rows. */
+export type PlanTxDb = Pick<ScopedDb, 'scope' | 'own'>;
+
 /**
- * The minimum of `ScopedDb` the store needs. A full `ScopedDb` satisfies it; the transaction
- * callback gets the same minimum, never the full capability.
+ * The minimum of `ScopedDb` the store needs. A full `ScopedDb` and the MCP capability (ADR-074)
+ * satisfy it; the transaction callback needs only `scope` and `own`.
  */
-export type PlanStoreDb = Pick<ScopedDb, 'scope' | 'own'> & {
-  transaction<T>(fn: (tx: PlanStoreDb) => Promise<T>): Promise<T>;
+export type PlanStoreDb = PlanTxDb & {
+  transaction<T>(fn: (tx: PlanTxDb) => Promise<T>): Promise<T>;
 };
 
 /** Placeholder id for a new draft: the domain needs one, the database assigns the real one. */
@@ -72,19 +75,27 @@ function toVersion(r: Awaited<ReturnType<typeof selectRows>>[number]): PlanRules
   };
 }
 
-const selectRows = (sdb: PlanStoreDb) =>
+const selectRows = (sdb: PlanTxDb) =>
   sdb.own.select('plan_rules_version', { orderBy: [{ column: 'version' }] });
 
 /** The caller's versions, oldest first. */
-export async function loadHistory(sdb: PlanStoreDb): Promise<PlanRulesVersion[]> {
+export async function loadHistory(sdb: PlanTxDb): Promise<PlanRulesVersion[]> {
   return (await selectRows(sdb)).map(toVersion);
 }
 
-async function saveOnce(
-  sdb: PlanStoreDb,
-  at: Date,
-  input: SaveDraftInput,
-): Promise<SaveDraftResult> {
+/**
+ * The caller's active version and open draft only (at most two rows): what the `context` plan line
+ * and the `plan_rules get` digest read. Superseded versions, and their content, are never loaded.
+ */
+export async function loadCurrent(sdb: PlanTxDb): Promise<PlanRulesVersion[]> {
+  const rows = await sdb.own.select('plan_rules_version', {
+    where: (c, o) => o.inArray(c.status, ['active', 'draft']),
+    orderBy: [{ column: 'version' }],
+  });
+  return rows.map(toVersion);
+}
+
+async function saveOnce(sdb: PlanTxDb, at: Date, input: SaveDraftInput): Promise<SaveDraftResult> {
   const history: VersionHistory = await loadHistory(sdb);
   const r = saveDraft(history, sdb.scope.personId, {
     id: NEW_DRAFT_ID,

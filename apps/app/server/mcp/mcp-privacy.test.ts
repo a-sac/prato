@@ -133,11 +133,17 @@ describe('013b privacy: each digest is its caller’s', () => {
       'own',
       'scope',
       'shared',
+      'transaction',
     ]);
-    for (const k of ['peer', 'transaction', 'setSharing', 'renameHousehold', 'invites']) {
+    for (const k of ['peer', 'setSharing', 'renameHousehold', 'invites']) {
       expect(k in (sdb ?? {}), k).toBe(false);
     }
     expect(Object.isFrozen(sdb)).toBe(true);
+    // ADR-074: the transaction callback gets only scope/own/shared, frozen, for the same person.
+    const tx = await sdb?.transaction((inner) => Promise.resolve(inner));
+    expect(Object.keys(tx ?? {}).sort()).toEqual(['own', 'scope', 'shared']);
+    expect(Object.isFrozen(tx)).toBe(true);
+    expect(tx?.scope.personId).toBe(w.ids.personA);
     expect(await mcpScopeResolver(t.db)('00000000-0000-4000-8000-000000000000')).toBeNull();
   });
 

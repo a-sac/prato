@@ -271,13 +271,13 @@ describe('013b one message per request: no batches, no listen stream', () => {
   });
 });
 
-describe('013b protocol: one context tool on both eras', () => {
+describe('013b protocol: the context tool on both eras', () => {
   it.each(['modern', 'legacy'] as const)('%s client: tools/list and context', async (era) => {
     quiet();
     const client = await connectMcp(w.h.app, w.tokens.a, era);
     try {
       const { tools } = await client.listTools();
-      expect(tools.map((x) => x.name)).toEqual(['context']);
+      expect(tools.map((x) => x.name)).toEqual(['context', 'plan_rules']);
       const [tool] = tools;
       expect(tool?.annotations).toEqual({
         readOnlyHint: true,
@@ -297,7 +297,7 @@ describe('013b protocol: one context tool on both eras', () => {
         tz: 'Europe/Lisbon',
         me: { name: 'Pessoa A', role: 'owner' },
         household: { name: 'Casa 1', others: ['Pessoa B'] },
-        plan: null,
+        plan: { active: null, draft: null },
         week: null,
         pending: [],
       });

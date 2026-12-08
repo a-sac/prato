@@ -126,3 +126,52 @@ export function fromDraftInput(input: PlanDraftInput): PlanRulesContent {
     ...opt('notes', input.notes),
   };
 }
+
+/**
+ * Labels stripped: a target that is not `dietitian` (`estimated` or `derived`) gets
+ * `estimated: true`, so re-saving it can never relabel it as printed by the dietitian (ADR-077).
+ */
+export function toDraftMacros(m: MacroTargets): DraftMacroTargets {
+  const out: Partial<Record<MacroKey, DraftTarget>> = {};
+  for (const k of MACRO_KEYS) {
+    const t = m[k];
+    if (t !== undefined)
+      out[k] =
+        t.source === 'dietitian'
+          ? { min: t.min, max: t.max }
+          : { min: t.min, max: t.max, estimated: true };
+  }
+  return out;
+}
+
+/**
+ * The inverse of `fromDraftInput`: 020 content as `PlanDraftInput` (no labels, no `foodId`), what
+ * `plan_rules get detail=full` returns so Claude can edit it and `save_draft` it unchanged.
+ */
+export function toDraftInput(c: PlanRulesContent): PlanDraftInput {
+  return {
+    groups: c.groups.map((g) => ({
+      id: g.id,
+      name: g.name,
+      equivalents: g.equivalents.map((e) => ({
+        food: e.food,
+        grams: e.grams,
+        ...opt('measure', e.measure),
+      })),
+    })),
+    slots: c.slots.map((s): DraftSlot => ({
+      kind: s.kind,
+      dayTypes: [...s.dayTypes],
+      exchanges: s.exchanges.map((x) => ({ groupId: x.groupId, portions: x.portions })),
+      ...opt('targets', s.targets && toDraftMacros(s.targets)),
+      ...opt('notes', s.notes),
+    })),
+    daily: {
+      rest: toDraftMacros(c.daily.rest),
+      ...opt('training', c.daily.training && toDraftMacros(c.daily.training)),
+    },
+    rules: c.rules.map(rule),
+    ...opt('tolerance', c.tolerance && { pct: c.tolerance.pct }),
+    ...opt('notes', c.notes),
+  };
+}

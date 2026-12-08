@@ -5,7 +5,9 @@
  */
 import { McpServer } from '@modelcontextprotocol/server';
 import type { McpScopedDb } from '../db/scoped.ts';
+import { registerImportarPlanoPrompt } from './prompts/importar-plano.ts';
 import { registerContextTool } from './tools/context.ts';
+import { registerPlanRulesTool } from './tools/plan-rules.ts';
 
 export interface ToolDeps {
   /**
@@ -21,13 +23,15 @@ export interface ToolDeps {
 export const SERVER_INFO = { name: 'prato', version: '1.0.0' } as const;
 
 /** Every tool name, for content-free logging (`tool` is logged only if it is one of these). */
-export const TOOL_NAMES: readonly string[] = ['context'];
+export const TOOL_NAMES: readonly string[] = ['context', 'plan_rules'];
 
 export function buildMcpServer(deps: ToolDeps): McpServer {
   const server = new McpServer(SERVER_INFO, {
     // Stateless with no event bus: never invite `subscriptions/listen` (an open SSE stream).
-    capabilities: { tools: { listChanged: false } },
+    capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
   });
   registerContextTool(server, deps);
+  registerPlanRulesTool(server, deps);
+  registerImportarPlanoPrompt(server);
   return server;
 }
