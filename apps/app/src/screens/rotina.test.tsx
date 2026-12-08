@@ -1517,8 +1517,105 @@ describe('Férias e ausências (029f)', () => {
     });
   });
 
+  it('AC1: hint, shared line and its own live regions', async () => {
+    await withNow();
+    const region = screen.getByRole('region', { name: t('screens.routine.away.title') });
+    expect(away().getByText(t('screens.routine.away.hint'))).toBeVisible();
+    expect(away().getByText(t('screens.routine.shared'))).toBeVisible();
+    expect(region.querySelector('svg')).not.toBeNull();
+    expect(away().getByRole('status')).toBeInTheDocument();
+    expect(away().getByRole('alert')).toBeInTheDocument();
+  });
+
+  it('AC5: a last day before the first day shows rangeOrder under "Último dia" and sends nothing', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext();
+    await withNow({ context: ctx });
+    await openForm(user);
+    setDate(FIRST(), '2025-12-20');
+    setDate(LAST(), '2025-12-18');
+    await user.click(away().getByRole('button', { name: t('screens.routine.away.submit') }));
+    expect(away().getByText(t('screens.routine.errors.issue.rangeOrder'))).toBeVisible();
+    expect(away().getByLabelText(LAST())).toHaveAttribute('aria-invalid', 'true');
+    expect(away().getByLabelText(LAST())).toHaveFocus();
+    expect(ctx.householdOps).not.toHaveBeenCalled();
+  });
+
+  it('AC3: a failed undo shows the generic message and no undo', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext(
+      docWith([{ id: 'm1', kind: 'holiday', from: '2025-12-20', to: '2025-12-20' }]),
+    );
+    await withNow({ context: ctx });
+    await user.click(away().getByRole('button', { name: /^Remover/ }));
+    const undo = await away().findByRole('button', { name: t('screens.routine.undo') });
+    ctx.householdOps.mockImplementationOnce(() =>
+      Promise.resolve({ ok: false, error: 'network' } as OpsResult),
+    );
+    await user.click(undo);
+    expect(await away().findByText(t('screens.routine.errors.generic'))).toBeVisible();
+    expect(away().queryByRole('button', { name: t('screens.routine.undo') })).toBeNull();
+  });
+
+  it('AC8: a 409 on remove and on add shows the conflict message', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext(
+      docWith([{ id: 'm1', kind: 'holiday', from: '2025-12-20', to: '2025-12-20' }]),
+    );
+    const conflict = () =>
+      Promise.resolve({
+        ok: false,
+        error: { status: 409, code: 'CONTEXT_CONFLICT' },
+      } as unknown as OpsResult);
+    ctx.householdOps.mockImplementationOnce(conflict);
+    await withNow({ context: ctx });
+    await user.click(away().getByRole('button', { name: /^Remover/ }));
+    expect(await away().findByText(t('screens.routine.errors.conflict'))).toBeVisible();
+    expect(away().queryByRole('button', { name: t('screens.routine.undo') })).toBeNull();
+    ctx.householdOps.mockImplementationOnce(conflict);
+    await openForm(user);
+    await user.click(away().getByRole('button', { name: t('screens.routine.away.submit') }));
+    expect(await away().findByText(t('screens.routine.errors.conflict'))).toBeVisible();
+    expect(away().getByRole('form')).toBeVisible();
+  });
+
+  it('AC6: Remover is ignored while an add is in flight, so the add still closes the form', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext(
+      docWith([{ id: 'm1', kind: 'holiday', from: '2025-12-20', to: '2025-12-20' }]),
+    );
+    let release: (r: OpsResult) => void = () => undefined;
+    const real = ctx.householdOps.getMockImplementation();
+    ctx.householdOps.mockImplementationOnce(
+      (ops) =>
+        new Promise<OpsResult>((r) => {
+          release = r;
+          void real?.(ops);
+        }),
+    );
+    await withNow({ context: ctx });
+    await openForm(user);
+    await user.click(away().getByRole('button', { name: t('screens.routine.away.submit') }));
+    const remove = (await away().findAllByRole('button', { name: /^Remover/ })).at(1);
+    if (!remove) throw new Error('expected two Remover buttons');
+    await waitFor(() => {
+      expect(remove).toHaveAttribute('aria-disabled', 'true');
+    });
+    await user.click(remove);
+    expect(ctx.householdOps).toHaveBeenCalledTimes(1);
+    release({ ok: true, context: ctx.state.context, rev: ctx.state.rev });
+    await waitFor(() => {
+      expect(away().queryByRole('form')).toBeNull();
+    });
+    await waitFor(() => {
+      expect(away().getByRole('button', { name: t('screens.routine.away.add') })).toHaveFocus();
+    });
+  });
+
   it('privacy: no private endpoint and no extra keys in the body', async () => {
     const user = userEvent.setup();
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
     const ctx = fakeContext();
     await withNow({ context: ctx });
     await openForm(user);
@@ -1527,6 +1624,8 @@ describe('Férias e ausências (029f)', () => {
     const op = ctx.householdOps.mock.calls[0]?.[0][0] as { mode: object };
     expect(Object.keys(op.mode).sort()).toEqual(['from', 'id', 'kind', 'to']);
     expect(document.body.innerHTML).not.toContain(OWN_MARKER);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(Object.keys(ctx).sort()).toEqual(['household', 'householdOps', 'state']);
   });
 
   it('has no axe violations with the form open and closed', async () => {

@@ -1,5 +1,5 @@
 import { ptPT } from '../src/i18n/pt-PT.ts';
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures.ts';
 import { USER_A, USER_B } from './users.ts';
 
@@ -471,6 +471,15 @@ test.describe('Rotina da casa', () => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
           page.viewportSize()?.width ?? 0,
         );
+        // Férias e ausências with the form open (029f).
+        const away = page.getByRole('region', { name: r.away.title });
+        await away.getByRole('button', { name: r.away.add }).click();
+        await expect(away.getByRole('form')).toBeVisible();
+        await expectNoAxeViolations(page);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+          page.viewportSize()?.width ?? 0,
+        );
+        await away.getByRole('button', { name: r.away.cancel }).click();
         const oven = page.getByRole('checkbox', { name: ptPT.equipment.oven });
         const was = await oven.isChecked();
         await oven.focus();
@@ -565,17 +574,34 @@ test.describe('Férias e ausências', () => {
       const undo = regionB.getByRole('button', { name: r.undo, exact: true });
       await expect(undo).toBeFocused();
       await expect(regionB.getByRole('button', { name: removeName })).toHaveCount(0);
+      const restored = b.waitForResponse(
+        (res) =>
+          res.url().endsWith('/api/household/context/ops') &&
+          res.request().method() === 'POST' &&
+          res.ok(),
+      );
       await undo.click();
+      await restored;
       await expect(regionB.getByRole('button', { name: removeName })).toBeVisible();
 
       await a.reload();
       await expect(
         a.getByRole('region', { name: r.away.title }).getByRole('button', { name: removeName }),
       ).toBeVisible();
+      const removed = a.waitForResponse(
+        (res) =>
+          res.url().endsWith('/api/household/context/ops') &&
+          res.request().method() === 'POST' &&
+          res.ok(),
+      );
       await a
         .getByRole('region', { name: r.away.title })
         .getByRole('button', { name: removeName })
         .click();
+      await removed;
+      await expect(
+        a.getByRole('region', { name: r.away.title }).getByRole('button', { name: r.undo }),
+      ).toBeVisible();
       await a.reload();
       await expect(
         a.getByRole('region', { name: r.away.title }).getByRole('button', { name: removeName }),
@@ -588,6 +614,126 @@ test.describe('Férias e ausências', () => {
       }
       await ctxA.close();
       await ctxB.close();
+    }
+  });
+
+  /** A date `n` days after this week's Monday, from the server's own week. */
+  async function dayAfterMonday(request: APIRequestContext, n: number) {
+    const res = await request.get('/api/household/context');
+    const body = (await res.json()) as { week: { days: { date: string }[] } };
+    const monday = body.week.days[0]?.date ?? '';
+    expect(monday).not.toBe('');
+    return new Date(Date.parse(`${monday}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  }
+
+  test('targets are at least 44px with 8px gaps, and 200% text does not scroll sideways', async ({
+    browser,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile-360', 'shared state: chromium mobile-360 only');
+    const ctx = await browser.newContext({ storageState: STATE.a });
+    const id = crypto.randomUUID();
+    try {
+      const date = await dayAfterMonday(ctx.request, 41);
+      const put = await ctx.request.post('/api/household/context/ops', {
+        data: { ops: [{ op: 'putMode', mode: { id, kind: 'away', from: date, to: date } }] },
+      });
+      expect(put.ok()).toBe(true);
+      const page = await ctx.newPage();
+      await page.goto('/eu/rotina');
+      const region = page.getByRole('region', { name: r.away.title });
+      const big = async (loc: Locator, what: string) => {
+        const box = await loc.boundingBox();
+        expect(box, what).not.toBeNull();
+        expect(box?.height ?? 0, `${what} height`).toBeGreaterThanOrEqual(44);
+        expect(box?.width ?? 0, `${what} width`).toBeGreaterThanOrEqual(44);
+        return box;
+      };
+      const remove = region.getByRole('button', { name: /^Remover/ }).last();
+      await big(remove, 'Remover');
+      const disclosure = region.getByRole('button', { name: r.away.add });
+      await big(disclosure, 'disclosure');
+      await disclosure.click();
+      const chips = region.getByRole('radio').locator('xpath=ancestor::label[1]');
+      await big(chips.nth(0), 'chip');
+      const c0 = await big(chips.nth(0), 'chip 1');
+      const c1 = await big(chips.nth(1), 'chip 2');
+      expect((c1?.x ?? 0) - ((c0?.x ?? 0) + (c0?.width ?? 0))).toBeGreaterThanOrEqual(8);
+      await big(region.getByLabel(r.away.first), 'first day');
+      await big(region.getByLabel(r.away.last), 'last day');
+      const submit = await big(
+        region.getByRole('button', { name: r.away.submit, exact: true }),
+        'Adicionar',
+      );
+      const cancel = await big(region.getByRole('button', { name: r.away.cancel }), 'Cancelar');
+      expect((cancel?.x ?? 0) - ((submit?.x ?? 0) + (submit?.width ?? 0))).toBeGreaterThanOrEqual(
+        8,
+      );
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '200%';
+      });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        page.viewportSize()?.width ?? 0,
+      );
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '';
+      });
+      await region.getByRole('button', { name: r.away.cancel }).click();
+      const removed = page.waitForResponse(
+        (res) =>
+          res.url().endsWith('/api/household/context/ops') &&
+          res.request().method() === 'POST' &&
+          res.ok(),
+      );
+      await remove.click();
+      await removed;
+      await big(region.getByRole('button', { name: r.undo, exact: true }), 'Desfazer');
+    } finally {
+      await ctx.request.post('/api/household/context/ops', {
+        data: { ops: [{ op: 'removeMode', id }] },
+      });
+      await ctx.close();
+    }
+  });
+
+  test('keyboard: Space on the radios, Enter in a date submits', async ({ browser }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile-360', 'shared state: chromium mobile-360 only');
+    const ctx = await browser.newContext({ storageState: STATE.a });
+    let createdId = '';
+    try {
+      const date = await dayAfterMonday(ctx.request, 43);
+      const page = await ctx.newPage();
+      await page.goto('/eu/rotina');
+      const region = page.getByRole('region', { name: r.away.title });
+      await region.getByRole('button', { name: r.away.add }).focus();
+      await page.keyboard.press('Enter');
+      const holiday = region.getByRole('radio', { name: r.away.kind.holiday });
+      const away = region.getByRole('radio', { name: r.away.kind.away });
+      await holiday.focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(away).toBeFocused();
+      await page.keyboard.press('Space');
+      await expect(away).toBeChecked();
+      await page.keyboard.press('ArrowLeft');
+      await page.keyboard.press('Space');
+      await expect(holiday).toBeChecked();
+      await region.getByLabel(r.away.first).fill(date);
+      await region.getByLabel(r.away.last).fill(date);
+      await region.getByLabel(r.away.last).focus();
+      const posted = page.waitForRequest(
+        (req) => req.url().endsWith('/api/household/context/ops') && req.method() === 'POST',
+      );
+      await savedIn(page, r.away.title, () => page.keyboard.press('Enter'));
+      const post = (await posted).postDataJSON() as { ops: { mode: { id: string } }[] };
+      createdId = post.ops[0]?.mode.id ?? '';
+      await expect(region.getByRole('form')).toHaveCount(0);
+      await expect(region.getByRole('button', { name: r.away.add })).toBeFocused();
+    } finally {
+      if (createdId) {
+        await ctx.request.post('/api/household/context/ops', {
+          data: { ops: [{ op: 'removeMode', id: createdId }] },
+        });
+      }
+      await ctx.close();
     }
   });
 });

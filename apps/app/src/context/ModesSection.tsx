@@ -98,7 +98,9 @@ export function ModesSection({ stored }: { stored: StoredContext }) {
     });
   }
 
+  // One write at a time per section: a second `mutate` would detach the first call's `onSaved`.
   function remove(mode: HouseholdMode) {
+    if (saving) return;
     setRemoved(null);
     write([{ op: 'removeMode', id: mode.id }], {
       onSaved: () => {
@@ -109,6 +111,7 @@ export function ModesSection({ stored }: { stored: StoredContext }) {
   }
 
   function undo(mode: HouseholdMode) {
+    if (saving) return;
     setRemoved(null);
     write([{ op: 'putMode', mode }], {
       onSaved: () => {
@@ -144,6 +147,7 @@ export function ModesSection({ stored }: { stored: StoredContext }) {
               </span>
               <Button
                 data-remove={m.id}
+                aria-disabled={saving || undefined}
                 className="border border-line bg-surface text-ink"
                 aria-label={t('screens.routine.removeName', { entrada: modeEntry(m, today) })}
                 onClick={() => {
