@@ -15,7 +15,7 @@ import { seedHouseholds, type SeededHouseholds } from '../db/test/fixtures.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { seedActivePlan } from '../db/test/plan-rules.ts';
 import { scopeForPerson } from '../db/test/scope.ts';
-import { loadHistory, saveDraftFor, type PlanStoreDb } from './store.ts';
+import { loadCurrent, loadHistory, saveDraftFor, type PlanStoreDb } from './store.ts';
 
 let t: TestDb;
 let ids: SeededHouseholds;
@@ -133,6 +133,22 @@ describe('saveDraftFor (AC2)', () => {
     expect(await others()).toEqual(before);
     expect((await loadHistory(a)).every((v) => v.personId === ids.personA)).toBe(true);
     expect(await loadHistory(await sdbOf(ids.personB))).toHaveLength(2);
+  });
+});
+
+describe('loadCurrent', () => {
+  it('reads only the caller’s active version and open draft, never superseded rows', async () => {
+    const a = await sdbOf(ids.personA);
+    await seedActivePlan(a, SYNTHETIC_PLAN, '2026-01-05');
+    await seedActivePlan(a, OTHER, '2026-01-12');
+    await saveDraftFor(a, clock, { content: SYNTHETIC_PLAN, source: 'pdf' });
+    await seedActivePlan(await sdbOf(ids.personB), OTHER, '2026-01-05');
+    expect((await loadHistory(a)).map((v) => v.status)).toEqual(['superseded', 'active', 'draft']);
+    const current = await loadCurrent(a);
+    expect(current.map((v) => [v.version, v.status, v.personId])).toEqual([
+      [2, 'active', ids.personA],
+      [3, 'draft', ids.personA],
+    ]);
   });
 });
 

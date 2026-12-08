@@ -7,7 +7,7 @@ import { contextDigest, contextPlanLine, renderContextDigest } from '@prato/doma
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { errorLogLine } from '../../http/errors.ts';
-import { loadHistory } from '../../plan-rules/store.ts';
+import { loadCurrent } from '../../plan-rules/store.ts';
 import type { ToolDeps } from '../server.ts';
 
 export const contextInput = z.strictObject({
@@ -26,7 +26,7 @@ export async function contextResult(deps: ToolDeps): Promise<CallToolResult> {
   const [household, members, history] = await Promise.all([
     sdb.household(),
     sdb.members(),
-    loadHistory(sdb),
+    loadCurrent(sdb),
   ]);
   const me = members.find((m) => m.isSelf);
   if (!me) return toolError('no_household');

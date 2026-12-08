@@ -83,6 +83,18 @@ export async function loadHistory(sdb: PlanTxDb): Promise<PlanRulesVersion[]> {
   return (await selectRows(sdb)).map(toVersion);
 }
 
+/**
+ * The caller's active version and open draft only (at most two rows): what the `context` plan line
+ * and the `plan_rules get` digest read. Superseded versions, and their content, are never loaded.
+ */
+export async function loadCurrent(sdb: PlanTxDb): Promise<PlanRulesVersion[]> {
+  const rows = await sdb.own.select('plan_rules_version', {
+    where: (c, o) => o.inArray(c.status, ['active', 'draft']),
+    orderBy: [{ column: 'version' }],
+  });
+  return rows.map(toVersion);
+}
+
 async function saveOnce(sdb: PlanTxDb, at: Date, input: SaveDraftInput): Promise<SaveDraftResult> {
   const history: VersionHistory = await loadHistory(sdb);
   const r = saveDraft(history, sdb.scope.personId, {

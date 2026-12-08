@@ -18,7 +18,7 @@ import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { errorLogLine } from '../../http/errors.ts';
 import { parsePlanDraft } from '../../plan-rules/parse.ts';
-import { loadHistory, saveDraftFor } from '../../plan-rules/store.ts';
+import { loadCurrent, saveDraftFor } from '../../plan-rules/store.ts';
 import type { ToolDeps } from '../server.ts';
 import { toolError } from './context.ts';
 
@@ -75,7 +75,7 @@ export async function planRulesResult(
   if (!sdb) return toolError('no_household');
   if (args.action === 'get') {
     if (args.draft !== undefined) return invalid([DRAFT_SHAPE_ISSUE]);
-    const digest = planRulesDigest(await loadHistory(sdb), sdb.scope.personId);
+    const digest = planRulesDigest(await loadCurrent(sdb), sdb.scope.personId);
     return {
       content: [{ type: 'text', text: renderPlanRulesDigest(digest, args.detail ?? 'brief') }],
     };
