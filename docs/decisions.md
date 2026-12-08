@@ -810,3 +810,15 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - `renderPlanRulesDigest` writes every `<` and `>` as the JSON escapes `\u003c`/`\u003e`. They can only occur inside strings, so the output is still valid JSON, never contains a raw tag character, and `JSON.parse` returns the stored text unchanged: a get full → save_draft round trip is lossless.
 - `get detail=full` returns each version's `content` in draft form (domain `toDraftInput`, the inverse of `fromDraftInput`): no `source`/`reviewStatus`/`method`, no `foodId`, and every target that is not `dietitian` (`estimated` or `derived`) carries `estimated: true`. Claude can post it to `save_draft` verbatim, so an edit round trip keeps estimates `estimated`/`pending` instead of relabelling them as dietitian-confirmed (an omitted marker means printed, the highest-authority label). A `derived` point value re-saved this way fails `estimateNotRange` rather than being promoted. Draft form is also smaller than the labelled content.
 - *Alternatives*: reject `<`/`>` as `badText` in `validatePlanRules` (plans legitimately say "< 10 g", so imports would fail on real text); HTML entities at render as in `context` (`&lt;` would be copied back by Claude on save_draft and degrade the stored text each round trip).
+
+## ADR-078: `recipes` MCP tool — server-derived allergens, per-item batch results, names not ids (spec 035a)
+- **Date**: 2026-12-08 · **Status**: proposed (035a1/035a2 are critical: owner approval pending)
+`recipes` has the actions `add`, `search` and `get`. Recipes are referred to by name, never by id: `name_key` is unique among unarchived rows, names suit voice, and they are cheaper in tokens.
+- **Model input**: `RecipeContent` without `v`, `key` or `foodId`. The server sets the keys, links foods by name and derives allergens; `contains` only adds.
+- **Batches**: up to 8 recipes per call (body cap and brief budget), each in its own transaction, with per-item results; `isError` is set only when nothing was added. At most 16 issues per response, or 8 when it carries `shape`. Stored with `origin: 'claude'`.
+- **Search**: the brief is bounded by UTF-8 bytes (≤ 610 ⇒ ≤ 800 tokens). Responses escape `<` and `>` as JSON escapes.
+- **Alternatives**:
+  - recipe ids in responses (costly, not speakable);
+  - accepting a `foodId` from Claude (a model could mislink an allergen-bearing food);
+  - one all-or-nothing transaction per batch (one bad dish would block nine good ones);
+  - a character budget for search (not a bound for astral scripts).
