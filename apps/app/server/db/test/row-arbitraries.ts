@@ -53,6 +53,20 @@ export const ROW_ARBITRARIES: { [N in ScopedTableName]: ArbitraryFor<N> } = {
     update: fc.nat({ max: 1000 }).map((rev) => ({ rev })),
     maxPerScope: 1,
   },
+  // 022: synthetic drafts only (one open draft per person, so one row per scope); content is any
+  // object, the DB does not validate it.
+  plan_rules_version: {
+    insert: fc.record({
+      version: fc.integer({ min: 1, max: 1000 }),
+      status: fc.constant('draft' as const),
+      source: fc.constantFrom('pdf', 'images', 'manual', 'claude' as const),
+      content: fc.constant({ groups: [], slots: [], daily: { rest: {} }, rules: [] }),
+    }),
+    update: fc
+      .constantFrom('pdf', 'images', 'manual', 'claude' as const)
+      .map((source) => ({ source })),
+    maxPerScope: 1,
+  },
   household_context: {
     insert: fc.record({
       doc: fc.constantFrom(defaultHouseholdContext([]), defaultHouseholdContext(['m-a', 'm-b'])),

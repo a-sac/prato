@@ -231,7 +231,7 @@ describe('AC6 registry', () => {
 
   it('table names outside the registry do not typecheck', () => {
     expectTypeOf<Parameters<ScopedDb['own']['select']>[0]>().toEqualTypeOf<
-      'nutrition_profile' | 'person_context'
+      'nutrition_profile' | 'person_context' | 'plan_rules_version'
     >();
     expectTypeOf<Parameters<ScopedDb['shared']['select']>[0]>().toEqualTypeOf<
       'recipe' | 'household_context'
