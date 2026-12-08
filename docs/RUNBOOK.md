@@ -34,6 +34,14 @@ Change `plan: max` to `plan: pro` in `docs/progress.md`. The workflow then uses 
 - Editing a server file rebuilds the database and drops sessions. Without `x-forwarded-for` the browser shares one rate-limit bucket: after 5 sign-ins in a minute, restart the dev server.
 - Never run Vite with `--host`: the secret and passwords are public by design.
 
+## INSA in the build (spec 021b)
+`foods build` runs in the app `build` script, before the Vercel output and migrations. On Vercel (production and preview) it fetches the pinned INSA file, validates it and the output is bundled into the server function only.
+- Success prints `foods:build ok insa-tca rows=<n>`; a local build without the raw file prints `foods:build skip insa-tca`.
+- Failure prints `foods:build fail <code>` and fails the build before any migration, so the previous deployment stays live. Codes: `envUnknown` (unexpected `VERCEL_ENV`), `fetchFailed` (network, 5xx or 429 after 3 attempts; or a 4xx), `sha256Mismatch`, `importFailed` (followed by issue codes and paths, for example `unknownCode <code>`), `gate` (invalid foods, or more than 5% of the catalog without a source).
+- `sha256Mismatch`: upstream published a new file. Open a PR with the new pin and version in `insa-build.ts`, re-verify the headers (`foods import insa-tca --review`, locally) and re-curate the refs.
+- `fetchFailed` after retries: an outage. Redeploy later.
+- Never paste `--review` output into a PR or issue: it contains INSA values.
+
 ## Auth (spec 011)
 - Vercel env vars (Production and Preview): `BETTER_AUTH_SECRET` (≥ 32 random characters, e.g. `openssl rand -base64 48`; different per environment) and `ALLOWED_EMAILS` (the two household emails, comma-separated). Origins come from Vercel's system env; there is no `BETTER_AUTH_URL`.
 - If either is missing or invalid, `/api/auth/*` answers 503 and the function log shows `auth_unconfigured:<secret|allowlist|origin>` once per instance. `/api/health` shows `auth: "ok"` when configured (and the database is reachable).

@@ -822,3 +822,14 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - accepting a `foodId` from Claude (a model could mislink an allergen-bearing food);
   - one all-or-nothing transaction per batch (one bad dish would block nine good ones);
   - a character budget for search (not a bound for astral scripts).
+
+## ADR-079: INSA build-time bundling: fail closed, per-food precedence, provenance labels (spec 021b)
+- **Date**: 2026-12-08 · **Status**: accepted (default taken; implementation 021b1)
+- **Decision**:
+  - Vercel builds (production and preview) fetch the pinned INSA xlsx with retries, validate it, and bundle the referenced subset into the server function only. A sentinel check (the pin) guards static output.
+  - If the fetch or validation fails, the build fails before migrations and the previous deployment keeps serving.
+  - There is no automatic Ciqual fallback. It would silently switch the source, and the numbers, for most foods between deployments, shifting plan fit and derived targets without any user action (safety rules 2 and 5).
+  - Local builds and CI use INSA only from a locally fetched, pinned raw file, so they stay offline.
+  - Precedence stays per food: INSA > Ciqual > USDA, one source per food. An INSA ref is added only when it matches at least as well as the Ciqual ref.
+  - Wherever values appear they carry `foodProvenance` and a `SourceNote` linking to Eu → Fontes (021b2). Future MCP digests that include values add one short `src` attribution per response.
+- **Alternatives**: fall back to Ciqual with a label (numbers move silently); fail closed only on production (a preview must mirror production); read the JSON at runtime from the function directory (needs runtime paths; an import is bundled and smoke-checked); serve the attribution from an API (static i18n works offline).
