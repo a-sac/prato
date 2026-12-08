@@ -29,9 +29,12 @@ import { recipeRoutes } from './routes/recipes.ts';
 import { mcpRoutes } from './mcp/routes.ts';
 
 import type { FoodReference } from './foods/catalog.ts';
+import type { FoodData } from './foods/data.ts';
 
 export interface AppOptions {
   commit: string;
+  /** Food reference data, built once per instance (spec 021b). */
+  foods: FoodData;
   /** `null` when no database is configured (local dev, CI, the build smoke). */
   db: Db | null;
   /** `null` when auth env is missing or invalid; auth also needs `db`. */
@@ -66,6 +69,7 @@ export const DB_PROBE_DOWN_TTL_MS = 5_000;
 
 export function createApp({
   commit,
+  foods,
   db,
   auth,
   authOptions,
@@ -116,6 +120,7 @@ export function createApp({
       commit,
       db: dbStatus,
       auth: authInstance ? 'ok' : 'unconfigured',
+      foods: foods.versions,
     });
   });
 

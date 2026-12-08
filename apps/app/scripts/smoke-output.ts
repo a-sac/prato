@@ -3,6 +3,8 @@ import type { RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { INSA_OUT, INSA_SHA256, INSA_VERSION, decideInsaBuild } from './foods/insa-build.ts';
+import { scanStatic } from './insa-scan.ts';
 import { bundleLeaks, headersFor, LEAK_MARKERS, type Route } from './vercel-output.ts';
 
 const entry = fileURLToPath(
@@ -62,6 +64,17 @@ for (const url of precache) {
   need(!/^\/?(api|mcp)/.test(url), `sw.js precaches ${url}`);
 }
 
+// INSA values stay server-side: the pin only reaches a bundle through the table's `file.sha256`.
+const leaked = scanStatic(staticDir, INSA_SHA256);
+need(leaked.length === 0, `static output contains the INSA pin (${String(leaked.length)} files)`);
+const fetchMode = decideInsaBuild(process.env).kind === 'fetch';
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+const expectInsa = fetchMode || existsSync(`${repoRoot}${INSA_OUT}`);
+need(
+  readFileSync(entry, 'utf8').includes(INSA_SHA256) === expectInsa,
+  expectInsa ? 'api.func lacks the INSA table' : 'api.func contains an unexpected INSA table',
+);
+
 const config = JSON.parse(
   readFileSync(
     fileURLToPath(new URL('../../../.vercel/output/config.json', import.meta.url)),
@@ -99,7 +112,9 @@ try {
     body.domain === 'ok' &&
     typeof body.commit === 'string' &&
     body.db === 'unconfigured' &&
-    body.auth === 'unconfigured';
+    body.auth === 'unconfigured' &&
+    (body.foods as { 'insa-tca'?: unknown } | undefined)?.['insa-tca'] ===
+      (expectInsa ? INSA_VERSION : null);
   if (!ok) throw new Error(`smoke failed: ${String(res.status)} ${JSON.stringify(body)}`);
   console.log('smoke ok: /api/health', JSON.stringify(body));
   // The MCP SDK and its gate are bundled (013b): unconfigured, `/mcp` answers a JSON-RPC 503.

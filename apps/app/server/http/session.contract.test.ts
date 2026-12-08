@@ -16,6 +16,7 @@ import {
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { REVOKED_LOG_CODE, requireSession, type SessionEnv } from './session.ts';
 import { api, seedLinkedHouseholds, type Household } from './test/api.ts';
+import { testFoods } from '../foods/test/foods.ts';
 
 const UNAUTHENTICATED = '{"error":"unauthenticated"}';
 
@@ -92,7 +93,7 @@ describe('AC1 requireSession', () => {
     const spies = (['select', 'insert', 'update', 'delete', 'execute'] as const).map((m) =>
       vi.spyOn(t.db, m),
     );
-    const app = createApp({ commit: 'x', db: t.db, auth: null });
+    const app = createApp({ commit: 'x', foods: testFoods, db: t.db, auth: null });
     for (const [method, cookie] of [
       ['GET', undefined],
       ['GET', hh.cookies.a],
@@ -285,7 +286,7 @@ describe('AC4 origin guard in the app', () => {
   });
 
   it('unsafe methods fail closed with 503 when auth is unconfigured', async () => {
-    const app = createApp({ commit: 'x', db: t.db, auth: null });
+    const app = createApp({ commit: 'x', foods: testFoods, db: t.db, auth: null });
     for (const path of ['/api/auth/sign-in/email', '/api/me']) {
       const res = await api(app, 'POST', path, { body: { email: USER_A.email } });
       expect(res.status).toBe(503);

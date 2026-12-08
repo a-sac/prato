@@ -22,6 +22,7 @@ import {
   TOOLS_LIST,
   type McpWorld,
 } from './test/mcp-client.ts';
+import { testFoods } from '../foods/test/foods.ts';
 
 const CHALLENGE_METADATA = `resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp"`;
 
@@ -155,9 +156,13 @@ describe('013b gate: 401/403 with WWW-Authenticate (ADR-003 checklist)', () => {
 
   it('auth or database unconfigured: 503', async () => {
     quiet();
-    const res = await mcpPost(createApp({ commit: 't', db: null, auth: null }), INITIALIZE, {
-      token: w.tokens.a,
-    });
+    const res = await mcpPost(
+      createApp({ commit: 't', foods: testFoods, db: null, auth: null }),
+      INITIALIZE,
+      {
+        token: w.tokens.a,
+      },
+    );
     await expectRpcError(res, 503);
   });
 

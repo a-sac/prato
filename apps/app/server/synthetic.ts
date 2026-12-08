@@ -11,6 +11,7 @@ import { createApp } from './app.ts';
 import { createAuth } from './auth/auth.ts';
 import type { AuthConfig } from './auth/config.ts';
 import { acceptInvite } from './db/invites.ts';
+import { createFoodData } from './foods/data.ts';
 import { createHousehold } from './db/onboarding.ts';
 import { resolveScope, scopedDb } from './db/scoped.ts';
 import { createTestDb } from './db/test/pglite.ts';
@@ -51,7 +52,7 @@ export async function createSyntheticApi({ origin, migrationsFolder }: Synthetic
   const [a, b] = ids;
   if (!a || !b) throw new Error('synthetic API: seeding failed');
   await seedHousehold(db, { ...USER_A, id: a }, { ...USER_B, id: b });
-  return createApp({ commit: 'e2e', db, auth });
+  return createApp({ commit: 'e2e', foods: createFoodData(null), db, auth });
 }
 
 type SeedUser = Readonly<{ id: string; email: string; name: string }>;

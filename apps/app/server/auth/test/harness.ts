@@ -4,6 +4,7 @@
  */
 import { scryptSync } from 'node:crypto';
 import { type AppOptions, createApp } from '../../app.ts';
+import { testFoods } from '../../foods/test/foods.ts';
 import type { Db } from '../../db/types.ts';
 import { type ClientMetadataFetch, createAuth, type PasswordHasher } from '../auth.ts';
 import type { AuthConfig } from '../config.ts';
@@ -112,6 +113,7 @@ export function createTestAuthApp(
   const app = createApp({
     ...rest,
     commit: 'test',
+    foods: testFoods,
     db,
     auth: config,
     authOptions: { password: hasher, fetchClientMetadata },

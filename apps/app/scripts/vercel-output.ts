@@ -1,7 +1,8 @@
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { build, type Plugin } from 'esbuild';
 import { SYNTHETIC_MARKER } from '../e2e/users.ts';
+import { INSA_OUT, decideInsaBuild } from './foods/insa-build.ts';
 import { API_ROUTE, MCP_ROUTE, WELL_KNOWN_OAUTH_ROUTE } from './routes.ts';
 
 export interface Route {
@@ -119,7 +120,29 @@ export function bundleLeaks(source: string, markers: readonly string[]): string[
   return markers.filter((m) => haystack.includes(m.toLowerCase()));
 }
 
+/**
+ * Replaces `server/foods/insa-bundled.ts` with the INSA table when the build produced one. In
+ * `required` mode (Vercel) a missing file throws, so the build fails before any migration.
+ */
+export function insaBundlePlugin(insaPath: string, required: boolean): Plugin {
+  return {
+    name: 'insa-bundle',
+    setup(b) {
+      b.onLoad({ filter: /[\\/]server[\\/]foods[\\/]insa-bundled\.ts$/ }, () => {
+        if (!existsSync(insaPath)) {
+          if (required) throw new Error(`INSA table missing at build: ${insaPath}`);
+          return undefined;
+        }
+        const json = readFileSync(insaPath, 'utf8');
+        return { contents: `export const insaTable = ${json};`, loader: 'ts' };
+      });
+    },
+  };
+}
+
 async function main(): Promise<void> {
+  const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+  const required = decideInsaBuild(process.env).kind === 'fetch';
   const appDir = fileURLToPath(new URL('..', import.meta.url));
   const out = fileURLToPath(new URL('../../../.vercel/output', import.meta.url));
   const fn = `${out}/functions/api.func`;
@@ -135,6 +158,7 @@ async function main(): Promise<void> {
     format: 'esm',
     target: 'node24',
     logLevel: 'warning',
+    plugins: [insaBundlePlugin(`${repoRoot}${INSA_OUT}`, required)],
     // CommonJS dependencies (pg, @vercel/functions) `require()` Node built-ins; an ESM bundle needs
     // a real `require` for that.
     banner: { js: ESM_REQUIRE_BANNER },
