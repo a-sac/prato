@@ -146,3 +146,41 @@ describe('create (026c)', () => {
     });
   });
 });
+
+describe('update (026e)', () => {
+  const content = { v: 1, name: 'X' };
+  const reply = (status: number, body: unknown) =>
+    vi.fn(() => Promise.resolve(new Response(JSON.stringify(body), { status })));
+
+  it('PUTs exactly { content, rev } to the encoded id and parses 200', async () => {
+    const fetchImpl = reply(200, { rev: 4, extra: 'x' });
+    const res = await createRecipesApi(fetchImpl).update('r/1 x', content, 3);
+    expect(res).toEqual({ ok: true, rev: 4 });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/recipes/r%2F1%20x');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body as string)).toEqual({ content, rev: 3 });
+  });
+
+  it('maps a 200 without a numeric rev, network failures and error codes', async () => {
+    expect(await createRecipesApi(reply(200, {})).update('r', content, 1)).toEqual({
+      ok: false,
+      error: { status: 200 },
+    });
+    expect(
+      await createRecipesApi(() => Promise.reject(new Error('x'))).update('r', content, 1),
+    ).toEqual({ ok: false, error: 'network' });
+    for (const [status, code] of [
+      [409, 'RECIPE_STALE'],
+      [409, 'RECIPE_ARCHIVED'],
+      [404, undefined],
+    ] as const) {
+      const res = await createRecipesApi(reply(status, code ? { code } : {})).update(
+        'r',
+        content,
+        1,
+      );
+      expect(res).toEqual({ ok: false, error: { status, code, issues: undefined } });
+    }
+  });
+});

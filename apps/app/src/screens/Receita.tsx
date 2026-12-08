@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useParams, useRouter } from '@tanstack/react-router';
 import { useEffect, useId, useState } from 'react';
 import { meKey } from '@/auth/session';
+import { nativeNeutralButtonClass } from '@/components/button-classes';
 import { SwitchField } from '@/components/form';
 import { Notice } from '@/components/notice';
 import { DelayedLoadingState, ErrorState } from '@/components/states';
@@ -71,7 +72,17 @@ function RecipeBody({ recipe }: { recipe: RecipeDetail }) {
 
   return (
     <div className="mt-4 flex flex-col gap-8">
-      {recipe.archived ? <Notice tone="info">{t('screens.recipes.archived')}</Notice> : null}
+      {recipe.archived ? (
+        <Notice tone="info">{t('screens.recipes.archived')}</Notice>
+      ) : (
+        <Link
+          to="/receitas/$id/editar"
+          params={{ id: recipe.id }}
+          className={`self-start ${nativeNeutralButtonClass} inline-flex min-h-11 items-center justify-center rounded-input px-4 font-semibold`}
+        >
+          {t('screens.recipes.edit')}
+        </Link>
+      )}
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
         <dt className="font-semibold">{t('screens.recipes.summary.servings')}</dt>
         <dd>

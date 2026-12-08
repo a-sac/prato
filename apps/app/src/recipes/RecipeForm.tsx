@@ -12,12 +12,15 @@ import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
 import { useOnline } from '@/lib/use-online';
 import {
+  editIngredientName,
   emptyIngredientRow,
   emptyRecipeForm,
+  fromRecipeContent,
   nextIngredientKey,
   nextStepId,
   toRecipeContent,
 } from './editor-form.ts';
+import type { RecipeDetail } from './api.ts';
 import type { IngredientRow, RecipeForm as FormState, UnitChoice } from './editor-form.ts';
 import { issueMessage, issueTarget, saveFailure } from './editor-issues.ts';
 import type { FieldId, IssueMaps } from './editor-issues.ts';
@@ -74,7 +77,9 @@ function fieldOrder(form: FormState): FieldId[] {
     'effort',
     'protein',
     ...form.ingredients.flatMap((r) =>
-      ['name', 'qty', 'unit', 'contains'].map((f) => `ing:${r.key}:${f}`),
+      ['name', 'qty', 'unit', ...(r.foodId === undefined ? ['contains'] : [])].map(
+        (f) => `ing:${r.key}:${f}`,
+      ),
     ),
     ...form.steps.map((s) => `step:${s.id}`),
   ];
@@ -94,20 +99,37 @@ function dedupe(issues: Issue[]): Issue[] {
  * here is a courtesy: the server links foods and validates again, and its issues land on the
  * same fields.
  */
-export function RecipeForm() {
+export interface RecipeFormEdit {
+  /** The snapshot the form is built from; its `rev` is the one every save sends. */
+  recipe: RecipeDetail;
+  /** Refetches the recipe; the screen then remounts this form (or replaces it). */
+  onReload: () => Promise<'ok' | 'failed'>;
+  /** Focus "Nome" on mount (after a reload). */
+  focusName?: boolean;
+}
+
+export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
   const router = useRouter();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { recipes } = router.options.context;
   const online = useOnline();
 
-  const [form, setForm] = useState<FormState>(emptyRecipeForm);
+  const [form, setForm] = useState<FormState>(() =>
+    edit ? fromRecipeContent(edit.recipe.content) : emptyRecipeForm(),
+  );
+  // Keys the recipe had when loaded are never handed out again, even after removal.
+  const loadedKeys = useRef(edit ? edit.recipe.content.ingredients.map((i) => i.key) : []);
+  const usedKeys = () => [...loadedKeys.current, ...form.ingredients.map((r) => r.key)];
+  const [stale, setStale] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  const reloadingRef = useRef(false);
   const [errors, setErrors] = useState<Record<FieldId, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
-  const focusNext = useRef<FieldId | null>(null);
+  const focusNext = useRef<FieldId | null>(edit?.focusName ? 'name' : null);
 
   useEffect(() => {
     const id = focusNext.current;
@@ -141,9 +163,10 @@ export function RecipeForm() {
   function show(issues: Issue[], maps: IssueMaps, snapshot: FormState) {
     const next: Record<FieldId, string> = {};
     let general = false;
+    const order = fieldOrder(snapshot);
     for (const issue of dedupe(issues)) {
       const target = issueTarget(issue, maps);
-      const msg = target === 'form' ? null : issueMessage(issue, target);
+      const msg = target === 'form' || !order.includes(target) ? null : issueMessage(issue, target);
       if (target === 'form' || msg === null) general = true;
       else if (!(target in next)) next[target] = t(msg.key, msg.params);
     }
@@ -153,7 +176,7 @@ export function RecipeForm() {
   }
 
   async function save(snapshot: FormState) {
-    const built = toRecipeContent(snapshot);
+    const built = toRecipeContent(snapshot, edit?.recipe.content);
     const maps: IssueMaps = {
       ingredientRow: built.ingredientRow,
       stepRow: built.stepRow,
@@ -170,11 +193,16 @@ export function RecipeForm() {
     }
     pendingRef.current = true;
     setPending(true);
-    const res = await recipes
-      .create(built.content)
-      .catch(() => ({ ok: false as const, error: 'network' as const }));
+    const failed = { ok: false as const, error: 'network' as const };
+    const res = edit
+      ? await recipes
+          .update(edit.recipe.id, built.content, edit.recipe.rev)
+          .then((r) => (r.ok ? { ...r, id: edit.recipe.id } : r))
+          .catch(() => failed)
+      : await recipes.create(built.content).catch(() => failed);
     if (res.ok) {
-      void queryClient.invalidateQueries({ queryKey: recipesKey });
+      if (edit) await queryClient.invalidateQueries({ queryKey: recipesKey });
+      else void queryClient.invalidateQueries({ queryKey: recipesKey });
       // `HistoryState` is an open interface: the updater keeps the entry's own keys and adds the flag.
       await navigate({
         to: '/receitas/$id',
@@ -202,14 +230,23 @@ export function RecipeForm() {
       case 'form':
         setFormError(t(failure.key));
         return;
+      case 'stale':
+        setStale(true);
+        setFormError(m('errors.stale'));
+        return;
+      case 'gone':
+        void queryClient.invalidateQueries({ queryKey: recipesKey });
+        setFormError(m('errors.archived'));
+        return;
     }
   }
 
   function onSubmit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (pendingRef.current || !online) return;
+    if (pendingRef.current || reloadingRef.current || !online) return;
     setErrors({});
     setFormError(null);
+    setStale(false);
     save(form).catch(() => {
       pendingRef.current = false;
       setPending(false);
@@ -218,8 +255,8 @@ export function RecipeForm() {
   }
 
   const addIngredient = () => {
-    const row = emptyIngredientRow(form.ingredients.map((r) => r.key));
-    focusNext.current = `ing:${nextIngredientKey(form.ingredients.map((r) => r.key))}:name`;
+    const row = emptyIngredientRow(usedKeys());
+    focusNext.current = `ing:${nextIngredientKey(usedKeys())}:name`;
     setForm((f) => ({ ...f, ingredients: [...f.ingredients, row] }));
   };
   const removeIngredient = (idx: number) => {
@@ -249,6 +286,17 @@ export function RecipeForm() {
       `ing:${row.key}:contains`,
     );
   };
+
+  async function reload() {
+    if (!edit || reloadingRef.current) return;
+    reloadingRef.current = true;
+    setReloading(true);
+    const outcome = await edit.onReload().catch(() => 'failed' as const);
+    if (outcome === 'ok') return; // the screen replaces this form
+    reloadingRef.current = false;
+    setReloading(false);
+    setFormError(m('errors.reloadFailed'));
+  }
 
   const offlineId = 'recipe-offline';
   const blocked = pending || !online;
@@ -383,7 +431,14 @@ export function RecipeForm() {
                     autoComplete="off"
                     value={row.name}
                     onChange={(e) => {
-                      patchRow(row.key, { name: e.target.value }, k('name'));
+                      const name = e.target.value;
+                      setForm((f) => ({
+                        ...f,
+                        ingredients: f.ingredients.map((r) =>
+                          r.key === row.key ? editIngredientName(r, name) : r,
+                        ),
+                      }));
+                      clear(k('name'));
                     }}
                     error={err(k('name'))}
                   />
@@ -419,51 +474,55 @@ export function RecipeForm() {
                       <option value="qb">{t('screens.recipes.ingredients.asNeeded')}</option>
                     </SelectField>
                   </div>
-                  <FieldGroup
-                    legend={m('ingredients.allergens')}
-                    hint={m('ingredients.allergensHint')}
-                    error={err(k('contains'))}
-                  >
-                    <Radio
-                      name={`allergens-${row.key}`}
-                      label={m('ingredients.none')}
-                      checked={row.choice === 'none'}
-                      dataField={k('contains')}
-                      onChange={() => {
-                        patchRow(row.key, { choice: 'none' }, k('contains'));
-                      }}
-                    />
-                    <Radio
-                      name={`allergens-${row.key}`}
-                      label={m('ingredients.some')}
-                      checked={row.choice === 'some'}
-                      onChange={() => {
-                        patchRow(row.key, { choice: 'some' }, k('contains'));
-                      }}
-                    />
-                    {row.choice === 'some' ? (
-                      <FieldGroup legend={m('ingredients.which')}>
-                        <div className="flex flex-wrap gap-2">
-                          {SENSITIVITIES.map((s) => (
-                            <label
-                              key={s}
-                              className="flex min-h-11 cursor-pointer items-center gap-2 rounded-chip border border-field-border bg-surface px-3"
-                            >
-                              <input
-                                type="checkbox"
-                                checked={row.contains.includes(s)}
-                                onChange={(e) => {
-                                  toggleChip(row, s, e.target.checked);
-                                }}
-                                className={inputControl}
-                              />
-                              {labelAllergen(s)}
-                            </label>
-                          ))}
-                        </div>
-                      </FieldGroup>
-                    ) : null}
-                  </FieldGroup>
+                  {row.foodId === undefined ? (
+                    <FieldGroup
+                      legend={m('ingredients.allergens')}
+                      hint={m('ingredients.allergensHint')}
+                      error={err(k('contains'))}
+                    >
+                      <Radio
+                        name={`allergens-${row.key}`}
+                        label={m('ingredients.none')}
+                        checked={row.choice === 'none'}
+                        dataField={k('contains')}
+                        onChange={() => {
+                          patchRow(row.key, { choice: 'none' }, k('contains'));
+                        }}
+                      />
+                      <Radio
+                        name={`allergens-${row.key}`}
+                        label={m('ingredients.some')}
+                        checked={row.choice === 'some'}
+                        onChange={() => {
+                          patchRow(row.key, { choice: 'some' }, k('contains'));
+                        }}
+                      />
+                      {row.choice === 'some' ? (
+                        <FieldGroup legend={m('ingredients.which')}>
+                          <div className="flex flex-wrap gap-2">
+                            {SENSITIVITIES.map((s) => (
+                              <label
+                                key={s}
+                                className="flex min-h-11 cursor-pointer items-center gap-2 rounded-chip border border-field-border bg-surface px-3"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={row.contains.includes(s)}
+                                  onChange={(e) => {
+                                    toggleChip(row, s, e.target.checked);
+                                  }}
+                                  className={inputControl}
+                                />
+                                {labelAllergen(s)}
+                              </label>
+                            ))}
+                          </div>
+                        </FieldGroup>
+                      ) : null}
+                    </FieldGroup>
+                  ) : (
+                    <p className="text-sm text-ink-muted">{m('ingredients.linked')}</p>
+                  )}
                   {form.ingredients.length > 1 ? (
                     <Button
                       className={secondaryButton}
@@ -523,6 +582,17 @@ export function RecipeForm() {
 
       <div className="flex flex-col gap-2">
         <Notice tone="danger">{formError}</Notice>
+        {stale ? (
+          <Button
+            aria-disabled={reloading || undefined}
+            className={`self-start ${nativeNeutralButtonClass}`}
+            onClick={() => {
+              void reload();
+            }}
+          >
+            {reloading ? m('reloading') : m('reload')}
+          </Button>
+        ) : null}
         {online ? null : (
           <p id={offlineId} className="text-sm text-ink-muted">
             {m('offline')}

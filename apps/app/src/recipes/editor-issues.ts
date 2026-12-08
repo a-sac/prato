@@ -33,7 +33,7 @@ const ROOT = new Set([
   'effort',
   'protein',
 ]);
-const ING = /^ingredients\[(\d+)\]\.(name|qty|unit|contains)(?:\[\d+\])?$/;
+const ING = /^ingredients\[(\d+)\]\.(name|qty|unit|contains|foodId)(?:\[\d+\])?$/;
 const STEP = /^steps\[(\d+)\]$/;
 const MEAL_ITEM = /^meals\[\d+\]$/;
 
@@ -47,7 +47,8 @@ export function issueTarget(issue: Issue, maps: IssueMaps): FieldId {
   const ing = ING.exec(path);
   if (ing) {
     const key = maps.ingredientRow[Number(ing[1])];
-    return key === undefined ? 'form' : `ing:${key}:${ing[2] ?? ''}`;
+    if (key === undefined) return 'form';
+    return `ing:${key}:${ing[2] === 'foodId' ? 'name' : (ing[2] ?? '')}`;
   }
   const step = STEP.exec(path);
   if (step) {
@@ -119,6 +120,10 @@ export function issueMessage(issue: Issue, target: FieldId): IssueMessage | null
       return field === 'activeMinutes' ? { key: `${ISSUES}activeOverTotal` as MessageKey } : null;
     case 'missingContains':
       return field === 'contains' ? { key: `${ISSUES}missingContains` as MessageKey } : null;
+    case 'unknownFoodId':
+      return field === 'name' && target.startsWith('ing:')
+        ? { key: `${ISSUES}unknownFood` as MessageKey }
+        : null;
     case 'notConvertible':
       return field === 'unit' ? { key: `${ISSUES}notConvertible` as MessageKey } : null;
     default:
@@ -130,7 +135,9 @@ export type SaveFailure =
   | { kind: 'issues'; issues: Issue[] }
   | { kind: 'field'; field: FieldId; key: MessageKey }
   | { kind: 'form'; key: MessageKey }
-  | { kind: 'session' };
+  | { kind: 'session' }
+  | { kind: 'stale' }
+  | { kind: 'gone' };
 
 const E = 'screens.recipes.editor.errors.';
 
@@ -140,6 +147,10 @@ export function saveFailure(error: RecipeSaveError): SaveFailure {
   if (error.status === 401) return { kind: 'session' };
   if (error.status === 400 && error.code === 'INVALID_RECIPE' && error.issues?.length) {
     return { kind: 'issues', issues: error.issues };
+  }
+  if (error.status === 409 && error.code === 'RECIPE_STALE') return { kind: 'stale' };
+  if (error.status === 404 || (error.status === 409 && error.code === 'RECIPE_ARCHIVED')) {
+    return { kind: 'gone' };
   }
   if (error.status === 409 && error.code === 'RECIPE_NAME_TAKEN') {
     return { kind: 'field', field: 'name', key: `${E}nameTaken` as MessageKey };
