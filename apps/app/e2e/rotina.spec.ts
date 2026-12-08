@@ -153,7 +153,10 @@ test.describe('Rotina da casa', () => {
 
   test("A's one-off dinner and Pouco tempo next week; B sees them; Repor restores", async ({
     browser,
-  }) => {
+  }, testInfo) => {
+    // Projects run in parallel against one shared household document: this journey toggles
+    // the same cells, so only one engine may run it (the first one stays authoritative).
+    test.skip(testInfo.project.name !== 'mobile-360', 'shared state: chromium mobile-360 only');
     const ctxA = await browser.newContext({ storageState: STATE.a });
     const ctxB = await browser.newContext({ storageState: STATE.b });
     try {
@@ -218,6 +221,10 @@ test.describe('Rotina da casa', () => {
       ).toBeChecked();
 
       const busyA = regionA2.getByRole('switch', { name: busyLabel, exact: true });
+      // A failed earlier run may have left the switch on; start from off so the click writes.
+      if (await busyA.isChecked()) {
+        await savedIn(a, r.week.title, () => busyA.setChecked(false, { force: true }));
+      }
       await savedIn(a, r.week.title, () => busyA.setChecked(true, { force: true }));
       await b.reload();
       const regionB2 = await open(b);
