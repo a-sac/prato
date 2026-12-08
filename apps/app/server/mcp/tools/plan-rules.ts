@@ -5,6 +5,8 @@
  * it as the single open draft. There is no activate path: activation is app-only (023, safety 2).
  * Responses carry codes, paths and numbers only, never plan text from invalid input. Stored plan
  * text (get detail=full) is marked as data in the description and never carries a raw `<`/`>`.
+ * get detail=full returns content in draft form (`toDraftInput`), so it can be saved back verbatim
+ * and an estimated target stays estimated (ADR-077).
  */
 import {
   fromDraftInput,

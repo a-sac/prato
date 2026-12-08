@@ -7,6 +7,7 @@
  * framing while `JSON.parse` still returns it unchanged (lossless get full → save_draft, ADR-077).
  */
 import type { IsoDate } from '../dates';
+import { toDraftInput } from './import';
 import { effectiveTolerance } from './tolerance';
 import {
   MACRO_KEYS,
@@ -102,13 +103,16 @@ export function planRulesDigest(history: VersionHistory, personId: string): Plan
 }
 
 /**
- * Compact single-line JSON; `full` adds each version's `content`. No raw `<` or `>` ever appears:
- * they can only occur inside strings, where the JSON escapes are equivalent (ADR-077).
+ * Compact single-line JSON; `full` adds each version's `content` in `save_draft` draft form
+ * (`toDraftInput`: no labels, every non-dietitian target `estimated: true`), so Claude can edit it
+ * and save it back without relabelling an estimate as dietitian-confirmed. No raw `<` or `>` ever
+ * appears: they can only occur inside strings, where the JSON escapes are equivalent (ADR-077).
  */
 export function renderPlanRulesDigest(d: PlanRulesDigest, detail: 'brief' | 'full'): string {
   const pick = (s: PlanRulesDigest['active']) => {
-    if (!s || detail === 'full') return s;
-    return Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'content'));
+    if (!s) return s;
+    const { content, ...rest } = s;
+    return detail === 'full' ? { ...rest, content: toDraftInput(content) } : rest;
   };
   return JSON.stringify({ v: PLAN_DIGEST_VERSION, active: pick(d.active), draft: pick(d.draft) })
     .replace(/</g, '\\u003c')

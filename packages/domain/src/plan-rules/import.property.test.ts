@@ -73,8 +73,8 @@ describe('fromDraftInput (AC4, ADR-037)', () => {
   it('a hand-written draft maps to valid content', () => {
     const c = fromDraftInput(toDraftInput(SYNTHETIC_PLAN));
     expect(validatePlanRules(c).ok).toBe(true);
-    // The synthetic plan's `derived` lunch target is not expressible: it imports as printed.
-    expect(c.slots[1]?.targets?.kcal?.source).toBe('dietitian');
+    // A `derived` target is not printed in the plan: it round-trips as estimated, never dietitian.
+    expect(c.slots[1]?.targets?.kcal?.source).toBe('estimated');
     expect(c.daily.training?.kcal?.source).toBe('estimated');
   });
 

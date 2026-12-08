@@ -1,6 +1,8 @@
 import fc from 'fast-check';
-import type { DraftMacroTargets, PlanDraftInput } from '../../src/plan-rules/import';
-import { MACRO_KEYS, SLOT_ORDER } from '../../src/plan-rules/types';
+import { fromDraftInput, toDraftInput } from '../../src/plan-rules/import';
+import { validatePlanRules } from '../../src/plan-rules/validate';
+import type { PlanDraftInput } from '../../src/plan-rules/import';
+import { SLOT_ORDER } from '../../src/plan-rules/types';
 import type {
   DayType,
   ExchangeGroup,
@@ -211,42 +213,13 @@ export const validPlanArb: fc.Arbitrary<PlanRulesContent> = groupsArb.chain((gro
   );
 });
 
-/** Labels stripped: an `estimated` target keeps `estimated: true`, any other becomes printed. */
-export function toDraftMacros(m: MacroTargets): DraftMacroTargets {
-  return Object.fromEntries(
-    MACRO_KEYS.flatMap((k) => {
-      const t = m[k];
-      if (!t) return [];
-      const marker = t.source === 'estimated' ? { estimated: true } : {};
-      return [[k, { min: t.min, max: t.max, ...marker }]];
-    }),
-  );
-}
-
-/** The MCP-expressible input of valid content (labels and `foodId` stripped). */
-export function toDraftInput(c: PlanRulesContent): PlanDraftInput {
-  return {
-    ...c,
-    groups: c.groups.map((g) => ({
-      ...g,
-      equivalents: g.equivalents.map((e) => ({
-        food: e.food,
-        grams: e.grams,
-        ...(e.measure === undefined ? {} : { measure: e.measure }),
-      })),
-    })),
-    slots: c.slots.map(({ targets, ...s }) =>
-      targets ? { ...s, targets: toDraftMacros(targets) } : s,
-    ),
-    daily: {
-      rest: toDraftMacros(c.daily.rest),
-      ...(c.daily.training ? { training: toDraftMacros(c.daily.training) } : {}),
-    },
-  };
-}
+export { toDraftInput, toDraftMacros } from '../../src/plan-rules/import';
 
 /** Any valid plan as MCP draft input. */
-export const validDraftArb: fc.Arbitrary<PlanDraftInput> = validPlanArb.map(toDraftInput);
+export const validDraftArb: fc.Arbitrary<PlanDraftInput> = validPlanArb
+  .map(toDraftInput)
+  // A `derived` point value becomes an estimated point, which 020 rejects (`estimateNotRange`).
+  .filter((d) => validatePlanRules(fromDraftInput(d)).ok);
 
 /** Deep copy whose every free-text string is prefixed; with `ids`, ids and slugs are too. */
 export function markStrings(c: PlanRulesContent, mark: string, ids: boolean): PlanRulesContent {

@@ -194,11 +194,15 @@ describe('022b AC5 get', () => {
     expect(r.text).not.toContain(w.ids.personA);
 
     const full = await body('a', { action: 'get', detail: 'full' });
-    expect((full.json.active as { content: unknown }).content).toEqual(SYNTHETIC_PLAN);
-    expect((full.json.draft as { content: { daily: unknown } }).content.daily).toMatchObject({
-      rest: { kcal: { source: 'dietitian', reviewStatus: 'confirmedByDietitian' } },
-      training: { kcal: { source: 'estimated', reviewStatus: 'pending', method: 'claude-import' } },
+    // Draft form (ADR-077): no labels, and a non-dietitian target is marked estimated.
+    expect((full.json.active as { content: unknown }).content).toEqual(
+      toDraftInput(SYNTHETIC_PLAN),
+    );
+    expect((full.json.draft as { content: { daily: unknown } }).content.daily).toEqual({
+      rest: DRAFT.daily.rest,
+      training: { kcal: { min: 2300, max: 2500, estimated: true } },
     });
+    expect(full.text).not.toMatch(/"reviewStatus"|"method"|"foodId"/);
     for (const row of await snapshot()) expect(full.text).not.toContain(row.id);
   });
 });
@@ -534,14 +538,58 @@ describe('022b stored plan text is data', () => {
     expect(saved.isError).toBe(false);
     const r = await body('a', { action: 'get', detail: 'full' });
     expect(r.text).not.toMatch(/[<>]/);
-    const content = (r.json.draft as { content: PlanRulesContent }).content;
+    const content = (r.json.draft as { content: PlanDraftInput }).content;
     // Lossless: the parsed JSON holds the stored text, so get full -> save_draft round-trips.
     expect(content.notes).toBe(`${tag}\nmais`);
     expect(content.rules[0]?.text.startsWith(tag)).toBe(true);
-    const again = await body('a', { action: 'save_draft', draft: toDraftInput(content) });
+    const again = await body('a', { action: 'save_draft', draft: content });
     expect(again.isError).toBe(false);
     const after = await body('a', { action: 'get', detail: 'full' });
-    expect((after.json.draft as { content: PlanRulesContent }).content).toEqual(content);
+    expect((after.json.draft as { content: PlanDraftInput }).content).toEqual(content);
+  });
+});
+
+describe('022b get full -> save_draft keeps labels (ADR-077)', () => {
+  it('posting get full content verbatim keeps every estimated target estimated/pending', async () => {
+    await seedActive(w.ids.personA);
+    expect((await body('a', { action: 'save_draft', draft: DRAFT })).isError).toBe(false);
+    const labels = async (status: string) => {
+      const [row] = await rowsOf((r) => r.t === 'v' && r.status === status);
+      const c = JSON.parse(row?.content ?? '{}') as PlanRulesContent;
+      return {
+        rest: c.daily.rest.kcal,
+        training: c.daily.training?.kcal,
+        lunch: c.slots[1]?.targets?.kcal,
+      };
+    };
+    const before = await labels('draft');
+    expect(before.training).toMatchObject({ source: 'estimated', reviewStatus: 'pending' });
+    for (const from of ['active', 'draft'] as const) {
+      const full = await body('a', { action: 'get', detail: 'full' });
+      const content = (full.json[from] as { content: Record<string, unknown> }).content;
+      // An edit as Claude would make it: change one portion, resend everything else verbatim.
+      const slots = content.slots as { exchanges: { portions: number }[] }[];
+      const edited = {
+        ...content,
+        slots: slots.map((s, i) =>
+          i === 1 ? { ...s, exchanges: s.exchanges.map((x) => ({ ...x, portions: 2 })) } : s,
+        ),
+      };
+      const saved = await body('a', { action: 'save_draft', draft: edited });
+      expect(saved.isError).toBe(false);
+      const after = await labels('draft');
+      expect(after.rest).toMatchObject({
+        source: 'dietitian',
+        reviewStatus: 'confirmedByDietitian',
+      });
+      expect(after.training).toMatchObject({
+        source: 'estimated',
+        reviewStatus: 'pending',
+        method: 'claude-import',
+      });
+      // The synthetic plan's `derived` lunch target is not printed: never relabelled as dietitian.
+      expect(after.lunch).toMatchObject({ source: 'estimated', reviewStatus: 'pending' });
+    }
   });
 });
 
