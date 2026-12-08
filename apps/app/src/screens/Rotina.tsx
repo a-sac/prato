@@ -5,6 +5,7 @@ import { meKey } from '@/auth/session';
 import { DelayedLoadingState, ErrorState } from '@/components/states';
 import { ContextLoadError } from '@/context/api';
 import { CookingSection } from '@/context/CookingSection';
+import { EventsSection } from '@/context/EventsSection';
 import { EquipmentSection } from '@/context/EquipmentSection';
 import { ModesSection } from '@/context/ModesSection';
 import { PatternSection } from '@/context/PatternSection';
@@ -58,6 +59,7 @@ export function Rotina() {
             <p>{t('screens.routine.intro')}</p>
             <WeekSection stored={ctx.data} members={names.data.members} />
             <ModesSection stored={ctx.data} />
+            <EventsSection stored={ctx.data} members={names.data.members} />
             <EquipmentSection stored={ctx.data} />
             <RhythmSection stored={ctx.data} />
             <CookingSection stored={ctx.data} members={names.data.members} />

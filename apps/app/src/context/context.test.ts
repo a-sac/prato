@@ -18,6 +18,7 @@ import {
   parseHouseholdContextResponse,
 } from './api';
 import { ISSUE_MESSAGE, writeFailure } from './errors';
+import { eventFormErrors, eventOp, upcomingEvents } from './events';
 import {
   MODE_LABEL,
   formatPeriod,
@@ -432,5 +433,79 @@ describe('modes helpers (029f)', () => {
 
   it('MODE_LABEL covers both kinds', () => {
     expect(Object.keys(MODE_LABEL).sort()).toEqual(['away', 'holiday']);
+  });
+});
+
+describe('recurring events helpers (029h)', () => {
+  const base = defaultHouseholdContext(['m-a', 'm-b']);
+  const draft = {
+    label: 'Jantar',
+    anchor: '2026-01-02',
+    every: 1 as const,
+    until: '',
+    meal: 'dinner' as const,
+    members: ['m-a'],
+    effect: 'out' as const,
+    minutes: 15,
+  };
+
+  it('upcomingEvents keeps events not ended, by next occurrence, label, id', () => {
+    const mk = (id: string, label: string, anchor: string, until?: string) => ({
+      id,
+      label,
+      anchor,
+      every: 1 as const,
+      meal: 'dinner' as const,
+      members: ['m-a'],
+      effect: 'out' as const,
+      ...(until ? { until } : {}),
+    });
+    const out = upcomingEvents(
+      [
+        mk('c', 'B', '2026-01-09'),
+        mk('a', 'A', '2026-01-09'),
+        mk('old', 'Old', '2025-01-01', '2025-12-31'),
+        mk('first', 'Z', '2026-01-02'),
+      ],
+      '2026-01-01',
+    );
+    expect(out.map((e) => e.id)).toEqual(['first', 'a', 'c']);
+  });
+
+  it('eventOp omits an empty until and minutes for "out"', () => {
+    const op = eventOp(draft, 'x');
+    expect(op).toEqual({
+      op: 'putEvent',
+      event: {
+        id: 'x',
+        label: 'Jantar',
+        anchor: '2026-01-02',
+        every: 1,
+        meal: 'dinner',
+        members: ['m-a'],
+        effect: 'out',
+      },
+    });
+  });
+
+  it('eventFormErrors is total and empty exactly when the domain accepts the op', () => {
+    fc.assert(
+      fc.property(
+        fc.string({ maxLength: 80 }),
+        fc.oneof(fc.constant(''), fc.string({ maxLength: 12 })),
+        fc.oneof(fc.constant(''), fc.string({ maxLength: 12 })),
+        fc.subarray(['m-a', 'm-b', 'zz']),
+        (label, anchor, until, members) => {
+          const op = eventOp({ ...draft, label, anchor, until, members }, 'x');
+          const accepted = applyHouseholdOps(base, [op], {
+            memberIds: ['m-a', 'm-b'],
+            newId: () => 'n',
+          }).ok;
+          const errs = eventFormErrors(base, op);
+          expect(Object.keys(errs).length === 0).toBe(accepted);
+        },
+      ),
+      { numRuns: 200, seed: 7 },
+    );
   });
 });
