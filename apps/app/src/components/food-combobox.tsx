@@ -116,7 +116,7 @@ export function FoodCombobox({
                 <ListBoxItem
                   id={o.id}
                   textValue={o.name}
-                  className="flex min-h-11 cursor-pointer flex-col justify-center px-3 py-1.5 outline-none data-[focused]:bg-primary/10"
+                  className="flex min-h-11 cursor-pointer flex-col justify-center px-3 py-1.5 outline-none data-[focused]:bg-primary/15 data-[focused]:outline-solid data-[focused]:outline-2 data-[focused]:-outline-offset-2 data-[focused]:outline-primary data-[hovered]:bg-primary/10 data-[pressed]:bg-primary/20"
                 >
                   <span className="font-semibold">{o.name}</span>
                   <Text slot="description" className="text-sm text-ink-muted">

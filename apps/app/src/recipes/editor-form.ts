@@ -134,6 +134,8 @@ export function fromRecipeContent(content: RecipeContent): RecipeForm {
         gramsEach: ing.gramsEach === undefined ? '' : formatEditNumber(ing.gramsEach),
       };
       if (ing.foodId !== undefined) row.foodId = ing.foodId;
+      // A stored explicit allergen choice on an unlinked row is never replaced by the catalog silently.
+      else if (ing.contains !== undefined) row.ask = true;
       return row;
     }),
     steps: content.steps.map((text, i) => ({ id: `s${String(i + 1)}`, text })),

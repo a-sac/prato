@@ -141,6 +141,18 @@ describe('toRecipeContent', () => {
     expect(editIngredientName(row, 'Outro').ask).toBeUndefined();
   });
 
+  it('a stored unlinked row with its own allergens keeps asking, so the catalog cannot hide them (026h)', () => {
+    const base = toRecipeContent(complete()).content as unknown as RecipeContent;
+    const stored = {
+      ...base,
+      ingredients: [{ key: 'i1', name: 'Massa crua', qty: 1, unit: 'unit', contains: ['egg'] }],
+    } as unknown as RecipeContent;
+    const form = fromRecipeContent(stored);
+    expect(form.ingredients[0]?.ask).toBe(true);
+    const { content } = toRecipeContent(form, stored, () => false);
+    expect((content.ingredients as { contains?: string[] }[])[0]?.contains).toEqual(['egg']);
+  });
+
   it('q.b. sends qty null; comma decimals work; CRLF and padding are normalised', () => {
     const { content } = toRecipeContent(
       complete({
