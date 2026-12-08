@@ -768,6 +768,28 @@ export const ptPT = {
       },
     },
     me: {
+      portion: {
+        title: 'Porção habitual',
+        label: 'Quanto costumas comer',
+        hint: 'Em doses da receita. Uma dose é o que a receita indica por pessoa. Conta para as quantidades e a lista de compras quando não tens plano alimentar ativo; com plano, as porções seguem o plano.',
+        sharedNote:
+          'Nas refeições da casa, a outra pessoa vê a tua porção se partilhares as porções em Casa → O que partilho.',
+        options: {
+          half: 'Meia dose',
+          threeQuarters: 'Três quartos de dose',
+          one: 'Uma dose',
+          oneQuarter: 'Uma dose e um quarto',
+          oneHalf: 'Dose e meia',
+          oneThreeQuarters: 'Uma dose e três quartos',
+          two: 'Duas doses',
+        },
+        saved: 'Porção guardada.',
+        failed: 'Não foi possível guardar a porção. Tenta outra vez.',
+        unconfirmed:
+          'Não foi possível confirmar a porção guardada. Tentamos outra vez quando houver ligação.',
+        offline: 'Precisas de ligação para mudar a porção.',
+        loadFailed: 'Não foi possível mostrar a tua porção.',
+      },
       account: {
         title: 'Conta',
         signedInAs: 'Sessão iniciada como {name}',

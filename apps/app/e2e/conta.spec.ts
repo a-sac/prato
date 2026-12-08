@@ -162,7 +162,9 @@ test('sign-out failure: stays on /eu, alert shown, still signed in after reload'
   await page.goto('/eu');
   await expect(page.locator('h1')).toHaveText(ptPT.nav.me);
   await signOutButton(page).click();
-  await expect(page.getByRole('alert')).toHaveText(ptPT.screens.me.account.signOutFailed);
+  await expect(
+    page.getByRole('region', { name: ptPT.screens.me.account.title }).getByRole('alert'),
+  ).toHaveText(ptPT.screens.me.account.signOutFailed);
   await expect(page).toHaveURL(/\/eu$/);
   await expectNoAxeViolations(page);
   await page.unroute('**/api/auth/sign-out');

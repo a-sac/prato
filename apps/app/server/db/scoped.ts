@@ -39,10 +39,13 @@ import {
   type Facet,
   type FacetMap,
   localIsoDate,
+  parsePortionPref,
   parseSharingPatch,
+  type PortionPref,
   projectForViewer,
   type SharingPrefs,
   toMeasurementLevel,
+  toPortionPref,
   type Trend,
   trendOf,
   visibleFacets,
@@ -306,6 +309,13 @@ export interface ScopedDb<R extends Registry = typeof PROD_REGISTRY> {
    * the full prefs after the write. Re-validated here; an invalid patch throws before any SQL.
    */
   setSharing(patch: Partial<SharingPrefs>): Promise<SharingPrefs>;
+  /** The caller's own usual portion (031b), read through `toPortionPref` (fail closed). */
+  portionPref(): Promise<PortionPref>;
+  /**
+   * Updates only the caller's `portion_scale` (and `updated_at`). Re-validated here; an invalid pref
+   * throws before any SQL.
+   */
+  setPortionPref(pref: PortionPref): Promise<PortionPref>;
   /** Renames the scope's household. Owner only, checked here before any SQL. */
   renameHousehold(name: string | null): Promise<RenameHouseholdResult>;
   /** Household invites (012a), owner-gated by `can(role, 'invite')`; never via `shared`. */
@@ -835,6 +845,24 @@ export function createScopedDb<R extends Registry>(
         .returning(SHARING_FIELDS);
       if (!row) throw new ScopeViolation('unknown_table', 'person');
       return sharingFromRow(row);
+    },
+    async portionPref() {
+      const [row] = await db
+        .select({ portionScale: person.portionScale })
+        .from(person)
+        .where(eq(person.id, scope.personId));
+      return toPortionPref(row?.portionScale);
+    },
+    async setPortionPref(pref) {
+      const parsed = parsePortionPref(pref);
+      if (!parsed.ok) throw new ScopeViolation('invalid_query', 'person');
+      const [row] = await db
+        .update(person)
+        .set({ portionScale: parsed.value.scale })
+        .where(eq(person.id, scope.personId))
+        .returning({ portionScale: person.portionScale });
+      if (!row) throw new ScopeViolation('unknown_table', 'person');
+      return toPortionPref(row.portionScale);
     },
     async renameHousehold(name) {
       if (!can(scope.role, 'renameHousehold')) return { ok: false, code: 'FORBIDDEN_ROLE' };

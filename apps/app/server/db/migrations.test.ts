@@ -117,6 +117,8 @@ describe('migrations (AC3)', () => {
       const people = await db.select().from(schema.person);
       expect(people).toHaveLength(3);
       expect(people.every((p) => p.userId === null)).toBe(true);
+      // 031b: persons created before `portion_scale` read the default portion.
+      for (const p of people) expect(p.portionScale).toBe(1);
       // 012b: persons created before `sharing_prefs` read the defaults.
       for (const p of people) expect(sharingFromRow(p)).toEqual(DEFAULT_SHARING);
       // An unknown measurement level (set by raw SQL; there is no CHECK) reads as 'off'.
@@ -126,6 +128,19 @@ describe('migrations (AC3)', () => {
     } finally {
       await pg.close();
     }
+  });
+
+  it('0010_portion_scale adds exactly one column to person (031b AC1)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_portion_scale'));
+    if (!entry) throw new Error('portion_scale migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim().replace(/;$/, ''))
+      .filter(Boolean);
+    expect(stmts).toEqual([
+      'ALTER TABLE "person" ADD COLUMN "portion_scale" double precision DEFAULT 1 NOT NULL',
+    ]);
   });
 
   it('0005_sharing_prefs adds the eight sharing columns to person and nothing else (012b AC5)', () => {

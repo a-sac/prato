@@ -584,6 +584,36 @@ describe('P8 own switches only', () => {
   });
 });
 
+describe('031b own portion only', () => {
+  const PREFS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+  it('setPortionPref changes only the actor row, only portion_scale and updated_at', async () => {
+    await fc.assert(
+      fc.asyncProperty(arbWho, fc.constantFrom(...PREFS), async (who, scale) => {
+        await resetSharing();
+        const before = await personAndHousehold();
+        const sdb = scopedDb(t.db, scopes[who]);
+        expect(await sdb.setPortionPref({ scale })).toEqual({ scale });
+        expect(await sdb.portionPref()).toEqual({ scale });
+        const changed = changedCols(before, await personAndHousehold());
+        for (const [id, cols] of Object.entries(changed)) {
+          expect(id).toBe(scopes[who].personId);
+          for (const c of cols) expect(['portion_scale', 'updated_at']).toContain(c);
+        }
+      }),
+      RUNS,
+    );
+  });
+
+  it('setPortionPref rejects an invalid pref before any SQL', async () => {
+    const sdb = scopedDb(t.db, scopes.a);
+    const before = await personAndHousehold();
+    for (const bad of [{ scale: 3 }, { scale: 1.1 }, { scale: Number.NaN }, {}, { scale: '1' }]) {
+      await expect(sdb.setPortionPref(bad as never)).rejects.toBeInstanceOf(ScopeViolation);
+    }
+    expect(changedCols(before, await personAndHousehold())).toEqual({});
+  });
+});
+
 describe('P9 renameHousehold', () => {
   it('writes nothing for a partner and only the own household for an owner', async () => {
     await fc.assert(

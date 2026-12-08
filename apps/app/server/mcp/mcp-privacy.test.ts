@@ -104,7 +104,7 @@ describe('013b privacy: each digest is its caller’s', () => {
     await t.query(
       `update person set share_personal_meals = true, share_portions = true, share_plan = true,
          share_goals = true, share_logs = true, share_supplements = true, share_training = true,
-         share_measurements = 'full' where id = '${w.ids.personB}'`,
+         share_measurements = 'full', portion_scale = 2 where id = '${w.ids.personB}'`,
     );
     try {
       const after = await digest(w.h.app, w.tokens.a);
@@ -117,7 +117,8 @@ describe('013b privacy: each digest is its caller’s', () => {
     } finally {
       await t.query(
         `update person set share_plan = false, share_goals = false, share_logs = false,
-           share_supplements = false, share_training = false, share_measurements = 'off'
+           share_supplements = false, share_training = false, share_measurements = 'off',
+           portion_scale = 1
          where id = '${w.ids.personB}'`,
       );
     }
