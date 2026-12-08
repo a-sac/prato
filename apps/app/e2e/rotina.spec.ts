@@ -115,9 +115,10 @@ test.describe('Rotina da casa', () => {
         }
         return n;
       };
-      // Batch needs at least one day, so the toggle is skipped when Sunday is the only one.
+      // Batch needs at least one day and allows at most 3, so only toggle Sunday when that is valid.
       const sundayWas = await sunday.isChecked();
-      if (!sundayWas || (await checkedDays()) > 1) {
+      const checked = await checkedDays();
+      if (sundayWas ? checked > 1 : checked < 3) {
         await savedIn(a, r.rhythm.title, () => sunday.setChecked(!sundayWas, { force: true }));
         await a.reload();
         await expect(kind(a, batch)).toBeChecked();

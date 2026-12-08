@@ -9,6 +9,7 @@ import { meKey } from '@/auth/session';
 import { ContextLoadError, createContextApi } from '@/context/api';
 import type { ContextApi, OpsResult } from '@/context/api';
 import { contextKey } from '@/context/query';
+import { RHYTHM_KINDS } from '@/context/rhythm';
 import { HouseholdLoadError } from '@/household/api';
 import type { HouseholdView } from '@/household/api';
 import { t } from '@/i18n';
@@ -637,6 +638,57 @@ describe('rhythm (029d AC1-AC5)', () => {
       screen.getByRole('radio', { name: t('screens.routine.rhythm.kind.everyMeal') }),
     ).toBeChecked();
     expect(within(region).getAllByRole('status').length).toBeGreaterThan(0);
+  });
+
+  it('rhythm and cooking regions each have their own status live region', async () => {
+    await setup();
+    await ready();
+    for (const title of ['rhythm', 'cooking'] as const) {
+      const region = screen.getByRole('region', { name: t(`screens.routine.${title}.title`) });
+      expect(within(region).getAllByRole('status').length).toBeGreaterThan(0);
+    }
+  });
+
+  it.each(
+    RHYTHM_KINDS.map((kind, i) => ({
+      kind,
+      from: RHYTHM_KINDS[(i + 1) % RHYTHM_KINDS.length] ?? 'everyMeal',
+    })),
+  )('choosing %s sends one setRhythm with the whole rhythm', async ({ kind, from }) => {
+    const ctx = withRhythm({ kind: from, batchDays: [0, 2] });
+    const user = userEvent.setup();
+    await setup({ context: ctx });
+    await ready();
+    await user.click(screen.getByRole('radio', { name: t(`screens.routine.rhythm.kind.${kind}`) }));
+    await waitFor(() => {
+      expect(ctx.householdOps).toHaveBeenCalledTimes(1);
+    });
+    expect(lastOps(ctx)).toEqual([
+      { op: 'setRhythm', rhythm: { ...ctx.state.context.rhythm, kind, batchDays: [0, 2] } },
+    ]);
+  });
+
+  it('re-choosing batch restores the kept days without a prefill', async () => {
+    const ctx = withRhythm({ kind: 'batch', batchDays: [0, 2] });
+    const user = userEvent.setup();
+    await setup({ context: ctx });
+    await ready();
+    await user.click(
+      screen.getByRole('radio', { name: t('screens.routine.rhythm.kind.everyFewDays') }),
+    );
+    await waitFor(() => {
+      expect(ctx.state.context.rhythm.kind).toBe('everyFewDays');
+    });
+    await user.click(screen.getByRole('radio', { name: t('screens.routine.rhythm.kind.batch') }));
+    await waitFor(() => {
+      expect(lastOps(ctx)).toEqual([
+        {
+          op: 'setRhythm',
+          rhythm: { ...ctx.state.context.rhythm, kind: 'batch', batchDays: [0, 2] },
+        },
+      ]);
+    });
+    expect(ctx.state.context.rhythm.batchDays).toEqual([0, 2]);
   });
 
   it('choosing batch with no days sends [6]; leaving batch keeps the days', async () => {
