@@ -1,4 +1,9 @@
-import { CONTEXT_ISSUE_CODES, EQUIPMENT, applyHouseholdOps } from '@prato/domain';
+import {
+  CONTEXT_ISSUE_CODES,
+  EQUIPMENT,
+  applyHouseholdOps,
+  validateHouseholdContext,
+} from '@prato/domain';
 import type { HouseholdOp } from '@prato/domain';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -6,6 +11,15 @@ import { t } from '@/i18n';
 import { ContextParseError, createContextApi, parseHouseholdContextResponse } from './api';
 import { ISSUE_MESSAGE, writeFailure } from './errors';
 import { overlay } from './query';
+import {
+  KIND_HINT,
+  KIND_LABEL,
+  MINUTES_LADDER,
+  RHYTHM_KINDS,
+  chooseKind,
+  minutesOptions,
+  toggleBatchDay,
+} from './rhythm';
 import { WEEKDAY_IN_NAME, WEEKDAY_LONG, WEEKDAYS } from './weekdays';
 import { labelEquipment } from '@/recipes/format';
 import { syntheticContext } from '@/test/fake-context';
@@ -121,5 +135,70 @@ describe('overlay (AC5)', () => {
       ),
       { seed: 29, numRuns: 100 },
     );
+  });
+});
+
+describe('rhythm helpers (029d)', () => {
+  const weekday = fc.constantFrom(...WEEKDAYS);
+  const rhythm = fc.record({
+    kind: fc.constantFrom(...RHYTHM_KINDS),
+    batchDays: fc
+      .uniqueArray(weekday, { minLength: 0, maxLength: 3 })
+      .map((d) => [...d].sort((a, b) => a - b)),
+    fridgeDays: fc.integer({ min: 1, max: 4 }),
+    useFreezer: fc.boolean(),
+  });
+
+  it('minutesOptions contains the ladder and the value, sorted, unique', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 48 }), (k) => {
+        const m = k * 5;
+        const opts = minutesOptions(m);
+        expect(opts).toContain(m);
+        for (const l of MINUTES_LADDER) expect(opts).toContain(l);
+        expect(opts).toEqual([...new Set(opts)].sort((a, b) => a - b));
+      }),
+      { seed: 29, numRuns: 100 },
+    );
+  });
+
+  it('chooseKind yields a valid rhythm and never batch with no days', () => {
+    fc.assert(
+      fc.property(rhythm, fc.constantFrom(...RHYTHM_KINDS), (r, kind) => {
+        const next = chooseKind(r, kind);
+        expect(next.kind).toBe(kind);
+        if (kind === 'batch') expect(next.batchDays.length).toBeGreaterThan(0);
+        const doc = {
+          ...syntheticContext(IDS),
+          equipment: next.useFreezer ? (['freezer'] as const) : [],
+          rhythm: next,
+        };
+        expect(validateHouseholdContext(doc, IDS).ok).toBe(true);
+      }),
+      { seed: 29, numRuns: 100 },
+    );
+  });
+
+  it('toggleBatchDay never exceeds 3 days or duplicates', () => {
+    fc.assert(
+      fc.property(rhythm, weekday, fc.boolean(), (r, day, on) => {
+        const next = toggleBatchDay(r, day, on);
+        if (next) {
+          expect(next.batchDays.length).toBeLessThanOrEqual(3);
+          expect(new Set(next.batchDays).size).toBe(next.batchDays.length);
+        } else {
+          expect(on).toBe(true);
+          expect(r.batchDays.length).toBe(3);
+        }
+      }),
+      { seed: 29, numRuns: 100 },
+    );
+  });
+
+  it('label maps cover every kind', () => {
+    for (const kind of RHYTHM_KINDS) {
+      expect(t(KIND_LABEL[kind])).not.toBe('');
+      expect(t(KIND_HINT[kind])).not.toBe('');
+    }
   });
 });

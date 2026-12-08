@@ -9,6 +9,7 @@ import { meKey } from '@/auth/session';
 import { ContextLoadError, createContextApi } from '@/context/api';
 import type { ContextApi, OpsResult } from '@/context/api';
 import { contextKey } from '@/context/query';
+import { RHYTHM_KINDS } from '@/context/rhythm';
 import { HouseholdLoadError } from '@/household/api';
 import type { HouseholdView } from '@/household/api';
 import { t } from '@/i18n';
@@ -111,8 +112,13 @@ describe('entry and layout (AC1, AC2)', () => {
       within(screen.getByRole('navigation')).getByRole('link', { name: t('nav.me') }),
     ).toHaveAttribute('aria-current', 'page');
     const h2s = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-    expect(h2s).toEqual([t('screens.routine.equipment.title'), t('screens.routine.pattern.title')]);
-    expect(screen.getAllByText(t('screens.routine.shared'))).toHaveLength(2);
+    expect(h2s).toEqual([
+      t('screens.routine.equipment.title'),
+      t('screens.routine.rhythm.title'),
+      t('screens.routine.cooking.title'),
+      t('screens.routine.pattern.title'),
+    ]);
+    expect(screen.getAllByText(t('screens.routine.shared'))).toHaveLength(4);
   });
 });
 
@@ -211,8 +217,8 @@ describe('usual attendance (AC4)', () => {
     await ready();
     const h3s = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     expect(h3s).toEqual(['Ana (tu)', 'Bruno']);
-    expect(screen.getAllByText(t('weekdays.long.mon'))).toHaveLength(2);
-    expect(screen.getAllByText(t('weekdays.long.sun'))).toHaveLength(2);
+    expect(screen.getAllByText(t('weekdays.long.mon'))).toHaveLength(3);
+    expect(screen.getAllByText(t('weekdays.long.sun'))).toHaveLength(3);
     const lunch = within(group('lunch', 'segunda', 'Ana')).getAllByRole('radio');
     expect(lunch.map((r) => r.closest('label')?.textContent)).toEqual(['Casa', 'Fora', 'Marmita']);
     const dinner = within(group('dinner', 'segunda', 'Ana')).getAllByRole('radio');
@@ -597,5 +603,353 @@ describe('privacy and cache (AC8)', () => {
     await setup();
     await ready();
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
+  });
+});
+
+const lastOps = (ctx: ReturnType<typeof fakeContext>) =>
+  ctx.householdOps.mock.calls[ctx.householdOps.mock.calls.length - 1]?.[0];
+
+function withRhythm(
+  patch: Partial<ReturnType<typeof syntheticContext>['rhythm']>,
+  equipment: ReturnType<typeof syntheticContext>['equipment'] = [],
+) {
+  const ctx = fakeContext();
+  ctx.state.context = {
+    ...ctx.state.context,
+    equipment,
+    rhythm: { ...ctx.state.context.rhythm, ...patch },
+  };
+  return ctx;
+}
+
+describe('rhythm (029d AC1-AC5)', () => {
+  it('has its own region and status, and 4 kind radios in order', async () => {
+    await setup();
+    await ready();
+    const region = screen.getByRole('region', { name: t('screens.routine.rhythm.title') });
+    const radios = within(region).getAllByRole('radio');
+    expect(radios.map((r) => r.closest('label')?.textContent)).toEqual([
+      'Cozinhar todas as refeiçõesCada refeição é feita no próprio dia.',
+      'Cozinhar uma vez, comer duasO que se cozinha dá para duas refeições.',
+      'Cozinhar a cada poucos diasCozinha-se de poucos em poucos dias e nos outros come-se o que ficou feito.',
+      'Cozinhar em loteCozinha-se muito em 1 a 3 dias e o resto da semana vem do frigorífico ou do congelador.',
+    ]);
+    expect(
+      screen.getByRole('radio', { name: t('screens.routine.rhythm.kind.everyMeal') }),
+    ).toBeChecked();
+    expect(within(region).getAllByRole('status').length).toBeGreaterThan(0);
+  });
+
+  it('rhythm and cooking regions each have their own status live region', async () => {
+    await setup();
+    await ready();
+    for (const title of ['rhythm', 'cooking'] as const) {
+      const region = screen.getByRole('region', { name: t(`screens.routine.${title}.title`) });
+      expect(within(region).getAllByRole('status').length).toBeGreaterThan(0);
+    }
+  });
+
+  it.each(
+    RHYTHM_KINDS.map((kind, i) => ({
+      kind,
+      from: RHYTHM_KINDS[(i + 1) % RHYTHM_KINDS.length] ?? 'everyMeal',
+    })),
+  )('choosing %s sends one setRhythm with the whole rhythm', async ({ kind, from }) => {
+    const ctx = withRhythm({ kind: from, batchDays: [0, 2] });
+    const user = userEvent.setup();
+    await setup({ context: ctx });
+    await ready();
+    await user.click(screen.getByRole('radio', { name: t(`screens.routine.rhythm.kind.${kind}`) }));
+    await waitFor(() => {
+      expect(ctx.householdOps).toHaveBeenCalledTimes(1);
+    });
+    expect(lastOps(ctx)).toEqual([
+      { op: 'setRhythm', rhythm: { ...ctx.state.context.rhythm, kind, batchDays: [0, 2] } },
+    ]);
+  });
+
+  it('re-choosing batch restores the kept days without a prefill', async () => {
+    const ctx = withRhythm({ kind: 'batch', batchDays: [0, 2] });
+    const user = userEvent.setup();
+    await setup({ context: ctx });
+    await ready();
+    await user.click(
+      screen.getByRole('radio', { name: t('screens.routine.rhythm.kind.everyFewDays') }),
+    );
+    await waitFor(() => {
+      expect(ctx.state.context.rhythm.kind).toBe('everyFewDays');
+    });
+    await user.click(screen.getByRole('radio', { name: t('screens.routine.rhythm.kind.batch') }));
+    await waitFor(() => {
+      expect(lastOps(ctx)).toEqual([
+        {
+          op: 'setRhythm',
+          rhythm: { ...ctx.state.context.rhythm, kind: 'batch', batchDays: [0, 2] },
+        },
+      ]);
+    });
+    expect(ctx.state.context.rhythm.batchDays).toEqual([0, 2]);
+  });
+
+  it('choosing batch with no days sends [6]; leaving batch keeps the days', async () => {
+    const ctx = withRhythm({ kind: 'everyMeal', batchDays: [] });
+    const user = userEvent.setup();
+    await setup({ context: ctx });
+    await ready();
+    await user.click(screen.getByRole('radio', { name: t('screens.routine.rhythm.kind.batch') }));
+    await waitFor(() => {
+      expect(lastOps(ctx)).toEqual([
+        { op: 'setRhythm', rhythm: { ...ctx.state.context.rhythm, kind: 'batch', batchDays: [6] } },
+      ]);
+    });
+    expect(await screen.findByText(t('screens.routine.status.saved'))).toBeVisible();
+    await user.click(
+      screen.getByRole('radio', { name: t('screens.routine.rhythm.kind.everyFewDays') }),
+    );
+    await waitFor(() => {
+      expect(ctx.state.context.rhythm).toMatchObject({ kind: 'everyFewDays', batchDays: [6] });
+    });
+    expect(screen.queryByRole('group', { name: t('screens.routine.rhythm.batchDays') })).toBeNull();
+  });
+
+  it('batch day chips: toggle, 4th disabled sends nothing, last day shows the message', async () => {
+    const ctx = withRhythm({ kind: 'batch', batchDays: [0, 2, 4] });
+    const user = userEvent.setup();
+    await setup({ context: ctx });
+    await ready();
+    const days = screen.getByRole('group', { name: t('screens.routine.rhythm.batchDays') });
+    expect(within(days).getAllByRole('checkbox')).toHaveLength(7);
+    const tue = within(days).getByRole('checkbox', { name: t('weekdays.long.tue') });
+    expect(tue).toHaveAttribute('aria-disabled', 'true');
+    await user.click(tue);
+    await flush();
+    expect(ctx.householdOps).not.toHaveBeenCalled();
+    await user.click(within(days).getByRole('checkbox', { name: t('weekdays.long.mon') }));
+    await waitFor(() => {
+      expect(lastOps(ctx)).toEqual([
+        { op: 'setRhythm', rhythm: { ...ctx.state.context.rhythm, batchDays: [2, 4] } },
+      ]);
+    });
+    await user.click(within(days).getByRole('checkbox', { name: t('weekdays.long.wed') }));
+    await waitFor(() => {
+      expect(ctx.state.context.rhythm.batchDays).toEqual([4]);
+    });
+    const calls = ctx.householdOps.mock.calls.length;
+    await user.click(within(days).getByRole('checkbox', { name: t('weekdays.long.fri') }));
+    expect(await screen.findByText(t('screens.routine.errors.issue.emptyBatchDays'))).toBeVisible();
+    expect(ctx.householdOps).toHaveBeenCalledTimes(calls);
+  });
+
+  it('fridge days select sends setRhythm', async () => {
+    const ctx = fakeContext();
+    const user = userEvent.setup();
+    await setup({ context: ctx });
+    await ready();
+    const select = screen.getByRole('combobox', { name: t('screens.routine.rhythm.fridgeDays') });
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['1 dia', '2 dias', '3 dias', '4 dias']);
+    await user.selectOptions(select, '4');
+    await waitFor(() => {
+      expect(lastOps(ctx)).toEqual([
+        { op: 'setRhythm', rhythm: { ...ctx.state.context.rhythm, fridgeDays: 4 } },
+      ]);
+    });
+  });
+
+  it('the freezer switch shows only with Congelador and hides at once when it is unchecked', async () => {
+    const without = fakeContext();
+    const user = userEvent.setup();
+    await setup({ context: without });
+    await ready();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.getByText(t('screens.routine.rhythm.noFreezer'))).toBeVisible();
+    cleanup();
+
+    const ctx = withRhythm({ useFreezer: true }, ['freezer']);
+    await setup({ context: ctx });
+    await ready();
+    expect(screen.getByRole('switch', { name: t('screens.routine.rhythm.freezer') })).toBeChecked();
+    await user.click(chip('Congelador'));
+    expect(screen.queryByRole('switch')).toBeNull();
+    await waitFor(() => {
+      expect(ctx.householdOps).toHaveBeenCalledTimes(1);
+    });
+    expect(ctx.householdOps.mock.calls[0]?.[0].map((o) => o.op)).toEqual([
+      'setRhythm',
+      'setEquipment',
+    ]);
+  });
+
+  it('the freezer switch sends useFreezer', async () => {
+    const ctx = withRhythm({ useFreezer: false }, ['freezer']);
+    const user = userEvent.setup();
+    await setup({ context: ctx });
+    await ready();
+    await user.click(screen.getByRole('switch', { name: t('screens.routine.rhythm.freezer') }));
+    await waitFor(() => {
+      expect(lastOps(ctx)).toEqual([
+        { op: 'setRhythm', rhythm: { ...ctx.state.context.rhythm, useFreezer: true } },
+      ]);
+    });
+  });
+
+  it('a needsFreezer 400 shows its message in the rhythm section', async () => {
+    const ctx = fakeContext();
+    ctx.householdOps.mockImplementation(() =>
+      Promise.resolve({
+        ok: false,
+        error: { status: 400, code: 'CONTEXT_INVALID', issues: ['needsFreezer'] },
+      }),
+    );
+    const user = userEvent.setup();
+    await setup({ context: ctx });
+    await ready();
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: t('screens.routine.rhythm.fridgeDays') }),
+      '3',
+    );
+    const region = screen.getByRole('region', { name: t('screens.routine.rhythm.title') });
+    expect(
+      await within(region).findByText(t('screens.routine.errors.issue.needsFreezer')),
+    ).toBeVisible();
+  });
+});
+
+describe('who cooks (029d AC6-AC9)', () => {
+  const region = () => screen.getByRole('region', { name: t('screens.routine.cooking.title') });
+  const mealGroup = (meal: 'lunch' | 'dinner', day: string) =>
+    within(region()).getByRole('group', {
+      name: t('screens.routine.cooking.group', {
+        refeicao: t(`screens.routine.meal.${meal}`),
+        dia: day,
+      }),
+    });
+
+  it('lists 7 days with a lunch and a dinner group; cook options in order', async () => {
+    await setup();
+    await ready();
+    expect(within(region()).getAllByRole('listitem')).toHaveLength(7);
+    expect(mealGroup('dinner', 'domingo')).toBeVisible();
+    const cook = within(mealGroup('lunch', 'segunda')).getByRole('combobox', {
+      name: t('screens.routine.cooking.cook'),
+    });
+    expect(
+      within(cook)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Qualquer um', 'Ana (tu)', 'Bruno']);
+    expect(
+      within(region()).getByText(t('screens.routine.cooking.quickHint', { n: 20 })),
+    ).toBeVisible();
+  });
+
+  it('a one-member household has no cook select', async () => {
+    const ctx = fakeContext(syntheticContext([MEMBER_A]));
+    await setup({ context: ctx, view: { ...VIEW, members: VIEW.members.filter((m) => m.isSelf) } });
+    await ready();
+    expect(
+      within(region()).queryByRole('combobox', { name: t('screens.routine.cooking.cook') }),
+    ).toBeNull();
+    expect(
+      within(mealGroup('lunch', 'segunda')).getByRole('combobox', {
+        name: t('screens.routine.cooking.minutes'),
+      }),
+    ).toBeVisible();
+  });
+
+  it('shows "Outra pessoa" for a stored cook outside the shown members', async () => {
+    const ctx = fakeContext(syntheticContext([MEMBER_A, MEMBER_B, 'm-c']));
+    const cooking = [...ctx.state.context.cooking] as unknown as Record<string, unknown>[];
+    cooking[0] = { ...cooking[0], lunch: { cook: 'm-c', minutes: 25 } };
+    ctx.state.context = {
+      ...ctx.state.context,
+      cooking: cooking as unknown as typeof ctx.state.context.cooking,
+    };
+    await setup({ context: ctx });
+    await ready();
+    const g = mealGroup('lunch', 'segunda');
+    const cook = within(g).getByRole('combobox', { name: t('screens.routine.cooking.cook') });
+    expect(cook).toHaveDisplayValue('Outra pessoa');
+    const mins = within(g).getByRole('combobox', { name: t('screens.routine.cooking.minutes') });
+    expect(
+      within(mins)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual([
+      'Sem tempo para cozinhar',
+      '10 min',
+      '15 min',
+      '20 min',
+      '25 min',
+      '30 min',
+      '45 min',
+      '1 h',
+      '1 h 30 min',
+      '2 h',
+      '3 h',
+      '4 h',
+    ]);
+  });
+
+  it('changes send setCooking with the displayed other half and compose', async () => {
+    const ctx = fakeContext();
+    const user = userEvent.setup();
+    await setup({ context: ctx });
+    await ready();
+    const g = mealGroup('dinner', 'segunda');
+    const shown = ctx.state.context.cooking[0].dinner.minutes;
+    await user.selectOptions(
+      within(g).getByRole('combobox', { name: t('screens.routine.cooking.cook') }),
+      MEMBER_B,
+    );
+    await user.selectOptions(
+      within(g).getByRole('combobox', { name: t('screens.routine.cooking.minutes') }),
+      '90',
+    );
+    await waitFor(() => {
+      expect(ctx.householdOps).toHaveBeenCalledTimes(2);
+    });
+    expect(ctx.householdOps.mock.calls[0]?.[0]).toEqual([
+      {
+        op: 'setCooking',
+        weekday: 0,
+        meal: 'dinner',
+        capacity: { cook: MEMBER_B, minutes: shown },
+      },
+    ]);
+    expect(ctx.householdOps.mock.calls[1]?.[0]).toEqual([
+      { op: 'setCooking', weekday: 0, meal: 'dinner', capacity: { cook: MEMBER_B, minutes: 90 } },
+    ]);
+    expect(
+      within(g).getByRole('combobox', { name: t('screens.routine.cooking.minutes') }),
+    ).toHaveDisplayValue('1 h 30 min');
+  });
+
+  it('"Guardado." shows in the cooking section only', async () => {
+    const user = userEvent.setup();
+    await setup();
+    await ready();
+    await user.selectOptions(
+      within(mealGroup('lunch', 'terça')).getByRole('combobox', {
+        name: t('screens.routine.cooking.minutes'),
+      }),
+      '45',
+    );
+    expect(await within(region()).findByText(t('screens.routine.status.saved'))).toBeVisible();
+    expect(
+      within(screen.getByRole('region', { name: t('screens.routine.rhythm.title') })).queryByText(
+        t('screens.routine.status.saved'),
+      ),
+    ).toBeNull();
+  });
+
+  it('has no axe violations with batch days open', async () => {
+    await setup({ context: withRhythm({ kind: 'batch', batchDays: [6] }) });
+    await ready();
+    const results = await axe.run(document.body, axeOpts);
+    expect(results.violations).toEqual([]);
   });
 });

@@ -87,6 +87,99 @@ test.describe('Rotina da casa', () => {
     }
   });
 
+  test('A sets the rhythm; B sees the cooking minutes A sets', async ({ browser }) => {
+    const ctxA = await browser.newContext({ storageState: STATE.a });
+    const ctxB = await browser.newContext({ storageState: STATE.b });
+    try {
+      const a = await ctxA.newPage();
+      await a.goto('/eu/rotina');
+      const kind = (page: Page, name: string) => page.getByRole('radio', { name, exact: true });
+      const kinds = Object.values(r.rhythm.kind);
+      const batch = r.rhythm.kind.batch;
+      await expect(kind(a, batch)).toBeVisible();
+      let original: string = batch;
+      for (const name of kinds) if (await kind(a, name).isChecked()) original = name;
+      // Already on batch: leave it first so choosing it below is a real write.
+      if (original === batch) {
+        await savedIn(a, r.rhythm.title, () =>
+          kind(a, r.rhythm.kind.everyMeal).check({ force: true }),
+        );
+      }
+      await savedIn(a, r.rhythm.title, () => kind(a, batch).check({ force: true }));
+      const day = (name: string) => a.getByRole('checkbox', { name, exact: true });
+      const sunday = day(ptPT.weekdays.long.sun);
+      const checkedDays = async () => {
+        let n = 0;
+        for (const name of Object.values(ptPT.weekdays.long)) {
+          if (await day(name).isChecked()) n += 1;
+        }
+        return n;
+      };
+      // Batch needs at least one day and allows at most 3, so only toggle Sunday when that is valid.
+      const sundayWas = await sunday.isChecked();
+      const checked = await checkedDays();
+      if (sundayWas ? checked > 1 : checked < 3) {
+        await savedIn(a, r.rhythm.title, () => sunday.setChecked(!sundayWas, { force: true }));
+        await a.reload();
+        await expect(kind(a, batch)).toBeChecked();
+        await expect(sunday).toBeChecked({ checked: !sundayWas });
+        await savedIn(a, r.rhythm.title, () => sunday.setChecked(sundayWas, { force: true }));
+      }
+      // Restore the exact starting kind. Batch days stay as the app prefilled them (Sunday) when
+      // the household had none: the UI cannot clear them outside batch, and they are ignored.
+      await savedIn(a, r.rhythm.title, () => kind(a, original).check({ force: true }));
+      await a.reload();
+      await expect(kind(a, original)).toBeChecked();
+
+      const dinner = (page: Page) =>
+        page.getByRole('group', {
+          name: r.cooking.group.replace('{refeicao}', r.meal.dinner).replace('{dia}', 'segunda'),
+          exact: true,
+        });
+      const minutes = (page: Page) =>
+        dinner(page).getByRole('combobox', { name: r.cooking.minutes });
+      const before = await minutes(a).inputValue();
+      const target = before === '90' ? '60' : '90';
+      await minutes(a).focus();
+      await savedIn(a, r.cooking.title, async () => {
+        await minutes(a).selectOption(target);
+      });
+      const b = await ctxB.newPage();
+      await b.goto('/eu/rotina');
+      await expect(minutes(b)).toHaveValue(target);
+      await savedIn(a, r.cooking.title, async () => {
+        await minutes(a).selectOption(before);
+      });
+    } finally {
+      await ctxA.close();
+      await ctxB.close();
+    }
+  });
+
+  test('rhythm and cooking targets are at least 44px', async ({ browser }) => {
+    const ctx = await browser.newContext({ storageState: STATE.a });
+    try {
+      const page = await ctx.newPage();
+      await page.goto('/eu/rotina');
+      const big = async (loc: ReturnType<Page['locator']>, what: string) => {
+        await loc.scrollIntoViewIfNeeded();
+        const box = await loc.boundingBox();
+        expect(box?.height ?? 0, what).toBeGreaterThanOrEqual(44);
+      };
+      await big(
+        page
+          .getByRole('radio', { name: r.rhythm.kind.everyMeal, exact: true })
+          .locator('xpath=ancestor::label[1]'),
+        'kind row',
+      );
+      await big(page.getByRole('combobox', { name: r.cooking.minutes }).first(), 'select');
+      const sw = page.getByRole('switch');
+      if (await sw.count()) await big(sw.locator('xpath=ancestor::label[1]'), 'switch');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   test("A's private sick mode never reaches B", async ({ browser, baseURL }) => {
     const ctxA = await browser.newContext({ storageState: STATE.a });
     const ctxB = await browser.newContext({ storageState: STATE.b });

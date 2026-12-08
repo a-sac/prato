@@ -4,9 +4,11 @@ import { useEffect } from 'react';
 import { meKey } from '@/auth/session';
 import { DelayedLoadingState, ErrorState } from '@/components/states';
 import { ContextLoadError } from '@/context/api';
+import { CookingSection } from '@/context/CookingSection';
 import { EquipmentSection } from '@/context/EquipmentSection';
 import { PatternSection } from '@/context/PatternSection';
 import { householdContextQuery } from '@/context/query';
+import { RhythmSection } from '@/context/RhythmSection';
 import { householdQuery } from '@/household/query';
 import { t } from '@/i18n';
 import { HouseholdLoadError } from '@/household/api';
@@ -53,6 +55,8 @@ export function Rotina() {
           <div className="mt-4 flex flex-col gap-8">
             <p>{t('screens.routine.intro')}</p>
             <EquipmentSection stored={ctx.data} />
+            <RhythmSection stored={ctx.data} />
+            <CookingSection stored={ctx.data} members={names.data.members} />
             <PatternSection stored={ctx.data} members={names.data.members} />
           </div>
         ) : (
