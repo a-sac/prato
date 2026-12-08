@@ -22,3 +22,4 @@ export {
   type GroupLike,
   type MatchResult,
 } from './mapping';
+export { foodProvenance, type FoodProvenance } from './provenance';
