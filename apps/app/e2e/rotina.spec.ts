@@ -94,17 +94,41 @@ test.describe('Rotina da casa', () => {
       const a = await ctxA.newPage();
       await a.goto('/eu/rotina');
       const kind = (page: Page, name: string) => page.getByRole('radio', { name, exact: true });
-      const everyMeal = r.rhythm.kind.everyMeal;
+      const kinds = Object.values(r.rhythm.kind);
       const batch = r.rhythm.kind.batch;
       await expect(kind(a, batch)).toBeVisible();
-      const original = (await kind(a, batch).isChecked()) ? batch : everyMeal;
+      let original: string = batch;
+      for (const name of kinds) if (await kind(a, name).isChecked()) original = name;
+      // Already on batch: leave it first so choosing it below is a real write.
+      if (original === batch) {
+        await savedIn(a, r.rhythm.title, () =>
+          kind(a, r.rhythm.kind.everyMeal).check({ force: true }),
+        );
+      }
       await savedIn(a, r.rhythm.title, () => kind(a, batch).check({ force: true }));
-      const sunday = a.getByRole('checkbox', { name: ptPT.weekdays.long.sun, exact: true });
-      await expect(sunday).toBeChecked();
-      await a.reload();
-      await expect(kind(a, batch)).toBeChecked();
-      await expect(sunday).toBeChecked();
+      const day = (name: string) => a.getByRole('checkbox', { name, exact: true });
+      const sunday = day(ptPT.weekdays.long.sun);
+      const checkedDays = async () => {
+        let n = 0;
+        for (const name of Object.values(ptPT.weekdays.long)) {
+          if (await day(name).isChecked()) n += 1;
+        }
+        return n;
+      };
+      // Batch needs at least one day, so the toggle is skipped when Sunday is the only one.
+      const sundayWas = await sunday.isChecked();
+      if (!sundayWas || (await checkedDays()) > 1) {
+        await savedIn(a, r.rhythm.title, () => sunday.setChecked(!sundayWas, { force: true }));
+        await a.reload();
+        await expect(kind(a, batch)).toBeChecked();
+        await expect(sunday).toBeChecked({ checked: !sundayWas });
+        await savedIn(a, r.rhythm.title, () => sunday.setChecked(sundayWas, { force: true }));
+      }
+      // Restore the exact starting kind. Batch days stay as the app prefilled them (Sunday) when
+      // the household had none: the UI cannot clear them outside batch, and they are ignored.
       await savedIn(a, r.rhythm.title, () => kind(a, original).check({ force: true }));
+      await a.reload();
+      await expect(kind(a, original)).toBeChecked();
 
       const dinner = (page: Page) =>
         page.getByRole('group', {
