@@ -728,14 +728,11 @@ describe('026f: details built by the form', () => {
     expect(res.status).toBe(201);
     const { id } = await json<{ id: string }>(res);
     const stored = await readRecipe(id);
-    expect(stored.content).toMatchObject({
-      meals: [],
-      equipment: ['oven', 'bimby'],
-      tags: ['packable', 'breakfast'],
-      notes: 'Dá para levar.\nGuardar no frio.',
-      source: { label: 'Caderno', url: 'https://example.com/x' },
-    });
-    expect(stored.content.ingredients[0]?.gramsEach).toBe(120);
+    // foodId is the only server-derived field (the name resolves to a catalogue food)
+    const { foodId, ...rest } = stored.content.ingredients[0] ?? {};
+    expect(foodId).toBeDefined();
+    expect({ ...stored.content, ingredients: [rest] }).toEqual(content);
+    expect(stored.content).toMatchObject({ meals: [], equipment: ['oven', 'bimby'] });
   });
 
   it('a linked row switched to "un." with no weight is 400 notConvertible at its unit path', async () => {

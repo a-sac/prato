@@ -14,6 +14,8 @@ const chips = 'flex flex-wrap gap-2';
 interface Props {
   form: RecipeForm;
   patch: (p: Partial<RecipeForm>, id?: FieldId) => void;
+}
+interface ErrProps extends Props {
   err: (id: FieldId) => string | undefined;
 }
 
@@ -21,10 +23,10 @@ const toggle = <T extends string>(list: readonly T[], item: T, on: boolean): T[]
   on ? [...list, item] : list.filter((x) => x !== item);
 
 /** Equipamento and Etiquetas (spec 026f AC3, AC4). `breakfast` and `snack` live under Refeições. */
-export function EquipmentTagsFields({ form, patch, err }: Props) {
+export function EquipmentTagsFields({ form, patch }: Props) {
   return (
     <>
-      <FieldGroup legend={m('equipment')} hint={m('equipmentHint')} error={err('equipment')}>
+      <FieldGroup legend={m('equipment')} hint={m('equipmentHint')}>
         <div className={chips}>
           {EQUIPMENT.map((item: Equipment, i) => (
             <ChoiceChip
@@ -40,7 +42,7 @@ export function EquipmentTagsFields({ form, patch, err }: Props) {
           ))}
         </div>
       </FieldGroup>
-      <FieldGroup legend={m('tags')} hint={m('tagsHint')} error={err('tags')}>
+      <FieldGroup legend={m('tags')} hint={m('tagsHint')}>
         <div className={chips}>
           {RECIPE_TAGS.filter((x) => x !== 'breakfast' && x !== 'snack').map(
             (tag: RecipeTag, i) => (
@@ -63,7 +65,7 @@ export function EquipmentTagsFields({ form, patch, err }: Props) {
 }
 
 /** Notas and Fonte (spec 026f AC8, AC9). */
-export function NotesSourceFields({ form, patch, err }: Props) {
+export function NotesSourceFields({ form, patch, err }: ErrProps) {
   return (
     <>
       <TextAreaField

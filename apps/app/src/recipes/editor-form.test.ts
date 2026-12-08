@@ -332,6 +332,38 @@ describe('026e: editing', () => {
         }) as unknown as RecipeContent,
     );
 
+  const tagRow = fc.record({
+    name: fc.constantFrom('Cenoura', 'Arroz'),
+    qty: fc.constantFrom('10', '2,5'),
+    unit: fc.constantFrom('g', 'ml'),
+    choice: fc.constantFrom('unset', 'none', 'some'),
+    contains: fc.subarray([...SENSITIVITIES]),
+  });
+
+  it('ingredient contains never depends on the tags', () => {
+    fc.assert(
+      fc.property(
+        fc.subarray([...RECIPE_TAGS]),
+        fc.array(tagRow, { minLength: 1, maxLength: 4 }),
+        (tags, rows) => {
+          const base = {
+            ...emptyRecipeForm(),
+            name: 'Receita sintética',
+            ingredients: rows.map((r, i) => ({
+              ...emptyIngredientRow([]),
+              key: `i${String(i + 1)}`,
+              ...r,
+            })),
+          };
+          const withTags = toRecipeContent({ ...base, tags }).content.ingredients;
+          const without = toRecipeContent({ ...base, tags: [] }).content.ingredients;
+          expect(withTags).toEqual(without);
+        },
+      ),
+      SEED,
+    );
+  });
+
   it('toRecipeContent(fromRecipeContent(c), c) is c (026f AC10)', () => {
     fc.assert(
       fc.property(recipeArb, (c) => {

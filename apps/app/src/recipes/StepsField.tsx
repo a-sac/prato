@@ -9,7 +9,7 @@ import type { StepRow } from './editor-form.ts';
 const secondaryButton = `self-start ${nativeNeutralButtonClass}`;
 const S = 'screens.recipes.editor.steps.';
 
-export const ADD_STEP = 'add-step';
+const ADD_STEP = 'add-step';
 
 /**
  * A reorderable list of steps (spec 026f AC7): add, remove and move with Subir/Descer buttons (no
@@ -50,6 +50,7 @@ export function StepsField({
   requestFocus: (fieldId: string) => void;
 }) {
   const [status, setStatus] = useState('');
+  const announced = useRef(0);
   const section = useRef<HTMLElement>(null);
   const pendingMove = useRef<{ id: string; dir: 'up' | 'down' } | null>(null);
   const fieldId = (id: string) => `${prefix}:${id}`;
@@ -67,7 +68,13 @@ export function StepsField({
     const step = steps[idx];
     if (step === undefined) return;
     pendingMove.current = { id: step.id, dir: dir === -1 ? 'up' : 'down' };
-    setStatus(t(`${S}moved` as MessageKey, { n: idx + dir + 1 }));
+    // A trailing zero-width space on every other move makes the text differ, so a screen reader
+    // announces a repeated message (two moves to the same position) again.
+    announced.current += 1;
+    setStatus(
+      t(`${S}moved` as MessageKey, { n: idx + dir + 1 }) +
+        (announced.current % 2 === 0 ? '\u200b' : ''),
+    );
     onChange(moveStep(steps, idx, dir));
   };
 

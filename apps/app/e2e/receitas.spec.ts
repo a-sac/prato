@@ -483,6 +483,17 @@ test.describe('recipe details (026f)', () => {
       expect(await pa.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         360,
       );
+      // Tap targets (>= 44 px)
+      const height = async (loc: Locator) => (await loc.boundingBox())?.height ?? 0;
+      expect(
+        await height(pa.getByRole('checkbox', { name: ptPT.equipment.oven, exact: true })),
+      ).toBeGreaterThanOrEqual(44);
+      expect(
+        await height(pa.getByRole('button', { name: 'Subir passo 3' })),
+      ).toBeGreaterThanOrEqual(44);
+      expect(
+        await height(pa.getByRole('button', { name: 'Descer passo 1' })),
+      ).toBeGreaterThanOrEqual(44);
       await pa.getByLabel(e.source.url).fill('https://exemplo.invalid/receita');
 
       // Keyboard: "Subir passo 3" moves the step up and keeps the focus on it
@@ -528,6 +539,13 @@ test.describe('recipe details (026f)', () => {
       const weight = linked.getByLabel(e.ingredients.gramsEach);
       await expect(weight).toBeFocused();
       await expect(linked.getByText(e.issues.notConvertibleEach)).toBeVisible();
+      await pa.emulateMedia({ colorScheme: 'dark' });
+      expect(
+        await pa.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
+      await pa.emulateMedia({ colorScheme: 'light' });
       await weight.fill('120');
       await pa.getByRole('button', { name: e.save }).click();
       await expect(pa).toHaveURL(new RegExp(`/receitas/${id}$`));

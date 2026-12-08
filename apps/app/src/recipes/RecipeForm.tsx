@@ -76,8 +76,6 @@ function fieldOrder(form: FormState): FieldId[] {
     'activeMinutes',
     'effort',
     'protein',
-    'equipment',
-    'tags',
     ...form.ingredients.flatMap((r) =>
       [
         'name',
@@ -419,7 +417,7 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
           </option>
         ))}
       </SelectField>
-      <EquipmentTagsFields form={form} patch={patch} err={err} />
+      <EquipmentTagsFields form={form} patch={patch} />
 
       <section aria-labelledby="recipe-ingredients" className="flex flex-col gap-3">
         <h2 id="recipe-ingredients" className="text-xl">
@@ -475,6 +473,7 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
                       value={row.unit}
                       onChange={(e) => {
                         patchRow(row.key, { unit: e.target.value as UnitChoice }, k('unit'));
+                        clear(k('gramsEach'));
                       }}
                       error={err(k('unit'))}
                     >
