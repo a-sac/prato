@@ -125,7 +125,7 @@ describe('entry and layout (AC1, AC2)', () => {
       t('screens.routine.cooking.title'),
       t('screens.routine.pattern.title'),
     ]);
-    expect(screen.getAllByText(t('screens.routine.shared'))).toHaveLength(6);
+    expect(screen.getAllByText(t('screens.routine.shared'))).toHaveLength(7);
   });
 });
 
