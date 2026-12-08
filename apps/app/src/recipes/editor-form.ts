@@ -7,6 +7,7 @@ import { SENSITIVITIES, normaliseRecipeInput } from '@prato/domain';
 import type {
   Issue,
   IngredientUnit,
+  RecipeContent,
   RecipeEffort,
   RecipeProtein,
   Sensitivity,
@@ -23,6 +24,10 @@ export interface IngredientRow {
   unit: UnitChoice;
   choice: AllergenChoice;
   contains: Sensitivity[];
+  /** Edit only (026e): the catalog link the recipe was loaded with; dropped on any name edit. */
+  foodId?: string;
+  /** Edit only (026e): weight per unit, carried while the unit is "un.". */
+  gramsEach?: number;
 }
 
 export interface StepRow {
@@ -84,6 +89,46 @@ export function emptyRecipeForm(): RecipeForm {
   };
 }
 
+/** A number as the form shows it: a `,` decimal and no grouping (`1.5` → "1,5"). */
+export function formatEditNumber(n: number): string {
+  return String(n).replace('.', ',');
+}
+
+/** The form for a stored recipe (026e). Rows keep their stored `key`; steps get ids `s1…sN`. */
+export function fromRecipeContent(content: RecipeContent): RecipeForm {
+  return {
+    name: content.name,
+    servings: formatEditNumber(content.servings),
+    lunch: content.meals.includes('lunch'),
+    dinner: content.meals.includes('dinner'),
+    totalMinutes: formatEditNumber(content.totalMinutes),
+    activeMinutes: formatEditNumber(content.activeMinutes),
+    effort: content.effort,
+    protein: content.protein,
+    ingredients: content.ingredients.map((ing) => {
+      const row: IngredientRow = {
+        key: ing.key,
+        name: ing.name,
+        qty: ing.qty === null ? '' : formatEditNumber(ing.qty),
+        unit: ing.qty === null ? 'qb' : ing.unit,
+        choice: ing.contains === undefined ? 'unset' : ing.contains.length === 0 ? 'none' : 'some',
+        contains: ing.contains ? [...ing.contains] : [],
+      };
+      if (ing.foodId !== undefined) row.foodId = ing.foodId;
+      if (ing.gramsEach !== undefined) row.gramsEach = ing.gramsEach;
+      return row;
+    }),
+    steps: content.steps.map((text, i) => ({ id: `s${String(i + 1)}`, text })),
+  };
+}
+
+/** Any edit of the name drops the catalog link for this save: the server re-links the name. */
+export function editIngredientName(row: IngredientRow, name: string): IngredientRow {
+  const next: IngredientRow = { ...row, name };
+  delete next.foodId;
+  return next;
+}
+
 const NUMBER = /^\d+(?:[.,]\d+)?$/;
 const THOUSANDS = /^\d{1,3}\.\d{3}$/;
 
@@ -111,7 +156,7 @@ export interface ContentResult {
 const isBlank = (s: string) => s.trim() === '';
 
 /** Drops blank rows and steps, keeps order, and normalises text like the server will. */
-export function toRecipeContent(form: RecipeForm): ContentResult {
+export function toRecipeContent(form: RecipeForm, base?: RecipeContent): ContentResult {
   const issues: Issue[] = [];
   const num = (text: string, path: string): number | undefined => {
     if (isBlank(text)) return undefined;
@@ -127,6 +172,7 @@ export function toRecipeContent(form: RecipeForm): ContentResult {
     const i = ingredients.length;
     ingredientRow.push(row.key);
     const ing: Record<string, unknown> = { key: row.key, name: row.name };
+    if (row.foodId !== undefined) ing.foodId = row.foodId;
     if (row.unit === 'qb') {
       ing.qty = null;
       ing.unit = 'g';
@@ -134,6 +180,7 @@ export function toRecipeContent(form: RecipeForm): ContentResult {
       const qty = num(row.qty, `ingredients[${String(i)}].qty`);
       if (qty !== undefined) ing.qty = qty;
       ing.unit = row.unit;
+      if (row.unit === 'unit' && row.gramsEach !== undefined) ing.gramsEach = row.gramsEach;
     }
     if (row.choice === 'none') ing.contains = [];
     else if (row.choice === 'some') {
@@ -162,11 +209,14 @@ export function toRecipeContent(form: RecipeForm): ContentResult {
   const active = num(form.activeMinutes, 'activeMinutes');
   if (active !== undefined) raw.activeMinutes = active;
   if (form.effort !== '') raw.effort = form.effort;
-  raw.equipment = [];
+  raw.equipment = base ? [...base.equipment] : [];
   if (form.protein !== '') raw.protein = form.protein;
-  raw.tags = [];
+  raw.tags = base ? [...base.tags] : [];
   raw.ingredients = ingredients;
   raw.steps = steps;
+  if (base?.bimby) raw.bimby = structuredClone(base.bimby);
+  if (base?.notes !== undefined) raw.notes = base.notes;
+  if (base?.source) raw.source = structuredClone(base.source);
 
   const content = normaliseRecipeInput(raw) as Record<string, unknown>;
   return { content, issues, ingredientRow, stepRow };

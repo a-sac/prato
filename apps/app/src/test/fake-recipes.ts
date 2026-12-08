@@ -71,7 +71,9 @@ export function summaryOf(r: RecipeDetail): RecipeSummary {
  * Fake `RecipesApi`; `get` answers `null` (404) for an unknown id. `create` records the content it
  * was given, stores it as a new recipe (`r-new-N`) and answers 201.
  */
-export function fakeRecipes(details: RecipeDetail[] = [R_FEIJOADA, R_SOPA]) {
+export function fakeRecipes(
+  details: RecipeDetail[] = [R_FEIJOADA, R_SOPA].map((d) => structuredClone(d)),
+) {
   const list = vi.fn<RecipesApi['list']>(() => Promise.resolve(details.map(summaryOf)));
   const get = vi.fn<RecipesApi['get']>((id) =>
     Promise.resolve(structuredClone(details.find((d) => d.id === id) ?? null)),
@@ -85,5 +87,20 @@ export function fakeRecipes(details: RecipeDetail[] = [R_FEIJOADA, R_SOPA]) {
     details.push({ id, rev: 1, origin: 'own', archived: false, content: c, derived: { contains } });
     return Promise.resolve({ ok: true, id, rev: 1 });
   });
-  return { list, get, create } satisfies RecipesApi;
+  const update = vi.fn<RecipesApi['update']>((id, content, rev) => {
+    const d = details.find((x) => x.id === id);
+    if (!d) return Promise.resolve({ ok: false, error: { status: 404 } });
+    if (d.archived) {
+      return Promise.resolve({ ok: false, error: { status: 409, code: 'RECIPE_ARCHIVED' } });
+    }
+    if (d.rev !== rev) {
+      return Promise.resolve({ ok: false, error: { status: 409, code: 'RECIPE_STALE' } });
+    }
+    const c = structuredClone(content) as RecipeDetail['content'];
+    d.content = c;
+    d.rev += 1;
+    d.derived = { contains: [...new Set(c.ingredients.flatMap((i) => i.contains ?? []))] };
+    return Promise.resolve({ ok: true, rev: d.rev });
+  });
+  return { list, get, create, update } satisfies RecipesApi;
 }

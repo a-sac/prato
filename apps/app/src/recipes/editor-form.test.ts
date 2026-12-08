@@ -1,7 +1,17 @@
 import { RECIPE_BOUNDS, SENSITIVITIES, validateRecipe } from '@prato/domain';
+import type { RecipeContent } from '@prato/domain';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { emptyRecipeForm, nextIngredientKey, parseNumber, toRecipeContent } from './editor-form.ts';
+import {
+  editIngredientName,
+  emptyIngredientRow,
+  emptyRecipeForm,
+  formatEditNumber,
+  fromRecipeContent,
+  nextIngredientKey,
+  parseNumber,
+  toRecipeContent,
+} from './editor-form.ts';
 import type { IngredientRow, RecipeForm } from './editor-form.ts';
 
 const SEED = { seed: 26_03, numRuns: 150 };
@@ -228,6 +238,172 @@ describe('toRecipeContent', () => {
         expect(errors).toEqual([]);
         expect(blanks.every((p) => p.endsWith('.contains'))).toBe(true);
       }),
+      SEED,
+    );
+  });
+});
+
+describe('026e: editing', () => {
+  const word = fc.stringMatching(/^[A-Za-z]{1,12}$/);
+  const sens = fc.subarray([...SENSITIVITIES]);
+  const row = (i: number): fc.Arbitrary<RecipeContent['ingredients'][number]> =>
+    fc
+      .record({
+        name: word,
+        kind: fc.constantFrom('g', 'ml', 'unit', 'qb'),
+        n: fc.integer({ min: 1, max: 4000 }),
+        contains: fc.option(sens, { nil: undefined }),
+        foodId: fc.option(word, { nil: undefined }),
+        gramsEach: fc.option(fc.integer({ min: 1, max: 500 }), { nil: undefined }),
+      })
+      .map((r) => ({
+        key: `i${String(i + 1)}`,
+        name: r.name,
+        qty: r.kind === 'qb' ? null : r.kind === 'unit' ? r.n / 4 : r.n / 2,
+        unit: r.kind === 'qb' ? 'g' : r.kind,
+        ...(r.contains === undefined ? {} : { contains: r.contains }),
+        ...(r.foodId === undefined ? {} : { foodId: r.foodId }),
+        ...(r.gramsEach === undefined ? {} : { gramsEach: r.gramsEach }),
+      }));
+
+  const recipeArb: fc.Arbitrary<RecipeContent> = fc
+    .record({
+      name: word,
+      servings: fc.integer({ min: 1, max: 20 }),
+      meals: fc.constantFrom(['lunch'], ['dinner'], ['lunch', 'dinner']),
+      total: fc.integer({ min: 1, max: 600 }),
+      effort: fc.constantFrom('easy', 'medium', 'involved'),
+      protein: fc.constantFrom('fish', 'none', 'legumes'),
+      equipment: fc.subarray(['oven', 'bimby', 'airfryer']),
+      tags: fc.subarray(['rice', 'soup', 'stewed']),
+      rows: fc
+        .integer({ min: 1, max: 5 })
+        .chain((n) => fc.tuple(...Array.from({ length: n }, (_, i) => row(i)))),
+      steps: fc.array(word, { minLength: 1, maxLength: 4 }),
+      notes: fc.option(word, { nil: undefined }),
+      source: fc.option(
+        word.map((label) => ({ label })),
+        { nil: undefined },
+      ),
+      bimby: fc.option(
+        fc.record({
+          steps: fc.array(word, { minLength: 1, maxLength: 2 }),
+          totalMinutes: fc.integer({ min: 1, max: 100 }),
+          activeMinutes: fc.integer({ min: 1, max: 100 }),
+        }),
+        { nil: undefined },
+      ),
+    })
+    .map(
+      (r) =>
+        ({
+          v: 1,
+          name: r.name,
+          servings: r.servings,
+          meals: r.meals,
+          totalMinutes: r.total,
+          activeMinutes: 1,
+          effort: r.effort,
+          equipment: r.equipment,
+          protein: r.protein,
+          tags: r.tags,
+          ingredients: r.rows,
+          steps: r.steps,
+          ...(r.bimby ? { bimby: r.bimby } : {}),
+          ...(r.notes === undefined ? {} : { notes: r.notes }),
+          ...(r.source ? { source: r.source } : {}),
+        }) as unknown as RecipeContent,
+    );
+
+  it('toRecipeContent(fromRecipeContent(c), c) is c (AC5), except gramsEach on non-unit rows', () => {
+    fc.assert(
+      fc.property(recipeArb, (c) => {
+        const out = toRecipeContent(fromRecipeContent(c), c);
+        expect(out.issues).toEqual([]);
+        const expected = {
+          ...c,
+          ingredients: c.ingredients.map((i) => {
+            const copy = { ...i };
+            if (i.unit !== 'unit') delete copy.gramsEach;
+            return copy;
+          }),
+        };
+        expect(out.content).toEqual(expected);
+      }),
+      SEED,
+    );
+  });
+
+  it('formatEditNumber round-trips through parseNumber', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 400_000 }), (q) => {
+        const n = q / 4;
+        expect(parseNumber(formatEditNumber(n))).toBe(n);
+      }),
+      SEED,
+    );
+    expect(formatEditNumber(1.5)).toBe('1,5');
+    expect(formatEditNumber(1250)).toBe('1250');
+  });
+
+  it('prefills q.b., choices and step ids', () => {
+    const f = fromRecipeContent({
+      v: 1, name: 'X', servings: 2, meals: ['dinner'], totalMinutes: 5, activeMinutes: 5,
+      effort: 'easy', equipment: [], protein: 'none', tags: [],
+      ingredients: [
+        { key: 'a', name: 'A', qty: null, unit: 'g' },
+        { key: 'b', name: 'B', qty: 1.5, unit: 'unit', contains: [] },
+        { key: 'c', name: 'C', qty: 2, unit: 'g', contains: ['soy'] },
+      ],
+      steps: ['p', 'q'],
+    }); // prettier-ignore
+    expect(f.lunch).toBe(false);
+    expect(f.ingredients.map((r) => [r.key, r.qty, r.unit, r.choice])).toEqual([
+      ['a', '', 'qb', 'unset'],
+      ['b', '1,5', 'unit', 'none'],
+      ['c', '2', 'g', 'some'],
+    ]);
+    expect(f.steps.map((s) => s.id)).toEqual(['s1', 's2']);
+  });
+
+  it('editIngredientName drops only that row foodId', () => {
+    fc.assert(
+      fc.property(word, (text) => {
+        const base = emptyIngredientRow([]);
+        const linked = { ...base, name: 'x', foodId: 'f' };
+        const out = editIngredientName(linked, text);
+        expect(out.foodId).toBeUndefined();
+        expect(out.name).toBe(text);
+        expect('foodId' in out).toBe(false);
+      }),
+      SEED,
+    );
+  });
+
+  it('without a base, 026c holds: no equipment, tags or foodId', () => {
+    const { content } = toRecipeContent({
+      ...emptyRecipeForm(),
+      name: 'N',
+      servings: '1',
+      ingredients: [{ ...emptyIngredientRow([]), name: 'A', qty: '1' }],
+    });
+    expect(content.equipment).toEqual([]);
+    expect(content.tags).toEqual([]);
+    expect(JSON.stringify(content)).not.toContain('foodId');
+  });
+
+  it('a re-added key is never a loaded one', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 6 }),
+        fc.array(fc.integer({ min: 0, max: 5 })),
+        (n, removals) => {
+          const loaded = Array.from({ length: n }, (_, i) => `i${String(i + 1)}`);
+          let current = [...loaded];
+          for (const r of removals) current = current.filter((_, i) => i !== r);
+          expect(loaded).not.toContain(nextIngredientKey([...loaded, ...current]));
+        },
+      ),
       SEED,
     );
   });

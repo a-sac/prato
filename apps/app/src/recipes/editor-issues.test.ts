@@ -78,7 +78,9 @@ describe('issueMessage', () => {
     expect(msg({ code: 'missingContains', path: 'ingredients[1].contains' })).toBe(
       'Indica se este ingrediente tem alergénios.',
     );
-    expect(msg({ code: 'unknownFoodId', path: 'ingredients[0].foodId' })).toBeNull();
+    expect(msg({ code: 'unknownFoodId', path: 'ingredients[0].foodId' })).toBe(
+      'Este ingrediente já não está no catálogo. Volta a escrever o nome.',
+    );
   });
 });
 
@@ -104,11 +106,25 @@ describe('saveFailure', () => {
       key: 'screens.recipes.editor.errors.tooBig',
     });
     expect(saveFailure({ status: 401 })).toEqual({ kind: 'session' });
+    expect(saveFailure({ status: 409, code: 'RECIPE_STALE' })).toEqual({ kind: 'stale' });
+    expect(saveFailure({ status: 409, code: 'RECIPE_ARCHIVED' })).toEqual({ kind: 'gone' });
+    expect(saveFailure({ status: 404 })).toEqual({ kind: 'gone' });
     for (const e of ['network', { status: 500 }, { status: 201 }] as const) {
       expect(saveFailure(e)).toMatchObject({
         kind: 'form',
         key: 'screens.recipes.editor.errors.failed',
       });
     }
+  });
+});
+
+describe('026e: unknownFoodId', () => {
+  it('lands on the row name with its own message', () => {
+    const issue: Issue = { code: 'unknownFoodId', path: 'ingredients[1].foodId' };
+    const target = issueTarget(issue, maps);
+    expect(target).toBe('ing:i3:name');
+    const msg = issueMessage(issue, target);
+    expect(msg?.key).toBe('screens.recipes.editor.issues.unknownFood');
+    expect(issueTarget({ code: 'badShape', path: 'ingredients[0].gramsEach' }, maps)).toBe('form');
   });
 });

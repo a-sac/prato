@@ -34,6 +34,7 @@ import { Compras } from '@/screens/Compras';
 import { Eu } from '@/screens/Eu';
 import { Hoje } from '@/screens/Hoje';
 import { NotFound } from '@/screens/NotFound';
+import { ReceitaEditar } from '@/screens/ReceitaEditar';
 import { ReceitaNova } from '@/screens/ReceitaNova';
 import { Rotina } from '@/screens/Rotina';
 import { Receita } from '@/screens/Receita';
@@ -227,6 +228,7 @@ const routeTree = rootRoute.addChildren([
     tab('/receitas', Receitas),
     tab('/receitas/nova', ReceitaNova),
     tab('/receitas/$id', Receita),
+    tab('/receitas/$id/editar', ReceitaEditar),
   ]),
 ]);
 

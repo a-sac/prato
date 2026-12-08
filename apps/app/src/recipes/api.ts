@@ -53,6 +53,8 @@ export interface RecipesApi {
   get(id: string): Promise<RecipeDetail | null>;
   /** `POST /api/recipes` (026c): the body is exactly `{ content }`; never throws. */
   create(content: unknown): Promise<SaveResult>;
+  /** `PUT /api/recipes/:id` (026e): the body is exactly `{ content, rev }`; never throws. */
+  update(id: string, content: unknown, rev: number): Promise<UpdateResult>;
 }
 
 /** `network` = the request did not complete. `issues` are parsed strictly or dropped. */
@@ -61,6 +63,8 @@ export type RecipeSaveError =
 
 export type SaveResult =
   { ok: true; id: string; rev: number } | { ok: false; error: RecipeSaveError };
+
+export type UpdateResult = { ok: true; rev: number } | { ok: false; error: RecipeSaveError };
 
 export class RecipesParseError extends Error {
   override readonly name = 'RecipesParseError';
@@ -226,6 +230,37 @@ export function createRecipesApi(
       throw new RecipesLoadError(0);
     }
   }
+  async function send(
+    url: string,
+    method: 'POST' | 'PUT',
+    body: unknown,
+  ): Promise<'network' | { status: number; rec: Record<string, unknown> }> {
+    let res: Response;
+    try {
+      res = await fetchImpl(url, {
+        method,
+        credentials: 'same-origin',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      return 'network';
+    }
+    let parsed: unknown;
+    try {
+      parsed = (await res.json()) as unknown;
+    } catch {
+      parsed = undefined;
+    }
+    return { status: res.status, rec: isRecord(parsed) ? parsed : {} };
+  }
+  function errorOf(status: number, rec: Record<string, unknown>): RecipeSaveError {
+    return {
+      status,
+      code: typeof rec.code === 'string' ? rec.code : undefined,
+      issues: parseIssues(rec.issues),
+    };
+  }
   async function json(res: Response): Promise<unknown> {
     try {
       return (await res.json()) as unknown;
@@ -255,37 +290,26 @@ export function createRecipesApi(
       return parseRecipeDetail(await json(res));
     },
     async create(content) {
-      let res: Response;
-      try {
-        res = await fetchImpl('/api/recipes', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { accept: 'application/json', 'content-type': 'application/json' },
-          body: JSON.stringify({ content }),
-        });
-      } catch {
-        return { ok: false, error: 'network' };
-      }
-      let body: unknown;
-      try {
-        body = (await res.json()) as unknown;
-      } catch {
-        body = undefined;
-      }
-      const rec = isRecord(body) ? body : {};
-      if (res.status === 201) {
+      const sent = await send('/api/recipes', 'POST', { content });
+      if (sent === 'network') return { ok: false, error: 'network' };
+      const { status, rec } = sent;
+      if (status === 201) {
         return typeof rec.id === 'string' && typeof rec.rev === 'number'
           ? { ok: true, id: rec.id, rev: rec.rev }
           : { ok: false, error: { status: 201 } };
       }
-      return {
-        ok: false,
-        error: {
-          status: res.status,
-          code: typeof rec.code === 'string' ? rec.code : undefined,
-          issues: parseIssues(rec.issues),
-        },
-      };
+      return { ok: false, error: errorOf(status, rec) };
+    },
+    async update(id, content, rev) {
+      const sent = await send(`/api/recipes/${encodeURIComponent(id)}`, 'PUT', { content, rev });
+      if (sent === 'network') return { ok: false, error: 'network' };
+      const { status, rec } = sent;
+      if (status === 200) {
+        return typeof rec.rev === 'number' && Number.isFinite(rec.rev)
+          ? { ok: true, rev: rec.rev }
+          : { ok: false, error: { status: 200 } };
+      }
+      return { ok: false, error: errorOf(status, rec) };
     },
   };
 }
