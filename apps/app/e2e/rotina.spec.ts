@@ -522,10 +522,16 @@ test.describe('Férias e ausências', () => {
       const day = (n: number) =>
         new Date(Date.parse(`${monday}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
       const [from, to] = [day(35), day(37)];
-      const long = (d: string) =>
-        new Intl.DateTimeFormat('pt-PT', { timeZone: 'UTC', day: 'numeric', month: 'long' }).format(
-          Date.parse(`${d}T00:00:00Z`),
-        );
+      const year = String(new Date().getUTCFullYear());
+      const withYear = from.slice(0, 4) !== year || to.slice(0, 4) !== year;
+      const long = (d: string) => {
+        const text = new Intl.DateTimeFormat('pt-PT', {
+          timeZone: 'UTC',
+          day: 'numeric',
+          month: 'long',
+        }).format(Date.parse(`${d}T00:00:00Z`));
+        return withYear ? `${text} de ${d.slice(0, 4)}` : text;
+      };
       const period = r.away.period.replace('{de}', long(from)).replace('{ate}', long(to));
       const entry = r.away.entry.replace('{tipo}', r.away.kind.away).replace('{periodo}', period);
       const removeName = r.removeName.replace('{entrada}', entry);
