@@ -54,6 +54,8 @@ const LOGGED_RPC_METHODS: readonly string[] = [
   'ping',
   'tools/list',
   'tools/call',
+  'prompts/list',
+  'prompts/get',
   'server/discover',
   'subscriptions/listen',
 ];
