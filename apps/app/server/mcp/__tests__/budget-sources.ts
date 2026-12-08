@@ -1,5 +1,16 @@
+import {
+  fromDraftInput,
+  SLOT_ORDER,
+  type DraftMacroTargets,
+  type PlanDraftInput,
+} from '@prato/domain';
+import { scopedDb } from '../../db/scoped.ts';
 import { createTestDb } from '../../db/test/pglite.ts';
-import { connectMcp, seedMcpWorld, type McpWorld } from '../test/mcp-client.ts';
+import { seedActivePlan } from '../../db/test/plan-rules.ts';
+import { scopeForPerson } from '../../db/test/scope.ts';
+import { saveDraftFor } from '../../plan-rules/store.ts';
+import { connectMcp, seedMcpWorld, textOf, type McpWorld } from '../test/mcp-client.ts';
+import { MAX_TOOL_ISSUES } from '../tools/plan-rules.ts';
 import type { BriefSample, ToolDefinition } from './tokens.ts';
 
 /**
@@ -27,13 +38,111 @@ const WORST_HOUSEHOLD = '漢<'.repeat(40);
 const MARKUP_NAME = '<'.repeat(60);
 const MARKUP_HOUSEHOLD = '<'.repeat(80);
 
-async function seedNames(names: [string, string, string]): Promise<{ w: McpWorld }> {
+/** An 80-character plan string (the name and food cap). */
+const TEXT_80 = 'Pão de mistura com sementes de girassol, linhaça e aveia, fatia média sem côdeas';
+if (Array.from(TEXT_80).length !== 80) throw new Error('fixture size');
+
+/**
+ * A synthetic plan at the 020 caps that matter to the brief digests: 20 groups, 12 slots of 20
+ * exchanges, 40 rules, 500-character notes, every macro stated (daily and per slot), and numbers
+ * chosen so every targets block warns (`lowDailyEnergy`, `macroEnergyMismatch`): the most
+ * warnings a plan can carry.
+ */
+export function maxCapDraft(): PlanDraftInput {
+  const macros = (
+    kcal: number,
+    protein: number,
+    carbs: number,
+    fat: number,
+  ): DraftMacroTargets => ({
+    kcal: { min: kcal, max: kcal + 100, estimated: true },
+    proteinG: { min: protein, max: protein },
+    carbsG: { min: carbs, max: carbs },
+    fatG: { min: fat, max: fat },
+    fibreG: { min: 30, max: 40, estimated: true },
+  });
+  const groups = Array.from({ length: 20 }, (_, i) => ({
+    id: `grupo-${String(i).padStart(2, '0')}-${'x'.repeat(28)}`,
+    name: TEXT_80,
+    equivalents: Array.from({ length: 3 }, (_, j) => ({
+      food: `${String(j)}${TEXT_80.slice(1)}`,
+      grams: 999.5,
+      measure: TEXT_80,
+    })),
+  }));
+  const slots = Array.from({ length: 12 }, (_, i) => ({
+    kind: SLOT_ORDER[i % SLOT_ORDER.length] ?? 'lunch',
+    dayTypes: [i < SLOT_ORDER.length ? ('rest' as const) : ('training' as const)],
+    exchanges: groups.map((g) => ({ groupId: g.id, portions: 19.75 })),
+    targets: macros(100, 200, 500, 150),
+    notes: `${TEXT_80}\n`.repeat(6).slice(0, 500),
+  }));
+  const rules = Array.from({ length: 40 }, (_, i) =>
+    i % 2 === 0
+      ? {
+          kind: 'count' as const,
+          id: `regra-${String(i).padStart(2, '0')}`,
+          subject: { type: 'group' as const, id: groups[i % 20]?.id ?? '' },
+          per: 'week' as const,
+          min: 1,
+          max: 70,
+          text: TEXT_80,
+        }
+      : { kind: 'note' as const, id: `nota-${String(i).padStart(2, '0')}`, text: TEXT_80 },
+  );
+  return {
+    groups,
+    slots,
+    daily: { rest: macros(900, 400, 1000, 300), training: macros(1000, 400, 1000, 300) },
+    rules,
+    tolerance: { pct: 0.25 },
+    notes: `${TEXT_80}\n`.repeat(6).slice(0, 500),
+  };
+}
+
+/** A draft whose every exchange has a string `portions`: far more than 25 `badShape` issues. */
+export function badShapeDraft(): unknown {
+  const d = maxCapDraft();
+  return {
+    ...d,
+    slots: d.slots.map((s) => ({
+      ...s,
+      exchanges: s.exchanges.map((x) => ({ ...x, portions: 'x' })),
+    })),
+  };
+}
+
+/** A well-shaped draft whose every equivalent is out of bounds: 60 issues with min and max. */
+export function outOfBoundsDraft(): PlanDraftInput {
+  const d = maxCapDraft();
+  return {
+    ...d,
+    groups: d.groups.map((g) => ({
+      ...g,
+      equivalents: g.equivalents.map((e) => ({ ...e, grams: 1001 })),
+    })),
+  };
+}
+
+async function seedNames(names: [string, string, string], plans = false): Promise<{ w: McpWorld }> {
   const t = await createTestDb();
   const w = await seedMcpWorld(t.db, {}, async (ids) => {
     await t.query(`update person set display_name = '${names[0]}' where id = '${ids.personA}'`);
     await t.query(`update person set display_name = '${names[1]}' where id = '${ids.personB}'`);
     await t.query(`update household set name = '${names[2]}' where id = '${ids.h1}'`);
   });
+  if (plans) {
+    // A has a max-cap active version (v2, on top of a superseded v1) and a max-cap open draft (v3).
+    const sdb = scopedDb(t.db, await scopeForPerson(t.db, w.ids.personA));
+    const content = fromDraftInput(maxCapDraft());
+    await seedActivePlan(sdb, content, '2026-11-30');
+    await seedActivePlan(sdb, content, '2026-12-07');
+    const saved = await saveDraftFor(sdb, () => new Date('2026-12-08T09:00:00Z'), {
+      content,
+      source: 'images',
+    });
+    if (!saved.ok) throw new Error(`budget seed: ${saved.error}`);
+  }
   return { w };
 }
 
@@ -42,7 +151,7 @@ let worstWorld: Promise<{ w: McpWorld }> | undefined;
 let markupWorld: Promise<{ w: McpWorld }> | undefined;
 
 function maxSizeWorld(): Promise<{ w: McpWorld }> {
-  return (world ??= seedNames([NAME, OTHER, HOUSEHOLD]));
+  return (world ??= seedNames([NAME, OTHER, HOUSEHOLD], true));
 }
 
 async function client(kind: 'max' | 'worst' | 'markup' = 'max') {
@@ -80,6 +189,47 @@ export async function listToolDefinitions(): Promise<ToolDefinition[]> {
   }
 }
 
+async function planRulesTexts(): Promise<{
+  get: string;
+  saved: string;
+  invalid: string;
+  bounds: string;
+}> {
+  const c = await client();
+  const text = (r: { content: { type: string; text?: string }[] }) =>
+    r.content.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join('');
+  try {
+    const get = text(await c.callTool({ name: 'plan_rules', arguments: { action: 'get' } }));
+    const digest = JSON.parse(get) as { active: unknown; draft: unknown };
+    if (!digest.active || !digest.draft) throw new Error('plan fixture not applied');
+    const savedRes = await c.callTool({
+      name: 'plan_rules',
+      arguments: { action: 'save_draft', source: 'images', draft: maxCapDraft() },
+    });
+    const saved = text(savedRes);
+    const warnings = (textOf(savedRes) as { warnings?: unknown[] }).warnings ?? [];
+    if (warnings.length < 16) throw new Error('max warnings fixture not applied');
+    const invalidRes = await c.callTool({
+      name: 'plan_rules',
+      arguments: { action: 'save_draft', draft: badShapeDraft() },
+    });
+    const invalid = text(invalidRes);
+    const body = textOf(invalidRes) as { issues?: unknown[]; shape?: string };
+    if (body.issues?.length !== MAX_TOOL_ISSUES || !body.shape)
+      throw new Error('invalid fixture not applied');
+    const boundsRes = await c.callTool({
+      name: 'plan_rules',
+      arguments: { action: 'save_draft', draft: outOfBoundsDraft() },
+    });
+    const b = textOf(boundsRes) as { issues?: unknown[]; more?: number };
+    if (b.issues?.length !== MAX_TOOL_ISSUES || !b.more)
+      throw new Error('bounds fixture not applied');
+    return { get, saved, invalid, bounds: text(boundsRes) };
+  } finally {
+    await c.close();
+  }
+}
+
 export async function briefSamples(): Promise<BriefSample[]> {
   const text = await contextText('max');
   if (!text.includes(NAME) || !text.includes(HOUSEHOLD)) throw new Error('fixture not applied');
@@ -87,7 +237,13 @@ export async function briefSamples(): Promise<BriefSample[]> {
   if (!worst.includes('𠮷') || !worst.includes('😀')) throw new Error('fixture not applied');
   const markup = await contextText('markup');
   if (!markup.includes('&lt;') || markup.includes('<')) throw new Error('fixture not applied');
+  if (!text.includes('"draft":{"version":3}')) throw new Error('plan fixture not applied');
+  const plan = await planRulesTexts();
   return [
+    { label: 'plan_rules.get', text: plan.get },
+    { label: 'plan_rules.save_draft', text: plan.saved },
+    { label: 'plan_rules.save_draft.invalid', text: plan.invalid },
+    { label: 'plan_rules.save_draft.invalid-bounds', text: plan.bounds },
     { label: 'context', text },
     { label: 'context.worst-case', text: worst },
     { label: 'context.worst-case-markup', text: markup },

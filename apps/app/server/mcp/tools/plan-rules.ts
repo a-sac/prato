@@ -16,7 +16,7 @@ import {
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { errorLogLine } from '../../http/errors.ts';
-import { MAX_PARSE_ISSUES, parsePlanDraft } from '../../plan-rules/parse.ts';
+import { parsePlanDraft } from '../../plan-rules/parse.ts';
 import { loadHistory, saveDraftFor } from '../../plan-rules/store.ts';
 import type { ToolDeps } from '../server.ts';
 import { toolError } from './context.ts';
@@ -41,9 +41,16 @@ const text = (body: unknown, isError = false): CallToolResult => ({
 /** `{ code, path, ...params }`: numeric params only, flattened (never user text). */
 const flat = (i: Issue) => ({ code: i.code, path: i.path, ...i.params });
 
-/** At most 25 issues plus `more`; the shape hint when any issue is `badShape`. */
+/**
+ * Issues per response. The parser and 020 report up to 25, but 25 worst-case paths with `min`
+ * and `max` (or with the shape hint) do not fit the 800-token brief budget (CLAUDE.md rule 3);
+ * the rest are counted in `more`, and Claude re-saves to see them.
+ */
+export const MAX_TOOL_ISSUES = 16;
+
+/** At most 16 issues plus `more`; the shape hint when any issue is `badShape`. */
 function invalid(issues: readonly Issue[], more = 0): CallToolResult {
-  const kept = issues.slice(0, MAX_PARSE_ISSUES);
+  const kept = issues.slice(0, MAX_TOOL_ISSUES);
   const extra = more + issues.length - kept.length;
   return text(
     {

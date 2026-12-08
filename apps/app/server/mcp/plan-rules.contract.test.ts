@@ -19,6 +19,7 @@ import { seedActivePlan } from '../db/test/plan-rules.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { scopeForPerson } from '../db/test/scope.ts';
 import { estimateTokens } from './__tests__/tokens.ts';
+import { MAX_TOOL_ISSUES } from './tools/plan-rules.ts';
 import {
   connectMcp,
   mcpPost,
@@ -341,15 +342,16 @@ describe('022b AC7 save_draft invalid', () => {
     expect(await snapshot()).toEqual([]);
   });
 
-  it('at most 25 issues plus more', async () => {
+  it('at most 16 issues per response plus more (budget)', async () => {
     const groups = Array.from({ length: 30 }, (_, i) => ({
       id: `g-${String(i)}`,
       name: 'G',
       equivalents: [{ food: 'F', grams: 'x' }],
     }));
     const r = await body('a', { action: 'save_draft', draft: { ...DRAFT, groups } });
-    expect((r.json.issues as unknown[]).length).toBe(25);
-    expect(r.json.more).toBe(5);
+    expect((r.json.issues as unknown[]).length).toBe(MAX_TOOL_ISSUES);
+    expect(r.json.more).toBe(30 - MAX_TOOL_ISSUES);
+    expect(r.json.shape).toBe(PLAN_DRAFT_SHAPE);
     const many = {
       ...DRAFT,
       slots: [],
@@ -357,7 +359,7 @@ describe('022b AC7 save_draft invalid', () => {
     };
     const v = await body('a', { action: 'save_draft', draft: many });
     expect(v.isError).toBe(true);
-    expect((v.json.issues as unknown[]).length).toBe(25);
+    expect((v.json.issues as unknown[]).length).toBe(MAX_TOOL_ISSUES);
     expect(v.json.more).toBeGreaterThan(0);
     expect(v.json.shape).toBeUndefined();
   });
