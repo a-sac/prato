@@ -216,10 +216,10 @@ test.describe('add a recipe (026c)', () => {
         [
           pa.getByLabel(e.name, { exact: true }).first(),
           pa.getByLabel(e.servings),
-          pa.getByRole('checkbox', { name: ptPT.recipeTags.breakfast }),
-          pa.getByRole('checkbox', { name: e.lunch }),
-          pa.getByRole('checkbox', { name: ptPT.recipeTags.snack }),
-          pa.getByRole('checkbox', { name: e.dinner }),
+          pa.getByRole('checkbox', { name: ptPT.recipeTags.breakfast, exact: true }),
+          pa.getByRole('checkbox', { name: e.lunch, exact: true }),
+          pa.getByRole('checkbox', { name: ptPT.recipeTags.snack, exact: true }),
+          pa.getByRole('checkbox', { name: e.dinner, exact: true }),
           pa.getByLabel(e.totalMinutes),
           pa.getByLabel(e.activeMinutes),
           pa.getByRole('radio', { name: r.efforts.easy }),
@@ -452,9 +452,9 @@ test.describe('recipe details (026f)', () => {
       await pa.goto('/receitas/nova');
       await pa.getByLabel(e.name, { exact: true }).first().fill(name);
       await pa.getByLabel(e.servings).fill('2');
-      await pa.getByRole('checkbox', { name: e.lunch }).uncheck();
-      await pa.getByRole('checkbox', { name: e.dinner }).uncheck();
-      await pa.getByRole('checkbox', { name: ptPT.recipeTags.breakfast }).check();
+      await pa.getByRole('checkbox', { name: e.lunch, exact: true }).uncheck();
+      await pa.getByRole('checkbox', { name: e.dinner, exact: true }).uncheck();
+      await pa.getByRole('checkbox', { name: ptPT.recipeTags.breakfast, exact: true }).check();
       await pa.getByLabel(e.totalMinutes).fill('20');
       await pa.getByLabel(e.activeMinutes).fill('10');
       await pa.getByRole('radio', { name: r.efforts.easy }).check();
@@ -514,7 +514,9 @@ test.describe('recipe details (026f)', () => {
       await pa.goto(`/receitas/${id}/editar`);
       await expect(pa.getByRole('checkbox', { name: ptPT.equipment.oven })).toBeChecked();
       await expect(pa.getByRole('checkbox', { name: ptPT.recipeTags.packable })).toBeChecked();
-      await expect(pa.getByRole('checkbox', { name: ptPT.recipeTags.breakfast })).toBeChecked();
+      await expect(
+        pa.getByRole('checkbox', { name: ptPT.recipeTags.breakfast, exact: true }),
+      ).toBeChecked();
       const linked = pa.getByRole('group', { name: 'Ingrediente 1' });
       await linked.getByLabel(e.ingredients.unit).selectOption('unit');
       await linked.getByLabel(e.ingredients.qty).fill('2');
