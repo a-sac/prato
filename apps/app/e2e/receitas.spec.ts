@@ -258,7 +258,7 @@ test.describe('add a recipe (026c)', () => {
       const row2 = pa.getByRole('group', { name: 'Ingrediente 2' });
       await row2.getByLabel(e.ingredients.name).fill(`Molho sintético ${suffix}`);
       await row2.getByLabel(e.ingredients.qty).fill('1,5');
-      await pa.getByLabel('Passo 1').fill('Cozer.');
+      await pa.getByLabel('Passo 1', { exact: true }).fill('Cozer.');
 
       await pa.getByRole('button', { name: e.save }).click();
       await expect(row2.getByText(e.issues.missingContains)).toBeVisible();
@@ -291,7 +291,7 @@ test.describe('add a recipe (026c)', () => {
       const again = pa.getByRole('group', { name: 'Ingrediente 1' });
       await again.getByLabel(e.ingredients.name).fill('Arroz cozido');
       await again.getByLabel(e.ingredients.qty).fill('200');
-      await pa.getByLabel('Passo 1').fill('Cozer.');
+      await pa.getByLabel('Passo 1', { exact: true }).fill('Cozer.');
       await pa.getByRole('button', { name: e.save }).click();
       await expect(pa.getByText(e.errors.nameTaken)).toBeVisible();
       await expect(pa.getByLabel(e.name, { exact: true }).first()).toBeFocused();
@@ -363,7 +363,7 @@ test.describe('edit a recipe (026e)', () => {
       await expect(linked.getByRole('radio')).toHaveCount(0);
 
       await pa.getByLabel(e.servings).fill('3');
-      await pa.getByLabel('Passo 1').fill('Passo editado sintético.');
+      await pa.getByLabel('Passo 1', { exact: true }).fill('Passo editado sintético.');
       await pa.getByRole('button', { name: e.save }).click();
       await expect(pa).toHaveURL(new RegExp(`/receitas/${id}$`));
       await expect(pa.getByText('Para 3 pessoas')).toBeVisible();
@@ -390,7 +390,7 @@ test.describe('edit a recipe (026e)', () => {
       await pb.goto(`/receitas/${id}/editar`);
       await expect(pa.getByLabel(e.servings)).toHaveValue('3');
       await expect(pb.getByLabel(e.servings)).toHaveValue('3');
-      await pb.getByLabel('Passo 1').fill('Passo do B sintético.');
+      await pb.getByLabel('Passo 1', { exact: true }).fill('Passo do B sintético.');
       await pb.getByRole('button', { name: e.save }).click();
       await expect(pb.getByText(e.saved)).toBeVisible();
 
@@ -407,7 +407,7 @@ test.describe('edit a recipe (026e)', () => {
       );
 
       await pa.getByRole('button', { name: e.reload }).click();
-      await expect(pa.getByLabel('Passo 1')).toHaveValue('Passo do B sintético.');
+      await expect(pa.getByLabel('Passo 1', { exact: true })).toHaveValue('Passo do B sintético.');
       await expect(pa.getByRole('status').filter({ hasText: e.reloaded })).toBeVisible();
       await expect(pa.getByLabel(e.name, { exact: true }).first()).toBeFocused();
       await pa.getByRole('button', { name: e.save }).click();
@@ -464,11 +464,11 @@ test.describe('recipe details (026f)', () => {
       const row = pa.getByRole('group', { name: 'Ingrediente 1' });
       await row.getByLabel(e.ingredients.name).fill('Arroz cozido');
       await row.getByLabel(e.ingredients.qty).fill('200');
-      await pa.getByLabel('Passo 1').fill('Primeiro.');
+      await pa.getByLabel('Passo 1', { exact: true }).fill('Primeiro.');
       await pa.getByRole('button', { name: e.steps.add }).click();
-      await pa.getByLabel('Passo 2').fill('Segundo.');
+      await pa.getByLabel('Passo 2', { exact: true }).fill('Segundo.');
       await pa.getByRole('button', { name: e.steps.add }).click();
-      await pa.getByLabel('Passo 3').fill('Terceiro.');
+      await pa.getByLabel('Passo 3', { exact: true }).fill('Terceiro.');
       await pa.getByLabel(e.notes).fill('Nota sintética.');
       await pa.getByLabel(e.source.label).fill('Caderno sintético');
       await pa.getByLabel(e.source.url).fill('http://exemplo.invalid/receita');
@@ -493,7 +493,7 @@ test.describe('recipe details (026f)', () => {
       await expect(
         pa.getByRole('status').filter({ hasText: 'Passo movido para a posição 2.' }),
       ).toBeAttached();
-      await expect(pa.getByLabel('Passo 2')).toHaveValue('Terceiro.');
+      await expect(pa.getByLabel('Passo 2', { exact: true })).toHaveValue('Terceiro.');
 
       await pa.getByRole('button', { name: e.save }).click();
       await expect(pa).toHaveURL(/\/receitas\/[0-9a-f-]{36}$/);
