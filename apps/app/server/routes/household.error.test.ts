@@ -66,6 +66,8 @@ describe('AC10 errors on scoped routes', () => {
         household: () => Promise.reject(make()),
         members: () => Promise.reject(make()),
         setSharing: () => Promise.reject(make()),
+        portionPref: () => Promise.reject(make()),
+        setPortionPref: () => Promise.reject(make()),
         renameHousehold: () => Promise.reject(make()),
         invites: {
           create: () => Promise.reject(make()),
@@ -119,6 +121,8 @@ describe('AC10 errors on scoped routes', () => {
         },
         members: () => Promise.resolve([]),
         setSharing: () => Promise.reject(new Error('unused')),
+        portionPref: () => Promise.reject(new Error('unused')),
+        setPortionPref: () => Promise.reject(new Error('unused')),
         renameHousehold: () => Promise.reject(new Error('unused')),
         invites: {
           create: () => Promise.reject(new Error('unused')),

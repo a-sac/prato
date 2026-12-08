@@ -1,6 +1,6 @@
 import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,7 @@ import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
 import { createAppRouter } from '@/router';
 import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
+import { fakePortion } from '@/test/fake-portion';
 
 afterEach(() => {
   cleanup();
@@ -23,7 +24,7 @@ const axeOpts = { rules: { 'color-contrast': { enabled: false } } };
 async function setup(auth = fakeAuth(), path = '/eu') {
   const queryClient = createQueryClient();
   const history = createMemoryHistory({ initialEntries: ['/hoje', path] });
-  const router = createAppRouter({ history, queryClient, auth });
+  const router = createAppRouter({ history, queryClient, auth, portion: fakePortion() });
   await router.load();
   render(
     <QueryClientProvider client={queryClient}>
@@ -65,7 +66,11 @@ describe('Eu → Conta (011d AC6)', () => {
     expect(btn).toHaveClass('min-h-11', 'min-w-11');
     expect(btn.className).not.toMatch(/tomato|destructive|red/);
     expect(screen.queryByText('Ainda não há nada aqui')).toBeNull();
-    expect(screen.getByRole('alert')).toBeEmptyDOMElement();
+    expect(
+      within(screen.getByRole('region', { name: t('screens.me.account.title') })).getByRole(
+        'alert',
+      ),
+    ).toBeEmptyDOMElement();
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
   });
 
@@ -184,7 +189,11 @@ describe('Sign-out (011d AC7)', () => {
       queryClient.setQueryData(['seeded', 'pessoa-a'], { secret: 'x' });
       await userEvent.click(signOutBtn());
       await waitFor(() => {
-        expect(screen.getByRole('alert')).toHaveTextContent(t('screens.me.account.signOutFailed'));
+        expect(
+          within(screen.getByRole('region', { name: t('screens.me.account.title') })).getByRole(
+            'alert',
+          ),
+        ).toHaveTextContent(t('screens.me.account.signOutFailed'));
       });
       expect(router.state.location.pathname).toBe('/eu');
       expect(queryClient.getQueryData(['seeded', 'pessoa-a'])).toEqual({ secret: 'x' });

@@ -5,6 +5,7 @@ import { Button } from '@/components/form';
 import { Notice } from '@/components/notice';
 import { t } from '@/i18n';
 import { InstallRow } from '@/install/InstallHint';
+import { PortionSection } from '@/me/PortionSection';
 import { Screen } from '@/shell/Screen';
 
 const appRoute = getRouteApi('/_app');
@@ -62,6 +63,7 @@ export function Eu() {
         </li>
         <InstallRow />
       </ul>
+      <PortionSection />
       <section aria-labelledby="conta" className="mt-6 flex flex-col gap-3">
         <h2 id="conta" className="text-xl">
           {t('screens.me.account.title')}

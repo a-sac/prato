@@ -3,6 +3,7 @@ import {
   boolean,
   check,
   date,
+  doublePrecision,
   foreignKey,
   integer,
   jsonb,
@@ -63,6 +64,12 @@ export const person = pgTable(
     shareSupplements: boolean('share_supplements').notNull().default(false),
     shareTraining: boolean('share_training').notNull().default(false),
     shareMeasurements: text('share_measurements').notNull().default('off'),
+    /**
+     * Usual portion (spec 031b, facet `portion`): the subject's own row only, never in `members()`.
+     * Read only through `toPortionPref` (fail closed); validated on write by `parsePortionPref`
+     * (no CHECK, expand-only lint). Quarter steps are exact in binary floating point.
+     */
+    portionScale: doublePrecision('portion_scale').notNull().default(1),
     ...timestamps(),
   },
   (t) => [

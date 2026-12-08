@@ -16,6 +16,7 @@ export {
   type ServedPart,
 } from './cook';
 export { dayCompliance, mealCompliance, type ComplianceOptions } from './compliance';
+export { parsePortionPref, toPortionPref } from './pref';
 export { validateEaterProfile, validateServingRecipe } from './validate';
 export {
   servingsErrorFor,

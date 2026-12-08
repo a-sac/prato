@@ -71,6 +71,13 @@
       "when": 1796704882053,
       "tag": "0009_plan_rules_version",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796730934326,
+      "tag": "0010_portion_scale",
+      "breakpoints": true
     }
   ]
 }
