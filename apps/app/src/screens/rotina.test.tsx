@@ -1871,6 +1871,156 @@ describe('Eventos que se repetem (029h)', () => {
     const lines = week.getAllByText(/Evento que se repete: Treino \(almoço, até 10 min\)\./);
     // Friday 12 Dec and Friday 19 Dec are not both in "this week": one line, Ana only
     expect(lines).toHaveLength(1);
+    const cell = lines[0]?.parentElement;
+    expect(cell?.textContent).toContain('Ana');
+    expect(cell?.textContent).not.toContain('Bruno');
+    expect(week.getAllByText('Bruno')).not.toHaveLength(0);
+    for (const p of week.getAllByText('Bruno')) {
+      expect(p.parentElement?.textContent).not.toContain('Evento que se repete');
+    }
+  });
+
+  const submitBtn = () => ev().getByRole('button', { name: t('screens.routine.events.submit') });
+  const typeName = async (user: ReturnType<typeof userEvent.setup>, v = 'Treino') => {
+    await user.type(ev().getByLabelText(t('screens.routine.events.name')), v);
+  };
+  const REMOVE = /^Remover/;
+
+  it('AC5: the 31st event shows tooMany in the section and sends nothing', async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 30 }, (_, i) => ({
+      ...weekly,
+      id: `e${String(i).padStart(2, '0')}`,
+    }));
+    const ctx = fakeContext(docWith(many));
+    await withNow({ context: ctx });
+    await openForm(user);
+    await typeName(user);
+    await user.click(submitBtn());
+    const msg = await ev().findByText(t('screens.routine.errors.issue.tooMany'));
+    expect(msg.closest('form')).toBeNull();
+    expect(ctx.householdOps).not.toHaveBeenCalled();
+  });
+
+  it('AC6: a failed create keeps the form and its values and retries with the same id', async () => {
+    const user = userEvent.setup();
+    let minted = 0;
+    vi.stubGlobal('crypto', { randomUUID: () => `id-ev-${String(++minted)}` });
+    const ctx = fakeContext();
+    ctx.householdOps.mockImplementationOnce(() =>
+      Promise.resolve({ ok: false, error: 'network' } as OpsResult),
+    );
+    await withNow({ context: ctx });
+    await openForm(user);
+    await typeName(user, 'Jantar fora');
+    await user.click(submitBtn());
+    expect(await ev().findByText(t('screens.routine.errors.generic'))).toBeVisible();
+    expect(ev().getByLabelText(t('screens.routine.events.name'))).toHaveValue('Jantar fora');
+    await user.click(submitBtn());
+    await ev().findByText(t('screens.routine.status.saved'));
+    const ops = ctx.householdOps.mock.calls.map((c) => c[0]);
+    expect(ops).toHaveLength(2);
+    expect(ops[0]).toEqual(ops[1]);
+    expect(minted).toBe(1);
+    expect(ctx.state.context.events).toHaveLength(1);
+  });
+
+  it('AC6: offline keeps the form and its values', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext();
+    await withNow({ context: ctx, offline: true });
+    await openForm(user);
+    await typeName(user, 'Treino');
+    await user.click(submitBtn());
+    expect(await ev().findByText(t('screens.routine.errors.offline'))).toBeVisible();
+    expect(ev().getByLabelText(t('screens.routine.events.name'))).toHaveValue('Treino');
+    expect(ctx.householdOps).not.toHaveBeenCalled();
+  });
+
+  it('AC6: Adicionar is aria-disabled while a write is in flight and sends nothing', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext();
+    ctx.householdOps.mockImplementation(() => new Promise<OpsResult>(() => undefined));
+    await withNow({ context: ctx });
+    await openForm(user);
+    await typeName(user);
+    const submit = submitBtn();
+    await user.click(submit);
+    await waitFor(() => {
+      expect(submit).toHaveAttribute('aria-disabled', 'true');
+    });
+    await user.click(submit);
+    expect(ctx.householdOps).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC3: the item leaves before the response; a failed remove has no undo and the item returns', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext(docWith([weekly]));
+    let release: (r: OpsResult) => void = () => undefined;
+    ctx.householdOps.mockImplementationOnce(
+      () =>
+        new Promise<OpsResult>((r) => {
+          release = r;
+        }),
+    );
+    await withNow({ context: ctx });
+    await user.click(ev().getByRole('button', { name: REMOVE }));
+    expect(ev().queryByRole('listitem')).toBeNull();
+    release({ ok: false, error: { status: 500, code: 'X' } as never });
+    expect(await ev().findByText(t('screens.routine.errors.generic'))).toBeVisible();
+    expect(ev().queryByRole('button', { name: t('screens.routine.undo') })).toBeNull();
+    await waitFor(() => {
+      expect(ev().getAllByRole('listitem')).toHaveLength(1);
+    });
+  });
+
+  it('AC3: a failed undo shows the generic message and no undo', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext(docWith([weekly]));
+    await withNow({ context: ctx });
+    await user.click(ev().getByRole('button', { name: REMOVE }));
+    const undo = await ev().findByRole('button', { name: t('screens.routine.undo') });
+    ctx.householdOps.mockImplementationOnce(() =>
+      Promise.resolve({ ok: false, error: 'network' } as OpsResult),
+    );
+    await user.click(undo);
+    expect(await ev().findByText(t('screens.routine.errors.generic'))).toBeVisible();
+    expect(ev().queryByRole('button', { name: t('screens.routine.undo') })).toBeNull();
+  });
+
+  it('AC3: the next write clears the undo', async () => {
+    const user = userEvent.setup();
+    await withNow({ context: fakeContext(docWith([weekly])) });
+    await user.click(ev().getByRole('button', { name: REMOVE }));
+    await ev().findByRole('button', { name: t('screens.routine.undo') });
+    await openForm(user);
+    await typeName(user);
+    await user.click(submitBtn());
+    await ev().findByText(t('screens.routine.status.saved'));
+    expect(ev().queryByRole('button', { name: t('screens.routine.undo') })).toBeNull();
+  });
+
+  it('AC2: a past until is hidden; a biweekly event ending before its next turn has no next line', async () => {
+    await withNow({
+      context: fakeContext(
+        docWith([
+          { ...weekly, id: 'past', label: 'Passado', until: '2025-12-09' },
+          {
+            ...weekly,
+            id: 'short',
+            label: 'Curto',
+            anchor: '2025-12-08',
+            every: 2,
+            until: '2025-12-15',
+          },
+        ]),
+      ),
+    });
+    const items = ev().getAllByRole('listitem');
+    expect(items).toHaveLength(1);
+    expect(items[0]?.textContent).toContain('Curto');
+    expect(items[0]?.textContent).not.toContain('Próxima vez');
+    expect(items[0]?.textContent).toContain('Até 15 de dezembro');
   });
 
   it('privacy: no private endpoint and only event keys in the body', async () => {
