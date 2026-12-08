@@ -1130,6 +1130,49 @@ describe('Fora do habitual (029e)', () => {
       t('screens.routine.week.source.away'),
     );
     expect(wk().queryAllByRole('button', { name: /^Repor/ })).toHaveLength(0);
+    // A plain pattern cell has no source line and no description.
+    const plain = mealGroup('dinner', 'quinta', '11 de dezembro', 'Ana');
+    expect(plain).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('AC4: holiday turns a pattern lunch box into home with its source line', async () => {
+    const base = syntheticContext();
+    const doc = {
+      ...base,
+      pattern: {
+        ...base.pattern,
+        [MEMBER_A]: (base.pattern[MEMBER_A] ?? []).map((d, i) =>
+          i === 5 ? { ...d, lunch: 'lunchbox' } : d,
+        ),
+      },
+      modes: [{ id: 'h1', kind: 'holiday', from: '2025-12-13', to: '2025-12-13' }],
+    } as unknown as ReturnType<typeof syntheticContext>;
+    await withNow(NOW, { context: fakeContext(doc) });
+    expect(mealGroup('lunch', 'sábado', '13 de dezembro', 'Ana')).toHaveAccessibleDescription(
+      t('screens.routine.week.source.holiday'),
+    );
+  });
+
+  it('AC5: a recurring busy event does not turn Pouco tempo on', async () => {
+    const doc = {
+      ...syntheticContext(),
+      events: [
+        {
+          id: 'e1',
+          label: 'Reuniao',
+          anchor: '2025-12-10',
+          every: 1,
+          meal: 'dinner',
+          members: [MEMBER_A],
+          effect: 'busy',
+          minutes: 15,
+        },
+      ],
+    } as unknown as ReturnType<typeof syntheticContext>;
+    await withNow(NOW, { context: fakeContext(doc) });
+    const sw = wk().getByRole('switch', { name: 'Pouco tempo, quarta, 10 de dezembro, Ana' });
+    expect(sw).not.toBeChecked();
+    expect(sw).toHaveAccessibleDescription(t('screens.routine.week.busyOff'));
   });
 
   it('AC5: Pouco tempo description per state, on sends 15, off sends null', async () => {

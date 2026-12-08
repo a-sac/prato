@@ -190,6 +190,30 @@ test.describe('Rotina da casa', () => {
       };
       const regionA = await open(a);
       const group = regionA.getByRole('group', { name: groupLabel, exact: true });
+      // Target size (>= 44px) and gaps (>= 8px) of the new section's controls.
+      const box = async (loc: ReturnType<Page['locator']>) => {
+        await loc.scrollIntoViewIfNeeded();
+        const b = await loc.boundingBox();
+        if (!b) throw new Error('no box');
+        return b;
+      };
+      const thisBox = await box(regionA.getByRole('button', { name: r.week.this, exact: true }));
+      const nextBox = await box(regionA.getByRole('button', { name: r.week.next, exact: true }));
+      expect(nextBox.height).toBeGreaterThanOrEqual(44);
+      expect(thisBox.height).toBeGreaterThanOrEqual(44);
+      expect(nextBox.x - (thisBox.x + thisBox.width)).toBeGreaterThanOrEqual(8);
+      expect(
+        (await box(group.getByRole('radio').first().locator('xpath=ancestor::label[1]'))).height,
+      ).toBeGreaterThanOrEqual(44);
+      expect(
+        (
+          await box(
+            regionA
+              .getByRole('switch', { name: busyLabel, exact: true })
+              .locator('xpath=ancestor::label[1]'),
+          )
+        ).height,
+      ).toBeGreaterThanOrEqual(44);
       const reset = regionA.getByRole('button', {
         name: r.week.resetName.replace('{grupo}', groupLabel),
         exact: true,
@@ -202,6 +226,16 @@ test.describe('Rotina da casa', () => {
         : [r.attendance.out, r.attendance.home];
       await savedIn(a, r.week.title, () => radio(group, to).check({ force: true }));
       await expect(group).toHaveAccessibleDescription(r.week.source.override);
+      expect(
+        (
+          await box(
+            regionA.getByRole('button', {
+              name: r.week.resetName.replace('{grupo}', groupLabel),
+              exact: true,
+            }),
+          )
+        ).height,
+      ).toBeGreaterThanOrEqual(44);
 
       await a.reload();
       const regionA2 = await open(a);
