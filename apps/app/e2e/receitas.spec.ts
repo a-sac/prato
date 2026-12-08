@@ -470,7 +470,10 @@ test.describe('recipe details (026f)', () => {
       await pa.getByRole('button', { name: e.steps.add }).click();
       await pa.getByLabel('Passo 3', { exact: true }).fill('Terceiro.');
       await pa.getByLabel(e.notes).fill('Nota sintética.');
-      await pa.getByLabel(e.source.label).fill('Caderno sintético');
+      await pa
+        .getByRole('group', { name: e.source.title })
+        .getByLabel(e.source.label)
+        .fill('Caderno sintético');
       await pa.getByLabel(e.source.url).fill('http://exemplo.invalid/receita');
 
       await pa.getByRole('button', { name: e.save }).click();
