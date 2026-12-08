@@ -781,3 +781,14 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - The store is typed on `PlanStoreDb = Pick<ScopedDb, 'scope' | 'own'> & { transaction(fn: (tx: PlanStoreDb) => …) }`, the minimum it uses, not the full `ScopedDb`. 022b adds a narrowed `transaction` to the MCP capability (013b allow-list) whose callback gets only `{ scope, own, shared }` of the transaction-bound `ScopedDb`, never `peer`, `setSharing`, `renameHousehold` or `invites`, and extends `mcp-privacy.test.ts` to assert that. Rejected: putting `ScopedDb.transaction` in `MCP_CAPABILITY_KEYS` (hands MCP code a full `ScopedDb`), or calling `own.*` without a transaction (loses the atomic save + profile creation and the rollback the retry relies on).
 - Peer access is `self` for now: plan structure (`plan`) and targets (`goals`) share one jsonb column, which a column facet cannot split. Sharing a plan with the other member (ADR-033) needs a projection designed by the spec that first reads it.
 - *Alternatives*: a plain JSON schema in the tool definition (too many tokens); labels sent by Claude and checked (a model could claim `dietitian` for an estimate); a `plan` peer facet on the whole row (would leak `goals` under the `plan` switch).
+
+## ADR-075: Plan review, activation and editing (spec 023)
+- **Date**: 2026-12-08 · **Status**: proposed (023a/023b are critical: owner approval pending)
+- **API**: `/api/me/plan` has GET, `draft/edits`, `draft/activate` and `draft/discard`. Requests carry no ids. `rev` (`updatedAt`, in ms) is the CAS token, and every mismatch gets the same 404 or 409 body. `effectiveFrom` must be on or before the household's today.
+- **Activation**: `activateDraft` runs only in `server/plan-activation/`, which only the app route can reach. An import allow-list test enforces this.
+- **Edits**: each edit changes one part and goes through the pure `applyPlanEdit`. Targets the edit leaves unchanged keep their labels. A typed value is `dietitian` unless the person marks it as an estimate (`app-entry`). The draft keeps its `source`; a draft created in the app is `manual`.
+- **Diff and dialogs**: the client computes the diff, so there is no diff route. Activation has no dialog; discard and remove ask for confirmation in an alert dialog.
+- **Rejected**:
+  - A full-document PUT: it would relabel every target and lose where each estimate came from.
+  - Row ids in the API: they would let one member probe for another's rows.
+  - A dialog on activate: it adds friction and prevents no loss.
