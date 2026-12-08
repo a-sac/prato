@@ -44,6 +44,24 @@ test.describe('A', () => {
   }
 });
 
+test.describe('A loading state', () => {
+  test.use({ storageState: STATE.a });
+
+  test('has no horizontal overflow while the GET is delayed', async ({ page }) => {
+    await page.route('**/api/**/portion*', async (route) => {
+      if (route.request().method() === 'GET') await new Promise((r) => setTimeout(r, 1500));
+      await route.continue();
+    });
+    await page.goto('/eu');
+    const section = page.getByRole('region', { name: p.title });
+    await expect(section.getByRole('status')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      page.viewportSize()?.width ?? 0,
+    );
+    await expect(section.getByLabel(p.label)).toBeVisible();
+  });
+});
+
 test.describe('B', () => {
   test.use({ storageState: STATE.b });
 

@@ -23,8 +23,7 @@ afterEach(() => {
   onlineManager.setOnline(true);
 });
 
-async function setup(portion: PortionApi = fakePortion()) {
-  const queryClient = createQueryClient();
+async function setup(portion: PortionApi = fakePortion(), queryClient = createQueryClient()) {
   const history = createMemoryHistory({ initialEntries: ['/hoje', '/eu'] });
   const router = createAppRouter({ history, queryClient, auth: fakeAuth(), portion });
   await router.load();
@@ -85,6 +84,25 @@ describe('AC6 save on change', () => {
     });
     expect(api.set).toHaveBeenCalledExactlyOnceWith(1.5);
     expect(sel).toHaveValue('1.5');
+    expect(sel).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('a successful save followed by a failing GET shows no unconfirmed alert', async () => {
+    const api = fakePortion();
+    await setup(api);
+    const user = userEvent.setup();
+    const sel = await select();
+    api.get.mockImplementation(() => Promise.reject(new Error('net')));
+    await user.selectOptions(sel, optLabel('screens.me.portion.options.two'));
+    await waitFor(() => {
+      expect(within(section()).getByRole('status')).toHaveTextContent(
+        t('screens.me.portion.saved'),
+      );
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(within(section()).getByRole('alert')).toBeEmptyDOMElement();
+    expect(api.get).toHaveBeenCalledTimes(1);
+    expect(sel).toHaveValue('2');
     expect(sel).not.toHaveAttribute('aria-disabled');
   });
 
@@ -182,5 +200,27 @@ describe('AC7 states', () => {
       .setup()
       .click(within(section()).getByRole('button', { name: t('states.error.retry') }));
     expect(await select()).toHaveValue('1.25');
+  });
+
+  it('shows the loading status and the heading while the first GET is pending', async () => {
+    const api = fakePortion();
+    api.get.mockImplementation(() => new Promise(() => undefined));
+    await setup(api);
+    expect(within(section()).getByRole('heading', { name: t('screens.me.portion.title') }));
+    expect(within(section()).getByRole('status')).toHaveTextContent(t('states.loading'));
+    expect(within(section()).queryByRole('combobox')).toBeNull();
+  });
+
+  it('offline with a cached value still shows it', async () => {
+    const api = fakePortion(1.75);
+    const queryClient = createQueryClient();
+    await setup(api, queryClient);
+    expect(await select()).toHaveValue('1.75');
+    cleanup();
+    onlineManager.setOnline(false);
+    api.get.mockImplementation(() => Promise.reject(new Error('offline')));
+    await setup(api, queryClient);
+    expect(await select()).toHaveValue('1.75');
+    expect(within(section()).queryByText(t('screens.me.portion.loadFailed'))).toBeNull();
   });
 });

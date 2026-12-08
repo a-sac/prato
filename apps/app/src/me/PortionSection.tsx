@@ -114,7 +114,8 @@ export function PortionSection() {
       .finally(() => {
         requests.current -= 1;
         setInFlight(null);
-        rereadWhenIdle();
+        // Only a failure needs the server's word; on success `setQueryData` already holds it.
+        if (unconfirmed.current) rereadWhenIdle();
       });
   }
 
