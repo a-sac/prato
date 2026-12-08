@@ -9,6 +9,7 @@ import { Notice } from '@/components/notice';
 import { DelayedLoadingState, EmptyState, ErrorState } from '@/components/states';
 import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
+import { useNowMs } from '@/lib/use-now';
 import { useOnline } from '@/lib/use-online';
 import { cn } from '@/lib/utils';
 import { recipeListQuery } from '@/recipes/query';
@@ -58,17 +59,7 @@ export function Semana() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<MessageKey | null>(null);
   const [noRecipes, setNoRecipes] = useState(false);
-  // Refreshed when the tab becomes visible again, so a screen left open overnight rolls over.
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') setNowMs(Date.now());
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, []);
+  const nowMs = useNowMs();
   const today = localIsoDate(nowMs, 'Europe/Lisbon');
   const start = weekStarts(nowMs)[which];
   const query = useQuery(weekQuery(api, start));

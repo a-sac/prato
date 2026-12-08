@@ -38,7 +38,7 @@ export function householdContextQuery(api: ContextApi) {
   });
 }
 
-export type Section = 'equipment' | 'rhythm' | 'cooking' | 'pattern';
+export type Section = 'week' | 'equipment' | 'rhythm' | 'cooking' | 'pattern';
 
 interface WriteVars {
   ops: HouseholdOp[];
@@ -99,10 +99,10 @@ export function useHouseholdContextWrite(section: Section, stored: StoredContext
     mutationFn: ({ ops }) => api.householdOps(ops),
     onSuccess: (result) => {
       if (result.ok) {
-        queryClient.setQueryData<StoredContext>(contextKey, {
-          context: result.context,
-          rev: result.rev,
-        });
+        // Keep the cached week start: a write response does not carry it.
+        queryClient.setQueryData<StoredContext>(contextKey, (prev) =>
+          prev ? { ...prev, context: result.context, rev: result.rev } : prev,
+        );
         // A failure stays visible until the next user-initiated write is queued.
         setOutcome((prev) => (prev.kind === 'failed' ? prev : { kind: 'saved' }));
         // Our own mutation still counts as pending here.

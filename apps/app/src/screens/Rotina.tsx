@@ -8,6 +8,7 @@ import { CookingSection } from '@/context/CookingSection';
 import { EquipmentSection } from '@/context/EquipmentSection';
 import { PatternSection } from '@/context/PatternSection';
 import { householdContextQuery } from '@/context/query';
+import { WeekSection } from '@/context/WeekSection';
 import { RhythmSection } from '@/context/RhythmSection';
 import { householdQuery } from '@/household/query';
 import { t } from '@/i18n';
@@ -54,6 +55,7 @@ export function Rotina() {
         {ctx.data && names.data ? (
           <div className="mt-4 flex flex-col gap-8">
             <p>{t('screens.routine.intro')}</p>
+            <WeekSection stored={ctx.data} members={names.data.members} />
             <EquipmentSection stored={ctx.data} />
             <RhythmSection stored={ctx.data} />
             <CookingSection stored={ctx.data} members={names.data.members} />

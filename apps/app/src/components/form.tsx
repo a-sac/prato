@@ -292,12 +292,15 @@ declare module 'react' {
  */
 export function SwitchField({
   label,
+  nameSuffix,
   description,
   checked,
   pending,
   onCheckedChange,
 }: {
   label: string;
+  /** Screen-reader-only text appended to the accessible name (e.g. which day and person). */
+  nameSuffix?: string;
   description: string;
   checked: boolean;
   pending: boolean;
@@ -312,6 +315,7 @@ export function SwitchField({
       <span className="flex min-w-0 flex-1 flex-col">
         <span id={`${id}-nome`} className="font-semibold [overflow-wrap:anywhere]">
           {label}
+          {nameSuffix ? <span className="sr-only">{nameSuffix}</span> : null}
         </span>
         <span id={`${id}-dica`} className="text-sm text-ink-muted">
           {description}

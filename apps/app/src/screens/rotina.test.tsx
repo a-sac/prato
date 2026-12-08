@@ -16,7 +16,7 @@ import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
 import { createAppRouter } from '@/router';
 import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
-import { MEMBER_A, MEMBER_B, fakeContext, syntheticContext } from '@/test/fake-context';
+import { MEMBER_A, MEMBER_B, OWN_MARKER, fakeContext, syntheticContext } from '@/test/fake-context';
 import { FAKE_SHARING, fakeHousehold } from '@/test/fake-household';
 
 const axeOpts = { rules: { 'color-contrast': { enabled: false } } };
@@ -77,6 +77,10 @@ const group = (meal: 'lunch' | 'dinner', day: string, who: string) =>
       nome: who,
     }),
   });
+const patternRegion = () =>
+  within(screen.getByRole('region', { name: t('screens.routine.pattern.title') }));
+const rhythmRegion = () =>
+  within(screen.getByRole('region', { name: t('screens.routine.rhythm.title') }));
 const flush = () => act(() => new Promise((r) => setTimeout(r, 0)));
 
 function failing(result: OpsResult) {
@@ -113,12 +117,13 @@ describe('entry and layout (AC1, AC2)', () => {
     ).toHaveAttribute('aria-current', 'page');
     const h2s = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
     expect(h2s).toEqual([
+      t('screens.routine.week.title'),
       t('screens.routine.equipment.title'),
       t('screens.routine.rhythm.title'),
       t('screens.routine.cooking.title'),
       t('screens.routine.pattern.title'),
     ]);
-    expect(screen.getAllByText(t('screens.routine.shared'))).toHaveLength(4);
+    expect(screen.getAllByText(t('screens.routine.shared'))).toHaveLength(5);
   });
 });
 
@@ -215,7 +220,9 @@ describe('usual attendance (AC4)', () => {
   it('lists the caller first with "(tu)", then the others; 7 days; no Marmita at dinner', async () => {
     await setup();
     await ready();
-    const h3s = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    const h3s = patternRegion()
+      .getAllByRole('heading', { level: 3 })
+      .map((h) => h.textContent);
     expect(h3s).toEqual(['Ana (tu)', 'Bruno']);
     expect(screen.getAllByText(t('weekdays.long.mon'))).toHaveLength(3);
     expect(screen.getAllByText(t('weekdays.long.sun'))).toHaveLength(3);
@@ -230,7 +237,7 @@ describe('usual attendance (AC4)', () => {
     const ctx = fakeContext({ ...fakeContext().state.context });
     await setup({ context: ctx, view: { ...VIEW, members: [VIEW.members[1] as never] } });
     await ready();
-    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1);
+    expect(patternRegion().getAllByRole('heading', { level: 3 })).toHaveLength(1);
   });
 
   it('fails closed: a pattern key with no member, or a member with no pattern, is not shown', async () => {
@@ -238,7 +245,7 @@ describe('usual attendance (AC4)', () => {
     await setup({ context: ctx });
     await ready();
     expect(screen.queryByText('Bruno')).toBeNull();
-    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1);
+    expect(patternRegion().getAllByRole('heading', { level: 3 })).toHaveLength(1);
   });
 
   it('changing a radio sends setPattern for that member, including the partner', async () => {
@@ -403,11 +410,13 @@ describe('write errors (AC6)', () => {
     const stored = queryClient.getQueryData<{
       context: ReturnType<typeof syntheticContext>;
       rev: number;
+      weekStart: string;
     }>(contextKey);
     if (!stored) throw new Error('cache');
     act(() => {
       queryClient.setQueryData(contextKey, {
         rev: stored.rev,
+        weekStart: stored.weekStart,
         context: {
           ...stored.context,
           equipment: [],
@@ -576,12 +585,12 @@ describe('load states (AC7)', () => {
 });
 
 describe('privacy and cache (AC8)', () => {
-  it('never calls the private endpoint; the cache holds only context and rev', async () => {
+  it('never calls the private endpoint; the cache holds only context, rev and weekStart', async () => {
     const ctx = fakeContext();
     const { queryClient } = await setup({ context: ctx });
     await ready();
     const cached = queryClient.getQueryData<Record<string, unknown>>(contextKey);
-    expect(Object.keys(cached ?? {}).sort()).toEqual(['context', 'rev']);
+    expect(Object.keys(cached ?? {}).sort()).toEqual(['context', 'rev', 'weekStart']);
     expect(Object.keys(ctx).sort()).toEqual(['household', 'householdOps', 'state']);
   });
 
@@ -764,16 +773,18 @@ describe('rhythm (029d AC1-AC5)', () => {
     const user = userEvent.setup();
     await setup({ context: without });
     await ready();
-    expect(screen.queryByRole('switch')).toBeNull();
+    expect(rhythmRegion().queryByRole('switch')).toBeNull();
     expect(screen.getByText(t('screens.routine.rhythm.noFreezer'))).toBeVisible();
     cleanup();
 
     const ctx = withRhythm({ useFreezer: true }, ['freezer']);
     await setup({ context: ctx });
     await ready();
-    expect(screen.getByRole('switch', { name: t('screens.routine.rhythm.freezer') })).toBeChecked();
+    expect(
+      rhythmRegion().getByRole('switch', { name: t('screens.routine.rhythm.freezer') }),
+    ).toBeChecked();
     await user.click(chip('Congelador'));
-    expect(screen.queryByRole('switch')).toBeNull();
+    expect(rhythmRegion().queryByRole('switch')).toBeNull();
     await waitFor(() => {
       expect(ctx.householdOps).toHaveBeenCalledTimes(1);
     });
@@ -788,7 +799,9 @@ describe('rhythm (029d AC1-AC5)', () => {
     const user = userEvent.setup();
     await setup({ context: ctx });
     await ready();
-    await user.click(screen.getByRole('switch', { name: t('screens.routine.rhythm.freezer') }));
+    await user.click(
+      rhythmRegion().getByRole('switch', { name: t('screens.routine.rhythm.freezer') }),
+    );
     await waitFor(() => {
       expect(lastOps(ctx)).toEqual([
         { op: 'setRhythm', rhythm: { ...ctx.state.context.rhythm, useFreezer: true } },
@@ -951,5 +964,243 @@ describe('who cooks (029d AC6-AC9)', () => {
     await ready();
     const results = await axe.run(document.body, axeOpts);
     expect(results.violations).toEqual([]);
+  });
+});
+
+describe('Fora do habitual (029e)', () => {
+  const NOW = '2025-12-10T12:00:00Z'; // Wednesday; the fake server's week starts 2025-12-08
+  const region = () => screen.getByRole('region', { name: t('screens.routine.week.title') });
+  const wk = () => within(region());
+  const mealGroup = (meal: 'lunch' | 'dinner', day: string, date: string, who: string) =>
+    wk().getByRole('group', {
+      name: t('screens.routine.week.group', {
+        refeicao: t(`screens.routine.meal.${meal}`),
+        dia: day,
+        data: date,
+        nome: who,
+      }),
+    });
+  const dayHeads = () =>
+    wk()
+      .getAllByRole('heading', { level: 3 })
+      .map((h) => h.textContent);
+  const withNow = async (iso: string, opts?: Parameters<typeof setup>[0]) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(iso));
+    const out = await setup(opts);
+    await ready();
+    return out;
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const lastWrite = (ctx: ReturnType<typeof fakeContext>) =>
+    ctx.householdOps.mock.calls[ctx.householdOps.mock.calls.length - 1]?.[0];
+
+  it('AC1/AC2: the section, the switch, the default week and the next week', async () => {
+    const user = userEvent.setup();
+    const context = fakeContext();
+    await withNow(NOW, { context });
+    expect(wk().getByText(t('screens.routine.week.hint'))).toBeVisible();
+    expect(dayHeads()).toEqual([
+      'Quarta-feira, 10 de dezembro',
+      'Quinta-feira, 11 de dezembro',
+      'Sexta-feira, 12 de dezembro',
+      'Sábado, 13 de dezembro',
+      'Domingo, 14 de dezembro',
+    ]);
+    const pick = wk().getByRole('group', { name: t('screens.routine.week.pick') });
+    const thisBtn = within(pick).getByRole('button', { name: t('screens.routine.week.this') });
+    expect(thisBtn).toHaveAttribute('aria-pressed', 'true');
+    await user.click(within(pick).getByRole('button', { name: t('screens.routine.week.next') }));
+    expect(dayHeads()).toHaveLength(7);
+    expect(dayHeads()[0]).toBe('Segunda-feira, 15 de dezembro');
+    expect(thisBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(context.householdOps).not.toHaveBeenCalled();
+  });
+
+  it('AC2: a stale copy lists all 7 days', async () => {
+    await withNow('2026-03-01T12:00:00Z');
+    expect(dayHeads()).toHaveLength(7);
+    expect(dayHeads()[0]).toBe('Segunda-feira, 8 de dezembro');
+  });
+
+  it('AC3: caller first, group names, no Marmita at dinner', async () => {
+    await withNow(NOW);
+    const names = wk()
+      .getAllByText(/^(Ana \(tu\)|Bruno)$/)
+      .map((n) => n.textContent);
+    expect(names.slice(0, 2)).toEqual(['Ana (tu)', 'Bruno']);
+    const lunch = mealGroup('lunch', 'quarta', '10 de dezembro', 'Ana');
+    expect(
+      within(lunch)
+        .getAllByRole('radio')
+        .map((r) => r.closest('label')?.textContent),
+    ).toEqual(['Casa', 'Fora', 'Marmita']);
+    const dinner = mealGroup('dinner', 'quarta', '10 de dezembro', 'Ana');
+    expect(within(dinner).queryByRole('radio', { name: 'Marmita' })).toBeNull();
+    expect(within(dinner).getByRole('radio', { name: 'Casa' })).toBeChecked();
+  });
+
+  it('AC4: a value sends it; the habitual value sends null; Repor resets and moves focus', async () => {
+    const user = userEvent.setup();
+    const context = fakeContext();
+    await withNow(NOW, { context });
+    const g = () => mealGroup('dinner', 'quarta', '10 de dezembro', 'Ana');
+    await user.click(within(g()).getByRole('radio', { name: 'Fora' }));
+    await waitFor(() => {
+      expect(lastWrite(context)).toEqual([
+        {
+          op: 'setAttendance',
+          memberId: MEMBER_A,
+          from: '2025-12-10',
+          meals: ['dinner'],
+          value: 'out',
+        },
+      ]);
+    });
+    expect(await wk().findByText(t('screens.routine.week.source.override'))).toBeVisible();
+    expect(g()).toHaveAccessibleDescription(t('screens.routine.week.source.override'));
+    await user.click(within(g()).getByRole('radio', { name: 'Casa' }));
+    await waitFor(() => {
+      expect(lastWrite(context)).toEqual([
+        {
+          op: 'setAttendance',
+          memberId: MEMBER_A,
+          from: '2025-12-10',
+          meals: ['dinner'],
+          value: null,
+        },
+      ]);
+    });
+    await user.click(within(g()).getByRole('radio', { name: 'Fora' }));
+    const reset = await wk().findByRole('button', {
+      name: t('screens.routine.week.resetName', {
+        grupo: t('screens.routine.week.group', {
+          refeicao: 'Jantar',
+          dia: 'quarta',
+          data: '10 de dezembro',
+          nome: 'Ana',
+        }),
+      }),
+    });
+    await user.click(reset);
+    await waitFor(() => {
+      expect(lastWrite(context)).toEqual([
+        {
+          op: 'setAttendance',
+          memberId: MEMBER_A,
+          from: '2025-12-10',
+          meals: ['dinner'],
+          value: null,
+        },
+      ]);
+    });
+    await waitFor(() => {
+      expect(within(g()).getByRole('radio', { name: 'Casa' })).toHaveFocus();
+    });
+    expect(wk().queryByText(t('screens.routine.week.source.override'))).toBeNull();
+  });
+
+  it('AC4: event, away and holiday sources', async () => {
+    const base = syntheticContext();
+    const doc = {
+      ...base,
+      events: [
+        {
+          id: 'e1',
+          label: 'Treino',
+          anchor: '2025-12-10',
+          every: 1,
+          meal: 'dinner',
+          members: [MEMBER_A],
+          effect: 'out',
+        },
+      ],
+      modes: [
+        { id: 'a1', kind: 'away', from: '2025-12-12', to: '2025-12-12' },
+        { id: 'h1', kind: 'holiday', from: '2025-12-13', to: '2025-12-13' },
+      ],
+    } as unknown as ReturnType<typeof syntheticContext>;
+    await withNow(NOW, { context: fakeContext(doc) });
+    expect(mealGroup('dinner', 'quarta', '10 de dezembro', 'Ana')).toHaveAccessibleDescription(
+      'Evento que se repete: Treino',
+    );
+    expect(mealGroup('lunch', 'sexta', '12 de dezembro', 'Ana')).toHaveAccessibleDescription(
+      t('screens.routine.week.source.away'),
+    );
+    expect(wk().queryAllByRole('button', { name: /^Repor/ })).toHaveLength(0);
+  });
+
+  it('AC5: Pouco tempo description per state, on sends 15, off sends null', async () => {
+    const user = userEvent.setup();
+    const context = fakeContext();
+    await withNow(NOW, { context });
+    const sw = () => wk().getByRole('switch', { name: 'Pouco tempo, quarta, 10 de dezembro, Ana' });
+    expect(sw()).not.toBeChecked();
+    expect(sw()).toHaveAccessibleDescription(t('screens.routine.week.busyOff'));
+    await user.click(sw());
+    await waitFor(() => {
+      expect(lastWrite(context)).toEqual([
+        { op: 'setBusy', memberId: MEMBER_A, date: '2025-12-10', minutes: 15 },
+      ]);
+    });
+    expect(sw()).toBeChecked();
+    expect(sw()).toHaveAccessibleDescription(t('screens.routine.week.busyUpTo', { n: '15' }));
+    await user.click(sw());
+    await waitFor(() => {
+      expect(lastWrite(context)).toEqual([
+        { op: 'setBusy', memberId: MEMBER_A, date: '2025-12-10', minutes: null },
+      ]);
+    });
+  });
+
+  it('AC5: a 0-minute entry shows on with its description', async () => {
+    const doc = {
+      ...syntheticContext(),
+      busy: [{ memberId: MEMBER_B, date: '2025-12-11', minutes: 0 }],
+    };
+    await withNow(NOW, { context: fakeContext(doc) });
+    const sw = wk().getByRole('switch', { name: 'Pouco tempo, quinta, 11 de dezembro, Bruno' });
+    expect(sw).toBeChecked();
+    expect(sw).toHaveAccessibleDescription(t('screens.routine.week.busyNone'));
+  });
+
+  it('AC6: shows the value at once, "Guardado." only here, and maps a 400', async () => {
+    const user = userEvent.setup();
+    await withNow(NOW);
+    const g = mealGroup('lunch', 'quinta', '11 de dezembro', 'Bruno');
+    await user.click(within(g).getByRole('radio', { name: 'Marmita' }));
+    expect(within(g).getByRole('radio', { name: 'Marmita' })).toBeChecked();
+    await within(region()).findByText(t('screens.routine.status.saved'));
+    expect(screen.getAllByText(t('screens.routine.status.saved'))).toHaveLength(1);
+  });
+
+  it('AC6: a 400 shows the mapped message, never server text', async () => {
+    const user = userEvent.setup();
+    const ctx = failing({
+      ok: false,
+      error: { status: 400, code: 'CONTEXT_INVALID', issues: [] },
+    });
+    await withNow(NOW, { context: ctx });
+    await user.click(
+      within(mealGroup('lunch', 'quinta', '11 de dezembro', 'Bruno')).getByRole('radio', {
+        name: 'Fora',
+      }),
+    );
+    expect(await wk().findByText(t('screens.routine.errors.issue.other'))).toBeVisible();
+  });
+
+  it('privacy: no private endpoint; the week.own marker is nowhere', async () => {
+    const ctx = fakeContext();
+    const { queryClient } = await withNow(NOW, { context: ctx });
+    expect(Object.keys(ctx).sort()).toEqual(['household', 'householdOps', 'state']);
+    expect(JSON.stringify(queryClient.getQueryData(contextKey))).not.toContain(OWN_MARKER);
+    expect(document.body.innerHTML).not.toContain(OWN_MARKER);
+  });
+
+  it('has no axe violations with the new section', async () => {
+    await withNow(NOW);
+    expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
   });
 });
