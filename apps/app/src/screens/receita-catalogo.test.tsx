@@ -9,7 +9,7 @@ import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
 import { createAppRouter } from '@/router';
 import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
-import { fakeRecipes } from '@/test/fake-recipes';
+import { R_FEIJOADA, fakeRecipes } from '@/test/fake-recipes';
 
 // 026h: the lazy food autocomplete in the recipe editor, over the real catalog.
 const axeOpts = { rules: { 'color-contrast': { enabled: false } } };
@@ -67,6 +67,21 @@ describe('food autocomplete (026h)', () => {
     expect(options.length).toBeLessThanOrEqual(8);
     expect(options.map((o) => o.textContent).join('|')).toContain('Arroz cru');
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
+  });
+
+  it('lists allergens in pt-PT list format, in the options and the catalog line', async () => {
+    const u = user();
+    await setup();
+    const box = await nameBox();
+    await u.type(box, 'Bolacha Mar');
+    const list = await screen.findByRole('listbox', { name: /Sugestões do catálogo/ });
+    expect(within(list).getAllByRole('option')[0]?.textContent).toMatch(
+      /Contém: glúten, [^,]+ e lactose\./,
+    );
+    await u.keyboard('{ArrowDown}{Enter}');
+    expect(
+      within(row()).getByText(/^Do catálogo · contém: glúten, [^,]+ e lactose\.$/),
+    ).toBeInTheDocument();
   });
 
   it('opens nothing for one character', async () => {
@@ -144,5 +159,98 @@ describe('food autocomplete (026h)', () => {
     await u.clear(await nameBox());
     await u.type(await nameBox(), 'Massa crua');
     expect(catalogLine('Do catálogo · contém: glúten.')).toBeInTheDocument();
+  });
+});
+
+describe('food autocomplete on the edit screen (026h)', () => {
+  const linked = () => {
+    const r = structuredClone(R_FEIJOADA);
+    const [first, ...rest] = r.content.ingredients;
+    if (!first) throw new Error('fixture');
+    return {
+      ...r,
+      content: {
+        ...r.content,
+        ingredients: [{ ...first, foodId: 'arroz-cru', contains: [] }, ...rest],
+      },
+    };
+  };
+  const editSetup = () => {
+    const recipes = fakeRecipes([linked()]);
+    return setup('/receitas/r-001/editar', recipes).then(async (r) => {
+      await screen.findByRole('group', { name: 'Ingrediente 1' });
+      return r;
+    });
+  };
+
+  it('shows the catalog line for a prefilled linked row', async () => {
+    await editSetup();
+    await nameBox();
+    expect(catalogLine('Do catálogo · sem alergénios identificados.')).toBeInTheDocument();
+    expect(within(row()).queryByRole('group', { name: 'Alergénios' })).toBeNull();
+  });
+
+  it('renaming to another catalog food updates the line and sends no contains', async () => {
+    const u = user();
+    const { recipes } = await editSetup();
+    const box = await nameBox();
+    await u.clear(box);
+    await u.type(box, 'Massa crua');
+    expect(catalogLine('Do catálogo · contém: glúten.')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: E('save') }));
+    await waitFor(() => {
+      expect(recipes.update).toHaveBeenCalledTimes(1);
+    });
+    const content = recipes.update.mock.calls[0]?.[1] as { ingredients: Record<string, unknown>[] };
+    expect(content.ingredients[0]).toEqual({ key: 'i1', name: 'Massa crua', qty: 200, unit: 'g' });
+  });
+
+  it('renaming to an unknown food brings back the allergen choice', async () => {
+    const u = user();
+    await editSetup();
+    const box = await nameBox();
+    await u.clear(box);
+    await u.type(box, 'Ingrediente desconhecido');
+    expect(within(row()).queryByText(/Do catálogo/)).toBeNull();
+    expect(within(row()).getByRole('group', { name: 'Alergénios' })).toBeInTheDocument();
+  });
+
+  it('shows declared extras next to the catalog allergens, sends them, and can clear them', async () => {
+    const u = user();
+    const { recipes } = await editSetup();
+    const box = await nameBox();
+    // an unmatched name with a declared allergen, then a catalog name
+    await u.type(box, 'x');
+    await u.click(within(row()).getByRole('radio', { name: /Tem/ }));
+    await u.click(within(row()).getByRole('checkbox', { name: 'ovos' }));
+    await u.clear(box);
+    await u.type(box, 'Massa crua');
+    expect(catalogLine('Do catálogo · contém: glúten.')).toBeInTheDocument();
+    expect(catalogLine('Também marcado por vocês: ovos.')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: E('save') }));
+    await waitFor(() => {
+      expect(recipes.update).toHaveBeenCalledTimes(1);
+    });
+    const content = recipes.update.mock.calls[0]?.[1] as { ingredients: Record<string, unknown>[] };
+    expect(content.ingredients[0]?.contains).toEqual(['eggs']);
+  });
+
+  it('clears declared extras on a catalog row', async () => {
+    const u = user();
+    const { recipes } = await editSetup();
+    const box = await nameBox();
+    await u.type(box, 'x');
+    await u.click(within(row()).getByRole('radio', { name: /Tem/ }));
+    await u.click(within(row()).getByRole('checkbox', { name: 'ovos' }));
+    await u.clear(box);
+    await u.type(box, 'Massa crua');
+    await u.click(within(row()).getByRole('button', { name: 'Limpar alergénios marcados' }));
+    expect(within(row()).queryByText(/Também marcado/)).toBeNull();
+    await u.click(screen.getByRole('button', { name: E('save') }));
+    await waitFor(() => {
+      expect(recipes.update).toHaveBeenCalledTimes(1);
+    });
+    const content = recipes.update.mock.calls[0]?.[1] as { ingredients: Record<string, unknown>[] };
+    expect('contains' in (content.ingredients[0] ?? {})).toBe(false);
   });
 });
