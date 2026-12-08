@@ -460,6 +460,7 @@ test.describe('Rotina da casa', () => {
 
   for (const scheme of ['light', 'dark'] as const) {
     test(`axe, no horizontal scroll and keyboard in ${scheme}`, async ({ browser }) => {
+      test.slow(); // two axe passes plus six saves; webkit runs past the default 30s in CI
       const ctx = await browser.newContext({ storageState: STATE.a, colorScheme: scheme });
       try {
         const page = await ctx.newPage();
@@ -518,7 +519,10 @@ test.describe('Rotina da casa', () => {
 test.describe('Férias e ausências', () => {
   test.skip(({ viewport }) => (viewport?.width ?? 0) > 400, 'mobile-360 only');
 
-  test('A adds an absence; B removes it with undo; A removes it', async ({ browser }, testInfo) => {
+  test('A adds an absence; B removes it with undo; A removes it', async ({
+    browser,
+    baseURL,
+  }, testInfo) => {
     test.skip(testInfo.project.name !== 'mobile-360', 'shared state: chromium mobile-360 only');
     const ctxA = await browser.newContext({ storageState: STATE.a });
     const ctxB = await browser.newContext({ storageState: STATE.b });
@@ -609,6 +613,7 @@ test.describe('Férias e ausências', () => {
     } finally {
       if (createdId) {
         await ctxA.request.post('/api/household/context/ops', {
+          headers: { origin: baseURL ?? '' },
           data: { ops: [{ op: 'removeMode', id: createdId }] },
         });
       }
@@ -628,6 +633,7 @@ test.describe('Férias e ausências', () => {
 
   test('targets are at least 44px with 8px gaps, and 200% text does not scroll sideways', async ({
     browser,
+    baseURL,
   }, testInfo) => {
     test.skip(testInfo.project.name !== 'mobile-360', 'shared state: chromium mobile-360 only');
     const ctx = await browser.newContext({ storageState: STATE.a });
@@ -635,6 +641,7 @@ test.describe('Férias e ausências', () => {
     try {
       const date = await dayAfterMonday(ctx.request, 41);
       const put = await ctx.request.post('/api/household/context/ops', {
+        headers: { origin: baseURL ?? '' },
         data: { ops: [{ op: 'putMode', mode: { id, kind: 'away', from: date, to: date } }] },
       });
       expect(put.ok()).toBe(true);
@@ -689,13 +696,17 @@ test.describe('Férias e ausências', () => {
       await big(region.getByRole('button', { name: r.undo, exact: true }), 'Desfazer');
     } finally {
       await ctx.request.post('/api/household/context/ops', {
+        headers: { origin: baseURL ?? '' },
         data: { ops: [{ op: 'removeMode', id }] },
       });
       await ctx.close();
     }
   });
 
-  test('keyboard: Space on the radios, Enter in a date submits', async ({ browser }, testInfo) => {
+  test('keyboard: Space on the radios, Enter in a date submits', async ({
+    browser,
+    baseURL,
+  }, testInfo) => {
     test.skip(testInfo.project.name !== 'mobile-360', 'shared state: chromium mobile-360 only');
     const ctx = await browser.newContext({ storageState: STATE.a });
     let createdId = '';
@@ -730,6 +741,7 @@ test.describe('Férias e ausências', () => {
     } finally {
       if (createdId) {
         await ctx.request.post('/api/household/context/ops', {
+          headers: { origin: baseURL ?? '' },
           data: { ops: [{ op: 'removeMode', id: createdId }] },
         });
       }

@@ -1638,5 +1638,5 @@ describe('Férias e ausências (029f)', () => {
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
     await openForm(user);
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
-  });
+  }, 15_000); // two full-screen axe passes; the 5s default is too tight under coverage
 });
