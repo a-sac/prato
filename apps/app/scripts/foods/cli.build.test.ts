@@ -63,14 +63,14 @@ const okCatalog = (): CatalogEntry[] => [
   entry(2, { ciqual: 'C1' }),
 ];
 const response = (status: number, body: Uint8Array = new Uint8Array()): Response =>
-  new Response(status === 200 ? body : null, { status });
+  new Response(status === 200 ? Buffer.from(body) : null, { status });
 const next = (q: Response[]): Response => {
   const r = q.shift();
   if (!r) throw new Error('empty');
   return r;
 };
 const sleeps: number[] = [];
-const deps = (fetchImpl: BuildDeps['fetchImpl'], env: Record<string, string>): BuildDeps => ({
+const deps = (fetchImpl: typeof fetch, env: Record<string, string>): BuildDeps => ({
   fetchImpl,
   config,
   env,

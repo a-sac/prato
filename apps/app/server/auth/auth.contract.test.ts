@@ -2,6 +2,7 @@ import { inspect } from 'node:util';
 import { DrizzleQueryError } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app.ts';
+import { testFoods } from '../foods/test/foods.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { authOptions, SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S } from './auth.ts';
 import { mountAuth } from './http.ts';
@@ -41,7 +42,7 @@ async function snapshot(res: Response) {
 
 describe('AC2 unconfigured', () => {
   it('answers 503 auth_unconfigured on every auth path while health stays ok', async () => {
-    const app = createApp({ commit: 'x', db: t.db, auth: null });
+    const app = createApp({ commit: 'x', foods: testFoods, db: t.db, auth: null });
     for (const [m, p] of [
       ['POST', '/sign-up/email'],
       ['POST', '/sign-in/email'],
@@ -466,6 +467,7 @@ describe('logging: database errors are logged as codes only', () => {
     expect((await h.signUp(USER_A)).status).toBe(200);
     const app = createApp({
       commit: 'test',
+      foods: testFoods,
       db: t.db,
       auth: TEST_AUTH_CONFIG,
       authOptions: { password: failing },
