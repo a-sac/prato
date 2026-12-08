@@ -61,6 +61,8 @@ import {
   personContext,
   planRulesVersion,
   recipe,
+  supplement,
+  supplementLog,
 } from './schema.ts';
 import {
   PEER_CATEGORY,
@@ -148,6 +150,8 @@ export const PROD_REGISTRY = {
     nutrition_profile: nutritionProfile,
     person_context: personContext,
     plan_rules_version: planRulesVersion,
+    supplement,
+    supplement_log: supplementLog,
   },
   shared: { recipe, household_context: householdContext },
   peer: PEER_CATEGORY,

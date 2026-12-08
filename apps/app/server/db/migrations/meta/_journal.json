@@ -78,6 +78,13 @@
       "when": 1796730934326,
       "tag": "0010_portion_scale",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796741763073,
+      "tag": "0011_supplements",
+      "breakpoints": true
     }
   ]
 }
