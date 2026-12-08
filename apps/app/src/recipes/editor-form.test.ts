@@ -588,3 +588,19 @@ describe('026e: editing', () => {
     );
   });
 });
+
+describe('stored allergens survive a rename to a catalog name (026h)', () => {
+  it('a stored unlinked row with contains [eggs], renamed to a catalog name, still sends eggs', () => {
+    const base = toRecipeContent(complete()).content as unknown as RecipeContent;
+    const stored = {
+      ...base,
+      ingredients: [{ key: 'i1', name: 'Massa crua', qty: 1, unit: 'unit', contains: ['eggs'] }],
+    } as unknown as RecipeContent;
+    const form = fromRecipeContent(stored);
+    const [r] = form.ingredients;
+    if (!r) throw new Error('no row');
+    form.ingredients[0] = editIngredientName(r, 'Massa crua ');
+    const { content } = toRecipeContent(form, stored, () => true);
+    expect((content.ingredients as { contains?: string[] }[])[0]?.contains).toEqual(['eggs']);
+  });
+});

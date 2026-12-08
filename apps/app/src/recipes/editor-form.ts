@@ -229,7 +229,11 @@ export function toRecipeContent(
       }
     }
     if (fromCatalog(row)) {
-      // allergens come from the catalog
+      // Allergens come from the catalog; an explicit non-empty choice is additive (the server
+      // unions it with the food's), so a renamed row never loses allergens the household added.
+      const extra =
+        row.choice === 'some' ? SENSITIVITIES.filter((s) => row.contains.includes(s)) : [];
+      if (extra.length > 0) ing.contains = extra;
     } else if (row.choice === 'none') ing.contains = [];
     else if (row.choice === 'some') {
       const chosen = SENSITIVITIES.filter((s) => row.contains.includes(s));

@@ -168,6 +168,60 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
   const formRef = useRef<HTMLFormElement>(null);
   const focusNext = useRef<FieldId | null>(edit?.focusName ? 'name' : null);
 
+  // 026h: the name input is replaced by the combobox when the lazy index arrives. Remember the
+  // focused name input and its caret, and give both to the new input after the swap.
+  const nameFocus = useRef<{ node: HTMLInputElement; start: number; end: number } | null>(null);
+  const trackName = (el: EventTarget) => {
+    if (el instanceof HTMLInputElement && /^ing:.+:name$/.test(el.dataset.field ?? '')) {
+      nameFocus.current = {
+        node: el,
+        start: el.selectionStart ?? el.value.length,
+        end: el.selectionEnd ?? el.value.length,
+      };
+    }
+  };
+  useEffect(() => {
+    const form = formRef.current;
+    if (!form) return;
+    // The combobox mounts when its lazy chunk resolves, which does not re-render this component.
+    const handOver = () => {
+      const saved = nameFocus.current;
+      if (!saved || saved.node.isConnected) return;
+      const next = form.querySelector<HTMLInputElement>(
+        `input[data-field="${saved.node.dataset.field ?? ''}"]`,
+      );
+      if (next && next !== saved.node) {
+        next.focus();
+        next.setSelectionRange(saved.start, saved.end);
+        nameFocus.current = { ...saved, node: next };
+      }
+    };
+    const observer = new MutationObserver(handOver);
+    observer.observe(form, { childList: true, subtree: true });
+    const onTrack = (e: Event) => {
+      if (e.target) trackName(e.target);
+    };
+    const onBlur = (e: Event) => {
+      const node = e.target;
+      // A removed input also blurs; only a node that stays mounted means the user left the field.
+      queueMicrotask(() => {
+        if (nameFocus.current?.node === node && nameFocus.current.node.isConnected) {
+          nameFocus.current = null;
+        }
+      });
+    };
+    form.addEventListener('focusin', onTrack);
+    form.addEventListener('select', onTrack);
+    form.addEventListener('input', onTrack);
+    form.addEventListener('focusout', onBlur);
+    return () => {
+      form.removeEventListener('focusin', onTrack);
+      form.removeEventListener('select', onTrack);
+      form.removeEventListener('input', onTrack);
+      form.removeEventListener('focusout', onBlur);
+      observer.disconnect();
+    };
+  }, []);
   useEffect(() => {
     const id = focusNext.current;
     if (id === null) return;
