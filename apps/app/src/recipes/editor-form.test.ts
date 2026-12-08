@@ -120,6 +120,27 @@ describe('toRecipeContent', () => {
     });
   });
 
+  it('rows the catalog answers for send no contains and no blank-allergen issue (026h)', () => {
+    const form = complete();
+    const [row] = form.ingredients;
+    if (!row) throw new Error('no row');
+    row.choice = 'some';
+    row.contains = [];
+    expect(toRecipeContent(form).issues).toEqual([
+      { code: 'blank', path: 'ingredients[0].contains' },
+    ]);
+    const { content, issues } = toRecipeContent(form, undefined, () => true);
+    expect(issues).toEqual([]);
+    expect(content.ingredients).toEqual([
+      { key: 'i1', name: 'Ingrediente sintético', qty: 100, unit: 'g' },
+    ]);
+  });
+
+  it('a name edit also drops the server-asked allergen choice (026h)', () => {
+    const row = { ...emptyIngredientRow([]), ask: true, foodId: 'x' };
+    expect(editIngredientName(row, 'Outro').ask).toBeUndefined();
+  });
+
   it('q.b. sends qty null; comma decimals work; CRLF and padding are normalised', () => {
     const { content } = toRecipeContent(
       complete({

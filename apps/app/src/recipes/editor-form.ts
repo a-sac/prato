@@ -28,6 +28,8 @@ export interface IngredientRow {
   contains: Sensitivity[];
   /** Edit only (026e): the catalog link the recipe was loaded with; dropped on any name edit. */
   foodId?: string;
+  /** 026h: the server asked for this row's allergens although its name matched the catalog; the choice shows until the name changes. */
+  ask?: boolean;
   /** Weight of one unit in grams as typed ('' = none); only sent while the unit is "un.". */
   gramsEach: string;
 }
@@ -145,6 +147,7 @@ export function fromRecipeContent(content: RecipeContent): RecipeForm {
 export function editIngredientName(row: IngredientRow, name: string): IngredientRow {
   const next: IngredientRow = { ...row, name };
   delete next.foodId;
+  delete next.ask;
   return next;
 }
 
@@ -187,7 +190,12 @@ const isBlank = (s: string) => s.trim() === '';
 const URL_MAX = 300;
 
 /** Drops blank rows and steps, keeps order, and normalises text like the server will. `base` only supplies `bimby`. */
-export function toRecipeContent(form: RecipeForm, base?: RecipeContent): ContentResult {
+export function toRecipeContent(
+  form: RecipeForm,
+  base?: RecipeContent,
+  /** 026h: rows the catalog answers for; they send no `contains` (the server derives it from the linked food). */
+  fromCatalog: (row: IngredientRow) => boolean = () => false,
+): ContentResult {
   const issues: Issue[] = [];
   const num = (text: string, path: string): number | undefined => {
     if (isBlank(text)) return undefined;
@@ -218,7 +226,9 @@ export function toRecipeContent(form: RecipeForm, base?: RecipeContent): Content
         if (each !== undefined) ing.gramsEach = each;
       }
     }
-    if (row.choice === 'none') ing.contains = [];
+    if (fromCatalog(row)) {
+      // allergens come from the catalog
+    } else if (row.choice === 'none') ing.contains = [];
     else if (row.choice === 'some') {
       const chosen = SENSITIVITIES.filter((s) => row.contains.includes(s));
       if (chosen.length === 0) {

@@ -1,8 +1,15 @@
 import { RECIPE_EFFORTS, RECIPE_PROTEINS, SENSITIVITIES, validateRecipe } from '@prato/domain';
-import type { Issue, RecipeEffort, RecipeProtein, RecipeTag, Sensitivity } from '@prato/domain';
+import type {
+  FoodSuggestion,
+  Issue,
+  RecipeEffort,
+  RecipeProtein,
+  RecipeTag,
+  Sensitivity,
+} from '@prato/domain';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouter } from '@tanstack/react-router';
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { SubmitEvent } from 'react';
 import { meKey } from '@/auth/session';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
@@ -28,6 +35,15 @@ import { useRestoreRecipe } from './lifecycle.ts';
 import { recipesKey } from './query.ts';
 import { EquipmentTagsFields, NotesSourceFields } from './RecipeDetailsFields.tsx';
 import { StepsField } from './StepsField.tsx';
+import { useFoodIndex } from './use-food-index.ts';
+
+// React Aria stays out of the entry chunk (ADR-057/063); the form falls back to plain text fields.
+const FoodCombobox = lazy(() =>
+  import('@/components/food-combobox').then((m) => ({ default: m.FoodCombobox })),
+);
+
+const allergenList = (s: FoodSuggestion): string =>
+  s.contains.map((a) => labelAllergen(a)).join(', ');
 
 const m = (key: string, vars?: Record<string, string | number>) =>
   t(`screens.recipes.editor.${key}` as MessageKey, vars);
@@ -68,7 +84,7 @@ function Radio({
 }
 
 /** The order of the fields on screen: the first error in this order gets the focus (DR-24). */
-function fieldOrder(form: FormState): FieldId[] {
+function fieldOrder(form: FormState, hasFieldset: (r: IngredientRow) => boolean): FieldId[] {
   return [
     'name',
     'servings',
@@ -83,7 +99,7 @@ function fieldOrder(form: FormState): FieldId[] {
         'qty',
         'unit',
         ...(r.unit === 'unit' ? ['gramsEach'] : []),
-        ...(r.foodId === undefined ? ['contains'] : []),
+        ...(hasFieldset(r) ? ['contains'] : []),
       ].map((f) => `ing:${r.key}:${f}`),
     ),
     ...form.steps.map((s) => `step:${s.id}`),
@@ -127,6 +143,7 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
   const queryClient = useQueryClient();
   const { recipes } = router.options.context;
   const online = useOnline();
+  const foodIndex = useFoodIndex();
 
   const [form, setForm] = useState<FormState>(() =>
     edit ? fromRecipeContent(edit.recipe.content) : emptyRecipeForm(),
@@ -180,10 +197,34 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
     if (id) clear(id);
   };
 
+  /** 026h: the catalog answers for this row (name matched, no stored link, server not asking). */
+  const catalogOf = (row: IngredientRow): FoodSuggestion | undefined => {
+    if (!foodIndex || row.ask) return undefined;
+    if (row.foodId !== undefined) return foodIndex.food(row.foodId);
+    return foodIndex.match(row.name);
+  };
+  const fromCatalog = (row: IngredientRow) =>
+    row.foodId === undefined && catalogOf(row) !== undefined;
+
   function show(issues: Issue[], maps: IssueMaps, snapshot: FormState) {
+    const asking = new Set(
+      issues
+        .filter((i) => i.code === 'missingContains')
+        .map((i) => issueTarget(i, maps))
+        .filter((id) => id.startsWith('ing:'))
+        .map((id) => id.split(':')[1]),
+    );
+    if (asking.size > 0) {
+      setForm((f) => ({
+        ...f,
+        ingredients: f.ingredients.map((r) => (asking.has(r.key) ? { ...r, ask: true } : r)),
+      }));
+    }
     const next: Record<FieldId, string> = {};
     let general = false;
-    const order = fieldOrder(snapshot);
+    const hasFieldset = (r: IngredientRow) =>
+      r.foodId === undefined && (asking.has(r.key) || catalogOf(r) === undefined);
+    const order = fieldOrder(snapshot, hasFieldset);
     for (const issue of dedupe(issues)) {
       const target = issueTarget(issue, maps);
       const msg = target === 'form' || !order.includes(target) ? null : issueMessage(issue, target);
@@ -192,11 +233,11 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
     }
     setErrors(next);
     setFormError(general ? m('errors.failed') : null);
-    focusNext.current = fieldOrder(snapshot).find((id) => id in next) ?? null;
+    focusNext.current = order.find((id) => id in next) ?? null;
   }
 
   async function save(snapshot: FormState) {
-    const built = toRecipeContent(snapshot, edit?.recipe.content);
+    const built = toRecipeContent(snapshot, edit?.recipe.content, fromCatalog);
     const maps: IssueMaps = {
       ingredientRow: built.ingredientRow,
       ingredientUnit: built.ingredientUnit,
@@ -276,6 +317,40 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
       setFormError(m('errors.failed'));
     });
   }
+
+  const rename = (key: string, name: string) => {
+    setForm((f) => ({
+      ...f,
+      ingredients: f.ingredients.map((r) => (r.key === key ? editIngredientName(r, name) : r)),
+    }));
+    clear(`ing:${key}:name`);
+  };
+  const nameField = (row: IngredientRow) => (
+    <TextField
+      data-field={`ing:${row.key}:name`}
+      label={m('ingredients.name')}
+      autoComplete="off"
+      value={row.name}
+      onChange={(e) => {
+        rename(row.key, e.target.value);
+      }}
+      error={err(`ing:${row.key}:name`)}
+    />
+  );
+  const optionsFor = (row: IngredientRow) => {
+    if (!foodIndex) return [];
+    const found = foodIndex.suggest(row.name);
+    // Nothing left to choose once the typed name is the only suggestion.
+    if (found.length === 1 && foodIndex.match(row.name)) return [];
+    return found.map((f) => ({
+      id: f.id,
+      name: f.name,
+      detail:
+        f.contains.length === 0
+          ? m('ingredients.optionNone')
+          : m('ingredients.optionContains', { list: allergenList(f) }),
+    }));
+  };
 
   const addIngredient = () => {
     const row = emptyIngredientRow(usedKeys());
@@ -461,29 +536,30 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
         <ol className="flex flex-col gap-4">
           {form.ingredients.map((row, idx) => {
             const k = (f: string) => `ing:${row.key}:${f}`;
+            const catalog = catalogOf(row);
             return (
               <li key={row.key}>
                 <fieldset className="flex min-w-0 flex-col gap-4 rounded-card border border-line p-3">
                   <legend className="px-1 font-semibold">
                     {m('ingredients.legend', { n: idx + 1 })}
                   </legend>
-                  <TextField
-                    data-field={k('name')}
-                    label={m('ingredients.name')}
-                    autoComplete="off"
-                    value={row.name}
-                    onChange={(e) => {
-                      const name = e.target.value;
-                      setForm((f) => ({
-                        ...f,
-                        ingredients: f.ingredients.map((r) =>
-                          r.key === row.key ? editIngredientName(r, name) : r,
-                        ),
-                      }));
-                      clear(k('name'));
-                    }}
-                    error={err(k('name'))}
-                  />
+                  {foodIndex ? (
+                    <Suspense fallback={nameField(row)}>
+                      <FoodCombobox
+                        dataField={k('name')}
+                        label={m('ingredients.name')}
+                        value={row.name}
+                        onChange={(name) => {
+                          rename(row.key, name);
+                        }}
+                        options={optionsFor(row)}
+                        error={err(k('name'))}
+                        describedBy={catalogOf(row) ? `catalog-${row.key}` : undefined}
+                      />
+                    </Suspense>
+                  ) : (
+                    nameField(row)
+                  )}
                   <div className="flex flex-wrap gap-x-4 gap-y-4">
                     {row.unit === 'qb' ? null : (
                       <TextField
@@ -532,7 +608,13 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
                       error={err(k('gramsEach'))}
                     />
                   ) : null}
-                  {row.foodId === undefined ? (
+                  {catalog ? (
+                    <p id={`catalog-${row.key}`} className="text-sm text-ink-muted">
+                      {catalog.contains.length === 0
+                        ? m('ingredients.fromCatalogNone')
+                        : m('ingredients.fromCatalog', { list: allergenList(catalog) })}
+                    </p>
+                  ) : row.foodId === undefined ? (
                     <FieldGroup
                       legend={m('ingredients.allergens')}
                       hint={m('ingredients.allergensHint')}

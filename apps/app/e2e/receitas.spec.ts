@@ -654,3 +654,79 @@ test.describe('remove and restore (026d)', () => {
     }
   });
 });
+
+test.describe('food autocomplete (026h)', () => {
+  test('A picks catalog foods by keyboard; the catalog line replaces the allergen choice; saved; axe; no CSP violation', async ({
+    browser,
+    baseURL,
+    extraHTTPHeaders,
+  }, info) => {
+    test.skip(info.project.name !== 'mobile-360', 'one journey per server run');
+    const e = r.editor;
+    const name = `Massa de teste ${Math.random().toString(36).slice(2, 8)}`;
+    const a = await browser.newContext({
+      storageState: STATE.a,
+      ...(baseURL ? { baseURL } : {}),
+      ...(extraHTTPHeaders ? { extraHTTPHeaders } : {}),
+      viewport: { width: 360, height: 640 },
+    });
+    try {
+      await a.addInitScript(() => {
+        const w = window as unknown as { __csp: string[] };
+        w.__csp = [];
+        document.addEventListener('securitypolicyviolation', (ev) => {
+          w.__csp.push(`${ev.violatedDirective} ${ev.blockedURI}`);
+        });
+      });
+      const pa = await a.newPage();
+      await pa.goto('/receitas/nova');
+      const row1 = pa.getByRole('group', { name: 'Ingrediente 1' });
+      const box = row1.getByRole('combobox', { name: e.ingredients.name });
+      await box.click();
+      await pa.keyboard.type('arroz c');
+      const list = pa.getByRole('listbox', { name: new RegExp(e.ingredients.suggestions) });
+      await expect(list).toBeVisible();
+      for (const option of await list.getByRole('option').all()) {
+        expect((await option.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+      }
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'dark' });
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'light' });
+      await pa.keyboard.press('Escape');
+      await expect(list).toBeHidden();
+      await expect(box).toHaveValue('arroz c');
+
+      await box.fill('');
+      await pa.keyboard.type('arroz cr');
+      await pa.keyboard.press('ArrowDown');
+      await pa.keyboard.press('Enter');
+      await expect(box).toHaveValue('Arroz cru');
+      await expect(row1.getByText(e.ingredients.fromCatalogNone)).toBeVisible();
+
+      await pa.getByRole('button', { name: e.ingredients.add }).click();
+      const row2 = pa.getByRole('group', { name: 'Ingrediente 2' });
+      await row2.getByRole('combobox', { name: e.ingredients.name }).fill('Massa crua');
+      await expect(row2.getByText(/^Do catálogo · contém: .*glúten/)).toBeVisible();
+
+      await pa.getByLabel(e.name, { exact: true }).first().fill(name);
+      await pa.getByLabel(e.servings).fill('2');
+      await pa.getByLabel(e.totalMinutes).fill('40');
+      await pa.getByLabel(e.activeMinutes).fill('15');
+      await pa.getByRole('radio', { name: r.efforts.easy }).check();
+      await pa.getByLabel(e.protein).selectOption('none');
+      await row1.getByLabel(e.ingredients.qty).fill('200');
+      await row2.getByLabel(e.ingredients.qty).fill('100');
+      await pa.getByLabel('Passo 1', { exact: true }).fill('Cozer.');
+      expect(await pa.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        360,
+      );
+      await pa.getByRole('button', { name: e.save }).click();
+      await expect(pa).toHaveURL(/\/receitas\/[0-9a-f-]{36}$/);
+      await expect(pa.getByText(/^Contém: .*glúten/)).toBeVisible();
+      expect(await pa.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
+    } finally {
+      await a.close();
+    }
+  });
+});
