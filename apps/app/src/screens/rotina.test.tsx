@@ -1138,6 +1138,9 @@ describe('Fora do habitual (029e)', () => {
     await withNow(NOW, { context });
     const sw = () => wk().getByRole('switch', { name: 'Pouco tempo, quarta, 10 de dezembro, Ana' });
     expect(sw()).not.toBeChecked();
+    // Browsers pad a positioned (sr-only) child with a space: the name is one text node instead.
+    const nameId = sw().getAttribute('aria-labelledby') ?? '';
+    expect(document.getElementById(nameId)?.childNodes).toHaveLength(1);
     expect(sw()).toHaveAccessibleDescription(t('screens.routine.week.busyOff'));
     await user.click(sw());
     await waitFor(() => {
