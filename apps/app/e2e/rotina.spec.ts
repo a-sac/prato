@@ -503,3 +503,85 @@ test.describe('Rotina da casa', () => {
     });
   }
 });
+
+// Férias e ausências (spec 029f). Dates sit 35..37 days after this week's Monday, outside the
+// weeks the other journeys use; the created entry is removed through the API in `finally`.
+test.describe('Férias e ausências', () => {
+  test.skip(({ viewport }) => (viewport?.width ?? 0) > 400, 'mobile-360 only');
+
+  test('A adds an absence; B removes it with undo; A removes it', async ({ browser }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile-360', 'shared state: chromium mobile-360 only');
+    const ctxA = await browser.newContext({ storageState: STATE.a });
+    const ctxB = await browser.newContext({ storageState: STATE.b });
+    let createdId = '';
+    try {
+      const res = await ctxA.request.get('/api/household/context');
+      const body = (await res.json()) as { week: { days: { date: string }[] } };
+      const monday = body.week.days[0]?.date ?? '';
+      expect(monday).not.toBe('');
+      const day = (n: number) =>
+        new Date(Date.parse(`${monday}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+      const [from, to] = [day(35), day(37)];
+      const long = (d: string) =>
+        new Intl.DateTimeFormat('pt-PT', { timeZone: 'UTC', day: 'numeric', month: 'long' }).format(
+          Date.parse(`${d}T00:00:00Z`),
+        );
+      const period = r.away.period.replace('{de}', long(from)).replace('{ate}', long(to));
+      const entry = r.away.entry.replace('{tipo}', r.away.kind.away).replace('{periodo}', period);
+      const removeName = r.removeName.replace('{entrada}', entry);
+
+      const a = await ctxA.newPage();
+      await a.goto('/eu/rotina');
+      const regionA = a.getByRole('region', { name: r.away.title });
+      await regionA.getByRole('button', { name: r.away.add }).click();
+      await regionA.getByRole('radio', { name: r.away.kind.away }).check({ force: true });
+      await regionA.getByLabel(r.away.first).fill(from);
+      await regionA.getByLabel(r.away.last).fill(to);
+      await expectNoAxeViolations(a);
+      const posted = a.waitForRequest(
+        (req) => req.url().endsWith('/api/household/context/ops') && req.method() === 'POST',
+      );
+      await savedIn(a, r.away.title, () =>
+        regionA.getByRole('button', { name: r.away.submit, exact: true }).click(),
+      );
+      const post = (await posted).postDataJSON() as { ops: { mode: { id: string } }[] };
+      createdId = post.ops[0]?.mode.id ?? '';
+      await expect(regionA.getByRole('button', { name: removeName })).toBeVisible();
+      await a.reload();
+      await expect(
+        a.getByRole('region', { name: r.away.title }).getByRole('button', { name: removeName }),
+      ).toBeVisible();
+
+      const b = await ctxB.newPage();
+      await b.goto('/eu/rotina');
+      const regionB = b.getByRole('region', { name: r.away.title });
+      await regionB.getByRole('button', { name: removeName }).click();
+      const undo = regionB.getByRole('button', { name: r.undo, exact: true });
+      await expect(undo).toBeFocused();
+      await expect(regionB.getByRole('button', { name: removeName })).toHaveCount(0);
+      await undo.click();
+      await expect(regionB.getByRole('button', { name: removeName })).toBeVisible();
+
+      await a.reload();
+      await expect(
+        a.getByRole('region', { name: r.away.title }).getByRole('button', { name: removeName }),
+      ).toBeVisible();
+      await a
+        .getByRole('region', { name: r.away.title })
+        .getByRole('button', { name: removeName })
+        .click();
+      await a.reload();
+      await expect(
+        a.getByRole('region', { name: r.away.title }).getByRole('button', { name: removeName }),
+      ).toHaveCount(0);
+    } finally {
+      if (createdId) {
+        await ctxA.request.post('/api/household/context/ops', {
+          data: { ops: [{ op: 'removeMode', id: createdId }] },
+        });
+      }
+      await ctxA.close();
+      await ctxB.close();
+    }
+  });
+});

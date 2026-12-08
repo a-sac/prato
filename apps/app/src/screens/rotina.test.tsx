@@ -1,6 +1,6 @@
 import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -118,12 +118,13 @@ describe('entry and layout (AC1, AC2)', () => {
     const h2s = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
     expect(h2s).toEqual([
       t('screens.routine.week.title'),
+      t('screens.routine.away.title'),
       t('screens.routine.equipment.title'),
       t('screens.routine.rhythm.title'),
       t('screens.routine.cooking.title'),
       t('screens.routine.pattern.title'),
     ]);
-    expect(screen.getAllByText(t('screens.routine.shared'))).toHaveLength(5);
+    expect(screen.getAllByText(t('screens.routine.shared'))).toHaveLength(6);
   });
 });
 
@@ -1247,6 +1248,296 @@ describe('Fora do habitual (029e)', () => {
 
   it('has no axe violations with the new section', async () => {
     await withNow(NOW);
+    expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
+  });
+});
+
+describe('Férias e ausências (029f)', () => {
+  const NOW = '2025-12-10T12:00:00Z';
+  const away = () => within(screen.getByRole('region', { name: t('screens.routine.away.title') }));
+  const withNow = async (opts?: Parameters<typeof setup>[0]) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(NOW));
+    const out = await setup(opts);
+    await ready();
+    return out;
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const docWith = (modes: unknown[]) =>
+    ({ ...syntheticContext(), modes }) as unknown as ReturnType<typeof syntheticContext>;
+  const lastWrite = (ctx: ReturnType<typeof fakeContext>) =>
+    ctx.householdOps.mock.calls[ctx.householdOps.mock.calls.length - 1]?.[0];
+  const openForm = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(away().getByRole('button', { name: t('screens.routine.away.add') }));
+  };
+  const setDate = (label: string, value: string) => {
+    fireEvent.change(away().getByLabelText(label), { target: { value } });
+  };
+  const FIRST = () => t('screens.routine.away.first');
+  const LAST = () => t('screens.routine.away.last');
+
+  it('AC2: lists only upcoming modes, sorted, with the period and year rules; empty text', async () => {
+    await withNow({
+      context: fakeContext(
+        docWith([
+          { id: 'z', kind: 'away', from: '2025-12-20', to: '2025-12-20' },
+          { id: 'old', kind: 'holiday', from: '2025-12-01', to: '2025-12-09' },
+          { id: 'b', kind: 'holiday', from: '2025-12-23', to: '2025-12-28' },
+          { id: 'c', kind: 'holiday', from: '2025-12-30', to: '2026-01-03' },
+        ]),
+      ),
+    });
+    const items = away().getAllByRole('listitem');
+    expect(items.map((i) => i.textContent)).toEqual([
+      'Ausência, 20 de dezembro' + 'Remover',
+      'Férias, De 23 de dezembro a 28 de dezembro' + 'Remover',
+      'Férias, De 30 de dezembro de 2025 a 3 de janeiro de 2026' + 'Remover',
+    ]);
+    expect(items[0]?.querySelector('strong')?.textContent).toBe('Ausência');
+  });
+
+  it('AC2: empty state', async () => {
+    await withNow();
+    expect(away().getByText(t('screens.routine.away.empty'))).toBeVisible();
+    expect(away().queryByRole('list')).toBeNull();
+  });
+
+  it('AC3: remove at once, undo text and focus, undo re-puts the same mode', async () => {
+    const user = userEvent.setup();
+    const mode = { id: 'm1', kind: 'away', from: '2025-12-20', to: '2025-12-22' };
+    const ctx = fakeContext(docWith([mode]));
+    await withNow({ context: ctx });
+    const entry = 'Ausência, De 20 de dezembro a 22 de dezembro';
+    await user.click(
+      away().getByRole('button', { name: t('screens.routine.removeName', { entrada: entry }) }),
+    );
+    expect(lastWrite(ctx)).toEqual([{ op: 'removeMode', id: 'm1' }]);
+    const undo = await away().findByRole('button', { name: t('screens.routine.undo') });
+    expect(away().getByText(t('screens.routine.removed', { entrada: entry }))).toBeVisible();
+    expect(away().queryByRole('list')).toBeNull();
+    await waitFor(() => {
+      expect(undo).toHaveFocus();
+    });
+    await user.click(undo);
+    await waitFor(() => {
+      expect(lastWrite(ctx)).toEqual([{ op: 'putMode', mode }]);
+    });
+    const back = await away().findByRole('button', {
+      name: t('screens.routine.removeName', { entrada: entry }),
+    });
+    await waitFor(() => {
+      expect(back).toHaveFocus();
+    });
+    expect(away().queryByRole('button', { name: t('screens.routine.undo') })).toBeNull();
+  });
+
+  it('AC3: the item leaves before the response; a failed remove has no undo and the item returns', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext(
+      docWith([{ id: 'm1', kind: 'holiday', from: '2025-12-20', to: '2025-12-20' }]),
+    );
+    let release: (r: OpsResult) => void = () => undefined;
+    ctx.householdOps.mockImplementationOnce(
+      () =>
+        new Promise<OpsResult>((r) => {
+          release = r;
+        }),
+    );
+    await withNow({ context: ctx });
+    await user.click(away().getByRole('button', { name: /^Remover/ }));
+    expect(away().queryByRole('listitem')).toBeNull();
+    release({ ok: false, error: { status: 500, code: 'X' } as never });
+    expect(await away().findByText(t('screens.routine.errors.generic'))).toBeVisible();
+    expect(away().queryByRole('button', { name: t('screens.routine.undo') })).toBeNull();
+    await waitFor(() => {
+      expect(away().getAllByRole('listitem')).toHaveLength(1);
+    });
+  });
+
+  it('AC3: the next write clears the undo', async () => {
+    const user = userEvent.setup();
+    await withNow({
+      context: fakeContext(
+        docWith([{ id: 'm1', kind: 'holiday', from: '2025-12-20', to: '2025-12-20' }]),
+      ),
+    });
+    await user.click(away().getByRole('button', { name: /^Remover/ }));
+    await away().findByRole('button', { name: t('screens.routine.undo') });
+    await openForm(user);
+    await user.click(away().getByRole('button', { name: t('screens.routine.away.submit') }));
+    await away().findByText(t('screens.routine.status.saved'));
+    expect(away().queryByRole('button', { name: t('screens.routine.undo') })).toBeNull();
+  });
+
+  it('AC4: defaults and "Último dia" follows "Primeiro dia"', async () => {
+    const user = userEvent.setup();
+    await withNow();
+    const trigger = away().getByRole('button', { name: t('screens.routine.away.add') });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await openForm(user);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(away().getByRole('form', { name: t('screens.routine.away.add') })).toBeVisible();
+    expect(away().getByRole('radio', { name: 'Férias' })).toBeChecked();
+    expect(away().getByLabelText(FIRST())).toHaveValue('2025-12-10');
+    expect(away().getByLabelText(LAST())).toHaveValue('2025-12-10');
+    expect(away().getByLabelText(LAST())).toHaveAccessibleDescription(
+      t('screens.routine.away.lastHint'),
+    );
+    expect(
+      away().getByRole('group', { name: t('screens.routine.away.kindLegend') }),
+    ).toHaveAccessibleDescription(t('screens.routine.away.kindHint'));
+    setDate(FIRST(), '2025-12-20');
+    expect(away().getByLabelText(LAST())).toHaveValue('2025-12-20');
+    expect(away().getByLabelText(LAST())).toHaveAttribute('min', '2025-12-20');
+  });
+
+  it('AC4: Cancelar closes, clears and focuses the trigger', async () => {
+    const user = userEvent.setup();
+    await withNow();
+    await openForm(user);
+    await user.click(away().getByRole('radio', { name: 'Ausência' }));
+    await user.click(away().getByRole('button', { name: t('screens.routine.away.cancel') }));
+    expect(away().queryByRole('form')).toBeNull();
+    await waitFor(() => {
+      expect(away().getByRole('button', { name: t('screens.routine.away.add') })).toHaveFocus();
+    });
+    await openForm(user);
+    expect(away().getByRole('radio', { name: 'Férias' })).toBeChecked();
+  });
+
+  it('AC5: an empty date, a long range and the 21st mode', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext();
+    await withNow({ context: ctx });
+    await openForm(user);
+    const submit = () =>
+      user.click(away().getByRole('button', { name: t('screens.routine.away.submit') }));
+    setDate(FIRST(), '');
+    await submit();
+    expect(away().getByText(t('screens.routine.away.dateMissing'))).toBeVisible();
+    expect(away().getByLabelText(FIRST())).toHaveAttribute('aria-invalid', 'true');
+    expect(away().getByLabelText(FIRST())).toHaveFocus();
+    expect(ctx.householdOps).not.toHaveBeenCalled();
+    setDate(FIRST(), '2025-12-20');
+    setDate(LAST(), '2026-03-01');
+    await submit();
+    expect(away().getByText(t('screens.routine.errors.issue.rangeTooLong'))).toBeVisible();
+    expect(away().getByLabelText(LAST())).toHaveFocus();
+    expect(away().getByLabelText(LAST())).toHaveValue('2026-03-01');
+    expect(ctx.householdOps).not.toHaveBeenCalled();
+  });
+
+  it('AC5: tooMany lands in the section', async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 20 }, (_, i) => ({
+      id: `m${String(i).padStart(2, '0')}`,
+      kind: 'away',
+      from: '2026-01-01',
+      to: '2026-01-01',
+    }));
+    const ctx = fakeContext(docWith(many));
+    await withNow({ context: ctx });
+    await openForm(user);
+    await user.click(away().getByRole('button', { name: t('screens.routine.away.submit') }));
+    expect(await away().findByText(t('screens.routine.errors.issue.tooMany'))).toBeVisible();
+    expect(ctx.householdOps).not.toHaveBeenCalled();
+  });
+
+  it('AC6: create sends only id, kind, from, to; closes, resets and focuses; same id on retry', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal('crypto', { randomUUID: () => 'id-fixed-1' });
+    const ctx = fakeContext();
+    ctx.householdOps.mockImplementationOnce(() =>
+      Promise.resolve({ ok: false, error: 'network' } as OpsResult),
+    );
+    await withNow({ context: ctx });
+    await openForm(user);
+    await user.click(away().getByRole('radio', { name: 'Ausência' }));
+    setDate(FIRST(), '2025-12-20');
+    setDate(LAST(), '2025-12-22');
+    await user.click(away().getByRole('button', { name: t('screens.routine.away.submit') }));
+    expect(await away().findByText(t('screens.routine.errors.generic'))).toBeVisible();
+    expect(away().getByLabelText(LAST())).toHaveValue('2025-12-22');
+    await user.click(away().getByRole('button', { name: t('screens.routine.away.submit') }));
+    await away().findByText(t('screens.routine.status.saved'));
+    const expected = {
+      op: 'putMode',
+      mode: { id: 'id-fixed-1', kind: 'away', from: '2025-12-20', to: '2025-12-22' },
+    };
+    expect(ctx.householdOps.mock.calls.map((c) => c[0])).toEqual([[expected], [expected]]);
+    expect(ctx.state.context.modes).toHaveLength(1);
+    expect(away().queryByRole('form')).toBeNull();
+    await waitFor(() => {
+      expect(away().getByRole('button', { name: t('screens.routine.away.add') })).toHaveFocus();
+    });
+    expect(away().getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('AC6: Adicionar is aria-disabled while a write is in flight and sends nothing', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext();
+    ctx.householdOps.mockImplementation(() => new Promise<OpsResult>(() => undefined));
+    await withNow({ context: ctx });
+    await openForm(user);
+    const submit = away().getByRole('button', { name: t('screens.routine.away.submit') });
+    await user.click(submit);
+    await waitFor(() => {
+      expect(submit).toHaveAttribute('aria-disabled', 'true');
+    });
+    expect(away().getAllByRole('listitem')).toHaveLength(1);
+    await user.click(submit);
+    expect(ctx.householdOps).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC6: offline keeps the form and its values', async () => {
+    const user = userEvent.setup();
+    await withNow({ offline: true });
+    await openForm(user);
+    setDate(FIRST(), '2025-12-20');
+    await user.click(away().getByRole('button', { name: t('screens.routine.away.submit') }));
+    expect(await away().findByText(t('screens.routine.errors.offline'))).toBeVisible();
+    expect(away().getByLabelText(FIRST())).toHaveValue('2025-12-20');
+  });
+
+  it('AC7: an absence over a shown date shows its source line in Fora do habitual', async () => {
+    const user = userEvent.setup();
+    await withNow();
+    await openForm(user);
+    await user.click(away().getByRole('radio', { name: 'Ausência' }));
+    await user.click(away().getByRole('button', { name: t('screens.routine.away.submit') }));
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('region', { name: t('screens.routine.week.title') })).getAllByText(
+          t('screens.routine.week.source.away'),
+        ).length,
+      ).toBeGreaterThan(0);
+    });
+  });
+
+  it('privacy: no private endpoint and no extra keys in the body', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext();
+    await withNow({ context: ctx });
+    await openForm(user);
+    await user.click(away().getByRole('button', { name: t('screens.routine.away.submit') }));
+    await away().findByText(t('screens.routine.status.saved'));
+    const op = ctx.householdOps.mock.calls[0]?.[0][0] as { mode: object };
+    expect(Object.keys(op.mode).sort()).toEqual(['from', 'id', 'kind', 'to']);
+    expect(document.body.innerHTML).not.toContain(OWN_MARKER);
+  });
+
+  it('has no axe violations with the form open and closed', async () => {
+    const user = userEvent.setup();
+    await withNow({
+      context: fakeContext(
+        docWith([{ id: 'm1', kind: 'holiday', from: '2025-12-20', to: '2025-12-21' }]),
+      ),
+    });
+    expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
+    await openForm(user);
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
   });
 });

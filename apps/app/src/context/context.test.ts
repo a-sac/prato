@@ -3,6 +3,7 @@ import {
   EQUIPMENT,
   addDays,
   applyHouseholdOps,
+  defaultHouseholdContext,
   resolveWeek,
   validateHouseholdContext,
 } from '@prato/domain';
@@ -17,6 +18,14 @@ import {
   parseHouseholdContextResponse,
 } from './api';
 import { ISSUE_MESSAGE, writeFailure } from './errors';
+import {
+  MODE_LABEL,
+  formatPeriod,
+  modeFormErrors,
+  modeOp,
+  newEntryId,
+  upcomingModes,
+} from './modes';
 import { overlay } from './query';
 import {
   KIND_HINT,
@@ -342,5 +351,86 @@ describe('week helpers (029e)', () => {
 
   it('BUSY_MINUTES is 15', () => {
     expect(BUSY_MINUTES).toBe(15);
+  });
+});
+
+describe('modes helpers (029f)', () => {
+  const doc = defaultHouseholdContext(['m-a', 'm-b']);
+  const isoDay = fc.integer({ min: 0, max: 800 }).map((n) => addDays('2025-01-01', n));
+
+  it('upcomingModes keeps exactly to >= today, sorted by (from, id)', () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.record({
+            id: fc.stringMatching(/^[a-z]{1,4}$/),
+            kind: fc.constantFrom('holiday', 'away'),
+            from: isoDay,
+            to: isoDay,
+          }),
+          { maxLength: 12 },
+        ),
+        isoDay,
+        (modes, today) => {
+          const out = upcomingModes(modes, today);
+          expect(out.every((m) => m.to >= today)).toBe(true);
+          expect(out).toHaveLength(modes.filter((m) => m.to >= today).length);
+          out.forEach((b, i) => {
+            const a = out[i - 1];
+            if (a) expect(a.from < b.from || (a.from === b.from && a.id <= b.id)).toBe(true);
+          });
+        },
+      ),
+      { seed: 29, numRuns: 100 },
+    );
+  });
+
+  it('modeFormErrors is total and empty iff the domain accepts the op', () => {
+    fc.assert(
+      fc.property(
+        fc.oneof(fc.string({ maxLength: 12 }), isoDay, fc.constant('2027-02-29')),
+        fc.oneof(fc.string({ maxLength: 12 }), isoDay, fc.constant('')),
+        fc.constantFrom('holiday', 'away'),
+        (from, to, kind) => {
+          const op = modeOp({ kind, from, to }, 'abc');
+          const accepted = applyHouseholdOps(doc, [op], {
+            memberIds: ['m-a', 'm-b'],
+            newId: () => 'x',
+          }).ok;
+          expect(Object.keys(modeFormErrors(doc, op)).length === 0).toBe(accepted);
+        },
+      ),
+      { seed: 29, numRuns: 200 },
+    );
+  });
+
+  it('newEntryId always passes the domain id check; re-applying a put leaves one entry', () => {
+    for (let i = 0; i < 20; i += 1) {
+      const id = newEntryId();
+      expect(id).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+      const op = modeOp({ kind: 'away', from: '2026-01-01', to: '2026-01-02' }, id);
+      const ctx = { memberIds: ['m-a', 'm-b'], newId: () => 'x' };
+      const once = applyHouseholdOps(doc, [op], ctx);
+      expect(once.ok).toBe(true);
+      if (!once.ok) return;
+      const twice = applyHouseholdOps(once.value, [op], ctx);
+      expect(twice.ok && twice.value.modes).toHaveLength(1);
+      expect(overlay(doc, [[op]]).modes).toEqual(once.value.modes);
+    }
+  });
+
+  it('formatPeriod: single day, range, year boundary, other year', () => {
+    expect(formatPeriod('2025-12-23', '2025-12-23', '2025-12-10')).toBe('23 de dezembro');
+    expect(formatPeriod('2025-12-23', '2025-12-28', '2025-12-10')).toBe(
+      'De 23 de dezembro a 28 de dezembro',
+    );
+    expect(formatPeriod('2025-12-30', '2026-01-03', '2025-12-10')).toBe(
+      'De 30 de dezembro de 2025 a 3 de janeiro de 2026',
+    );
+    expect(formatPeriod('2026-12-28', '2026-12-28', '2025-12-10')).toBe('28 de dezembro de 2026');
+  });
+
+  it('MODE_LABEL covers both kinds', () => {
+    expect(Object.keys(MODE_LABEL).sort()).toEqual(['away', 'holiday']);
   });
 });
