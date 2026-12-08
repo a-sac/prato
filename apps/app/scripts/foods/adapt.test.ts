@@ -201,6 +201,16 @@ describe('INSA layout, golden', () => {
     const r = adaptGrid(grid, SOURCES['insa-tca'], [entry('drink', { 'insa-tca': 'B002' })]);
     expect(codes(r)).toEqual(['needsDensity@B002']);
   });
+  it('densityConflict when two entries share a per-100 ml code with different densities', () => {
+    const a = entry('drink-a', { 'insa-tca': 'B002' }, { basis: 'ml', densityGPerMl: 0.99 });
+    const two = [a, entry('drink-b', { 'insa-tca': 'B002' }, { basis: 'ml', densityGPerMl: 0.95 })];
+    expect(codes(adaptGrid(grid, SOURCES['insa-tca'], two))).toEqual(['densityConflict@B002']);
+    const same = [
+      a,
+      entry('drink-c', { 'insa-tca': 'B002' }, { basis: 'ml', densityGPerMl: 0.99 }),
+    ];
+    expect(adaptGrid(grid, SOURCES['insa-tca'], same).ok).toBe(true);
+  });
 });
 
 describe('failures stop the import', () => {

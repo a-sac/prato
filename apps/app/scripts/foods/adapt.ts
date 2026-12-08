@@ -27,6 +27,7 @@ export type ImportIssueCode =
   | 'badCell'
   | 'badName'
   | 'needsDensity'
+  | 'densityConflict'
   | SourceTableErrorCode
   | FoodErrorCode;
 
@@ -61,11 +62,15 @@ const fail = (
 function entriesByCode(catalog: readonly CatalogEntry[], source: SourceConfig['source']) {
   const sorted = [...catalog].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const map = new Map<string, CatalogEntry>();
+  const conflicts = new Set<string>();
   for (const e of sorted) {
     const code = e.refs[source];
-    if (code !== undefined && !map.has(code)) map.set(code, e);
+    if (code === undefined) continue;
+    const first = map.get(code);
+    if (!first) map.set(code, e);
+    else if (first.densityGPerMl !== e.densityGPerMl) conflicts.add(code);
   }
-  return map;
+  return { map, conflicts };
 }
 
 /** Emits exactly one row per distinct referenced code, or fails closed with issues. */
@@ -91,7 +96,7 @@ export function adaptGrid(
   if (issues.length > 0) return fail(issues);
 
   const at = (key: string): number => idx.get(key) ?? -1;
-  const wanted = entriesByCode(catalog, config.source);
+  const { map: wanted, conflicts } = entriesByCode(catalog, config.source);
   const found = new Map<string, readonly Cell[]>();
   const duplicated = new Set<string>();
   for (const row of grid.slice(config.headerRow)) {
@@ -118,6 +123,10 @@ export function adaptGrid(
       continue;
     }
     const perMl = text(row[at('perMl')]).trim().toLowerCase() === config.perMl?.value.toLowerCase();
+    if (perMl && conflicts.has(code)) {
+      issues.push({ code: 'densityConflict', path: code });
+      continue;
+    }
     if (perMl && entry.densityGPerMl === undefined) {
       issues.push({ code: 'needsDensity', path: code });
       continue;

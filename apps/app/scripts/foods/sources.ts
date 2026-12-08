@@ -1,4 +1,5 @@
 import { NUTRIENT_KEYS, type FoodSourceId, type NutrientKey } from '@prato/domain';
+import { INSA_ATTRIBUTION, INSA_OUT, INSA_SHA256, INSA_VERSION } from './insa-build.ts';
 
 export interface SourceConfig {
   readonly source: FoodSourceId;
@@ -60,15 +61,14 @@ export const SOURCES = {
   'insa-tca': {
     source: 'insa-tca',
     url: 'https://portfir.insa.min-saude.pt/wp-content/uploads/2025/11/insa_tca.xlsx',
-    sha256: '155d233b6e16e21848d766bb9a13c1965b8c990b6cd8e69e3f39f4df75c066ca',
+    sha256: INSA_SHA256,
     fileName: 'insa-tca-7.1-2026.xlsx',
     sheet: 'INSA - BDCA_v 7.1 - 2026',
     headerRow: 2,
-    version: '7.1-2026',
+    version: INSA_VERSION,
     licence: 'INSA terms of use (attribution required; no redistribution)',
-    attribution:
-      'Fonte: Base de Dados da Composição de Alimentos. Instituto Nacional de Saúde Doutor Ricardo Jorge, I. P.- INSA. v 7.1 - 2026',
-    out: '.cache/foods/insa-tca-7.1-2026.json',
+    attribution: INSA_ATTRIBUTION,
+    out: INSA_OUT,
     codeHeader: 'Cod',
     nameHeader: 'Nome do alimento',
     columns: columns([
