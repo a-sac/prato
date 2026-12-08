@@ -228,9 +228,10 @@ describe('PEER_CATEGORY registry', () => {
     expect(PROD_REGISTRY.peer).toBe(PEER_CATEGORY);
   });
 
-  it('keeps nutrition_profile and person_context self', () => {
+  it('keeps nutrition_profile, person_context and plan_rules_version self', () => {
     expect(PEER_CATEGORY.nutrition_profile).toBe('self');
     expect(PEER_CATEGORY.person_context).toBe('self');
+    expect(PEER_CATEGORY.plan_rules_version).toBe('self');
   });
 
   it('production peer reads of every current person table return { shared: false }', async () => {

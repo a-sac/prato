@@ -25,6 +25,7 @@ export const TABLE_SCOPE = {
   nutrition_profile: 'person',
   household_context: 'household',
   person_context: 'person',
+  plan_rules_version: 'person',
   deploy_target: 'system',
   auth_user: 'system',
   auth_session: 'user',
@@ -121,6 +122,10 @@ type SchemaTable<N extends string> = Extract<
 export const PEER_CATEGORY = {
   nutrition_profile: 'self', // fixed by spec 012b
   person_context: 'self', // 029 private modes (sick, freeMeal), ADR-016
+  // 022: `content` mixes plan structure (`plan`) and targets (`goals`) in one jsonb column, which a
+  // column facet cannot split; drafts are work in progress. Opened only by a spec that adds a
+  // projection (ADR-033), so private for now (fail closed).
+  plan_rules_version: 'self',
 } as const satisfies { readonly [N in PersonTableName]: PeerSpec<SchemaTable<N>> };
 
 /** Household-shared tables: `sdb.shared` filters and forces `household_id` (012). */

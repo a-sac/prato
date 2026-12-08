@@ -56,6 +56,7 @@ import {
   nutritionProfile,
   person,
   personContext,
+  planRulesVersion,
   recipe,
 } from './schema.ts';
 import {
@@ -140,7 +141,11 @@ type TablesNamed<N extends string> = Readonly<Record<N, PgTable>> &
 
 /** Production tables by name; `scope.test.ts` asserts the keys equal PERSON/SHARED_TABLES. */
 export const PROD_REGISTRY = {
-  person: { nutrition_profile: nutritionProfile, person_context: personContext },
+  person: {
+    nutrition_profile: nutritionProfile,
+    person_context: personContext,
+    plan_rules_version: planRulesVersion,
+  },
   shared: { recipe, household_context: householdContext },
   peer: PEER_CATEGORY,
 } as const satisfies {

@@ -1,0 +1,128 @@
+/**
+ * Plan import mapping (spec 022a, ADR-037). Claude transcribes a dietitian's plan into a
+ * `PlanDraftInput`; the server labels every target. Values the plan prints are `dietitian`
+ * (`confirmedByDietitian`, no method). A value the plan does not print can only arrive explicitly
+ * marked `estimated: true`, and is stored as `estimated` (`pending`, method `IMPORT_ESTIMATE_METHOD`).
+ * The input cannot carry labels, `derived` targets, `foodId`, status, version or ids. Pure; every
+ * number is copied unchanged.
+ */
+import type {
+  CountRule,
+  Equivalent,
+  ExchangeGroup,
+  MacroKey,
+  MacroTargets,
+  NoteRule,
+  PlanRulesContent,
+  Slot,
+  SlotExchange,
+  SlotKind,
+  DayType,
+  Target,
+} from './types';
+import { MACRO_KEYS } from './types';
+
+/** `method` of a target Claude marked as not printed in the plan (origin: Claude import). */
+export const IMPORT_ESTIMATE_METHOD = 'claude-import';
+
+/** A target as transcribed: a range (point value: `min === max`), optionally marked estimated. */
+export interface DraftTarget {
+  readonly min: number;
+  readonly max: number;
+  /** `true` only for a value the plan does not print (ADR-037). */
+  readonly estimated?: boolean;
+}
+
+export type DraftMacroTargets = Readonly<Partial<Record<MacroKey, DraftTarget>>>;
+
+export type DraftEquivalent = Omit<Equivalent, 'foodId'>;
+
+export interface DraftGroup extends Omit<ExchangeGroup, 'equivalents'> {
+  readonly equivalents: readonly DraftEquivalent[];
+}
+
+export interface DraftSlot {
+  readonly kind: SlotKind;
+  readonly dayTypes: readonly DayType[];
+  readonly exchanges: readonly SlotExchange[];
+  readonly targets?: DraftMacroTargets;
+  readonly notes?: string;
+}
+
+export type DraftRule = CountRule | NoteRule;
+
+/** 020's content without labels or `foodId`: exactly what MCP input may express. */
+export interface PlanDraftInput {
+  readonly groups: readonly DraftGroup[];
+  readonly slots: readonly DraftSlot[];
+  readonly daily: { readonly rest: DraftMacroTargets; readonly training?: DraftMacroTargets };
+  readonly rules: readonly DraftRule[];
+  readonly tolerance?: { readonly pct: number };
+  readonly notes?: string;
+}
+
+function label(t: DraftTarget): Target {
+  return t.estimated === true
+    ? {
+        min: t.min,
+        max: t.max,
+        source: 'estimated',
+        reviewStatus: 'pending',
+        method: IMPORT_ESTIMATE_METHOD,
+      }
+    : { min: t.min, max: t.max, source: 'dietitian', reviewStatus: 'confirmedByDietitian' };
+}
+
+function macros(m: DraftMacroTargets): MacroTargets {
+  const out: Partial<Record<MacroKey, Target>> = {};
+  for (const k of MACRO_KEYS) {
+    const t = m[k];
+    if (t !== undefined) out[k] = label(t);
+  }
+  return out;
+}
+
+const opt = <K extends string, V>(k: K, v: V | undefined): Partial<Record<K, V>> =>
+  v === undefined ? {} : ({ [k]: v } as Record<K, V>);
+
+function rule(r: DraftRule): DraftRule {
+  if (r.kind === 'note') return { kind: 'note', id: r.id, text: r.text };
+  return {
+    kind: 'count',
+    id: r.id,
+    subject: { type: r.subject.type, id: r.subject.id },
+    per: r.per,
+    ...opt('min', r.min),
+    ...opt('max', r.max),
+    text: r.text,
+  };
+}
+
+/** Labels every target and copies everything else into fresh 020 content; the input is untouched. */
+export function fromDraftInput(input: PlanDraftInput): PlanRulesContent {
+  return {
+    groups: input.groups.map((g) => ({
+      id: g.id,
+      name: g.name,
+      equivalents: g.equivalents.map((e) => ({
+        food: e.food,
+        grams: e.grams,
+        ...opt('measure', e.measure),
+      })),
+    })),
+    slots: input.slots.map((s): Slot => ({
+      kind: s.kind,
+      dayTypes: [...s.dayTypes],
+      exchanges: s.exchanges.map((x) => ({ groupId: x.groupId, portions: x.portions })),
+      ...opt('targets', s.targets && macros(s.targets)),
+      ...opt('notes', s.notes),
+    })),
+    daily: {
+      rest: macros(input.daily.rest),
+      ...opt('training', input.daily.training && macros(input.daily.training)),
+    },
+    rules: input.rules.map(rule),
+    ...opt('tolerance', input.tolerance && { pct: input.tolerance.pct }),
+    ...opt('notes', input.notes),
+  };
+}

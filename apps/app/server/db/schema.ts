@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  date,
   foreignKey,
   integer,
   jsonb,
@@ -97,6 +98,56 @@ export const nutritionProfile = pgTable(
       foreignColumns: [person.id],
     }).onDelete('cascade'),
     unique('nutrition_profile_person_id_key').on(t.personId),
+  ],
+);
+
+/**
+ * A person's dietitian plan versions (spec 022, ADR-027/037). `content` is 020's
+ * `PlanRulesContent`, always `validatePlanRules`-clean before any write. One open draft and one
+ * active version per person are enforced here, not only in the domain. Written only by
+ * `server/plan-rules/store.ts` through `sdb.own` (drafts); activation is app-only (023).
+ */
+export const planRulesVersion = pgTable(
+  'plan_rules_version',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    version: integer('version').notNull(),
+    status: text('status', { enum: ['draft', 'active', 'superseded'] }).notNull(),
+    basedOn: integer('based_on'),
+    source: text('source', { enum: ['pdf', 'images', 'manual', 'claude'] }).notNull(),
+    effectiveFrom: date('effective_from', { mode: 'string' }),
+    activatedAt: timestamp('activated_at', { withTimezone: true }),
+    content: jsonb('content').$type<unknown>().notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'plan_rules_version_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    unique('plan_rules_version_person_version_key').on(t.personId, t.version),
+    uniqueIndex('plan_rules_version_one_draft_key')
+      .on(t.personId)
+      .where(sql`${t.status} = 'draft'`),
+    uniqueIndex('plan_rules_version_one_active_key')
+      .on(t.personId)
+      .where(sql`${t.status} = 'active'`),
+    check('plan_rules_version_version_check', sql`${t.version} >= 1`),
+    check('plan_rules_version_status_check', sql`${t.status} IN ('draft', 'active', 'superseded')`),
+    check(
+      'plan_rules_version_source_check',
+      sql`${t.source} IN ('pdf', 'images', 'manual', 'claude')`,
+    ),
+    check(
+      'plan_rules_version_active_check',
+      sql`${t.status} <> 'active' OR (${t.activatedAt} IS NOT NULL AND ${t.effectiveFrom} IS NOT NULL)`,
+    ),
+    check(
+      'plan_rules_version_draft_check',
+      sql`${t.status} <> 'draft' OR ${t.activatedAt} IS NULL`,
+    ),
   ],
 );
 

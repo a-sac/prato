@@ -19,3 +19,24 @@ export {
   type VersionHistory,
   type VersionResult,
 } from './versions';
+export {
+  IMPORT_ESTIMATE_METHOD,
+  fromDraftInput,
+  type DraftGroup,
+  type DraftMacroTargets,
+  type DraftRule,
+  type DraftSlot,
+  type DraftTarget,
+  type PlanDraftInput,
+} from './import';
+export { PLAN_DRAFT_SHAPE } from './shape';
+export {
+  PLAN_DIGEST_VERSION,
+  contextPlanLine,
+  planRulesDigest,
+  renderPlanRulesDigest,
+  type ContextPlanLine,
+  type DigestMacros,
+  type PlanRulesDigest,
+  type PlanVersionSummary,
+} from './digest';
