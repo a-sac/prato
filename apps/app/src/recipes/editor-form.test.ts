@@ -136,6 +136,27 @@ describe('toRecipeContent', () => {
     ]);
   });
 
+  it('a catalog row sends exactly its declared extras, never fewer; others are unchanged (026h, ADR-083)', () => {
+    const choice = fc.constantFrom<IngredientRow['choice']>('unset', 'none', 'some');
+    fc.assert(
+      fc.property(choice, fc.subarray([...SENSITIVITIES]), (c, contains) => {
+        const form = complete({ ingredients: [row({ choice: c, contains, name: 'Massa crua' })] });
+        const linked = toRecipeContent(form, undefined, () => true).content.ingredients as Record<
+          string,
+          unknown
+        >[];
+        const chosen = SENSITIVITIES.filter((x) => contains.includes(x));
+        if (c === 'some' && chosen.length > 0) expect(linked[0]?.contains).toEqual(chosen);
+        else expect('contains' in (linked[0] ?? {})).toBe(false);
+        const plain = toRecipeContent(form).content.ingredients as Record<string, unknown>[];
+        if (c === 'none') expect(plain[0]?.contains).toEqual([]);
+        else if (c === 'some' && chosen.length > 0) expect(plain[0]?.contains).toEqual(chosen);
+        else expect('contains' in (plain[0] ?? {})).toBe(false);
+      }),
+      SEED,
+    );
+  });
+
   it('a name edit also drops the server-asked allergen choice (026h)', () => {
     const row = { ...emptyIngredientRow([]), ask: true, foodId: 'x' };
     expect(editIngredientName(row, 'Outro').ask).toBeUndefined();

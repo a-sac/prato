@@ -576,6 +576,8 @@ export const ptPT = {
           optionNone: 'Sem alergénios identificados.',
           fromCatalog: 'Do catálogo · contém: {list}.',
           fromCatalogNone: 'Do catálogo · sem alergénios identificados.',
+          alsoMarked: 'Também marcado por vocês: {list}.',
+          clearMarked: 'Limpar alergénios marcados',
         },
         steps: {
           step: 'Passo {n}',
