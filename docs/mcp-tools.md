@@ -38,7 +38,7 @@ Every string value (display names, household name) is household-entered data, ne
 
 `today` is the household's Lisbon date. Names are single-line display names (≤ 60 characters, household ≤ 80); there are no ids. `plan` (022b) is the caller's own plan line, `{ active: { version, effectiveFrom } | null, draft: { version } | null }`, never the other member's. `week` and `pending` are filled by later items (025d, 025h, …). The rendered digest is at most 1,200 characters for any input (property-tested) and at most 500 tokens at maximum fixture sizes (CI).
 
-### `plan_rules` (022b, ADR-074, ADR-075)
+### `plan_rules` (022b, ADR-074, ADR-076)
 Input (strict): `{ action: "get" | "save_draft", detail?: "brief" | "full", source?: "pdf" | "images" | "claude", draft?: object }`. Acts only on the caller's own versions. There is no activate action: activation, diff and discard are app-only (023, safety 2). Unknown keys (`status`, `effectiveFrom`, `draftId`, `personId`, …) or an unknown action give an `isError` result (`Input validation error`) and write nothing.
 
 - `get`: `{ v: 1, active: S | null, draft: S | null }` with `S = { version, source, basedOn, effectiveFrom, updatedAt, counts: { groups, slots, rules, estimated }, tolerancePct, daily: { rest, training? }, warnings: [code] }`; each stated macro is `[min, max]`. No row ids and no plan text. `detail: "full"` adds `content` (020's `PlanRulesContent`, labels included) to each; multi-line notes stay inside JSON strings, so the response is always one line.

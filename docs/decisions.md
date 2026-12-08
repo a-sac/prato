@@ -782,7 +782,18 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - Peer access is `self` for now: plan structure (`plan`) and targets (`goals`) share one jsonb column, which a column facet cannot split. Sharing a plan with the other member (ADR-033) needs a projection designed by the spec that first reads it.
 - *Alternatives*: a plain JSON schema in the tool definition (too many tokens); labels sent by Claude and checked (a model could claim `dietitian` for an estimate); a `plan` peer facet on the whole row (would leak `goals` under the `plan` switch).
 
-## ADR-075: `plan_rules` MCP tool and `importar-plano` prompt (spec 022b)
+## ADR-075: Plan review, activation and editing (spec 023)
+- **Date**: 2026-12-08 · **Status**: proposed (023a/023b are critical: owner approval pending)
+- **API**: `/api/me/plan` has GET, `draft/edits`, `draft/activate` and `draft/discard`. Requests carry no ids. `rev` (`updatedAt`, in ms) is the CAS token, and every mismatch gets the same 404 or 409 body. `effectiveFrom` must be on or before the household's today.
+- **Activation**: `activateDraft` runs only in `server/plan-activation/`, which only the app route can reach. An import allow-list test enforces this.
+- **Edits**: each edit changes one part and goes through the pure `applyPlanEdit`. Targets the edit leaves unchanged keep their labels. A typed value is `dietitian` unless the person marks it as an estimate (`app-entry`). The draft keeps its `source`; a draft created in the app is `manual`.
+- **Diff and dialogs**: the client computes the diff, so there is no diff route. Activation has no dialog; discard and remove ask for confirmation in an alert dialog.
+- **Rejected**:
+  - A full-document PUT: it would relabel every target and lose where each estimate came from.
+  - Row ids in the API: they would let one member probe for another's rows.
+  - A dialog on activate: it adds friction and prevents no loss.
+
+## ADR-076: `plan_rules` MCP tool and `importar-plano` prompt (spec 022b)
 - **Date**: 2026-12-08 · **Status**: accepted (owner-approved spec 022, issue #35, ADR-037; implements ADR-074)
 - `plan_rules` has `get` and `save_draft` only, `destructiveHint: false`; activation stays app-only (023). The flow is parse (`parsePlanDraft`) → label (`fromDraftInput`) → validate and save (`saveDraftFor`) → render. A lint-style contract test bans `activateDraft` from production code under `server/mcp/**` and `server/plan-rules/**`.
 - The MCP capability gains a narrowed `transaction` whose callback gets a frozen `{ scope, own, shared }`. The store is now typed on `PlanTxDb = Pick<ScopedDb, 'scope' | 'own'>` with `PlanStoreDb = PlanTxDb & { transaction(fn: (tx: PlanTxDb) => …) }`, so the MCP capability satisfies it without exposing a nested transaction (refines ADR-074).
