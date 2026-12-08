@@ -65,6 +65,28 @@ describe('contextDigest (013b)', () => {
     expect(CONTEXT_DIGEST_VERSION).toBe(1);
   });
 
+  it("022 AC10: plan is the caller's plan line when given, null otherwise", () => {
+    const plan = { active: { version: 2, effectiveFrom: '2026-11-30' }, draft: { version: 3 } };
+    expect(contextDigest({ ...base, plan }).plan).toEqual(plan);
+    expect(contextDigest({ ...base, plan: { active: null, draft: null } }).plan).toEqual({
+      active: null,
+      draft: null,
+    });
+    expect(contextDigest({ ...base, plan: null }).plan).toBeNull();
+    const big = {
+      active: { version: 2 ** 31 - 1, effectiveFrom: '2099-12-31' },
+      draft: { version: 2 ** 31 - 1 },
+    };
+    const worst = contextDigest({
+      ...base,
+      me: { ...base.me, name: '"'.repeat(60) },
+      household: { ...base.household, name: '"'.repeat(80) },
+      others: [{ name: '"'.repeat(60) }],
+      plan: big,
+    });
+    expect(renderContextDigest(worst).length).toBeLessThanOrEqual(MAX_DIGEST_CHARS);
+  });
+
   it('keeps a null household name and an empty others list', () => {
     const d = contextDigest({ ...base, household: { ...base.household, name: null }, others: [] });
     expect(d.household).toEqual({ name: null, others: [] });

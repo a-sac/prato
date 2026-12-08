@@ -1,11 +1,12 @@
 /**
  * The MCP `context` digest (spec 013b): what Claude needs first, in a few hundred tokens. Pure: the
  * caller reads the clock and passes `now`. Ids never appear in the output; only display names,
- * the caller's role and the household's calendar date. Later items fill `plan`, `week` and
- * `pending` (and bump `v` if the shape changes).
+ * the caller's role and the household's calendar date. `plan` is the caller's own plan line
+ * (spec 022); later items fill `week` and `pending` (and bump `v` if the shape changes).
  */
 import { type IsoDate, localIsoDate } from '../dates';
 import { HOUSEHOLD_MAX_MEMBERS } from '../household/invite';
+import type { ContextPlanLine } from '../plan-rules/digest';
 import { isPlainText, toDigestLine } from '../text';
 
 export const CONTEXT_DIGEST_VERSION = 1;
@@ -33,6 +34,8 @@ export interface ContextDigestInput {
   readonly household: { readonly id?: string; readonly name: string | null };
   /** The other members of the caller's household (never the caller). */
   readonly others: readonly { readonly id?: string; readonly name: string }[];
+  /** The caller's own plan line (spec 022 AC10); absent or null before any plan exists. */
+  readonly plan?: ContextPlanLine | null;
 }
 
 export interface ContextDigest {
@@ -41,7 +44,7 @@ export interface ContextDigest {
   readonly tz: string;
   readonly me: { readonly name: string; readonly role: DigestRole };
   readonly household: { readonly name: string | null; readonly others: readonly string[] };
-  readonly plan: null;
+  readonly plan: ContextPlanLine | null;
   readonly week: null;
   readonly pending: readonly never[];
 }
@@ -109,9 +112,17 @@ export function contextDigest(input: ContextDigestInput): ContextDigest {
         .slice(0, HOUSEHOLD_MAX_MEMBERS - 1)
         .map((o) => digestText(o.name, MAX_DIGEST_NAME_LENGTH, MAX_DIGEST_NAME_BYTES)),
     },
-    plan: null,
+    plan: input.plan ? planLine(input.plan) : null,
     week: null,
     pending: [],
+  };
+}
+
+/** Copies only the plan line's known fields (numbers and an ISO date; never ids or text). */
+function planLine(p: ContextPlanLine): ContextPlanLine {
+  return {
+    active: p.active && { version: p.active.version, effectiveFrom: p.active.effectiveFrom },
+    draft: p.draft && { version: p.draft.version },
   };
 }
 
