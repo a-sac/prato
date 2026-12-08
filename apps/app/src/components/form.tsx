@@ -292,12 +292,15 @@ declare module 'react' {
  */
 export function SwitchField({
   label,
+  nameSuffix,
   description,
   checked,
   pending,
   onCheckedChange,
 }: {
   label: string;
+  /** Screen-reader-only text appended to the accessible name (e.g. which day and person). */
+  nameSuffix?: string;
   description: string;
   checked: boolean;
   pending: boolean;
@@ -313,6 +316,13 @@ export function SwitchField({
         <span id={`${id}-nome`} className="font-semibold [overflow-wrap:anywhere]">
           {label}
         </span>
+        {/* One hidden text node, so browsers don't pad the name with a space (an sr-only span is
+            positioned, hence block-level, and accessible-name engines separate it). */}
+        {nameSuffix ? (
+          <span id={`${id}-nome-completo`} hidden>
+            {`${label}${nameSuffix}`}
+          </span>
+        ) : null}
         <span id={`${id}-dica`} className="text-sm text-ink-muted">
           {description}
         </span>
@@ -323,7 +333,7 @@ export function SwitchField({
         switch=""
         role="switch"
         checked={checked}
-        aria-labelledby={`${id}-nome`}
+        aria-labelledby={nameSuffix ? `${id}-nome-completo` : `${id}-nome`}
         aria-describedby={`${id}-dica`}
         aria-disabled={pending || undefined}
         onChange={(e) => {

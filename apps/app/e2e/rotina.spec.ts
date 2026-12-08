@@ -107,24 +107,19 @@ test.describe('Rotina da casa', () => {
       }
       await savedIn(a, r.rhythm.title, () => kind(a, batch).check({ force: true }));
       const day = (name: string) => a.getByRole('checkbox', { name, exact: true });
-      const sunday = day(ptPT.weekdays.long.sun);
-      const checkedDays = async () => {
-        let n = 0;
-        for (const name of Object.values(ptPT.weekdays.long)) {
-          if (await day(name).isChecked()) n += 1;
-        }
-        return n;
-      };
-      // Batch needs at least one day and allows at most 3, so only toggle Sunday when that is valid.
-      const sundayWas = await sunday.isChecked();
-      const checked = await checkedDays();
-      if (sundayWas ? checked > 1 : checked < 3) {
-        await savedIn(a, r.rhythm.title, () => sunday.setChecked(!sundayWas, { force: true }));
-        await a.reload();
-        await expect(kind(a, batch)).toBeChecked();
-        await expect(sunday).toBeChecked({ checked: !sundayWas });
-        await savedIn(a, r.rhythm.title, () => sunday.setChecked(sundayWas, { force: true }));
-      }
+      // Domingo first, so the usual toggle is the same one as before.
+      const names = [ptPT.weekdays.long.sun, ...Object.values(ptPT.weekdays.long).slice(0, 6)];
+      const states = await Promise.all(names.map((name) => day(name).isChecked()));
+      const count = states.filter(Boolean).length;
+      // Batch needs 1-3 days: with fewer than 3 check an unchecked day, with 3 uncheck one.
+      const index = count < 3 ? states.indexOf(false) : states.indexOf(true);
+      const toggled = day(names[index] ?? '');
+      const was = states[index] ?? false;
+      await savedIn(a, r.rhythm.title, () => toggled.setChecked(!was, { force: true }));
+      await a.reload();
+      await expect(kind(a, batch)).toBeChecked();
+      await expect(toggled).toBeChecked({ checked: !was });
+      await savedIn(a, r.rhythm.title, () => toggled.setChecked(was, { force: true }));
       // Restore the exact starting kind. Batch days stay as the app prefilled them (Sunday) when
       // the household had none: the UI cannot clear them outside batch, and they are ignored.
       await savedIn(a, r.rhythm.title, () => kind(a, original).check({ force: true }));
@@ -156,6 +151,144 @@ test.describe('Rotina da casa', () => {
     }
   });
 
+  test("A's one-off dinner and Pouco tempo next week; B sees them; Repor restores", async ({
+    browser,
+  }, testInfo) => {
+    // Projects run in parallel against one shared household document: this journey toggles
+    // the same cells, so only one engine may run it (the first one stays authoritative).
+    test.skip(testInfo.project.name !== 'mobile-360', 'shared state: chromium mobile-360 only');
+    const ctxA = await browser.newContext({ storageState: STATE.a });
+    const ctxB = await browser.newContext({ storageState: STATE.b });
+    try {
+      const a = await ctxA.newPage();
+      // Next Wednesday: the server's week start (a Monday) + 9 days.
+      const res = await ctxA.request.get('/api/household/context');
+      expect(res.status()).toBe(200);
+      const body = (await res.json()) as { week: { days: { date: string }[] } };
+      const monday = body.week.days[0]?.date ?? '';
+      expect(monday).not.toBe('');
+      const wed = new Date(Date.parse(`${monday}T00:00:00Z`) + 9 * 86_400_000);
+      const when = new Intl.DateTimeFormat('pt-PT', {
+        timeZone: 'UTC',
+        day: 'numeric',
+        month: 'long',
+      }).format(wed);
+      const groupLabel = r.week.group
+        .replace('{refeicao}', r.meal.dinner)
+        .replace('{dia}', 'quarta')
+        .replace('{data}', when)
+        .replace('{nome}', USER_A.name);
+      const busyLabel = `${r.week.busy}${r.week.busyName
+        .replace('{dia}', 'quarta')
+        .replace('{data}', when)
+        .replace('{nome}', USER_A.name)}`;
+      const open = async (page: Page) => {
+        await page.goto('/eu/rotina');
+        const region = page.getByRole('region', { name: r.week.title });
+        await region.getByRole('button', { name: r.week.next, exact: true }).click();
+        return region;
+      };
+      const regionA = await open(a);
+      const group = regionA.getByRole('group', { name: groupLabel, exact: true });
+      // Target size (>= 44px) and gaps (>= 8px) of the new section's controls.
+      const box = async (loc: ReturnType<Page['locator']>) => {
+        await loc.scrollIntoViewIfNeeded();
+        const b = await loc.boundingBox();
+        if (!b) throw new Error('no box');
+        return b;
+      };
+      const thisBox = await box(regionA.getByRole('button', { name: r.week.this, exact: true }));
+      const nextBox = await box(regionA.getByRole('button', { name: r.week.next, exact: true }));
+      expect(nextBox.height).toBeGreaterThanOrEqual(44);
+      expect(thisBox.height).toBeGreaterThanOrEqual(44);
+      expect(nextBox.x - (thisBox.x + thisBox.width)).toBeGreaterThanOrEqual(8);
+      expect(
+        (await box(group.getByRole('radio').first().locator('xpath=ancestor::label[1]'))).height,
+      ).toBeGreaterThanOrEqual(44);
+      expect(
+        (
+          await box(
+            regionA
+              .getByRole('switch', { name: busyLabel, exact: true })
+              .locator('xpath=ancestor::label[1]'),
+          )
+        ).height,
+      ).toBeGreaterThanOrEqual(44);
+      const reset = regionA.getByRole('button', {
+        name: r.week.resetName.replace('{grupo}', groupLabel),
+        exact: true,
+      });
+      if (await reset.isVisible()) await savedIn(a, r.week.title, () => reset.click());
+      const radio = (g: typeof group, name: string) => g.getByRole('radio', { name, exact: true });
+      const originalHome = await radio(group, r.attendance.home).isChecked();
+      const [from, to] = originalHome
+        ? [r.attendance.home, r.attendance.out]
+        : [r.attendance.out, r.attendance.home];
+      await savedIn(a, r.week.title, () => radio(group, to).check({ force: true }));
+      await expect(group).toHaveAccessibleDescription(r.week.source.override);
+      expect(
+        (
+          await box(
+            regionA.getByRole('button', {
+              name: r.week.resetName.replace('{grupo}', groupLabel),
+              exact: true,
+            }),
+          )
+        ).height,
+      ).toBeGreaterThanOrEqual(44);
+
+      await a.reload();
+      const regionA2 = await open(a);
+      const groupA2 = regionA2.getByRole('group', { name: groupLabel, exact: true });
+      await expect(radio(groupA2, to)).toBeChecked();
+      await expect(
+        regionA2.getByRole('button', {
+          name: r.week.resetName.replace('{grupo}', groupLabel),
+          exact: true,
+        }),
+      ).toBeVisible();
+
+      const b = await ctxB.newPage();
+      const regionB = await open(b);
+      await expect(
+        radio(regionB.getByRole('group', { name: groupLabel, exact: true }), to),
+      ).toBeChecked();
+
+      const busyA = regionA2.getByRole('switch', { name: busyLabel, exact: true });
+      // A failed earlier run may have left the switch on; start from off so the click writes.
+      if (await busyA.isChecked()) {
+        await savedIn(a, r.week.title, () => busyA.setChecked(false, { force: true }));
+      }
+      await savedIn(a, r.week.title, () => busyA.setChecked(true, { force: true }));
+      await b.reload();
+      const regionB2 = await open(b);
+      await expect(regionB2.getByRole('switch', { name: busyLabel, exact: true })).toBeChecked();
+
+      await savedIn(a, r.week.title, () =>
+        regionA2
+          .getByRole('button', {
+            name: r.week.resetName.replace('{grupo}', groupLabel),
+            exact: true,
+          })
+          .click(),
+      );
+      await savedIn(a, r.week.title, () => busyA.setChecked(false, { force: true }));
+      await a.reload();
+      const regionA3 = await open(a);
+      const groupA3 = regionA3.getByRole('group', { name: groupLabel, exact: true });
+      await expect(radio(groupA3, from)).toBeChecked();
+      await expect(
+        regionA3.getByRole('button', {
+          name: r.week.resetName.replace('{grupo}', groupLabel),
+          exact: true,
+        }),
+      ).toHaveCount(0);
+    } finally {
+      await ctxA.close();
+      await ctxB.close();
+    }
+  });
+
   test('rhythm and cooking targets are at least 44px', async ({ browser }) => {
     const ctx = await browser.newContext({ storageState: STATE.a });
     try {
@@ -173,7 +306,7 @@ test.describe('Rotina da casa', () => {
         'kind row',
       );
       await big(page.getByRole('combobox', { name: r.cooking.minutes }).first(), 'select');
-      const sw = page.getByRole('switch');
+      const sw = page.getByRole('region', { name: r.rhythm.title }).getByRole('switch');
       if (await sw.count()) await big(sw.locator('xpath=ancestor::label[1]'), 'switch');
     } finally {
       await ctx.close();
@@ -199,6 +332,16 @@ test.describe('Rotina da casa', () => {
       const days = before.body.week.days.map((d) => d.date);
       const [from, to] = [days[5] ?? '', days[6] ?? ''];
       expect(from).not.toBe('');
+      // B's "Fora do habitual" text before A writes anything private.
+      const b = await ctxB.newPage();
+      const reads: Promise<string>[] = [];
+      b.on('response', (res) => {
+        if (res.url().includes('/api/')) reads.push(res.text().catch(() => ''));
+      });
+      await b.goto('/eu/rotina');
+      const weekRegion = b.getByRole('region', { name: r.week.title });
+      await expect(weekRegion).toBeVisible();
+      const regionBefore = await weekRegion.innerText();
       const put = await ctxA.request.post('/api/me/context/ops', {
         headers,
         data: { ops: [{ op: 'putPrivateMode', mode: { id: MARKER, kind: 'sick', from, to } }] },
@@ -220,13 +363,10 @@ test.describe('Rotina da casa', () => {
       expect(after.text).not.toContain(MARKER);
       expect(JSON.stringify(after.body.week.days)).toBe(JSON.stringify(before.body.week.days));
 
-      const b = await ctxB.newPage();
-      const reads: Promise<string>[] = [];
-      b.on('response', (res) => {
-        if (res.url().includes('/api/')) reads.push(res.text().catch(() => ''));
-      });
-      await b.goto('/eu/rotina');
+      await b.reload();
       await expect(b.getByRole('heading', { level: 2, name: r.equipment.title })).toBeVisible();
+      await expect(weekRegion).toBeVisible();
+      expect(await weekRegion.innerText()).toBe(regionBefore);
       const page = (await b.locator('body').innerText()) + (await b.title());
       expect(page).not.toContain(MARKER);
       expect(page).not.toContain('Doente');
@@ -338,6 +478,13 @@ test.describe('Rotina da casa', () => {
         await expect(oven).toBeChecked({ checked: !was });
         await savedIn(page, r.equipment.title, () => page.keyboard.press('Space')); // restore
         await expect(oven).toBeChecked({ checked: was });
+        const busy = page.getByRole('region', { name: r.week.title }).getByRole('switch').first();
+        const busyWas = await busy.isChecked();
+        await busy.focus();
+        await savedIn(page, r.week.title, () => page.keyboard.press('Space'));
+        await expect(busy).toBeChecked({ checked: !busyWas });
+        await savedIn(page, r.week.title, () => page.keyboard.press('Space')); // restore
+        await expect(busy).toBeChecked({ checked: busyWas });
         const lunch = page.getByRole('group', { name: groupName('segunda', USER_A.name) });
         const checked = lunch.getByRole('radio', { checked: true });
         const start = await checked.getAttribute('value');

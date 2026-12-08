@@ -5,12 +5,24 @@
  * private modes) is dropped unread. Errors are `{ status, code, issues? }`: server text is never
  * rendered.
  */
-import { CONTEXT_ISSUE_CODES, validateHouseholdContext } from '@prato/domain';
-import type { ContextIssueCode, HouseholdContext, HouseholdOp } from '@prato/domain';
+import {
+  CONTEXT_ISSUE_CODES,
+  addDays,
+  isIsoDate,
+  validateHouseholdContext,
+  weekdayOf,
+} from '@prato/domain';
+import type { ContextIssueCode, HouseholdContext, HouseholdOp, IsoDate } from '@prato/domain';
 
-export interface StoredContext {
+/** What a write returns: the document and its revision. */
+export interface ContextAndRev {
   context: HouseholdContext;
   rev: number;
+}
+
+/** The cached read (spec 029e): the document, its revision and the server's week start (a Monday). */
+export interface StoredContext extends ContextAndRev {
+  weekStart: IsoDate;
 }
 
 export interface ContextHttpError {
@@ -54,7 +66,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
  * only. Throws `ContextParseError` unless `rev` is an integer >= 0 and the document validates
  * against its own pattern keys.
  */
-export function parseHouseholdContextResponse(body: unknown): StoredContext {
+export function parseHouseholdContextResponse(body: unknown): ContextAndRev {
   if (!isRecord(body)) throw new ContextParseError();
   const { context, rev } = body;
   if (typeof rev !== 'number' || !Number.isInteger(rev) || rev < 0) throw new ContextParseError();
@@ -63,6 +75,27 @@ export function parseHouseholdContextResponse(body: unknown): StoredContext {
     throw new ContextParseError();
   }
   return { context: context as unknown as HouseholdContext, rev };
+}
+
+/**
+ * Strict parser for the GET body (spec 029e AC7): the write parser's checks plus `week.days`, an
+ * array of 7 records with consecutive ISO dates starting on a Monday. Nothing else in `week` is
+ * read; the result has exactly `context`, `rev` and `weekStart`, so `week.own` never enters the
+ * client.
+ */
+export function parseHouseholdContextGet(body: unknown): StoredContext {
+  const { context, rev } = parseHouseholdContextResponse(body);
+  const week = (body as Record<string, unknown>).week;
+  if (!isRecord(week) || !Array.isArray(week.days) || week.days.length !== 7) {
+    throw new ContextParseError();
+  }
+  const dates: unknown[] = week.days.map((d: unknown) => (isRecord(d) ? d.date : undefined));
+  const first = dates[0];
+  if (!isIsoDate(first) || weekdayOf(first) !== 0) throw new ContextParseError();
+  dates.forEach((d, i) => {
+    if (d !== addDays(first, i)) throw new ContextParseError();
+  });
+  return { context, rev, weekStart: first };
 }
 
 const MAX_ISSUES = 5;
@@ -105,7 +138,7 @@ export function createContextApi(
         await res.text().catch(() => undefined);
         throw new ContextLoadError(res.status);
       }
-      return parseHouseholdContextResponse(await jsonOf(res));
+      return parseHouseholdContextGet(await jsonOf(res));
     },
     async householdOps(ops) {
       let res: Response;

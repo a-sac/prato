@@ -1,14 +1,21 @@
 import {
   CONTEXT_ISSUE_CODES,
   EQUIPMENT,
+  addDays,
   applyHouseholdOps,
+  resolveWeek,
   validateHouseholdContext,
 } from '@prato/domain';
 import type { HouseholdOp } from '@prato/domain';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { t } from '@/i18n';
-import { ContextParseError, createContextApi, parseHouseholdContextResponse } from './api';
+import {
+  ContextParseError,
+  createContextApi,
+  parseHouseholdContextGet,
+  parseHouseholdContextResponse,
+} from './api';
 import { ISSUE_MESSAGE, writeFailure } from './errors';
 import { overlay } from './query';
 import {
@@ -20,6 +27,7 @@ import {
   minutesOptions,
   toggleBatchDay,
 } from './rhythm';
+import { BUSY_MINUTES, SOURCE_KEY, attendanceOp, formatLongDate, visibleDates } from './week';
 import { WEEKDAY_IN_NAME, WEEKDAY_LONG, WEEKDAYS } from './weekdays';
 import { labelEquipment } from '@/recipes/format';
 import { syntheticContext } from '@/test/fake-context';
@@ -200,5 +208,139 @@ describe('rhythm helpers (029d)', () => {
       expect(t(KIND_LABEL[kind])).not.toBe('');
       expect(t(KIND_HINT[kind])).not.toBe('');
     }
+  });
+});
+
+const MONDAY = '2025-12-08';
+const days = (start: string, n = 7) =>
+  Array.from({ length: n }, (_, i) => ({ date: addDays(start as '2025-12-08', i) }));
+
+describe('parseHouseholdContextGet (029e AC7)', () => {
+  const body = (week: unknown) => ({ context: syntheticContext(IDS), rev: 1, week });
+
+  it('returns exactly context, rev and weekStart; week.own leaves no trace', () => {
+    const parsed = parseHouseholdContextGet(
+      body({ days: days(MONDAY), own: { viewerId: 'm-a', sick: ['marker-own-x'] } }),
+    );
+    expect(Object.keys(parsed).sort()).toEqual(['context', 'rev', 'weekStart']);
+    expect(parsed.weekStart).toBe(MONDAY);
+    expect(JSON.stringify(parsed)).not.toContain('marker-own-x');
+  });
+
+  it('throws on a missing or malformed week', () => {
+    for (const week of [
+      undefined,
+      null,
+      {},
+      { days: 'x' },
+      { days: days(MONDAY, 6) },
+      { days: days(MONDAY, 8) },
+    ]) {
+      expect(() => parseHouseholdContextGet(body(week))).toThrow(ContextParseError);
+    }
+    expect(() => parseHouseholdContextGet(body({ days: days('2025-12-09') }))).toThrow(
+      ContextParseError,
+    );
+    expect(() => parseHouseholdContextGet(body({ days: [1, 2, 3, 4, 5, 6, 7] }))).toThrow(
+      ContextParseError,
+    );
+  });
+
+  it('throws on any non-consecutive or non-ISO date (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 6 }),
+        fc.oneof(
+          fc.constant('2025-13-40'),
+          fc.constant('x'),
+          fc.integer({ min: 1, max: 40 }).map((n) => addDays(MONDAY, 7 + n)),
+        ),
+        (i, bad) => {
+          const list = days(MONDAY).map((d) => ({ ...d }));
+          list[i] = { date: bad };
+          expect(() => parseHouseholdContextGet(body({ days: list }))).toThrow(ContextParseError);
+        },
+      ),
+      { seed: 29, numRuns: 100 },
+    );
+  });
+});
+
+describe('week helpers (029e)', () => {
+  it('formatLongDate', () => {
+    expect(formatLongDate('2026-01-01')).toBe('1 de janeiro');
+    expect(formatLongDate('2028-02-29')).toBe('29 de fevereiro');
+    expect(formatLongDate('2025-12-10')).toBe('10 de dezembro');
+  });
+
+  it('SOURCE_KEY covers every source', () => {
+    expect(Object.keys(SOURCE_KEY).sort()).toEqual([
+      'away',
+      'event',
+      'holiday',
+      'override',
+      'pattern',
+    ]);
+  });
+
+  it('visibleDates: consecutive, inside the week, never empty, all >= today when any is', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: -10, max: 20 }),
+        fc.constantFrom('this', 'next'),
+        (offset, which) => {
+          const today = addDays(MONDAY, offset);
+          const out = visibleDates(MONDAY, today, which);
+          expect(out.length).toBeGreaterThan(0);
+          out.forEach((d, i) => {
+            expect(d).toBe(addDays(out[0] as never, i));
+            expect(d >= MONDAY && d <= addDays(MONDAY, 13)).toBe(true);
+          });
+          if (which === 'next') expect(out).toHaveLength(7);
+          else if (offset <= 6) expect(out.every((d) => d >= today)).toBe(true);
+          else expect(out).toHaveLength(7);
+        },
+      ),
+      { seed: 29, numRuns: 100 },
+    );
+  });
+
+  it('attendanceOp then resolve yields the value and never stores a redundant override', () => {
+    const memberIds = IDS;
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...IDS),
+        fc.integer({ min: 0, max: 6 }),
+        fc.constantFrom('lunch', 'dinner'),
+        fc.constantFrom('home', 'out', 'lunchbox'),
+        fc.constantFrom('home', 'out', 'lunchbox'),
+        (memberId, d, meal, first, value) => {
+          fc.pre(meal === 'lunch' || (value !== 'lunchbox' && first !== 'lunchbox'));
+          const date = addDays(MONDAY, d);
+          let doc = syntheticContext(IDS);
+          for (const v of [first, value] as const) {
+            const op = attendanceOp(doc, memberIds, memberId, date, meal, v);
+            const r = applyHouseholdOps(doc, [op], { memberIds, newId: () => 'x' });
+            expect(r.ok).toBe(true);
+            if (!r.ok) return;
+            doc = r.value;
+            const got = resolveWeek({ household: doc, memberIds, start: date }).days[0]?.meals[meal]
+              .attendance[memberId]?.value;
+            expect(got).toBe(v);
+            const base = resolveWeek({
+              household: { ...doc, attendance: [] },
+              memberIds,
+              start: date,
+            }).days[0]?.meals[meal].attendance[memberId]?.value;
+            expect(doc.attendance.every((a) => a.value !== base)).toBe(true);
+          }
+        },
+      ),
+      { seed: 29, numRuns: 100 },
+    );
+  });
+
+  it('BUSY_MINUTES is 15', () => {
+    expect(BUSY_MINUTES).toBe(15);
   });
 });
