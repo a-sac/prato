@@ -5,6 +5,7 @@ import type {
   IngredientUnit,
   RecipeEffort,
   RecipeProtein,
+  RecipeTag,
   Sensitivity,
 } from '@prato/domain';
 import { t } from '@/i18n';
@@ -20,6 +21,26 @@ const EQUIPMENT_KEYS: Record<Equipment, MessageKey> = {
   blender: 'equipment.blender',
   grill: 'equipment.grill',
   freezer: 'equipment.freezer',
+};
+
+const TAG_KEYS: Record<RecipeTag, MessageKey> = {
+  packable: 'recipeTags.packable',
+  freezes: 'recipeTags.freezes',
+  batch: 'recipeTags.batch',
+  breakfast: 'recipeTags.breakfast',
+  snack: 'recipeTags.snack',
+  soup: 'recipeTags.soup',
+  salad: 'recipeTags.salad',
+  pasta: 'recipeTags.pasta',
+  rice: 'recipeTags.rice',
+  'oven-baked': 'recipeTags.oven-baked',
+  grilled: 'recipeTags.grilled',
+  stewed: 'recipeTags.stewed',
+  fried: 'recipeTags.fried',
+  raw: 'recipeTags.raw',
+  vegetarian: 'recipeTags.vegetarian',
+  vegan: 'recipeTags.vegan',
+  spicy: 'recipeTags.spicy',
 };
 
 const ALLERGEN_KEYS: Record<Sensitivity, MessageKey> = {
@@ -66,6 +87,7 @@ const UNIT_KEYS: Record<IngredientUnit, MessageKey> = {
 
 /** Every domain value has a label: a new vocabulary value fails typecheck here. */
 export const labelEquipment = (e: Equipment) => t(EQUIPMENT_KEYS[e]);
+export const labelTag = (x: RecipeTag) => t(TAG_KEYS[x]);
 export const labelAllergen = (s: Sensitivity) => t(ALLERGEN_KEYS[s]);
 export const labelEffort = (e: RecipeEffort) => t(EFFORT_KEYS[e]);
 export const labelProtein = (p: RecipeProtein) => t(PROTEIN_KEYS[p]);

@@ -3,13 +3,15 @@
  * Nothing is guessed: doses, times, effort and protein start empty. The server stays the
  * authority; this only builds the document and reports what cannot even be read as a number.
  */
-import { SENSITIVITIES, normaliseRecipeInput } from '@prato/domain';
+import { EQUIPMENT, RECIPE_TAGS, SENSITIVITIES, normaliseRecipeInput } from '@prato/domain';
 import type {
+  Equipment,
   Issue,
   IngredientUnit,
   RecipeContent,
   RecipeEffort,
   RecipeProtein,
+  RecipeTag,
   Sensitivity,
 } from '@prato/domain';
 
@@ -26,8 +28,8 @@ export interface IngredientRow {
   contains: Sensitivity[];
   /** Edit only (026e): the catalog link the recipe was loaded with; dropped on any name edit. */
   foodId?: string;
-  /** Edit only (026e): weight per unit, carried while the unit is "un.". */
-  gramsEach?: number;
+  /** Weight of one unit in grams as typed ('' = none); only sent while the unit is "un.". */
+  gramsEach: string;
 }
 
 export interface StepRow {
@@ -44,8 +46,14 @@ export interface RecipeForm {
   activeMinutes: string;
   effort: RecipeEffort | '';
   protein: RecipeProtein | '';
+  equipment: Equipment[];
+  /** Includes `breakfast` and `snack`, which the form edits as meals (026f AC2). */
+  tags: RecipeTag[];
   ingredients: IngredientRow[];
   steps: StepRow[];
+  notes: string;
+  sourceLabel: string;
+  sourceUrl: string;
 }
 
 /** First `iN` not in `used`. */
@@ -71,6 +79,7 @@ export function emptyIngredientRow(used: readonly string[]): IngredientRow {
     unit: 'g',
     choice: 'unset',
     contains: [],
+    gramsEach: '',
   };
 }
 
@@ -84,8 +93,13 @@ export function emptyRecipeForm(): RecipeForm {
     activeMinutes: '',
     effort: '',
     protein: '',
+    equipment: [],
+    tags: [],
     ingredients: [emptyIngredientRow([])],
     steps: [{ id: 's1', text: '' }],
+    notes: '',
+    sourceLabel: '',
+    sourceUrl: '',
   };
 }
 
@@ -105,6 +119,8 @@ export function fromRecipeContent(content: RecipeContent): RecipeForm {
     activeMinutes: formatEditNumber(content.activeMinutes),
     effort: content.effort,
     protein: content.protein,
+    equipment: EQUIPMENT.filter((e) => content.equipment.includes(e)),
+    tags: RECIPE_TAGS.filter((x) => content.tags.includes(x)),
     ingredients: content.ingredients.map((ing) => {
       const row: IngredientRow = {
         key: ing.key,
@@ -113,12 +129,15 @@ export function fromRecipeContent(content: RecipeContent): RecipeForm {
         unit: ing.qty === null ? 'qb' : ing.unit,
         choice: ing.contains === undefined ? 'unset' : ing.contains.length === 0 ? 'none' : 'some',
         contains: ing.contains ? [...ing.contains] : [],
+        gramsEach: ing.gramsEach === undefined ? '' : formatEditNumber(ing.gramsEach),
       };
       if (ing.foodId !== undefined) row.foodId = ing.foodId;
-      if (ing.gramsEach !== undefined) row.gramsEach = ing.gramsEach;
       return row;
     }),
     steps: content.steps.map((text, i) => ({ id: `s${String(i + 1)}`, text })),
+    notes: content.notes ?? '',
+    sourceLabel: content.source?.label ?? '',
+    sourceUrl: content.source?.url ?? '',
   };
 }
 
@@ -143,19 +162,31 @@ export function parseNumber(text: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** Swaps the step at `idx` with its neighbour; a no-op at the edges (026f AC7). */
+export function moveStep(steps: readonly StepRow[], idx: number, dir: -1 | 1): StepRow[] {
+  const to = idx + dir;
+  const a = steps[idx];
+  const b = steps[to];
+  if (a === undefined || b === undefined) return [...steps];
+  return steps.map((s, i) => (i === idx ? b : i === to ? a : s));
+}
+
 export interface ContentResult {
   content: Record<string, unknown>;
   /** Client-side issues, with paths into `content`. Non-empty means nothing is sent. */
   issues: Issue[];
   /** Row key of `content.ingredients[i]`. */
   ingredientRow: string[];
+  /** Unit choice of `content.ingredients[i]`'s row. */
+  ingredientUnit: UnitChoice[];
   /** Step id of `content.steps[i]`. */
   stepRow: string[];
 }
 
 const isBlank = (s: string) => s.trim() === '';
+const URL_MAX = 300;
 
-/** Drops blank rows and steps, keeps order, and normalises text like the server will. */
+/** Drops blank rows and steps, keeps order, and normalises text like the server will. `base` only supplies `bimby`. */
 export function toRecipeContent(form: RecipeForm, base?: RecipeContent): ContentResult {
   const issues: Issue[] = [];
   const num = (text: string, path: string): number | undefined => {
@@ -166,11 +197,13 @@ export function toRecipeContent(form: RecipeForm, base?: RecipeContent): Content
   };
 
   const ingredientRow: string[] = [];
+  const ingredientUnit: UnitChoice[] = [];
   const ingredients: Record<string, unknown>[] = [];
   for (const row of form.ingredients) {
     if (isBlank(row.name) && isBlank(row.qty) && row.choice === 'unset') continue;
     const i = ingredients.length;
     ingredientRow.push(row.key);
+    ingredientUnit.push(row.unit);
     const ing: Record<string, unknown> = { key: row.key, name: row.name };
     if (row.foodId !== undefined) ing.foodId = row.foodId;
     if (row.unit === 'qb') {
@@ -180,7 +213,10 @@ export function toRecipeContent(form: RecipeForm, base?: RecipeContent): Content
       const qty = num(row.qty, `ingredients[${String(i)}].qty`);
       if (qty !== undefined) ing.qty = qty;
       ing.unit = row.unit;
-      if (row.unit === 'unit' && row.gramsEach !== undefined) ing.gramsEach = row.gramsEach;
+      if (row.unit === 'unit') {
+        const each = num(row.gramsEach, `ingredients[${String(i)}].gramsEach`);
+        if (each !== undefined) ing.gramsEach = each;
+      }
     }
     if (row.choice === 'none') ing.contains = [];
     else if (row.choice === 'some') {
@@ -209,15 +245,24 @@ export function toRecipeContent(form: RecipeForm, base?: RecipeContent): Content
   const active = num(form.activeMinutes, 'activeMinutes');
   if (active !== undefined) raw.activeMinutes = active;
   if (form.effort !== '') raw.effort = form.effort;
-  raw.equipment = base ? [...base.equipment] : [];
+  raw.equipment = EQUIPMENT.filter((e) => form.equipment.includes(e));
   if (form.protein !== '') raw.protein = form.protein;
-  raw.tags = base ? [...base.tags] : [];
+  raw.tags = RECIPE_TAGS.filter((x) => form.tags.includes(x));
   raw.ingredients = ingredients;
   raw.steps = steps;
   if (base?.bimby) raw.bimby = structuredClone(base.bimby);
-  if (base?.notes !== undefined) raw.notes = base.notes;
-  if (base?.source) raw.source = structuredClone(base.source);
+  if (!isBlank(form.notes)) raw.notes = form.notes;
+  if (!isBlank(form.sourceLabel) || !isBlank(form.sourceUrl)) {
+    const source: Record<string, unknown> = { label: form.sourceLabel };
+    if (!isBlank(form.sourceUrl)) {
+      source.url = form.sourceUrl;
+      if (form.sourceUrl.trim().length > URL_MAX) {
+        issues.push({ code: 'tooLong', path: 'source.url', params: { max: URL_MAX } });
+      }
+    }
+    raw.source = source;
+  }
 
   const content = normaliseRecipeInput(raw) as Record<string, unknown>;
-  return { content, issues, ingredientRow, stepRow };
+  return { content, issues, ingredientRow, ingredientUnit, stepRow };
 }

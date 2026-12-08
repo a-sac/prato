@@ -1,12 +1,12 @@
 import { RECIPE_EFFORTS, RECIPE_PROTEINS, SENSITIVITIES, validateRecipe } from '@prato/domain';
-import type { Issue, RecipeEffort, RecipeProtein, Sensitivity } from '@prato/domain';
+import type { Issue, RecipeEffort, RecipeProtein, RecipeTag, Sensitivity } from '@prato/domain';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import type { SubmitEvent } from 'react';
 import { meKey } from '@/auth/session';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
-import { Button, FieldGroup, SelectField, TextAreaField, TextField } from '@/components/form';
+import { Button, FieldGroup, SelectField, TextField } from '@/components/form';
 import { Notice } from '@/components/notice';
 import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
@@ -17,22 +17,22 @@ import {
   emptyRecipeForm,
   fromRecipeContent,
   nextIngredientKey,
-  nextStepId,
   toRecipeContent,
 } from './editor-form.ts';
 import type { RecipeDetail } from './api.ts';
 import type { IngredientRow, RecipeForm as FormState, UnitChoice } from './editor-form.ts';
 import { issueMessage, issueTarget, saveFailure } from './editor-issues.ts';
 import type { FieldId, IssueMaps } from './editor-issues.ts';
-import { labelAllergen, labelEffort, labelProtein, labelUnit } from './format.ts';
+import { labelAllergen, labelEffort, labelProtein, labelTag, labelUnit } from './format.ts';
 import { recipesKey } from './query.ts';
+import { EquipmentTagsFields, NotesSourceFields } from './RecipeDetailsFields.tsx';
+import { StepsField } from './StepsField.tsx';
 
 const m = (key: string, vars?: Record<string, string | number>) =>
   t(`screens.recipes.editor.${key}` as MessageKey, vars);
 /** Needs the catalog: the server decides these, the client never does. */
 const FOOD_DEPENDENT = new Set(['missingContains', 'unknownFoodId', 'notConvertible']);
 const ADD_INGREDIENT = 'add-ingredient';
-const ADD_STEP = 'add-step';
 
 const choiceClass = 'flex min-h-11 cursor-pointer items-center gap-3 rounded-input';
 const inputControl = 'size-5 shrink-0 accent-primary';
@@ -76,14 +76,26 @@ function fieldOrder(form: FormState): FieldId[] {
     'activeMinutes',
     'effort',
     'protein',
+    'equipment',
+    'tags',
     ...form.ingredients.flatMap((r) =>
-      ['name', 'qty', 'unit', ...(r.foodId === undefined ? ['contains'] : [])].map(
-        (f) => `ing:${r.key}:${f}`,
-      ),
+      [
+        'name',
+        'qty',
+        'unit',
+        ...(r.unit === 'unit' ? ['gramsEach'] : []),
+        ...(r.foodId === undefined ? ['contains'] : []),
+      ].map((f) => `ing:${r.key}:${f}`),
     ),
     ...form.steps.map((s) => `step:${s.id}`),
+    'notes',
+    'source.label',
+    'source.url',
   ];
 }
+
+const toggleTag = (tags: readonly RecipeTag[], tag: RecipeTag, on: boolean): RecipeTag[] =>
+  on ? [...tags.filter((x) => x !== tag), tag] : tags.filter((x) => x !== tag);
 
 function dedupe(issues: Issue[]): Issue[] {
   const seen = new Set<string>();
@@ -179,6 +191,7 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
     const built = toRecipeContent(snapshot, edit?.recipe.content);
     const maps: IssueMaps = {
       ingredientRow: built.ingredientRow,
+      ingredientUnit: built.ingredientUnit,
       stepRow: built.stepRow,
       firstIngredient: snapshot.ingredients[0]?.key,
       firstStep: snapshot.steps[0]?.id,
@@ -266,18 +279,6 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
     if (gone) dropErrors((k) => k.startsWith(`ing:${gone.key}:`));
     setForm((f) => ({ ...f, ingredients: f.ingredients.filter((_, i) => i !== idx) }));
   };
-  const addStep = () => {
-    const id = nextStepId(form.steps.map((s) => s.id));
-    focusNext.current = `step:${id}`;
-    setForm((f) => ({ ...f, steps: [...f.steps, { id, text: '' }] }));
-  };
-  const removeStep = (idx: number) => {
-    const following = form.steps[idx + 1];
-    focusNext.current = following ? `step:${following.id}` : ADD_STEP;
-    const gone = form.steps[idx];
-    if (gone) dropErrors((k) => k === `step:${gone.id}`);
-    setForm((f) => ({ ...f, steps: f.steps.filter((_, i) => i !== idx) }));
-  };
 
   const toggleChip = (row: IngredientRow, s: Sensitivity, on: boolean) => {
     patchRow(
@@ -333,21 +334,29 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
         }}
         error={err('servings')}
       />
-      <FieldGroup legend={m('meals')} error={err('meals')}>
-        {(['lunch', 'dinner'] as const).map((meal) => (
-          <label key={meal} className={choiceClass}>
-            <input
-              data-field={meal === 'lunch' ? 'meals' : undefined}
-              type="checkbox"
-              checked={form[meal]}
-              onChange={(e) => {
-                patch({ [meal]: e.target.checked }, 'meals');
-              }}
-              className={inputControl}
-            />
-            {m(meal)}
-          </label>
-        ))}
+      <FieldGroup legend={m('meals')} hint={m('mealsHint')} error={err('meals')}>
+        {(['breakfast', 'lunch', 'snack', 'dinner'] as const).map((meal, i) => {
+          const isTag = meal === 'breakfast' || meal === 'snack';
+          return (
+            <label key={meal} className={choiceClass}>
+              <input
+                data-field={i === 0 ? 'meals' : undefined}
+                type="checkbox"
+                checked={isTag ? form.tags.includes(meal) : form[meal]}
+                onChange={(e) => {
+                  patch(
+                    isTag
+                      ? { tags: toggleTag(form.tags, meal, e.target.checked) }
+                      : { [meal]: e.target.checked },
+                    'meals',
+                  );
+                }}
+                className={inputControl}
+              />
+              {isTag ? labelTag(meal) : m(meal)}
+            </label>
+          );
+        })}
       </FieldGroup>
       <div className="flex flex-wrap gap-x-4 gap-y-6">
         <TextField
@@ -410,6 +419,7 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
           </option>
         ))}
       </SelectField>
+      <EquipmentTagsFields form={form} patch={patch} err={err} />
 
       <section aria-labelledby="recipe-ingredients" className="flex flex-col gap-3">
         <h2 id="recipe-ingredients" className="text-xl">
@@ -474,6 +484,21 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
                       <option value="qb">{t('screens.recipes.ingredients.asNeeded')}</option>
                     </SelectField>
                   </div>
+                  {row.unit === 'unit' ? (
+                    <TextField
+                      data-field={k('gramsEach')}
+                      label={m('ingredients.gramsEach')}
+                      hint={m('ingredients.gramsEachHint')}
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={row.gramsEach}
+                      onChange={(e) => {
+                        patchRow(row.key, { gramsEach: e.target.value }, k('gramsEach'));
+                      }}
+                      error={err(k('gramsEach'))}
+                    />
+                  ) : null}
                   {row.foodId === undefined ? (
                     <FieldGroup
                       legend={m('ingredients.allergens')}
@@ -543,42 +568,29 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
         </Button>
       </section>
 
-      <section aria-labelledby="recipe-steps" className="flex flex-col gap-3">
-        <h2 id="recipe-steps" className="text-xl">
-          {t('screens.recipes.steps.title')}
-        </h2>
-        {form.steps.map((s, idx) => (
-          <div key={s.id} className="flex flex-col gap-2">
-            <TextAreaField
-              data-field={`step:${s.id}`}
-              label={m('steps.step', { n: idx + 1 })}
-              rows={3}
-              value={s.text}
-              onChange={(e) => {
-                setForm((f) => ({
-                  ...f,
-                  steps: f.steps.map((x) => (x.id === s.id ? { ...x, text: e.target.value } : x)),
-                }));
-                clear(`step:${s.id}`);
-              }}
-              error={err(`step:${s.id}`)}
-            />
-            {form.steps.length > 1 ? (
-              <Button
-                className={secondaryButton}
-                onClick={() => {
-                  removeStep(idx);
-                }}
-              >
-                {m('steps.remove')}
-              </Button>
-            ) : null}
-          </div>
-        ))}
-        <Button data-field={ADD_STEP} className={secondaryButton} onClick={addStep}>
-          {m('steps.add')}
-        </Button>
-      </section>
+      <StepsField
+        headingId="recipe-steps"
+        title={t('screens.recipes.steps.title')}
+        steps={form.steps}
+        prefix="step"
+        errors={errors}
+        stepLabel={(n) => m('steps.step', { n })}
+        upLabel={(n) => m('steps.upLabel', { n })}
+        downLabel={(n) => m('steps.downLabel', { n })}
+        addLabel={m('steps.add')}
+        removeLabel={m('steps.remove')}
+        onChange={(steps) => {
+          setForm((f) => ({ ...f, steps }));
+        }}
+        onEdit={clear}
+        onRemoved={(id) => {
+          dropErrors((k) => k === id);
+        }}
+        requestFocus={(id) => {
+          focusNext.current = id;
+        }}
+      />
+      <NotesSourceFields form={form} patch={patch} err={err} />
 
       <div className="flex flex-col gap-2">
         <Notice tone="danger">{formError}</Notice>

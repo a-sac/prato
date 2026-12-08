@@ -7,6 +7,7 @@ import type { IssueMaps } from './editor-issues.ts';
 
 const maps: IssueMaps = {
   ingredientRow: ['i1', 'i3'],
+  ingredientUnit: ['unit', 'ml'],
   stepRow: ['s2'],
   firstIngredient: 'i1',
   firstStep: 's1',
@@ -17,7 +18,8 @@ const PATHS = [
   'protein', 'tags', 'tags[0]', 'equipment[1]', 'ingredients', 'ingredients[0]',
   'ingredients[1].name', 'ingredients[1].qty', 'ingredients[1].unit', 'ingredients[1].key',
   'ingredients[1].contains', 'ingredients[1].contains[0]', 'ingredients[9].name', 'steps',
-  'steps[0]', 'steps[4]', 'bimby.steps[0]', 'notes', 'source.url',
+  'steps[0]', 'steps[4]', 'bimby.steps[0]', 'notes', 'source', 'source.label', 'source.url',
+  'ingredients[0].gramsEach', 'ingredients[1].gramsEach',
 ]; // prettier-ignore
 
 describe('issueTarget', () => {
@@ -125,6 +127,62 @@ describe('026e: unknownFoodId', () => {
     expect(target).toBe('ing:i3:name');
     const msg = issueMessage(issue, target);
     expect(msg?.key).toBe('screens.recipes.editor.issues.unknownFood');
-    expect(issueTarget({ code: 'badShape', path: 'ingredients[0].gramsEach' }, maps)).toBe('form');
+    expect(issueTarget({ code: 'badShape', path: 'ingredients[0].gramsEach' }, maps)).toBe(
+      'ing:i1:gramsEach',
+    );
+  });
+});
+
+describe('026f: details', () => {
+  const run = (issue: Issue) => {
+    const target = issueTarget(issue, maps);
+    const m = issueMessage(issue, target);
+    return { target, text: m ? t(m.key, m.params) : null };
+  };
+
+  it('lands notes and source on their fields', () => {
+    expect(run({ code: 'tooLong', path: 'notes', params: { max: 1000 } })).toEqual({
+      target: 'notes',
+      text: 'Usa no máximo 1000 caracteres.',
+    });
+    expect(run({ code: 'badText', path: 'notes' }).target).toBe('notes');
+    expect(run({ code: 'blank', path: 'source.label' })).toEqual({
+      target: 'source.label',
+      text: 'Preenche este campo.',
+    });
+    expect(run({ code: 'badUrl', path: 'source.url' })).toEqual({
+      target: 'source.url',
+      text: 'Usa um endereço que comece por https://.',
+    });
+    expect(run({ code: 'tooLong', path: 'source.url', params: { max: 300 } }).text).toBe(
+      'Usa no máximo 300 caracteres.',
+    );
+    expect(run({ code: 'badShape', path: 'source' }).target).toBe('form');
+  });
+
+  it('gramsEach range and notConvertible by unit', () => {
+    expect(
+      run({ code: 'outOfBounds', path: 'ingredients[0].gramsEach', params: { min: 1, max: 2000 } }),
+    ).toEqual({ target: 'ing:i1:gramsEach', text: 'Usa um peso entre 1 e 2000 g.' });
+    expect(run({ code: 'notConvertible', path: 'ingredients[0].unit' })).toEqual({
+      target: 'ing:i1:gramsEach',
+      text: 'Não dá para converter esta quantidade em gramas. Indica o peso de cada unidade.',
+    });
+    expect(run({ code: 'notConvertible', path: 'ingredients[1].unit' })).toEqual({
+      target: 'ing:i3:unit',
+      text: 'Não dá para converter esta quantidade em gramas. Usa g.',
+    });
+  });
+
+  it('notConvertible depends only on the row unit; equipment and tags items stay generic', () => {
+    for (const unit of ['g', 'ml', 'unit', 'qb'] as const) {
+      const target = issueTarget(
+        { code: 'notConvertible', path: 'ingredients[0].unit' },
+        { ...maps, ingredientUnit: [unit] },
+      );
+      expect(target).toBe(unit === 'unit' ? 'ing:i1:gramsEach' : 'ing:i1:unit');
+    }
+    expect(run({ code: 'unknownValue', path: 'equipment[0]' }).target).toBe('form');
+    expect(run({ code: 'duplicate', path: 'tags[1]' }).target).toBe('form');
   });
 });

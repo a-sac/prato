@@ -1,4 +1,10 @@
-import { RECIPE_BOUNDS, SENSITIVITIES, validateRecipe } from '@prato/domain';
+import {
+  EQUIPMENT,
+  RECIPE_BOUNDS,
+  RECIPE_TAGS,
+  SENSITIVITIES,
+  validateRecipe,
+} from '@prato/domain';
 import type { RecipeContent } from '@prato/domain';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -8,6 +14,7 @@ import {
   emptyRecipeForm,
   formatEditNumber,
   fromRecipeContent,
+  moveStep,
   nextIngredientKey,
   parseNumber,
   toRecipeContent,
@@ -74,6 +81,7 @@ const row = (over: Partial<IngredientRow> = {}): IngredientRow => ({
   unit: 'g',
   choice: 'none',
   contains: [],
+  gramsEach: '',
   ...over,
 });
 
@@ -182,6 +190,7 @@ describe('toRecipeContent', () => {
     unit: fc.constantFrom('g', 'ml', 'unit', 'qb'),
     choice: fc.constantFrom('unset', 'none', 'some'),
     contains: fc.subarray([...SENSITIVITIES]),
+    gramsEach: fc.constantFrom('', '60'),
   });
 
   it('properties: keeps order, unique slug keys, valid contains order, no foodId', () => {
@@ -246,7 +255,7 @@ describe('toRecipeContent', () => {
 describe('026e: editing', () => {
   const word = fc.stringMatching(/^[A-Za-z]{1,12}$/);
   const sens = fc.subarray([...SENSITIVITIES]);
-  const row = (i: number): fc.Arbitrary<RecipeContent['ingredients'][number]> =>
+  const rowArb = (i: number): fc.Arbitrary<RecipeContent['ingredients'][number]> =>
     fc
       .record({
         name: word,
@@ -254,7 +263,7 @@ describe('026e: editing', () => {
         n: fc.integer({ min: 1, max: 4000 }),
         contains: fc.option(sens, { nil: undefined }),
         foodId: fc.option(word, { nil: undefined }),
-        gramsEach: fc.option(fc.integer({ min: 1, max: 500 }), { nil: undefined }),
+        gramsEach: fc.option(fc.integer({ min: 1, max: 2000 }), { nil: undefined }),
       })
       .map((r) => ({
         key: `i${String(i + 1)}`,
@@ -263,7 +272,7 @@ describe('026e: editing', () => {
         unit: r.kind === 'qb' ? 'g' : r.kind,
         ...(r.contains === undefined ? {} : { contains: r.contains }),
         ...(r.foodId === undefined ? {} : { foodId: r.foodId }),
-        ...(r.gramsEach === undefined ? {} : { gramsEach: r.gramsEach }),
+        ...(r.gramsEach === undefined || r.kind !== 'unit' ? {} : { gramsEach: r.gramsEach }),
       }));
 
   const recipeArb: fc.Arbitrary<RecipeContent> = fc
@@ -274,15 +283,23 @@ describe('026e: editing', () => {
       total: fc.integer({ min: 1, max: 600 }),
       effort: fc.constantFrom('easy', 'medium', 'involved'),
       protein: fc.constantFrom('fish', 'none', 'legumes'),
-      equipment: fc.subarray(['oven', 'bimby', 'airfryer']),
-      tags: fc.subarray(['rice', 'soup', 'stewed']),
+      equipment: fc.subarray([...EQUIPMENT]),
+      tags: fc.subarray(RECIPE_TAGS.filter((x) => x !== 'breakfast' && x !== 'snack')),
       rows: fc
         .integer({ min: 1, max: 5 })
-        .chain((n) => fc.tuple(...Array.from({ length: n }, (_, i) => row(i)))),
+        .chain((n) => fc.tuple(...Array.from({ length: n }, (_, i) => rowArb(i)))),
       steps: fc.array(word, { minLength: 1, maxLength: 4 }),
       notes: fc.option(word, { nil: undefined }),
       source: fc.option(
-        word.map((label) => ({ label })),
+        fc
+          .record({
+            label: word,
+            url: fc.option(
+              word.map((w) => `https://example.org/${w}`),
+              { nil: undefined },
+            ),
+          })
+          .map(({ label, url }) => ({ label, ...(url === undefined ? {} : { url }) })),
         { nil: undefined },
       ),
       bimby: fc.option(
@@ -315,20 +332,116 @@ describe('026e: editing', () => {
         }) as unknown as RecipeContent,
     );
 
-  it('toRecipeContent(fromRecipeContent(c), c) is c (AC5), except gramsEach on non-unit rows', () => {
+  it('toRecipeContent(fromRecipeContent(c), c) is c (026f AC10)', () => {
     fc.assert(
       fc.property(recipeArb, (c) => {
         const out = toRecipeContent(fromRecipeContent(c), c);
         expect(out.issues).toEqual([]);
-        const expected = {
-          ...c,
-          ingredients: c.ingredients.map((i) => {
-            const copy = { ...i };
-            if (i.unit !== 'unit') delete copy.gramsEach;
-            return copy;
-          }),
-        };
-        expect(out.content).toEqual(expected);
+        expect(out.content).toEqual(c);
+        expect(validateRecipe(out.content, new Map()).errors.map((e) => e.code)).not.toContain(
+          'badUrl',
+        );
+      }),
+      SEED,
+    );
+  });
+
+  it('emits equipment and tags in vocabulary order without duplicates, for any checked set', () => {
+    fc.assert(
+      fc.property(
+        fc.shuffledSubarray([...EQUIPMENT]),
+        fc.shuffledSubarray([...RECIPE_TAGS]),
+        (equipment, tags) => {
+          const { content } = toRecipeContent(complete({ equipment, tags: [...tags, ...tags] }));
+          expect(content.equipment).toEqual(EQUIPMENT.filter((e) => equipment.includes(e)));
+          expect(content.tags).toEqual(RECIPE_TAGS.filter((x) => tags.includes(x)));
+        },
+      ),
+      SEED,
+    );
+  });
+
+  it('a breakfast-only form has no meals, the tag, and validates', () => {
+    const { content } = toRecipeContent(
+      complete({ lunch: false, dinner: false, tags: ['breakfast'] }),
+    );
+    expect(content.meals).toEqual([]);
+    expect(content.tags).toEqual(['breakfast']);
+    expect(validateRecipe(content, new Map()).errors).toEqual([]);
+    const none = toRecipeContent(complete({ lunch: false, dinner: false }));
+    expect(validateRecipe(none.content, new Map()).errors.map((e) => e.code)).toContain('noMeal');
+  });
+
+  it('gramsEach is sent iff the unit is "un." and it is not blank; the value is kept otherwise', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom('g', 'ml', 'unit', 'qb'),
+        fc.constantFrom('', '  ', '60', '12,5'),
+        (unit, gramsEach) => {
+          const { content } = toRecipeContent(
+            complete({ ingredients: [row({ unit, gramsEach })] }),
+          );
+          const ing = (content.ingredients as Record<string, unknown>[])[0];
+          expect('gramsEach' in (ing ?? {})).toBe(unit === 'unit' && gramsEach.trim() !== '');
+        },
+      ),
+      SEED,
+    );
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 2000 }), (n) => {
+        expect(parseNumber(formatEditNumber(n))).toBe(n);
+      }),
+      SEED,
+    );
+    const bad = toRecipeContent(
+      complete({ ingredients: [row({ unit: 'unit', gramsEach: 'abc' })] }),
+    );
+    expect(bad.issues).toEqual([{ code: 'notFinite', path: 'ingredients[0].gramsEach' }]);
+  });
+
+  it('blank notes and source leave the keys out; a url without a label is a blank label', () => {
+    const blank = toRecipeContent(
+      complete({ notes: '  ', sourceLabel: ' ', sourceUrl: '' }),
+    ).content;
+    expect('notes' in blank).toBe(false);
+    expect('source' in blank).toBe(false);
+    const named = toRecipeContent(complete({ sourceLabel: ' Livro ', notes: 'a\r\nb' })).content;
+    expect(named.source).toEqual({ label: 'Livro' });
+    expect(named.notes).toBe('a\nb');
+    const noLabel = toRecipeContent(complete({ sourceUrl: 'https://example.org' })).content;
+    expect(validateRecipe(noLabel, new Map()).errors).toContainEqual(
+      expect.objectContaining({ code: 'blank', path: 'source.label' }),
+    );
+    const long = toRecipeContent(
+      complete({ sourceLabel: 'L', sourceUrl: `https://${'a'.repeat(300)}` }),
+    );
+    expect(long.issues).toEqual([{ code: 'tooLong', path: 'source.url', params: { max: 300 } }]);
+  });
+
+  it('reports the unit of each emitted row', () => {
+    const r = toRecipeContent(
+      complete({ ingredients: [row({ unit: 'ml' }), row({ key: 'i2', unit: 'unit', qty: '2' })] }),
+    );
+    expect(r.ingredientUnit).toEqual(['ml', 'unit']);
+  });
+
+  it('moveStep: a permutation that swaps neighbours, undone by the opposite move, no-op at edges', () => {
+    const steps = fc.array(fc.stringMatching(/^[a-z]{1,4}$/), { minLength: 1, maxLength: 8 });
+    fc.assert(
+      fc.property(steps, fc.nat(20), fc.constantFrom(-1, 1), (texts, i, dir) => {
+        const list = texts.map((text, n) => ({ id: `s${String(n + 1)}`, text }));
+        const idx = i % list.length;
+        const out = moveStep(list, idx, dir);
+        expect([...out].sort((a, b) => a.id.localeCompare(b.id))).toEqual(
+          [...list].sort((a, b) => a.id.localeCompare(b.id)),
+        );
+        const to = idx + dir;
+        if (to < 0 || to >= list.length) expect(out).toEqual(list);
+        else {
+          expect(out[to]).toEqual(list[idx]);
+          expect(out[idx]).toEqual(list[to]);
+          expect(moveStep(out, to, dir === 1 ? -1 : 1)).toEqual(list);
+        }
       }),
       SEED,
     );
@@ -358,6 +471,8 @@ describe('026e: editing', () => {
       steps: ['p', 'q'],
     }); // prettier-ignore
     expect(f.lunch).toBe(false);
+    expect(f.notes).toBe('');
+    expect(f.ingredients.map((r) => r.gramsEach)).toEqual(['', '', '']);
     expect(f.ingredients.map((r) => [r.key, r.qty, r.unit, r.choice])).toEqual([
       ['a', '', 'qb', 'unset'],
       ['b', '1,5', 'unit', 'none'],

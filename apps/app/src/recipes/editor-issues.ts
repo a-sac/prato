@@ -7,12 +7,15 @@ import type { Issue } from '@prato/domain';
 import { formatNumber } from './format.ts';
 import type { MessageKey } from '@/i18n';
 import type { RecipeSaveError } from './api.ts';
+import type { UnitChoice } from './editor-form.ts';
 
-/** `form` = no field (the form notice). Otherwise `name`, `servings`, `meals`, `totalMinutes`, `activeMinutes`, `effort`, `protein`, `ing:{key}:{name|qty|unit|contains}`, `step:{id}`. */
+/** `form` = no field (the form notice). Otherwise `name`, `servings`, `meals`, `totalMinutes`, `activeMinutes`, `effort`, `protein`, `ing:{key}:{name|qty|unit|gramsEach|contains}`, `notes`, `source.label`, `source.url`, `step:{id}`. */
 export type FieldId = string;
 
 export interface IssueMaps {
   ingredientRow: readonly string[];
+  /** Unit choice of each `ingredientRow` entry: decides where `notConvertible` lands. */
+  ingredientUnit: readonly UnitChoice[];
   stepRow: readonly string[];
   /** Where the "add at least one" issues land. */
   firstIngredient: string | undefined;
@@ -32,8 +35,11 @@ const ROOT = new Set([
   'activeMinutes',
   'effort',
   'protein',
+  'notes',
+  'source.label',
+  'source.url',
 ]);
-const ING = /^ingredients\[(\d+)\]\.(name|qty|unit|contains|foodId)(?:\[\d+\])?$/;
+const ING = /^ingredients\[(\d+)\]\.(name|qty|unit|contains|foodId|gramsEach)(?:\[\d+\])?$/;
 const STEP = /^steps\[(\d+)\]$/;
 const MEAL_ITEM = /^meals\[\d+\]$/;
 
@@ -48,6 +54,9 @@ export function issueTarget(issue: Issue, maps: IssueMaps): FieldId {
   if (ing) {
     const key = maps.ingredientRow[Number(ing[1])];
     if (key === undefined) return 'form';
+    if (ing[2] === 'unit' && issue.code === 'notConvertible') {
+      return `ing:${key}:${maps.ingredientUnit[Number(ing[1])] === 'unit' ? 'gramsEach' : 'unit'}`;
+    }
     return `ing:${key}:${ing[2] === 'foodId' ? 'name' : (ing[2] ?? '')}`;
   }
   const step = STEP.exec(path);
@@ -72,9 +81,12 @@ export function issueMessage(issue: Issue, target: FieldId): IssueMessage | null
   const field = fieldOf(target);
   const p = issue.params ?? {};
   const max = { max: fmt(p.max) };
-  const isNumber = ['servings', 'totalMinutes', 'activeMinutes', 'qty'].includes(field);
+  const isNumber = ['servings', 'totalMinutes', 'activeMinutes', 'qty', 'gramsEach'].includes(
+    field,
+  );
   const isText =
-    ['name', 'step'].includes(field) || (target.startsWith('ing:') && field === 'name');
+    ['name', 'step', 'notes', 'source.label'].includes(field) ||
+    (target.startsWith('ing:') && field === 'name');
   const isChoice = field === 'effort' || field === 'protein';
 
   switch (issue.code) {
@@ -85,7 +97,11 @@ export function issueMessage(issue: Issue, target: FieldId): IssueMessage | null
       if (isChoice) return { key: `${ISSUES}choose` as MessageKey };
       return isText || isNumber ? { key: `${ISSUES}required` as MessageKey } : null;
     case 'tooLong':
-      return isText ? { key: `${ISSUES}tooLong` as MessageKey, params: max } : null;
+      return isText || field === 'source.url'
+        ? { key: `${ISSUES}tooLong` as MessageKey, params: max }
+        : null;
+    case 'badUrl':
+      return field === 'source.url' ? { key: `${ISSUES}badUrl` as MessageKey } : null;
     case 'badText':
       return isText ? { key: `${ISSUES}badText` as MessageKey } : null;
     case 'notFinite':
@@ -94,6 +110,12 @@ export function issueMessage(issue: Issue, target: FieldId): IssueMessage | null
       if (field === 'servings' || field === 'totalMinutes' || field === 'activeMinutes') {
         return {
           key: `${ISSUES}intRange` as MessageKey,
+          params: { min: fmt(p.min), max: fmt(p.max) },
+        };
+      }
+      if (field === 'gramsEach') {
+        return {
+          key: `${ISSUES}gramsEachRange` as MessageKey,
           params: { min: fmt(p.min), max: fmt(p.max) },
         };
       }
@@ -125,6 +147,7 @@ export function issueMessage(issue: Issue, target: FieldId): IssueMessage | null
         ? { key: `${ISSUES}unknownFood` as MessageKey }
         : null;
     case 'notConvertible':
+      if (field === 'gramsEach') return { key: `${ISSUES}notConvertibleEach` as MessageKey };
       return field === 'unit' ? { key: `${ISSUES}notConvertible` as MessageKey } : null;
     default:
       return null;
