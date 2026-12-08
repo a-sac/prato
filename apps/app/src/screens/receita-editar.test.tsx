@@ -472,6 +472,29 @@ describe('prefill and linked rows, more (AC4, AC6)', () => {
     expect(content.ingredients[0]).toMatchObject({ foodId: 'arroz-cru', unit: 'ml' });
   });
 
+  it('a unit change clears the weight error, so switching back to "un." does not bring it back', async () => {
+    const u = user();
+    await setup();
+    await screen.findAllByRole('textbox', { name: 'Nome' });
+    const row = ingredient(1);
+    const unit = () => within(row).getByRole('combobox', { name: 'Unidade' });
+    await u.selectOptions(unit(), 'unit');
+    await u.type(within(row).getByRole('textbox', { name: E('ingredients.gramsEach') }), '5000');
+    await u.click(save());
+    expect(
+      await within(row).findByText(
+        t('screens.recipes.editor.issues.gramsEachRange', { min: 1, max: 2000 }),
+      ),
+    ).toBeInTheDocument();
+    await u.selectOptions(unit(), 'g');
+    await u.selectOptions(unit(), 'unit');
+    expect(
+      within(row).queryByText(
+        t('screens.recipes.editor.issues.gramsEachRange', { min: 1, max: 2000 }),
+      ),
+    ).toBeNull();
+  });
+
   it('a removed row key is never reused by a row added afterwards', async () => {
     const u = user();
     const { recipes } = await setup();

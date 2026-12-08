@@ -81,7 +81,7 @@ export function TextField({
   type = 'text',
   className,
   ...props
-}: FieldProps & { type?: 'text' | 'email' }) {
+}: FieldProps & { type?: 'text' | 'email' | 'url' }) {
   const id = useId();
   const errId = `${id}-erro`;
   return (

@@ -216,16 +216,20 @@ test.describe('add a recipe (026c)', () => {
         [
           pa.getByLabel(e.name, { exact: true }).first(),
           pa.getByLabel(e.servings),
-          pa.getByRole('checkbox', { name: e.lunch }),
-          pa.getByRole('checkbox', { name: e.dinner }),
+          pa.getByRole('checkbox', { name: ptPT.recipeTags.breakfast, exact: true }),
+          pa.getByRole('checkbox', { name: e.lunch, exact: true }),
+          pa.getByRole('checkbox', { name: ptPT.recipeTags.snack, exact: true }),
+          pa.getByRole('checkbox', { name: e.dinner, exact: true }),
           pa.getByLabel(e.totalMinutes),
           pa.getByLabel(e.activeMinutes),
           pa.getByRole('radio', { name: r.efforts.easy }),
           pa.getByLabel(e.protein),
+          pa.getByRole('checkbox', { name: ptPT.equipment.oven, exact: true }),
+          pa.getByRole('checkbox', { name: ptPT.recipeTags.packable, exact: true }),
           pa.getByRole('group', { name: 'Ingrediente 1' }).getByLabel(e.ingredients.name),
           pa.getByRole('button', { name: e.save }),
         ],
-        15,
+        20,
       );
 
       // Keyboard-only add and remove of a row
@@ -254,7 +258,7 @@ test.describe('add a recipe (026c)', () => {
       const row2 = pa.getByRole('group', { name: 'Ingrediente 2' });
       await row2.getByLabel(e.ingredients.name).fill(`Molho sintético ${suffix}`);
       await row2.getByLabel(e.ingredients.qty).fill('1,5');
-      await pa.getByLabel('Passo 1').fill('Cozer.');
+      await pa.getByLabel('Passo 1', { exact: true }).fill('Cozer.');
 
       await pa.getByRole('button', { name: e.save }).click();
       await expect(row2.getByText(e.issues.missingContains)).toBeVisible();
@@ -287,7 +291,7 @@ test.describe('add a recipe (026c)', () => {
       const again = pa.getByRole('group', { name: 'Ingrediente 1' });
       await again.getByLabel(e.ingredients.name).fill('Arroz cozido');
       await again.getByLabel(e.ingredients.qty).fill('200');
-      await pa.getByLabel('Passo 1').fill('Cozer.');
+      await pa.getByLabel('Passo 1', { exact: true }).fill('Cozer.');
       await pa.getByRole('button', { name: e.save }).click();
       await expect(pa.getByText(e.errors.nameTaken)).toBeVisible();
       await expect(pa.getByLabel(e.name, { exact: true }).first()).toBeFocused();
@@ -359,7 +363,7 @@ test.describe('edit a recipe (026e)', () => {
       await expect(linked.getByRole('radio')).toHaveCount(0);
 
       await pa.getByLabel(e.servings).fill('3');
-      await pa.getByLabel('Passo 1').fill('Passo editado sintético.');
+      await pa.getByLabel('Passo 1', { exact: true }).fill('Passo editado sintético.');
       await pa.getByRole('button', { name: e.save }).click();
       await expect(pa).toHaveURL(new RegExp(`/receitas/${id}$`));
       await expect(pa.getByText('Para 3 pessoas')).toBeVisible();
@@ -386,7 +390,7 @@ test.describe('edit a recipe (026e)', () => {
       await pb.goto(`/receitas/${id}/editar`);
       await expect(pa.getByLabel(e.servings)).toHaveValue('3');
       await expect(pb.getByLabel(e.servings)).toHaveValue('3');
-      await pb.getByLabel('Passo 1').fill('Passo do B sintético.');
+      await pb.getByLabel('Passo 1', { exact: true }).fill('Passo do B sintético.');
       await pb.getByRole('button', { name: e.save }).click();
       await expect(pb.getByText(e.saved)).toBeVisible();
 
@@ -403,7 +407,7 @@ test.describe('edit a recipe (026e)', () => {
       );
 
       await pa.getByRole('button', { name: e.reload }).click();
-      await expect(pa.getByLabel('Passo 1')).toHaveValue('Passo do B sintético.');
+      await expect(pa.getByLabel('Passo 1', { exact: true })).toHaveValue('Passo do B sintético.');
       await expect(pa.getByRole('status').filter({ hasText: e.reloaded })).toBeVisible();
       await expect(pa.getByLabel(e.name, { exact: true }).first()).toBeFocused();
       await pa.getByRole('button', { name: e.save }).click();
@@ -423,6 +427,142 @@ test.describe('edit a recipe (026e)', () => {
     } finally {
       await a.close();
       await b.close();
+    }
+  });
+});
+
+test.describe('recipe details (026f)', () => {
+  test('A sets breakfast, equipment, tag, notes, source and step order; the weight needs one step', async ({
+    browser,
+    baseURL,
+    extraHTTPHeaders,
+  }, info) => {
+    test.skip(info.project.name !== 'mobile-360', 'one journey per server run');
+    const e = r.editor;
+    const suffix = Math.random().toString(36).slice(2, 8);
+    const name = `Pequeno-almoço de teste ${suffix}`;
+    const a = await browser.newContext({
+      storageState: STATE.a,
+      ...(baseURL ? { baseURL } : {}),
+      ...(extraHTTPHeaders ? { extraHTTPHeaders } : {}),
+      viewport: { width: 360, height: 640 },
+    });
+    try {
+      const pa = await a.newPage();
+      await pa.goto('/receitas/nova');
+      await pa.getByLabel(e.name, { exact: true }).first().fill(name);
+      await pa.getByLabel(e.servings).fill('2');
+      await pa.getByRole('checkbox', { name: e.lunch, exact: true }).uncheck();
+      await pa.getByRole('checkbox', { name: e.dinner, exact: true }).uncheck();
+      await pa.getByRole('checkbox', { name: ptPT.recipeTags.breakfast, exact: true }).check();
+      await pa.getByLabel(e.totalMinutes).fill('20');
+      await pa.getByLabel(e.activeMinutes).fill('10');
+      await pa.getByRole('radio', { name: r.efforts.easy }).check();
+      await pa.getByLabel(e.protein).selectOption('none');
+      await pa.getByRole('checkbox', { name: ptPT.equipment.oven, exact: true }).check();
+      await pa.getByRole('checkbox', { name: ptPT.recipeTags.packable, exact: true }).check();
+      const row = pa.getByRole('group', { name: 'Ingrediente 1' });
+      await row.getByLabel(e.ingredients.name).fill('Arroz cozido');
+      await row.getByLabel(e.ingredients.qty).fill('200');
+      await pa.getByLabel('Passo 1', { exact: true }).fill('Primeiro.');
+      await pa.getByRole('button', { name: e.steps.add }).click();
+      await pa.getByLabel('Passo 2', { exact: true }).fill('Segundo.');
+      await pa.getByRole('button', { name: e.steps.add }).click();
+      await pa.getByLabel('Passo 3', { exact: true }).fill('Terceiro.');
+      await pa.getByLabel(e.notes).fill('Nota sintética.');
+      await pa
+        .getByRole('group', { name: e.source.title })
+        .getByLabel(e.source.label)
+        .fill('Caderno sintético');
+      await pa.getByLabel(e.source.url).fill('http://exemplo.invalid/receita');
+
+      await pa.getByRole('button', { name: e.save }).click();
+      await expect(pa.getByLabel(e.source.url)).toBeFocused();
+      await expect(pa.getByText(e.issues.badUrl)).toBeVisible();
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'dark' });
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'light' });
+      expect(await pa.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        360,
+      );
+      // Tap targets (>= 44 px)
+      const height = async (loc: Locator) => (await loc.boundingBox())?.height ?? 0;
+      expect(
+        // The chip's tap target is its <label>; the visually hidden input sits inside the 1 px border.
+        await height(
+          pa.locator('label', {
+            has: pa.getByRole('checkbox', { name: ptPT.equipment.oven, exact: true }),
+          }),
+        ),
+      ).toBeGreaterThanOrEqual(44);
+      expect(
+        await height(pa.getByRole('button', { name: 'Subir passo 3' })),
+      ).toBeGreaterThanOrEqual(44);
+      expect(
+        await height(pa.getByRole('button', { name: 'Descer passo 1' })),
+      ).toBeGreaterThanOrEqual(44);
+      await pa.getByLabel(e.source.url).fill('https://exemplo.invalid/receita');
+
+      // Keyboard: "Subir passo 3" moves the step up and keeps the focus on it
+      const up = pa.getByRole('button', { name: 'Subir passo 3' });
+      await up.focus();
+      await pa.keyboard.press('Enter');
+      await expect(pa.getByRole('button', { name: 'Subir passo 2' })).toBeFocused();
+      await expect(
+        pa.getByRole('status').filter({ hasText: 'Passo movido para a posição 2.' }),
+      ).toBeAttached();
+      await expect(pa.getByLabel('Passo 2', { exact: true })).toHaveValue('Terceiro.');
+
+      await pa.getByRole('button', { name: e.save }).click();
+      await expect(pa).toHaveURL(/\/receitas\/[0-9a-f-]{36}$/);
+      await expect(pa.getByText('Nota sintética.')).toBeVisible();
+      await expect(pa.getByRole('link', { name: 'Caderno sintético' })).toBeVisible();
+      const id = pa.url().split('/').pop() ?? '';
+      const got = (await (await a.request.get(`/api/recipes/${id}`)).json()) as {
+        recipe: { content: Record<string, unknown> };
+      };
+      expect(got.recipe.content).toMatchObject({
+        meals: [],
+        equipment: ['oven'],
+        tags: ['packable', 'breakfast'],
+        steps: ['Primeiro.', 'Terceiro.', 'Segundo.'],
+      });
+
+      // Edit: chips are prefilled; a linked row switched to "un." needs a weight
+      await pa.goto(`/receitas/${id}/editar`);
+      await expect(
+        pa.getByRole('checkbox', { name: ptPT.equipment.oven, exact: true }),
+      ).toBeChecked();
+      await expect(
+        pa.getByRole('checkbox', { name: ptPT.recipeTags.packable, exact: true }),
+      ).toBeChecked();
+      await expect(
+        pa.getByRole('checkbox', { name: ptPT.recipeTags.breakfast, exact: true }),
+      ).toBeChecked();
+      const linked = pa.getByRole('group', { name: 'Ingrediente 1' });
+      await linked.getByLabel(e.ingredients.unit).selectOption('unit');
+      await linked.getByLabel(e.ingredients.qty).fill('2');
+      await pa.getByRole('button', { name: e.save }).click();
+      const weight = linked.getByLabel(e.ingredients.gramsEach);
+      await expect(weight).toBeFocused();
+      await expect(linked.getByText(e.issues.notConvertibleEach)).toBeVisible();
+      await pa.emulateMedia({ colorScheme: 'dark' });
+      expect(
+        await pa.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
+      await pa.emulateMedia({ colorScheme: 'light' });
+      await weight.fill('120');
+      await pa.getByRole('button', { name: e.save }).click();
+      await expect(pa).toHaveURL(new RegExp(`/receitas/${id}$`));
+      const after = (await (await a.request.get(`/api/recipes/${id}`)).json()) as {
+        recipe: { content: { ingredients: Record<string, unknown>[] } };
+      };
+      expect(after.recipe.content.ingredients[0]).toMatchObject({ unit: 'unit', gramsEach: 120 });
+    } finally {
+      await a.close();
     }
   });
 });
