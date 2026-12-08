@@ -58,7 +58,7 @@ async function setup({
     </QueryClientProvider>,
   );
   await screen.findByRole('heading', { level: 1 });
-  return { router, queryClient, recipes, details };
+  return { router, history, queryClient, recipes, details };
 }
 
 const user = () => userEvent.setup();
@@ -69,6 +69,7 @@ const head = <T,>(list: T[]): T => {
 };
 const nome = () => head(screen.getAllByRole('textbox', { name: 'Nome' }));
 const save = () => screen.getByRole('button', { name: E('save') });
+const submitBtn = () => screen.getByRole('button', { name: /^(Guardar receita|A guardar…)$/ });
 const ingredient = (n: number) => screen.getByRole('group', { name: `Ingrediente ${String(n)}` });
 
 describe('entry (AC1)', () => {
@@ -316,5 +317,179 @@ describe('outcomes (AC9-AC11)', () => {
     await u.click(save());
     expect(recipes.update).not.toHaveBeenCalled();
     expect(save()).toHaveAttribute('aria-disabled', 'true');
+  });
+});
+
+function deferred<T>() {
+  let resolve: (v: T) => void = () => undefined;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+describe('save flow (AC8, AC10)', () => {
+  it('pending state, one send for a double submit, awaited invalidation, replace and h1 focus', async () => {
+    const u = user();
+    const { recipes, queryClient, router, history } = await setup();
+    await screen.findAllByRole('textbox', { name: 'Nome' });
+    const gate = deferred<undefined>();
+    const real = queryClient.invalidateQueries.bind(queryClient);
+    const spy = vi
+      .spyOn(queryClient, 'invalidateQueries')
+      .mockImplementation((filters, options) => {
+        const key = (filters as { queryKey?: readonly unknown[] } | undefined)?.queryKey;
+        if (key?.[0] === 'recipes') return gate.promise.then(() => real(filters, options));
+        return real(filters, options);
+      });
+    const update = deferred<{ ok: true; rev: number }>();
+    recipes.update.mockImplementationOnce(() => update.promise);
+    await u.click(save());
+    await waitFor(() => {
+      expect(submitBtn()).toHaveTextContent(t('screens.recipes.editor.saving'));
+    });
+    expect(submitBtn()).toHaveAttribute('aria-disabled', 'true');
+    await u.click(submitBtn());
+    expect(recipes.update).toHaveBeenCalledTimes(1);
+    update.resolve({ ok: true, rev: 2 });
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledWith({ queryKey: ['recipes'] });
+    });
+    // invalidation not finished yet: still on the edit screen, still pending
+    expect(router.state.location.pathname).toBe('/receitas/r-001/editar');
+    expect(submitBtn()).toHaveTextContent(t('screens.recipes.editor.saving'));
+    gate.resolve(undefined);
+    expect(await screen.findByText(t('screens.recipes.editor.saved'))).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/receitas/r-001');
+    expect((router.state.location.state as { recipeSaved?: unknown }).recipeSaved).toBe(true);
+    expect(history.length).toBe(2); // replaced, not pushed
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    });
+  });
+
+  it.each([
+    ['archived', { status: 409, code: 'RECIPE_ARCHIVED' }],
+    ['404', { status: 404 }],
+  ])('%s on save invalidates the recipes', async (_n, error) => {
+    const u = user();
+    const { recipes, queryClient } = await setup();
+    await screen.findAllByRole('textbox', { name: 'Nome' });
+    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+    recipes.update.mockResolvedValueOnce({ ok: false, error });
+    await u.click(save());
+    await screen.findByText(E('errors.archived'));
+    expect(spy).toHaveBeenCalledWith({ queryKey: ['recipes'] });
+  });
+
+  it('sends exactly the content and the revision, nothing else', async () => {
+    const u = user();
+    const { recipes } = await setup();
+    await screen.findAllByRole('textbox', { name: 'Nome' });
+    await u.click(save());
+    await waitFor(() => {
+      expect(recipes.update).toHaveBeenCalledTimes(1);
+    });
+    const call = recipes.update.mock.calls[0];
+    expect(call).toHaveLength(3);
+    const [id, content, rev] = call ?? [];
+    expect({ id, rev }).toEqual({ id: 'r-001', rev: 1 });
+    expect(content).not.toHaveProperty('rev');
+    expect(content).not.toHaveProperty('personId');
+  });
+});
+
+describe('reload in flight (AC9)', () => {
+  const stale = { ok: false as const, error: { status: 409, code: 'RECIPE_STALE' } };
+
+  it('reads "A recarregar…", is aria-disabled and ignores submit meanwhile', async () => {
+    const u = user();
+    const { recipes } = await setup();
+    await screen.findAllByRole('textbox', { name: 'Nome' });
+    recipes.update.mockResolvedValueOnce(stale);
+    await u.click(save());
+    await screen.findByText(E('errors.stale'));
+    const gate = deferred<RecipeDetail | null>();
+    recipes.get.mockImplementationOnce(() => gate.promise);
+    await u.click(screen.getByRole('button', { name: E('reload') }));
+    const btn = await screen.findByRole('button', { name: E('reloading') });
+    expect(btn).toHaveAttribute('aria-disabled', 'true');
+    await u.click(save());
+    expect(recipes.update).toHaveBeenCalledTimes(1);
+    gate.resolve({ ...recipe(), rev: 2 });
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: E('reloading') })).toBeNull();
+    });
+  });
+
+  it('a reload that finds nothing shows the not-found state', async () => {
+    const u = user();
+    const { recipes } = await setup();
+    await screen.findAllByRole('textbox', { name: 'Nome' });
+    recipes.update.mockResolvedValueOnce(stale);
+    await u.click(save());
+    await screen.findByText(E('errors.stale'));
+    recipes.get.mockResolvedValueOnce(null);
+    await u.click(screen.getByRole('button', { name: E('reload') }));
+    await screen.findByRole('heading', { level: 1, name: 'Receita não encontrada' });
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+});
+
+describe('prefill and linked rows, more (AC4, AC6)', () => {
+  it('prefills "Tem alergénios" with its chips and q.b. in the screen', async () => {
+    const base = recipe();
+    const second = base.content.ingredients[1];
+    if (!second) throw new Error('fixture');
+    base.content = {
+      ...base.content,
+      ingredients: base.content.ingredients.map((i) =>
+        i.key === second.key ? { ...second, contains: ['soy'] } : i,
+      ),
+    };
+    await setup({ details: [base] });
+    await screen.findAllByRole('textbox', { name: 'Nome' });
+    const row = ingredient(2);
+    expect(within(row).getByRole('radio', { name: 'Tem alergénios' })).toBeChecked();
+    expect(within(row).getByRole('checkbox', { name: 'soja' })).toBeChecked();
+    expect(within(ingredient(4)).getByRole('combobox', { name: 'Unidade' })).toHaveDisplayValue(
+      'q.b.',
+    );
+  });
+
+  it('a unit change keeps the link and the foodId', async () => {
+    const u = user();
+    const { recipes } = await setup();
+    await screen.findAllByRole('textbox', { name: 'Nome' });
+    const row = ingredient(1);
+    await u.selectOptions(within(row).getByRole('combobox', { name: 'Unidade' }), 'ml');
+    expect(within(row).getByText(E('ingredients.linked'))).toBeInTheDocument();
+    await u.click(save());
+    await waitFor(() => {
+      expect(recipes.update).toHaveBeenCalled();
+    });
+    const content = recipes.update.mock.calls[0]?.[1] as { ingredients: Record<string, unknown>[] };
+    expect(content.ingredients[0]).toMatchObject({ foodId: 'arroz-cru', unit: 'ml' });
+  });
+
+  it('a removed row key is never reused by a row added afterwards', async () => {
+    const u = user();
+    const { recipes } = await setup();
+    await screen.findAllByRole('textbox', { name: 'Nome' });
+    await u.click(within(ingredient(4)).getByRole('button', { name: E('ingredients.remove') }));
+    await u.click(screen.getByRole('button', { name: E('ingredients.add') }));
+    const row = ingredient(4);
+    await u.type(within(row).getByRole('textbox', { name: 'Nome' }), 'Pimenta');
+    await u.type(within(row).getByRole('textbox', { name: 'Quantidade' }), '5');
+    await u.click(within(row).getByRole('radio', { name: 'Não tem alergénios' }));
+    await u.click(save());
+    await waitFor(() => {
+      expect(recipes.update).toHaveBeenCalled();
+    });
+    const content = recipes.update.mock.calls[0]?.[1] as { ingredients: { key: string }[] };
+    const keys = content.ingredients.map((i) => i.key);
+    expect(keys.slice(0, 3)).toEqual(['i1', 'i2', 'i3']);
+    expect(keys).toHaveLength(4);
+    expect(keys[3]).not.toBe('i4');
   });
 });

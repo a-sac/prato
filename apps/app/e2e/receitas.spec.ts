@@ -304,3 +304,125 @@ test.describe('add a recipe (026c)', () => {
     }
   });
 });
+
+test.describe('edit a recipe (026e)', () => {
+  test('A edits and keeps carried fields; stale save from two contexts; archived while open', async ({
+    browser,
+    baseURL,
+    extraHTTPHeaders,
+  }, info) => {
+    test.skip(info.project.name !== 'mobile-360', 'one journey per server run');
+    const e = r.editor;
+    const suffix = Math.random().toString(36).slice(2, 8);
+    const name = `Arroz editável ${suffix}`;
+    const ctx = async (state: string) =>
+      browser.newContext({
+        storageState: state,
+        ...(baseURL ? { baseURL } : {}),
+        ...(extraHTTPHeaders ? { extraHTTPHeaders } : {}),
+        viewport: { width: 360, height: 640 },
+      });
+    const a = await ctx(STATE.a);
+    const b = await ctx(STATE.b);
+    try {
+      const headers = { origin: baseURL ?? '' };
+      const bimby = { steps: ['Passo Bimby sintético.'], totalMinutes: 45, activeMinutes: 10 };
+      const source = { label: 'Caderno sintético' };
+      const seeded = recipe(name, {
+        bimby,
+        source,
+        notes: 'Nota sintética.',
+        equipment: ['oven', 'bimby'],
+      });
+      const created = await a.request.post('/api/recipes', {
+        headers,
+        data: { content: seeded },
+      });
+      expect(created.status()).toBe(201);
+      const { id } = (await created.json()) as { id: string };
+
+      const pa = await a.newPage();
+      await pa.goto(`/receitas/${id}`);
+      await expect(pa.locator('h1')).toHaveText(name);
+
+      // Keyboard: from the h1 the first control is "Editar receita"
+      await pa.locator('h1').focus();
+      await expectTabOrder(pa, [pa.getByRole('link', { name: r.edit })], 3);
+      await pa.keyboard.press('Enter');
+      await expect(pa).toHaveURL(new RegExp(`/receitas/${id}/editar$`));
+      await expect(pa.locator('h1')).toHaveText(e.editTitle);
+      await expect(pa.locator('h1')).toBeFocused();
+      await expect(pa.getByLabel(e.servings)).toHaveValue('2');
+      // The linked row shows the hint and no allergen radios
+      const linked = pa.getByRole('group', { name: 'Ingrediente 1' });
+      await expect(linked.getByText(e.ingredients.linked)).toBeVisible();
+      await expect(linked.getByRole('radio')).toHaveCount(0);
+
+      await pa.getByLabel(e.servings).fill('3');
+      await pa.getByLabel('Passo 1').fill('Passo editado sintético.');
+      await pa.getByRole('button', { name: e.save }).click();
+      await expect(pa).toHaveURL(new RegExp(`/receitas/${id}$`));
+      await expect(pa.getByText('Para 3 pessoas')).toBeVisible();
+      await expect(pa.getByText(e.saved)).toBeVisible();
+      await expect(pa.locator('h1')).toBeFocused();
+
+      const got = (await (await a.request.get(`/api/recipes/${id}`)).json()) as {
+        recipe: { rev: number; content: Record<string, unknown> };
+      };
+      expect(got.recipe.content).toMatchObject({
+        servings: 3,
+        equipment: ['oven', 'bimby'],
+        tags: ['rice'],
+        bimby,
+        notes: 'Nota sintética.',
+        source,
+      });
+      const rows = got.recipe.content.ingredients as Record<string, unknown>[];
+      expect(rows[1]).toMatchObject({ gramsEach: 50 });
+
+      // Stale: A and B both open the edit screen; B saves first
+      const pb = await b.newPage();
+      await pa.goto(`/receitas/${id}/editar`);
+      await pb.goto(`/receitas/${id}/editar`);
+      await expect(pa.getByLabel(e.servings)).toHaveValue('3');
+      await expect(pb.getByLabel(e.servings)).toHaveValue('3');
+      await pb.getByLabel('Passo 1').fill('Passo do B sintético.');
+      await pb.getByRole('button', { name: e.save }).click();
+      await expect(pb.getByText(e.saved)).toBeVisible();
+
+      await pa.getByLabel(e.servings).fill('4');
+      await pa.getByRole('button', { name: e.save }).click();
+      await expect(pa.getByRole('alert').filter({ hasText: e.errors.stale })).toBeVisible();
+      await expect(pa.getByLabel(e.servings)).toHaveValue('4');
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'dark' });
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'light' });
+      expect(await pa.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        360,
+      );
+
+      await pa.getByRole('button', { name: e.reload }).click();
+      await expect(pa.getByLabel('Passo 1')).toHaveValue('Passo do B sintético.');
+      await expect(pa.getByRole('status').filter({ hasText: e.reloaded })).toBeVisible();
+      await expect(pa.getByLabel(e.name, { exact: true }).first()).toBeFocused();
+      await pa.getByRole('button', { name: e.save }).click();
+      await expect(pa).toHaveURL(new RegExp(`/receitas/${id}$`));
+      await expect(pa.getByText(e.saved)).toBeVisible();
+
+      // Archived while B's edit screen is open
+      await pb.goto(`/receitas/${id}/editar`);
+      await expect(pb.getByLabel(e.servings)).toBeVisible();
+      expect((await a.request.delete(`/api/recipes/${id}`, { headers })).status()).toBe(204);
+      await pb.getByLabel(e.servings).fill('2');
+      await pb.getByRole('button', { name: e.save }).click();
+      await expect(pb.getByText(e.errors.archived)).toBeVisible();
+      await pb.goto(`/receitas/${id}/editar`);
+      await expect(pb.getByText(r.archived)).toBeVisible();
+      await expect(pb.getByRole('textbox')).toHaveCount(0);
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  });
+});
