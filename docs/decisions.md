@@ -830,3 +830,18 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 ## ADR-081: Remove/restore recipes with inline undo, "Repor receita" in the editor, lazy autocomplete budget (spec 026d; 026h split)
 - **Date**: 2026-12-08 · **Status**: accepted (loop default, not critical)
 — (1) 026d splits: remove/undo/repor stays (~580 lines), lazy food autocomplete moves to **026h** (deps 026d). (2) "Remover receita" has no confirmation; "Desfazer" is inline, persistent and focused, never a timed snackbar (refines DR-30 for removal; ADR-066). (3) The editor's `RECIPE_ARCHIVED` offers "Repor receita", not 026b's "Desfazer?": the person editing usually did not remove it; a 404 offers nothing. (4) 026h: picking a suggestion only fills the catalog name (no client `foodId`); only uniquely linkable names are suggested; a catalog-matched row hides its allergen choice and sends no `contains`, and any server `missingContains` on it re-asks (fail closed); index and combobox are lazy with the budgets above. *Why*: reviewable PRs; undo that cannot be missed; the server stays the allergen authority even with a stale client. *Alternatives*: one ~950-line item; a confirm dialog (DR-31 is for irreversible actions); a 5 s snackbar (ADR-066 rejected it); the picker setting `foodId` (a stale client could mislink); keeping the allergen choice visible on matched rows ("Não tem alergénios" next to "contém: glúten" contradicts itself).
+
+## ADR-082: Usual portion per person — own-row only, recipe-dose labels, app-only (spec 031b)
+- **Date**: 2026-12-08 · **Status**: accepted (loop default, spec 031b, not critical: add-only column, no cross-member read path)
+- **Decision**:
+  - `portion_scale double precision NOT NULL DEFAULT 1` is stored on `person`, with no CHECK. It is validated on write by `parsePortionPref` (`PREF_SCALES` only, exact `{ scale }`) and read only through `toPortionPref` (anything off-grid reads as 1).
+  - It is read and written only on the caller's own row: `GET/PATCH /api/me/portion` and `sdb.portionPref` / `setPortionPref`. It is not in `members()`, `peer` or MCP.
+  - The other member sees its effect only through 031's household servings (facet `portion` / `mealName`).
+  - The UI is the "Porção habitual" section in Eu: a native select labelled in recipe doses, saved on change.
+  - It applies only to people without an active plan.
+- **Why**: it completes ADR-058's no-plan path with the smallest safe change, reuses 031's grid and 012b's own-row pattern, and adds no new cross-member read path.
+- **Alternatives**:
+  - Integer quarters (`portion_quarters smallint`): exact, but diverges from 031's `scale`.
+  - A column on a new profile table (missing-row state, a new pattern).
+  - Adding it to `/api/me` (couples the session check to a preference).
+  - Exposing it in `members()` (would bypass the `portion` switch).
