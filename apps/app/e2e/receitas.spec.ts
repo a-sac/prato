@@ -489,7 +489,12 @@ test.describe('recipe details (026f)', () => {
       // Tap targets (>= 44 px)
       const height = async (loc: Locator) => (await loc.boundingBox())?.height ?? 0;
       expect(
-        await height(pa.getByRole('checkbox', { name: ptPT.equipment.oven, exact: true })),
+        // The chip's tap target is its <label>; the visually hidden input sits inside the 1 px border.
+        await height(
+          pa.locator('label', {
+            has: pa.getByRole('checkbox', { name: ptPT.equipment.oven, exact: true }),
+          }),
+        ),
       ).toBeGreaterThanOrEqual(44);
       expect(
         await height(pa.getByRole('button', { name: 'Subir passo 3' })),
