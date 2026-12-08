@@ -136,7 +136,7 @@ describe('toRecipeContent', () => {
     ]);
   });
 
-  it('a catalog row sends no contains whatever hidden choice it holds; others are unchanged (026h, ADR-083)', () => {
+  it('a catalog row sends exactly its declared extras, never fewer; others are unchanged (026h, ADR-083)', () => {
     const choice = fc.constantFrom<IngredientRow['choice']>('unset', 'none', 'some');
     fc.assert(
       fc.property(choice, fc.subarray([...SENSITIVITIES]), (c, contains) => {
@@ -145,9 +145,10 @@ describe('toRecipeContent', () => {
           string,
           unknown
         >[];
-        expect('contains' in (linked[0] ?? {})).toBe(false);
-        const plain = toRecipeContent(form).content.ingredients as Record<string, unknown>[];
         const chosen = SENSITIVITIES.filter((x) => contains.includes(x));
+        if (c === 'some' && chosen.length > 0) expect(linked[0]?.contains).toEqual(chosen);
+        else expect('contains' in (linked[0] ?? {})).toBe(false);
+        const plain = toRecipeContent(form).content.ingredients as Record<string, unknown>[];
         if (c === 'none') expect(plain[0]?.contains).toEqual([]);
         else if (c === 'some' && chosen.length > 0) expect(plain[0]?.contains).toEqual(chosen);
         else expect('contains' in (plain[0] ?? {})).toBe(false);
@@ -609,8 +610,8 @@ describe('026e: editing', () => {
   });
 });
 
-describe('a rename to a catalog name sends no allergen state (026h, ADR-083)', () => {
-  it('a stored unlinked row with contains [eggs], renamed to a catalog name, sends no contains (the catalog wins)', () => {
+describe('stored allergens survive a rename to a catalog name (026h)', () => {
+  it('a stored unlinked row with contains [eggs], renamed to a catalog name, still sends eggs', () => {
     const base = toRecipeContent(complete()).content as unknown as RecipeContent;
     const stored = {
       ...base,
@@ -621,6 +622,6 @@ describe('a rename to a catalog name sends no allergen state (026h, ADR-083)', (
     if (!r) throw new Error('no row');
     form.ingredients[0] = editIngredientName(r, 'Massa crua ');
     const { content } = toRecipeContent(form, stored, () => true);
-    expect('contains' in ((content.ingredients as object[])[0] ?? {})).toBe(false);
+    expect((content.ingredients as { contains?: string[] }[])[0]?.contains).toEqual(['eggs']);
   });
 });

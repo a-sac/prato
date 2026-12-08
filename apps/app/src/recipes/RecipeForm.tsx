@@ -264,7 +264,13 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
     if (row.foodId !== undefined) return foodIndex.food(row.foodId);
     return foodIndex.match(row.name);
   };
-  const fromCatalog = (row: IngredientRow) => catalogOf(row) !== undefined;
+  const fromCatalog = (row: IngredientRow) =>
+    row.foodId === undefined && catalogOf(row) !== undefined;
+  /** Declared allergens the catalog does not list: they are saved too, so they are shown. */
+  const extrasOf = (row: IngredientRow, food: FoodSuggestion): Sensitivity[] =>
+    row.choice === 'some'
+      ? SENSITIVITIES.filter((x) => row.contains.includes(x) && !food.contains.includes(x))
+      : [];
 
   function show(issues: Issue[], maps: IssueMaps, snapshot: FormState) {
     const asking = new Set(
@@ -669,11 +675,30 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
                     />
                   ) : null}
                   {catalog ? (
-                    <p id={`catalog-${row.key}`} className="text-sm text-ink-muted">
-                      {catalog.contains.length === 0
-                        ? m('ingredients.fromCatalogNone')
-                        : m('ingredients.fromCatalog', { list: allergenList(catalog) })}
-                    </p>
+                    <div id={`catalog-${row.key}`} className="flex flex-col gap-1">
+                      <p className="text-sm text-ink-muted">
+                        {catalog.contains.length === 0
+                          ? m('ingredients.fromCatalogNone')
+                          : m('ingredients.fromCatalog', { list: allergenList(catalog) })}
+                      </p>
+                      {extrasOf(row, catalog).length > 0 ? (
+                        <>
+                          <p className="text-sm text-ink-muted">
+                            {m('ingredients.alsoMarked', {
+                              list: formatList(extrasOf(row, catalog).map((a) => labelAllergen(a))),
+                            })}
+                          </p>
+                          <Button
+                            className={secondaryButton}
+                            onClick={() => {
+                              patchRow(row.key, { choice: 'unset', contains: [] });
+                            }}
+                          >
+                            {m('ingredients.clearMarked')}
+                          </Button>
+                        </>
+                      ) : null}
+                    </div>
                   ) : row.foodId === undefined ? (
                     <FieldGroup
                       legend={m('ingredients.allergens')}

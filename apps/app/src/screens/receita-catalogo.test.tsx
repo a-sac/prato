@@ -214,4 +214,43 @@ describe('food autocomplete on the edit screen (026h)', () => {
     expect(within(row()).queryByText(/Do catálogo/)).toBeNull();
     expect(within(row()).getByRole('group', { name: 'Alergénios' })).toBeInTheDocument();
   });
+
+  it('shows declared extras next to the catalog allergens, sends them, and can clear them', async () => {
+    const u = user();
+    const { recipes } = await editSetup();
+    const box = await nameBox();
+    // an unmatched name with a declared allergen, then a catalog name
+    await u.type(box, 'x');
+    await u.click(within(row()).getByRole('radio', { name: /Tem/ }));
+    await u.click(within(row()).getByRole('checkbox', { name: 'ovos' }));
+    await u.clear(box);
+    await u.type(box, 'Massa crua');
+    expect(catalogLine('Do catálogo · contém: glúten.')).toBeInTheDocument();
+    expect(catalogLine('Também marcado por vocês: ovos.')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: E('save') }));
+    await waitFor(() => {
+      expect(recipes.update).toHaveBeenCalledTimes(1);
+    });
+    const content = recipes.update.mock.calls[0]?.[1] as { ingredients: Record<string, unknown>[] };
+    expect(content.ingredients[0]?.contains).toEqual(['eggs']);
+  });
+
+  it('clears declared extras on a catalog row', async () => {
+    const u = user();
+    const { recipes } = await editSetup();
+    const box = await nameBox();
+    await u.type(box, 'x');
+    await u.click(within(row()).getByRole('radio', { name: /Tem/ }));
+    await u.click(within(row()).getByRole('checkbox', { name: 'ovos' }));
+    await u.clear(box);
+    await u.type(box, 'Massa crua');
+    await u.click(within(row()).getByRole('button', { name: 'Limpar alergénios marcados' }));
+    expect(within(row()).queryByText(/Também marcado/)).toBeNull();
+    await u.click(screen.getByRole('button', { name: E('save') }));
+    await waitFor(() => {
+      expect(recipes.update).toHaveBeenCalledTimes(1);
+    });
+    const content = recipes.update.mock.calls[0]?.[1] as { ingredients: Record<string, unknown>[] };
+    expect('contains' in (content.ingredients[0] ?? {})).toBe(false);
+  });
 });
