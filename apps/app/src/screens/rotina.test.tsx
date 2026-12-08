@@ -1453,7 +1453,8 @@ describe('Férias e ausências (029f)', () => {
 
   it('AC6: create sends only id, kind, from, to; closes, resets and focuses; same id on retry', async () => {
     const user = userEvent.setup();
-    vi.stubGlobal('crypto', { randomUUID: () => 'id-fixed-1' });
+    let minted = 0;
+    vi.stubGlobal('crypto', { randomUUID: () => `id-minted-${String(++minted)}` });
     const ctx = fakeContext();
     ctx.householdOps.mockImplementationOnce(() =>
       Promise.resolve({ ok: false, error: 'network' } as OpsResult),
@@ -1470,9 +1471,10 @@ describe('Férias e ausências (029f)', () => {
     await away().findByText(t('screens.routine.status.saved'));
     const expected = {
       op: 'putMode',
-      mode: { id: 'id-fixed-1', kind: 'away', from: '2025-12-20', to: '2025-12-22' },
+      mode: { id: 'id-minted-1', kind: 'away', from: '2025-12-20', to: '2025-12-22' },
     };
     expect(ctx.householdOps.mock.calls.map((c) => c[0])).toEqual([[expected], [expected]]);
+    expect(minted).toBe(1);
     expect(ctx.state.context.modes).toHaveLength(1);
     expect(away().queryByRole('form')).toBeNull();
     await waitFor(() => {

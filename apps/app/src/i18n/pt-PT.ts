@@ -651,6 +651,7 @@ export const ptPT = {
         cancel: 'Cancelar',
         period: 'De {de} a {ate}',
         entry: '{tipo}, {periodo}',
+        dayYear: '{dia} de {ano}',
         dateMissing: 'Escolhe uma data.',
       },
       equipment: {
