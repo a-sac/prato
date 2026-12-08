@@ -571,6 +571,11 @@ export const ptPT = {
           gramsEach: 'Peso de cada unidade (g)',
           gramsEachHint: 'Por exemplo, 60 para um ovo. O Prato usa-o para calcular as gramas.',
           linked: 'O Prato reconhece este ingrediente e indica os alergénios dele.',
+          suggestions: 'Sugestões do catálogo',
+          optionContains: 'Contém: {list}.',
+          optionNone: 'Sem alergénios identificados.',
+          fromCatalog: 'Do catálogo · contém: {list}.',
+          fromCatalogNone: 'Do catálogo · sem alergénios identificados.',
         },
         steps: {
           step: 'Passo {n}',

@@ -78,10 +78,18 @@ export const test = base.extend<{ errors: string[] }>({
 });
 export { expect };
 
-export async function expectNoAxeViolations(page: Page): Promise<void> {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
-    .analyze();
+/** `include`: CSS selectors to scope the scan to (default: the whole page). */
+export async function expectNoAxeViolations(page: Page, include?: string[]): Promise<void> {
+  let builder = new AxeBuilder({ page }).withTags([
+    'wcag2a',
+    'wcag2aa',
+    'wcag21a',
+    'wcag21aa',
+    'wcag22aa',
+    'best-practice',
+  ]);
+  for (const selector of include ?? []) builder = builder.include(selector);
+  const { violations } = await builder.analyze();
   const report = violations.map(
     (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
   );

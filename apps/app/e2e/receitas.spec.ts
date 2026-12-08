@@ -357,9 +357,9 @@ test.describe('edit a recipe (026e)', () => {
       await expect(pa.locator('h1')).toHaveText(e.editTitle);
       await expect(pa.locator('h1')).toBeFocused();
       await expect(pa.getByLabel(e.servings)).toHaveValue('2');
-      // The linked row shows the hint and no allergen radios
+      // The linked row shows the catalog line (026h: the index knows its food) and no allergen radios
       const linked = pa.getByRole('group', { name: 'Ingrediente 1' });
-      await expect(linked.getByText(e.ingredients.linked)).toBeVisible();
+      await expect(linked.getByText(e.ingredients.fromCatalogNone)).toBeVisible();
       await expect(linked.getByRole('radio')).toHaveCount(0);
 
       await pa.getByLabel(e.servings).fill('3');
@@ -651,6 +651,91 @@ test.describe('remove and restore (026d)', () => {
     } finally {
       await a.close();
       await b.close();
+    }
+  });
+});
+
+test.describe('food autocomplete (026h)', () => {
+  test('A picks catalog foods by keyboard; the catalog line replaces the allergen choice; saved; axe; no CSP violation', async ({
+    browser,
+    baseURL,
+    extraHTTPHeaders,
+  }, info) => {
+    test.skip(info.project.name !== 'mobile-360', 'one journey per server run');
+    const e = r.editor;
+    const name = `Massa de teste ${Math.random().toString(36).slice(2, 8)}`;
+    const a = await browser.newContext({
+      storageState: STATE.a,
+      ...(baseURL ? { baseURL } : {}),
+      ...(extraHTTPHeaders ? { extraHTTPHeaders } : {}),
+      viewport: { width: 360, height: 640 },
+    });
+    try {
+      await a.addInitScript(() => {
+        const w = window as unknown as { __csp: string[] };
+        w.__csp = [];
+        document.addEventListener('securitypolicyviolation', (ev) => {
+          w.__csp.push(`${ev.violatedDirective} ${ev.blockedURI}`);
+        });
+      });
+      const pa = await a.newPage();
+      await pa.goto('/receitas/nova');
+      const row1 = pa.getByRole('group', { name: 'Ingrediente 1' });
+      const box = row1.getByRole('combobox', { name: e.ingredients.name });
+      await box.click();
+      await pa.keyboard.type('arroz c');
+      const list = pa.getByRole('listbox', { name: new RegExp(e.ingredients.suggestions) });
+      await expect(list).toBeVisible();
+      for (const option of await list.getByRole('option').all()) {
+        expect((await option.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+      }
+      // While open, React Aria's combobox aria-hides the rest of the page (focus stays in the
+      // input, and the menu closes on blur), so axe checks the field and the listbox; the whole
+      // page is checked once the menu is closed.
+      const openParts = ['[role="combobox"][aria-expanded="true"]', '[role="listbox"]'];
+      await expectNoAxeViolations(pa, openParts);
+      await pa.emulateMedia({ colorScheme: 'dark' });
+      await expectNoAxeViolations(pa, openParts);
+      await pa.emulateMedia({ colorScheme: 'light' });
+      await pa.keyboard.press('Escape');
+      await expect(list).toBeHidden();
+      await expect(box).toHaveValue('arroz c');
+      await expectNoAxeViolations(pa);
+
+      await box.fill('');
+      await pa.keyboard.type('arroz cr');
+      await pa.keyboard.press('ArrowDown');
+      await pa.keyboard.press('Enter');
+      await expect(box).toHaveValue('Arroz cru');
+      await expect(row1.getByText(e.ingredients.fromCatalogNone)).toBeVisible();
+
+      await pa.getByRole('button', { name: e.ingredients.add }).click();
+      const row2 = pa.getByRole('group', { name: 'Ingrediente 2' });
+      await row2.getByRole('combobox', { name: e.ingredients.name }).fill('Massa crua');
+      await expect(row2.getByText(/^Do catálogo · contém: .*glúten/)).toBeVisible();
+
+      await pa.getByLabel(e.name, { exact: true }).first().fill(name);
+      await pa.getByLabel(e.servings).fill('2');
+      await pa.getByLabel(e.totalMinutes).fill('40');
+      await pa.getByLabel(e.activeMinutes).fill('15');
+      await pa.getByRole('radio', { name: r.efforts.easy }).check();
+      await pa.getByLabel(e.protein).selectOption('none');
+      await row1.getByLabel(e.ingredients.qty).fill('200');
+      await row2.getByLabel(e.ingredients.qty).fill('100');
+      await pa.getByLabel('Passo 1', { exact: true }).fill('Cozer.');
+      expect(await pa.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        360,
+      );
+      await pa.getByRole('button', { name: e.save }).click();
+      await expect(pa).toHaveURL(/\/receitas\/[0-9a-f-]{36}$/);
+      await expect(pa.getByText(/^Contém: .*glúten/)).toBeVisible();
+      expect(await pa.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
+      // Leave the shared list as it was (routes.spec's /receitas axe runs at 360 x 640)
+      const id = new URL(pa.url()).pathname.split('/').pop() ?? '';
+      const headers = { origin: baseURL ?? '' };
+      expect((await a.request.delete(`/api/recipes/${id}`, { headers })).status()).toBe(204);
+    } finally {
+      await a.close();
     }
   });
 });

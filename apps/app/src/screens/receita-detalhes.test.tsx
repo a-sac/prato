@@ -14,6 +14,9 @@ import { createAppRouter } from '@/router';
 import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
 import { R_FEIJOADA, fakeRecipes } from '@/test/fake-recipes';
 
+// 026h: these suites cover the plain 026c/026e rows; the catalog autocomplete has its own suite.
+vi.mock('@/recipes/use-food-index', () => ({ useFoodIndex: () => undefined }));
+
 const axeOpts = { rules: { 'color-contrast': { enabled: false } } };
 const E = (k: string, vars?: Record<string, string | number>) =>
   t(`screens.recipes.editor.${k}` as never, vars);

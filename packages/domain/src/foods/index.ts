@@ -22,3 +22,12 @@ export {
   type GroupLike,
   type MatchResult,
 } from './mapping';
+export {
+  SUGGEST_MIN_CHARS,
+  catalogFood,
+  catalogMatch,
+  foodSuggestIndex,
+  suggestFoods,
+  type FoodSuggestIndex,
+  type FoodSuggestion,
+} from './suggest';

@@ -120,6 +120,39 @@ describe('toRecipeContent', () => {
     });
   });
 
+  it('rows the catalog answers for send no contains and no blank-allergen issue (026h)', () => {
+    const form = complete();
+    const [row] = form.ingredients;
+    if (!row) throw new Error('no row');
+    row.choice = 'some';
+    row.contains = [];
+    expect(toRecipeContent(form).issues).toEqual([
+      { code: 'blank', path: 'ingredients[0].contains' },
+    ]);
+    const { content, issues } = toRecipeContent(form, undefined, () => true);
+    expect(issues).toEqual([]);
+    expect(content.ingredients).toEqual([
+      { key: 'i1', name: 'Ingrediente sintético', qty: 100, unit: 'g' },
+    ]);
+  });
+
+  it('a name edit also drops the server-asked allergen choice (026h)', () => {
+    const row = { ...emptyIngredientRow([]), ask: true, foodId: 'x' };
+    expect(editIngredientName(row, 'Outro').ask).toBeUndefined();
+  });
+
+  it('a stored unlinked row with its own allergens keeps asking, so the catalog cannot hide them (026h)', () => {
+    const base = toRecipeContent(complete()).content as unknown as RecipeContent;
+    const stored = {
+      ...base,
+      ingredients: [{ key: 'i1', name: 'Massa crua', qty: 1, unit: 'unit', contains: ['eggs'] }],
+    } as unknown as RecipeContent;
+    const form = fromRecipeContent(stored);
+    expect(form.ingredients[0]?.ask).toBe(true);
+    const { content } = toRecipeContent(form, stored, () => false);
+    expect((content.ingredients as { contains?: string[] }[])[0]?.contains).toEqual(['eggs']);
+  });
+
   it('q.b. sends qty null; comma decimals work; CRLF and padding are normalised', () => {
     const { content } = toRecipeContent(
       complete({
@@ -553,5 +586,21 @@ describe('026e: editing', () => {
       ),
       SEED,
     );
+  });
+});
+
+describe('stored allergens survive a rename to a catalog name (026h)', () => {
+  it('a stored unlinked row with contains [eggs], renamed to a catalog name, still sends eggs', () => {
+    const base = toRecipeContent(complete()).content as unknown as RecipeContent;
+    const stored = {
+      ...base,
+      ingredients: [{ key: 'i1', name: 'Massa crua', qty: 1, unit: 'unit', contains: ['eggs'] }],
+    } as unknown as RecipeContent;
+    const form = fromRecipeContent(stored);
+    const [r] = form.ingredients;
+    if (!r) throw new Error('no row');
+    form.ingredients[0] = editIngredientName(r, 'Massa crua ');
+    const { content } = toRecipeContent(form, stored, () => true);
+    expect((content.ingredients as { contains?: string[] }[])[0]?.contains).toEqual(['eggs']);
   });
 });
