@@ -6,6 +6,7 @@ import { DelayedLoadingState, ErrorState } from '@/components/states';
 import { ContextLoadError } from '@/context/api';
 import { CookingSection } from '@/context/CookingSection';
 import { EquipmentSection } from '@/context/EquipmentSection';
+import { ModesSection } from '@/context/ModesSection';
 import { PatternSection } from '@/context/PatternSection';
 import { householdContextQuery } from '@/context/query';
 import { WeekSection } from '@/context/WeekSection';
@@ -56,6 +57,7 @@ export function Rotina() {
           <div className="mt-4 flex flex-col gap-8">
             <p>{t('screens.routine.intro')}</p>
             <WeekSection stored={ctx.data} members={names.data.members} />
+            <ModesSection stored={ctx.data} />
             <EquipmentSection stored={ctx.data} />
             <RhythmSection stored={ctx.data} />
             <CookingSection stored={ctx.data} members={names.data.members} />

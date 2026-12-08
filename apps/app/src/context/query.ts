@@ -38,7 +38,7 @@ export function householdContextQuery(api: ContextApi) {
   });
 }
 
-export type Section = 'week' | 'equipment' | 'rhythm' | 'cooking' | 'pattern';
+export type Section = 'week' | 'equipment' | 'rhythm' | 'cooking' | 'pattern' | 'away';
 
 interface WriteVars {
   ops: HouseholdOp[];
@@ -128,10 +128,11 @@ export function useHouseholdContextWrite(section: Section, stored: StoredContext
     },
   });
 
-  function write(ops: HouseholdOp[]): void {
+  /** `false` when refused locally (offline or invalid); `onSaved` runs when the server accepted. */
+  function write(ops: HouseholdOp[], opts?: { onSaved?: () => void }): boolean {
     if (!onlineManager.isOnline()) {
       setOutcome({ kind: 'failed', ...OFFLINE_FAILURE });
-      return;
+      return false;
     }
     // Validate locally against what the user sees; nothing is sent when it cannot apply.
     const trial = applyHouseholdOps(context, ops, {
@@ -145,14 +146,22 @@ export function useHouseholdContextWrite(section: Section, stored: StoredContext
         tone: 'danger',
         key: first ? ISSUE_MESSAGE[first] : writeFailure('network').key,
       });
-      return;
+      return false;
     }
     setOutcome({ kind: 'idle' });
-    mutation.mutate({ ops, section });
+    mutation.mutate(
+      { ops, section },
+      {
+        onSuccess: (result) => {
+          if (result.ok) opts?.onSaved?.();
+        },
+      },
+    );
+    return true;
   }
 
   // A stored failure wins over "saving" so a later write never hides it.
   const notice: WriteNotice =
     outcome.kind === 'failed' ? outcome : saving ? { kind: 'saving' } : outcome;
-  return { context, write, notice };
+  return { context, write, notice, saving };
 }
