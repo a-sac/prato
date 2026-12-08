@@ -195,7 +195,7 @@ const URL_MAX = 300;
 export function toRecipeContent(
   form: RecipeForm,
   base?: RecipeContent,
-  /** 026h: rows the catalog answers for; they send no `contains` (the server derives it from the linked food). */
+  /** 026h: rows the catalog answers for; they send no `contains` at all (ADR-083: the catalog wins). */
   fromCatalog: (row: IngredientRow) => boolean = () => false,
 ): ContentResult {
   const issues: Issue[] = [];
@@ -229,11 +229,7 @@ export function toRecipeContent(
       }
     }
     if (fromCatalog(row)) {
-      // Allergens come from the catalog; an explicit non-empty choice is additive (the server
-      // unions it with the food's), so a renamed row never loses allergens the household added.
-      const extra =
-        row.choice === 'some' ? SENSITIVITIES.filter((s) => row.contains.includes(s)) : [];
-      if (extra.length > 0) ing.contains = extra;
+      // The catalog wins: no allergen state is sent, however the row was filled in before.
     } else if (row.choice === 'none') ing.contains = [];
     else if (row.choice === 'some') {
       const chosen = SENSITIVITIES.filter((s) => row.contains.includes(s));

@@ -30,7 +30,14 @@ import type { RecipeDetail } from './api.ts';
 import type { IngredientRow, RecipeForm as FormState, UnitChoice } from './editor-form.ts';
 import { issueMessage, issueTarget, lifecycleFailure, saveFailure } from './editor-issues.ts';
 import type { FieldId, IssueMaps } from './editor-issues.ts';
-import { labelAllergen, labelEffort, labelProtein, labelTag, labelUnit } from './format.ts';
+import {
+  formatList,
+  labelAllergen,
+  labelEffort,
+  labelProtein,
+  labelTag,
+  labelUnit,
+} from './format.ts';
 import { useRestoreRecipe } from './lifecycle.ts';
 import { recipesKey } from './query.ts';
 import { EquipmentTagsFields, NotesSourceFields } from './RecipeDetailsFields.tsx';
@@ -43,7 +50,7 @@ const FoodCombobox = lazy(() =>
 );
 
 const allergenList = (s: FoodSuggestion): string =>
-  s.contains.map((a) => labelAllergen(a)).join(', ');
+  formatList(s.contains.map((a) => labelAllergen(a)));
 
 const m = (key: string, vars?: Record<string, string | number>) =>
   t(`screens.recipes.editor.${key}` as MessageKey, vars);
@@ -257,8 +264,7 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
     if (row.foodId !== undefined) return foodIndex.food(row.foodId);
     return foodIndex.match(row.name);
   };
-  const fromCatalog = (row: IngredientRow) =>
-    row.foodId === undefined && catalogOf(row) !== undefined;
+  const fromCatalog = (row: IngredientRow) => catalogOf(row) !== undefined;
 
   function show(issues: Issue[], maps: IssueMaps, snapshot: FormState) {
     const asking = new Set(

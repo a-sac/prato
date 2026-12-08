@@ -12,11 +12,14 @@ export interface FoodLookup {
 
 let loading: Promise<FoodLookup | undefined> | undefined;
 
-/** Loads the index and the combobox chunk once; a failure leaves the plain text fields. */
+/** Loads the index and the combobox chunk once; a failure leaves the plain text fields and is retried on the next use. */
 function load(): Promise<FoodLookup | undefined> {
   loading ??= Promise.all([import('./food-index'), import('@/components/food-combobox')])
     .then(([m]) => m.foodLookup)
-    .catch(() => undefined);
+    .catch(() => {
+      loading = undefined; // not memoised: the next use retries
+      return undefined;
+    });
   return loading;
 }
 
