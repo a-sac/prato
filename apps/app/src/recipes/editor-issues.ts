@@ -160,7 +160,7 @@ export type SaveFailure =
   | { kind: 'form'; key: MessageKey }
   | { kind: 'session' }
   | { kind: 'stale' }
-  | { kind: 'gone' };
+  | { kind: 'gone'; restorable: boolean };
 
 const E = 'screens.recipes.editor.errors.';
 
@@ -172,9 +172,10 @@ export function saveFailure(error: RecipeSaveError): SaveFailure {
     return { kind: 'issues', issues: error.issues };
   }
   if (error.status === 409 && error.code === 'RECIPE_STALE') return { kind: 'stale' };
-  if (error.status === 404 || (error.status === 409 && error.code === 'RECIPE_ARCHIVED')) {
-    return { kind: 'gone' };
+  if (error.status === 409 && error.code === 'RECIPE_ARCHIVED') {
+    return { kind: 'gone', restorable: true };
   }
+  if (error.status === 404) return { kind: 'gone', restorable: false };
   if (error.status === 409 && error.code === 'RECIPE_NAME_TAKEN') {
     return { kind: 'field', field: 'name', key: `${E}nameTaken` as MessageKey };
   }
@@ -182,5 +183,31 @@ export function saveFailure(error: RecipeSaveError): SaveFailure {
     return { kind: 'form', key: `${E}limit` as MessageKey };
   }
   if (error.status === 413) return { kind: 'form', key: `${E}tooBig` as MessageKey };
+  return generic;
+}
+
+export type LifecycleFailure =
+  { kind: 'session' } | { kind: 'gone' } | { kind: 'notice'; key: MessageKey };
+
+const R = 'screens.recipes.';
+
+/** What a failed remove or restore says (spec 026d AC6). Total: never a raw code or server text. */
+export function lifecycleFailure(
+  action: 'archive' | 'restore',
+  error: RecipeSaveError,
+): LifecycleFailure {
+  const generic: LifecycleFailure = {
+    kind: 'notice',
+    key: (action === 'archive' ? `${R}removeFailed` : `${R}restoreFailed`) as MessageKey,
+  };
+  if (error === 'network') return generic;
+  if (error.status === 401) return { kind: 'session' };
+  if (error.status === 404) return { kind: 'gone' };
+  if (action === 'restore' && error.status === 409) {
+    if (error.code === 'RECIPE_NAME_TAKEN') {
+      return { kind: 'notice', key: `${R}restoreNameTaken` as MessageKey };
+    }
+    if (error.code === 'RECIPE_LIMIT') return { kind: 'notice', key: `${E}limit` as MessageKey };
+  }
   return generic;
 }

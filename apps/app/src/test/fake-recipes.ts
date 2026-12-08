@@ -102,5 +102,26 @@ export function fakeRecipes(
     d.derived = { contains: [...new Set(c.ingredients.flatMap((i) => i.contains ?? []))] };
     return Promise.resolve({ ok: true, rev: d.rev });
   });
-  return { list, get, create, update } satisfies RecipesApi;
+  const norm = (n: string) => n.trim().replace(/\s+/g, ' ').toLowerCase();
+  const archive = vi.fn<RecipesApi['archive']>((id) => {
+    const d = details.find((x) => x.id === id);
+    if (!d) return Promise.resolve({ ok: false, error: { status: 404 } });
+    d.archived = true;
+    return Promise.resolve({ ok: true });
+  });
+  const restore = vi.fn<RecipesApi['restore']>((id) => {
+    const d = details.find((x) => x.id === id);
+    if (!d) return Promise.resolve({ ok: false, error: { status: 404 } });
+    if (
+      d.archived &&
+      details.some((x) => x !== d && !x.archived && norm(x.content.name) === norm(d.content.name))
+    ) {
+      return Promise.resolve({ ok: false, error: { status: 409, code: 'RECIPE_NAME_TAKEN' } });
+    }
+    d.archived = false;
+    return Promise.resolve({ ok: true, rev: d.rev });
+  });
+  // `list` hides archived rows, as 026a does.
+  list.mockImplementation(() => Promise.resolve(details.filter((d) => !d.archived).map(summaryOf)));
+  return { list, get, create, update, archive, restore } satisfies RecipesApi;
 }

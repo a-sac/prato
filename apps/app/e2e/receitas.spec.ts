@@ -421,6 +421,13 @@ test.describe('edit a recipe (026e)', () => {
       await pb.getByLabel(e.servings).fill('2');
       await pb.getByRole('button', { name: e.save }).click();
       await expect(pb.getByText(e.errors.archived)).toBeVisible();
+      // 026d: put it back from the editor and save
+      await pb.getByRole('button', { name: r.restore, exact: true }).click();
+      await expect(pb.getByRole('status').filter({ hasText: e.restoredSave })).toBeVisible();
+      await expect(pb.getByRole('button', { name: e.save })).toBeFocused();
+      await pb.getByRole('button', { name: e.save }).click();
+      await expect(pb.getByText(e.saved)).toBeVisible();
+      expect((await a.request.delete(`/api/recipes/${id}`, { headers })).status()).toBe(204);
       await pb.goto(`/receitas/${id}/editar`);
       await expect(pb.getByText(r.archived)).toBeVisible();
       await expect(pb.getByRole('textbox')).toHaveCount(0);
@@ -563,6 +570,87 @@ test.describe('recipe details (026f)', () => {
       expect(after.recipe.content.ingredients[0]).toMatchObject({ unit: 'unit', gramsEach: 120 });
     } finally {
       await a.close();
+    }
+  });
+});
+
+test.describe('remove and restore (026d)', () => {
+  test('A removes and undoes; B restores from the notice; a name clash is explained', async ({
+    browser,
+    baseURL,
+    extraHTTPHeaders,
+  }, info) => {
+    test.skip(info.project.name !== 'mobile-360', 'one journey per server run');
+    const suffix = Math.random().toString(36).slice(2, 8);
+    const name = `Arroz removível ${suffix}`;
+    const ctx = async (state: string) =>
+      browser.newContext({
+        storageState: state,
+        ...(baseURL ? { baseURL } : {}),
+        ...(extraHTTPHeaders ? { extraHTTPHeaders } : {}),
+        viewport: { width: 360, height: 640 },
+      });
+    const a = await ctx(STATE.a);
+    const b = await ctx(STATE.b);
+    try {
+      const headers = { origin: baseURL ?? '' };
+      const created = await a.request.post('/api/recipes', {
+        headers,
+        data: { content: recipe(name) },
+      });
+      expect(created.status()).toBe(201);
+      const { id } = (await created.json()) as { id: string };
+
+      const pa = await a.newPage();
+      await pa.goto(`/receitas/${id}`);
+      const main = pa.locator('main');
+      const removeBtn = main.getByRole('button', { name: r.remove, exact: true });
+      await removeBtn.focus();
+      await pa.keyboard.press('Enter');
+      await expect(main.getByText(r.removed, { exact: true })).toBeVisible();
+      const undo = main.getByRole('button', { name: r.undo, exact: true });
+      await expect(undo).toBeFocused();
+      expect((await undo.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+      expect(await pa.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        360,
+      );
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'dark' });
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'light' });
+
+      await pa.keyboard.press('Space');
+      await expect(main.getByText(r.restored, { exact: true })).toBeVisible();
+      await expect(main.getByRole('link', { name: r.edit })).toBeFocused();
+
+      // Removed: gone from the list; B opens the URL and restores it
+      await removeBtn.click();
+      await expect(undo).toBeVisible();
+      await pa.goto('/receitas');
+      await expect(pa.getByText(name)).toHaveCount(0);
+
+      const pb = await b.newPage();
+      await pb.goto(`/receitas/${id}`);
+      await expect(pb.getByText(r.archived)).toBeVisible();
+      await pb.getByRole('button', { name: r.restore, exact: true }).click();
+      await expect(pb.getByText(r.restored, { exact: true })).toBeVisible();
+      await pa.reload();
+      await expect(pa.getByText(name).first()).toBeVisible();
+
+      // Name clash: remove, seed another with the same name, restore
+      await pb.getByRole('button', { name: r.remove, exact: true }).click();
+      await expect(pb.getByRole('button', { name: r.undo, exact: true })).toBeVisible();
+      const clash = await a.request.post('/api/recipes', {
+        headers,
+        data: { content: recipe(name) },
+      });
+      expect(clash.status()).toBe(201);
+      await pb.getByRole('button', { name: r.undo, exact: true }).click();
+      await expect(pb.getByRole('alert').filter({ hasText: r.restoreNameTaken })).toBeVisible();
+      await expect(pb.getByRole('button', { name: r.undo, exact: true })).toBeFocused();
+    } finally {
+      await a.close();
+      await b.close();
     }
   });
 });

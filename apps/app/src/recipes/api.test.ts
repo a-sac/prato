@@ -184,3 +184,59 @@ describe('update (026e)', () => {
     }
   });
 });
+
+describe('archive and restore (026d)', () => {
+  const reply = (status: number, body?: unknown) =>
+    vi.fn(() =>
+      Promise.resolve(new Response(body === undefined ? null : JSON.stringify(body), { status })),
+    );
+  const call = (f: ReturnType<typeof reply>) => f.mock.calls[0] as unknown as [string, RequestInit];
+
+  it('archive sends DELETE to the encoded id with no body', async () => {
+    const f = reply(204);
+    expect(await createRecipesApi(f).archive('r/1 x')).toEqual({ ok: true });
+    const [url, init] = call(f);
+    expect(url).toBe('/api/recipes/r%2F1%20x');
+    expect(init.method).toBe('DELETE');
+    expect(init.credentials).toBe('same-origin');
+    expect(init.body).toBeUndefined();
+  });
+
+  it('archive maps errors', async () => {
+    expect(await createRecipesApi(reply(404, {})).archive('r')).toEqual({
+      ok: false,
+      error: { status: 404, code: undefined, issues: undefined },
+    });
+    expect(await createRecipesApi(reply(500)).archive('r')).toMatchObject({ ok: false });
+    expect(await createRecipesApi(() => Promise.reject(new Error('x'))).archive('r')).toEqual({
+      ok: false,
+      error: 'network',
+    });
+  });
+
+  it('restore POSTs to .../restore with no body and parses 200 { rev }', async () => {
+    const f = reply(200, { rev: 7, extra: 1 });
+    expect(await createRecipesApi(f).restore('r/1')).toEqual({ ok: true, rev: 7 });
+    const [url, init] = call(f);
+    expect(url).toBe('/api/recipes/r%2F1/restore');
+    expect(init.method).toBe('POST');
+    expect(init.credentials).toBe('same-origin');
+    expect(init.body).toBeUndefined();
+  });
+
+  it('restore maps a 200 without numeric rev, 409 codes, 404 and network', async () => {
+    expect(await createRecipesApi(reply(200, { rev: 'x' })).restore('r')).toEqual({
+      ok: false,
+      error: { status: 200 },
+    });
+    expect(await createRecipesApi(reply(409, { code: 'RECIPE_NAME_TAKEN' })).restore('r')).toEqual({
+      ok: false,
+      error: { status: 409, code: 'RECIPE_NAME_TAKEN', issues: undefined },
+    });
+    expect(await createRecipesApi(reply(404, {})).restore('r')).toMatchObject({ ok: false });
+    expect(await createRecipesApi(() => Promise.reject(new Error('x'))).restore('r')).toEqual({
+      ok: false,
+      error: 'network',
+    });
+  });
+});

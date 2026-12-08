@@ -21,9 +21,10 @@ import {
 } from './editor-form.ts';
 import type { RecipeDetail } from './api.ts';
 import type { IngredientRow, RecipeForm as FormState, UnitChoice } from './editor-form.ts';
-import { issueMessage, issueTarget, saveFailure } from './editor-issues.ts';
+import { issueMessage, issueTarget, lifecycleFailure, saveFailure } from './editor-issues.ts';
 import type { FieldId, IssueMaps } from './editor-issues.ts';
 import { labelAllergen, labelEffort, labelProtein, labelTag, labelUnit } from './format.ts';
+import { useRestoreRecipe } from './lifecycle.ts';
 import { recipesKey } from './query.ts';
 import { EquipmentTagsFields, NotesSourceFields } from './RecipeDetailsFields.tsx';
 import { StepsField } from './StepsField.tsx';
@@ -114,6 +115,8 @@ export interface RecipeFormEdit {
   recipe: RecipeDetail;
   /** Refetches the recipe; the screen then remounts this form (or replaces it). */
   onReload: () => Promise<'ok' | 'failed'>;
+  /** Called after "Repor receita" succeeded, so the screen can announce it (026d AC9). */
+  onRestored?: () => void;
   /** Focus "Nome" on mount (after a reload). */
   focusName?: boolean;
 }
@@ -138,6 +141,13 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
+  // 026d: the save hit RECIPE_ARCHIVED, so the recipe can be put back from here.
+  const [restorable, setRestorable] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const restoringRef = useRef(false);
+  const restore = useRestoreRecipe(recipes, edit?.recipe.id ?? '');
+  const restoreRef = useRef<HTMLButtonElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const focusNext = useRef<FieldId | null>(edit?.focusName ? 'name' : null);
 
@@ -248,16 +258,18 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
       case 'gone':
         void queryClient.invalidateQueries({ queryKey: recipesKey });
         setFormError(m('errors.archived'));
+        setRestorable(failure.restorable);
         return;
     }
   }
 
   function onSubmit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (pendingRef.current || reloadingRef.current || !online) return;
+    if (pendingRef.current || reloadingRef.current || restoringRef.current || !online) return;
     setErrors({});
     setFormError(null);
     setStale(false);
+    setRestorable(false);
     save(form).catch(() => {
       pendingRef.current = false;
       setPending(false);
@@ -286,6 +298,28 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
     );
   };
 
+  async function putBack() {
+    if (!edit || restoringRef.current || pendingRef.current || !online) return;
+    restoringRef.current = true;
+    setRestoring(true);
+    setFormError(null);
+    const res = await restore.mutateAsync();
+    restoringRef.current = false;
+    setRestoring(false);
+    if (res.ok) {
+      setRestorable(false);
+      edit.onRestored?.();
+      focusNext.current = 'submit';
+      return;
+    }
+    const f = lifecycleFailure('restore', res.error);
+    if (f.kind === 'notice') setFormError(t(f.key));
+    else if (f.kind === 'gone') {
+      setFormError(m('errors.archived'));
+      setRestorable(false);
+    }
+  }
+
   async function reload() {
     if (!edit || reloadingRef.current) return;
     reloadingRef.current = true;
@@ -298,7 +332,7 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
   }
 
   const offlineId = 'recipe-offline';
-  const blocked = pending || !online;
+  const blocked = pending || restoring || !online;
 
   return (
     <form
@@ -604,12 +638,26 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
             {reloading ? m('reloading') : m('reload')}
           </Button>
         ) : null}
+        {restorable ? (
+          <Button
+            ref={restoreRef}
+            aria-disabled={restoring || !online || undefined}
+            className={`self-start ${nativeNeutralButtonClass}`}
+            onClick={() => {
+              void putBack();
+            }}
+          >
+            {restoring ? t('screens.recipes.restoring') : t('screens.recipes.restore')}
+          </Button>
+        ) : null}
         {online ? null : (
           <p id={offlineId} className="text-sm text-ink-muted">
             {m('offline')}
           </p>
         )}
         <Button
+          ref={submitRef}
+          data-field="submit"
           type="submit"
           aria-disabled={blocked || undefined}
           aria-describedby={online ? undefined : offlineId}
