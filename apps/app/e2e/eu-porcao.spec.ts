@@ -14,6 +14,7 @@ test.describe('A', () => {
     test(`keyboard pick, saved, survives reload; axe clean in ${scheme}`, async ({
       page,
       errors,
+      browser,
     }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto('/eu');
@@ -25,6 +26,15 @@ test.describe('A', () => {
       await select.selectOption({ label: p.options.oneHalf });
       await expect(section.getByRole('status')).toContainText(p.saved);
       await expectNoAxeViolations(page);
+      // While A's value is changed, B's own row must still read the default.
+      const ctxB = await browser.newContext({ storageState: STATE.b });
+      try {
+        const b = await ctxB.newPage();
+        await b.goto('/eu');
+        await expect(b.getByRole('region', { name: p.title }).getByLabel(p.label)).toHaveValue('1');
+      } finally {
+        await ctxB.close();
+      }
       await page.reload();
       await expect(page.getByRole('region', { name: p.title }).getByLabel(p.label)).toHaveValue(
         '1.5',
