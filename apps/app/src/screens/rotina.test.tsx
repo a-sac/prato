@@ -119,6 +119,7 @@ describe('entry and layout (AC1, AC2)', () => {
     expect(h2s).toEqual([
       t('screens.routine.week.title'),
       t('screens.routine.away.title'),
+      t('screens.routine.events.title'),
       t('screens.routine.equipment.title'),
       t('screens.routine.rhythm.title'),
       t('screens.routine.cooking.title'),
@@ -1646,4 +1647,255 @@ describe('Férias e ausências (029f)', () => {
     await openForm(user);
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
   }, 15_000); // two full-screen axe passes; the 5s default is too tight under coverage
+});
+
+describe('Eventos que se repetem (029h)', () => {
+  const NOW = '2025-12-10T12:00:00Z'; // Wednesday
+  const ev = () => within(screen.getByRole('region', { name: t('screens.routine.events.title') }));
+  const withNow = async (opts?: Parameters<typeof setup>[0]) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(NOW));
+    const out = await setup(opts);
+    await ready();
+    return out;
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const docWith = (events: unknown[]) =>
+    ({ ...syntheticContext(), events }) as unknown as ReturnType<typeof syntheticContext>;
+  const lastWrite = (ctx: ReturnType<typeof fakeContext>) =>
+    ctx.householdOps.mock.calls[ctx.householdOps.mock.calls.length - 1]?.[0];
+  const weekly = {
+    id: 'e1',
+    label: 'Jantar de equipa',
+    anchor: '2025-12-05', // Friday
+    every: 1,
+    meal: 'dinner',
+    members: [MEMBER_A, MEMBER_B],
+    effect: 'out',
+  };
+  const ADD = () => t('screens.routine.events.add');
+  const openForm = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(ev().getByRole('button', { name: ADD() }));
+  };
+
+  it('sits after Férias e ausências and lists upcoming events with their details', async () => {
+    await withNow({
+      context: fakeContext(
+        docWith([
+          { ...weekly, id: 'old', label: 'Antigo', until: '2025-12-09' },
+          {
+            ...weekly,
+            id: 'e2',
+            label: 'Treino',
+            anchor: '2025-12-08',
+            every: 2,
+            meal: 'lunch',
+            members: [MEMBER_A],
+            effect: 'busy',
+            minutes: 15,
+            until: '2026-02-02',
+          },
+          weekly,
+        ]),
+      ),
+    });
+    const h2 = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(h2.indexOf(t('screens.routine.events.title'))).toBe(
+      h2.indexOf(t('screens.routine.away.title')) + 1,
+    );
+    const items = ev().getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    // Friday 12 Dec comes before Monday 22 Dec (every 2 weeks from the 8th)
+    expect(items[0]?.textContent).toContain('Jantar de equipa');
+    expect(items[0]?.textContent).toContain('Sexta-feira, todas as semanas');
+    expect(items[0]?.textContent).toContain('Jantar · Ana e Bruno · Refeição fora de casa');
+    expect(items[0]?.textContent).toContain('Próxima vez: 12 de dezembro');
+    expect(items[1]?.textContent).toContain('Segunda-feira, de 2 em 2 semanas');
+    expect(items[1]?.textContent).toContain(
+      'Almoço · Bruno · Pouco tempo: até 15 min'.replace('Bruno', 'Ana'),
+    );
+    expect(items[1]?.textContent).toContain('Até 2 de fevereiro de 2026');
+  });
+
+  it('empty state', async () => {
+    await withNow();
+    expect(ev().getByText(t('screens.routine.events.empty'))).toBeVisible();
+  });
+
+  it('remove sends removeEvent, undo re-puts the same event', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext(docWith([weekly]));
+    await withNow({ context: ctx });
+    const entry = 'Jantar de equipa, Sexta-feira, todas as semanas';
+    await user.click(
+      ev().getByRole('button', { name: t('screens.routine.removeName', { entrada: entry }) }),
+    );
+    expect(lastWrite(ctx)).toEqual([{ op: 'removeEvent', id: 'e1' }]);
+    const undo = await ev().findByRole('button', { name: t('screens.routine.undo') });
+    await waitFor(() => {
+      expect(undo).toHaveFocus();
+    });
+    expect(ev().queryByRole('list')).toBeNull();
+    await user.click(undo);
+    await waitFor(() => {
+      expect(lastWrite(ctx)).toEqual([{ op: 'putEvent', event: weekly }]);
+    });
+    const back = await ev().findByRole('button', {
+      name: t('screens.routine.removeName', { entrada: entry }),
+    });
+    await waitFor(() => {
+      expect(back).toHaveFocus();
+    });
+  });
+
+  it('create: defaults, sends the event with a client-minted id, closes and focuses', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal('crypto', { randomUUID: () => 'id-ev-1' });
+    const ctx = fakeContext();
+    await withNow({ context: ctx });
+    await openForm(user);
+    expect(ev().getByRole('radio', { name: 'Todas as semanas' })).toBeChecked();
+    expect(ev().getByRole('radio', { name: 'Jantar' })).toBeChecked();
+    expect(ev().getByRole('checkbox', { name: 'Ana (tu)' })).toBeChecked();
+    expect(ev().getByRole('checkbox', { name: 'Bruno' })).not.toBeChecked();
+    expect(ev().getByRole('radio', { name: 'Refeição fora de casa' })).toBeChecked();
+    expect(ev().queryByLabelText(t('screens.routine.events.minutes'))).toBeNull();
+    await user.type(ev().getByLabelText(t('screens.routine.events.name')), '  Jantar fora ');
+    await user.click(ev().getByRole('checkbox', { name: 'Bruno' }));
+    await user.click(ev().getByRole('radio', { name: 'De 2 em 2 semanas' }));
+    await user.click(ev().getByRole('radio', { name: 'Pouco tempo para cozinhar' }));
+    expect(ev().getByLabelText(t('screens.routine.events.minutes'))).toHaveValue('15');
+    await user.click(ev().getByRole('button', { name: t('screens.routine.events.submit') }));
+    await ev().findByText(t('screens.routine.status.saved'));
+    expect(lastWrite(ctx)).toEqual([
+      {
+        op: 'putEvent',
+        event: {
+          id: 'id-ev-1',
+          label: 'Jantar fora',
+          anchor: '2025-12-10',
+          every: 2,
+          meal: 'dinner',
+          members: [MEMBER_A, MEMBER_B],
+          effect: 'busy',
+          minutes: 15,
+        },
+      },
+    ]);
+    expect(ev().queryByRole('form')).toBeNull();
+    await waitFor(() => {
+      expect(ev().getByRole('button', { name: ADD() })).toHaveFocus();
+    });
+    expect(ev().getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('validation: a blank name and nobody selected show inline and send nothing', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext();
+    await withNow({ context: ctx });
+    await openForm(user);
+    await user.click(ev().getByRole('checkbox', { name: 'Ana (tu)' }));
+    await user.click(ev().getByRole('button', { name: t('screens.routine.events.submit') }));
+    expect(ctx.householdOps).not.toHaveBeenCalled();
+    expect(await ev().findByText(t('screens.routine.errors.issue.blank'))).toBeVisible();
+    expect(ev().getByText(t('screens.routine.events.membersMissing'))).toBeVisible();
+    expect(ev().getByLabelText(t('screens.routine.events.name'))).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    await waitFor(() => {
+      expect(ev().getByLabelText(t('screens.routine.events.name'))).toHaveFocus();
+    });
+  });
+
+  it('validation: symbols in the name show the plain-text message', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext();
+    await withNow({ context: ctx });
+    await openForm(user);
+    fireEvent.change(ev().getByLabelText(t('screens.routine.events.name')), {
+      target: { value: 'a‮b' },
+    });
+    await user.click(ev().getByRole('button', { name: t('screens.routine.events.submit') }));
+    expect(await ev().findByText(t('screens.routine.events.badLabel'))).toBeVisible();
+    expect(ctx.householdOps).not.toHaveBeenCalled();
+  });
+
+  it('Cancelar closes the form and keeps the trigger focused', async () => {
+    const user = userEvent.setup();
+    await withNow();
+    await openForm(user);
+    await user.click(ev().getByRole('button', { name: t('screens.routine.events.cancel') }));
+    expect(ev().queryByRole('form')).toBeNull();
+    await waitFor(() => {
+      expect(ev().getByRole('button', { name: ADD() })).toHaveFocus();
+    });
+  });
+
+  it('a one-member household hides "Quem" and sends that member', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext(syntheticContext([MEMBER_A]));
+    await withNow({
+      context: ctx,
+      view: { ...VIEW, members: VIEW.members.filter((m) => m.id === MEMBER_A) },
+    });
+    await openForm(user);
+    expect(ev().queryByRole('group', { name: t('screens.routine.events.whoLegend') })).toBeNull();
+    await user.type(ev().getByLabelText(t('screens.routine.events.name')), 'Treino');
+    await user.click(ev().getByRole('button', { name: t('screens.routine.events.submit') }));
+    await ev().findByText(t('screens.routine.status.saved'));
+    const op = lastWrite(ctx)?.[0] as unknown as { event: { members: string[] } };
+    expect(op.event.members).toEqual([MEMBER_A]);
+  });
+
+  it('a busy event shows its line under "Pouco tempo" in Fora do habitual, for its members only', async () => {
+    await withNow({
+      context: fakeContext(
+        docWith([
+          {
+            ...weekly,
+            id: 'b1',
+            label: 'Treino',
+            effect: 'busy',
+            minutes: 10,
+            meal: 'lunch',
+            members: [MEMBER_A],
+          },
+        ]),
+      ),
+    });
+    const week = within(screen.getByRole('region', { name: t('screens.routine.week.title') }));
+    const lines = week.getAllByText(/Evento que se repete: Treino \(almoço, até 10 min\)\./);
+    // Friday 12 Dec and Friday 19 Dec are not both in "this week": one line, Ana only
+    expect(lines).toHaveLength(1);
+  });
+
+  it('privacy: no private endpoint and only event keys in the body', async () => {
+    const user = userEvent.setup();
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const ctx = fakeContext();
+    await withNow({ context: ctx });
+    await openForm(user);
+    await user.type(ev().getByLabelText(t('screens.routine.events.name')), 'Treino');
+    await user.click(ev().getByRole('button', { name: t('screens.routine.events.submit') }));
+    await ev().findByText(t('screens.routine.status.saved'));
+    const op = lastWrite(ctx)?.[0] as unknown as { event: object };
+    expect(Object.keys(op.event).sort()).toEqual(
+      ['anchor', 'effect', 'every', 'id', 'label', 'meal', 'members'].sort(),
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(document.body.innerHTML).not.toContain(OWN_MARKER);
+  });
+
+  it('has no axe violations with the form open', async () => {
+    const user = userEvent.setup();
+    await withNow({ context: fakeContext(docWith([weekly])) });
+    await openForm(user);
+    await user.click(ev().getByRole('radio', { name: 'Pouco tempo para cozinhar' }));
+    expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
+  }, 15_000);
 });

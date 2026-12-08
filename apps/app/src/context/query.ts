@@ -38,7 +38,7 @@ export function householdContextQuery(api: ContextApi) {
   });
 }
 
-export type Section = 'week' | 'equipment' | 'rhythm' | 'cooking' | 'pattern' | 'away';
+export type Section = 'week' | 'equipment' | 'rhythm' | 'cooking' | 'pattern' | 'away' | 'events';
 
 interface WriteVars {
   ops: HouseholdOp[];

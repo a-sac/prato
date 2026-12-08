@@ -748,4 +748,58 @@ test.describe('Férias e ausências', () => {
       await ctx.close();
     }
   });
+
+  test('A adds a weekly event; B sees it and removes it with undo', async ({
+    browser,
+    baseURL,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile-360', 'shared state: chromium mobile-360 only');
+    const ctxA = await browser.newContext({ storageState: STATE.a });
+    const ctxB = await browser.newContext({ storageState: STATE.b });
+    const label = `e2e-evento-${Math.random().toString(36).slice(2, 8)}`;
+    let createdId = '';
+    try {
+      const anchor = await dayAfterMonday(ctxA.request, 36);
+      const region = (p: Page) => p.getByRole('region', { name: r.events.title });
+      const a = await ctxA.newPage();
+      await a.goto('/eu/rotina');
+      await region(a).getByRole('button', { name: r.events.add }).click();
+      await region(a).getByLabel(r.events.name).fill(label);
+      await region(a).getByLabel(r.events.first).fill(anchor);
+      await region(a).getByLabel(r.events.until).fill(anchor);
+      await expectNoAxeViolations(a);
+      const posted = a.waitForRequest(
+        (req) => req.url().endsWith('/api/household/context/ops') && req.method() === 'POST',
+      );
+      await savedIn(a, r.events.title, () =>
+        region(a).getByRole('button', { name: r.events.submit, exact: true }).click(),
+      );
+      const post = (await posted).postDataJSON() as { ops: { event: { id: string } }[] };
+      createdId = post.ops[0]?.event.id ?? '';
+      await expect(region(a).getByText(label)).toBeVisible();
+
+      const b = await ctxB.newPage();
+      await b.goto('/eu/rotina');
+      await expect(region(b).getByText(label)).toBeVisible();
+      await region(b)
+        .getByRole('button', { name: new RegExp(`^${r.remove}: ${label}`) })
+        .click();
+      const undo = region(b).getByRole('button', { name: r.undo, exact: true });
+      await expect(undo).toBeFocused();
+      await expect(region(b).getByText(label, { exact: false }).first()).toBeVisible();
+      await undo.click();
+      await expect(
+        region(b).getByRole('button', { name: new RegExp(`^${r.remove}: ${label}`) }),
+      ).toBeVisible();
+    } finally {
+      if (createdId) {
+        await ctxA.request.post('/api/household/context/ops', {
+          headers: { origin: baseURL ?? '' },
+          data: { ops: [{ op: 'removeEvent', id: createdId }] },
+        });
+      }
+      await ctxA.close();
+      await ctxB.close();
+    }
+  });
 });

@@ -10,6 +10,7 @@ import type { MessageKey } from '@/i18n';
 import { useNowMs } from '@/lib/use-now';
 import { cn } from '@/lib/utils';
 import type { StoredContext } from './api';
+import { busyEventLines } from './events';
 import { patternMembers } from './PatternSection';
 import { useHouseholdContextWrite } from './query';
 import { SectionStatus } from './SectionStatus';
@@ -150,6 +151,11 @@ export function WeekSection({
                         ]);
                       }}
                     />
+                    {busyEventLines(context.events, date, member.id).map((line) => (
+                      <p key={line.key} className="text-sm text-ink-muted">
+                        {line.text}
+                      </p>
+                    ))}
                   </div>
                 );
               })}
