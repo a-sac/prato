@@ -23,7 +23,8 @@ export function upcomingModes(
 
 /** "23 de dezembro", or "23 de dezembro de 2026" with the year. */
 export function formatDay(date: IsoDate, withYear: boolean): string {
-  return withYear ? `${formatLongDate(date)} de ${date.slice(0, 4)}` : formatLongDate(date);
+  const day = formatLongDate(date);
+  return withYear ? t('screens.routine.away.dayYear', { dia: day, ano: date.slice(0, 4) }) : day;
 }
 
 /** One date, or "De {de} a {ate}"; the year shows on both ends when either is not this year. */
