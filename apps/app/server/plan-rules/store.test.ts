@@ -15,7 +15,7 @@ import { seedHouseholds, type SeededHouseholds } from '../db/test/fixtures.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { seedActivePlan } from '../db/test/plan-rules.ts';
 import { scopeForPerson } from '../db/test/scope.ts';
-import { loadHistory, saveDraftFor } from './store.ts';
+import { loadHistory, saveDraftFor, type PlanStoreDb } from './store.ts';
 
 let t: TestDb;
 let ids: SeededHouseholds;
@@ -133,6 +133,32 @@ describe('saveDraftFor (AC2)', () => {
     expect(await others()).toEqual(before);
     expect((await loadHistory(a)).every((v) => v.personId === ids.personA)).toBe(true);
     expect(await loadHistory(await sdbOf(ids.personB))).toHaveLength(2);
+  });
+});
+
+describe('narrow capability (ADR-074)', () => {
+  /** Only `scope`, `own` and a `transaction` whose callback gets the same minimum. */
+  const narrow = (full: ScopedDb): PlanStoreDb => ({
+    scope: full.scope,
+    own: full.own,
+    transaction: (fn) => full.transaction((tx) => fn(narrow(tx))),
+  });
+
+  it('saves and loads with no peer, sharing or invites in reach', async () => {
+    const a = narrow(await sdbOf(ids.personA));
+    let seen: string[] = [];
+    const spy: PlanStoreDb = {
+      ...a,
+      transaction: (fn) =>
+        a.transaction((tx) => {
+          seen = Object.keys(tx);
+          return fn(tx);
+        }),
+    };
+    const r = await saveDraftFor(spy, clock, { content: SYNTHETIC_PLAN, source: 'pdf' });
+    expect(r).toEqual({ ok: true, value: { version: 1, basedOn: null, replaced: false } });
+    expect(seen.sort()).toEqual(['own', 'scope', 'transaction']);
+    expect(await loadHistory(a)).toHaveLength(1);
   });
 });
 

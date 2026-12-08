@@ -1,6 +1,7 @@
 /**
- * Plan version store (spec 022 AC2). Uses only the caller's `ScopedDb` (012): every read and write
- * is the caller's own `plan_rules_version` rows. The only writes are a new draft or a draft
+ * Plan version store (spec 022 AC2). Uses only `scope`, `own` and `transaction` of the caller's
+ * `ScopedDb` (012), typed as `PlanStoreDb` so a narrowed MCP capability can call it without `peer`,
+ * `setSharing` or `invites` (ADR-074): every read and write is the caller's own `plan_rules_version` rows. The only writes are a new draft or a draft
  * overwrite, decided by the domain `saveDraft`; there is no activate path here (023, safety 2).
  * Stored `content` was `validatePlanRules`-clean when written.
  */
@@ -17,6 +18,14 @@ import {
 import { isUniqueViolation } from '../db/errors.ts';
 import type { Clock } from '../db/invites.ts';
 import type { ScopedDb } from '../db/scoped.ts';
+
+/**
+ * The minimum of `ScopedDb` the store needs. A full `ScopedDb` satisfies it; the transaction
+ * callback gets the same minimum, never the full capability.
+ */
+export type PlanStoreDb = Pick<ScopedDb, 'scope' | 'own'> & {
+  transaction<T>(fn: (tx: PlanStoreDb) => Promise<T>): Promise<T>;
+};
 
 /** Placeholder id for a new draft: the domain needs one, the database assigns the real one. */
 const NEW_DRAFT_ID = 'new-draft';
@@ -63,15 +72,19 @@ function toVersion(r: Awaited<ReturnType<typeof selectRows>>[number]): PlanRules
   };
 }
 
-const selectRows = (sdb: ScopedDb) =>
+const selectRows = (sdb: PlanStoreDb) =>
   sdb.own.select('plan_rules_version', { orderBy: [{ column: 'version' }] });
 
 /** The caller's versions, oldest first. */
-export async function loadHistory(sdb: ScopedDb): Promise<PlanRulesVersion[]> {
+export async function loadHistory(sdb: PlanStoreDb): Promise<PlanRulesVersion[]> {
   return (await selectRows(sdb)).map(toVersion);
 }
 
-async function saveOnce(sdb: ScopedDb, at: Date, input: SaveDraftInput): Promise<SaveDraftResult> {
+async function saveOnce(
+  sdb: PlanStoreDb,
+  at: Date,
+  input: SaveDraftInput,
+): Promise<SaveDraftResult> {
   const history: VersionHistory = await loadHistory(sdb);
   const r = saveDraft(history, sdb.scope.personId, {
     id: NEW_DRAFT_ID,
@@ -120,7 +133,7 @@ async function saveOnce(sdb: ScopedDb, at: Date, input: SaveDraftInput): Promise
  * version or draft index, or a vanished draft) retries once from a fresh read, then `conflict`.
  */
 export async function saveDraftFor(
-  sdb: ScopedDb,
+  sdb: PlanStoreDb,
   clock: Clock,
   input: SaveDraftInput,
 ): Promise<SaveDraftResult> {
