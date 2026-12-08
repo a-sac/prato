@@ -142,11 +142,15 @@ describe('AC6 save on change', () => {
     const sel = await select();
     api.get.mockImplementation(() => Promise.reject(new Error('net')));
     await user.selectOptions(sel, optLabel('screens.me.portion.options.two'));
-    await waitFor(() => {
-      expect(within(section()).getByRole('alert')).toHaveTextContent(
-        t('screens.me.portion.unconfirmed'),
-      );
-    });
+    // The re-read retries once (~1s backoff) before failing.
+    await waitFor(
+      () => {
+        expect(within(section()).getByRole('alert')).toHaveTextContent(
+          t('screens.me.portion.unconfirmed'),
+        );
+      },
+      { timeout: 4000 },
+    );
     expect(sel).toHaveAttribute('aria-disabled', 'true');
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
   });
@@ -170,7 +174,8 @@ describe('AC7 states', () => {
     const api = fakePortion(1.25);
     api.get.mockImplementation(() => Promise.reject(new Error('x')));
     await setup(api);
-    await within(section()).findByText(t('screens.me.portion.loadFailed'));
+    // The query client retries once (~1s backoff) before surfacing the error.
+    await within(section()).findByText(t('screens.me.portion.loadFailed'), {}, { timeout: 4000 });
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
     api.get.mockImplementation(() => Promise.resolve({ scale: 1.25 }));
     await userEvent
