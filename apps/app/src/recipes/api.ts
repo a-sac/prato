@@ -55,6 +55,10 @@ export interface RecipesApi {
   create(content: unknown): Promise<SaveResult>;
   /** `PUT /api/recipes/:id` (026e): the body is exactly `{ content, rev }`; never throws. */
   update(id: string, content: unknown, rev: number): Promise<UpdateResult>;
+  /** `DELETE /api/recipes/:id` (026d): no body; 204 is ok (also when already archived); never throws. */
+  archive(id: string): Promise<ArchiveResult>;
+  /** `POST /api/recipes/:id/restore` (026d): no body; `200 { rev }` is ok; never throws. */
+  restore(id: string): Promise<RestoreResult>;
 }
 
 /** `network` = the request did not complete. `issues` are parsed strictly or dropped. */
@@ -65,6 +69,10 @@ export type SaveResult =
   { ok: true; id: string; rev: number } | { ok: false; error: RecipeSaveError };
 
 export type UpdateResult = { ok: true; rev: number } | { ok: false; error: RecipeSaveError };
+
+export type ArchiveResult = { ok: true } | { ok: false; error: RecipeSaveError };
+
+export type RestoreResult = { ok: true; rev: number } | { ok: false; error: RecipeSaveError };
 
 export class RecipesParseError extends Error {
   override readonly name = 'RecipesParseError';
@@ -232,16 +240,19 @@ export function createRecipesApi(
   }
   async function send(
     url: string,
-    method: 'POST' | 'PUT',
-    body: unknown,
+    method: 'POST' | 'PUT' | 'DELETE',
+    body?: unknown,
   ): Promise<'network' | { status: number; rec: Record<string, unknown> }> {
     let res: Response;
     try {
       res = await fetchImpl(url, {
         method,
         credentials: 'same-origin',
-        headers: { accept: 'application/json', 'content-type': 'application/json' },
-        body: JSON.stringify(body),
+        headers:
+          body === undefined
+            ? { accept: 'application/json' }
+            : { accept: 'application/json', 'content-type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
     } catch {
       return 'network';
@@ -302,6 +313,23 @@ export function createRecipesApi(
     },
     async update(id, content, rev) {
       const sent = await send(`/api/recipes/${encodeURIComponent(id)}`, 'PUT', { content, rev });
+      if (sent === 'network') return { ok: false, error: 'network' };
+      const { status, rec } = sent;
+      if (status === 200) {
+        return typeof rec.rev === 'number' && Number.isFinite(rec.rev)
+          ? { ok: true, rev: rec.rev }
+          : { ok: false, error: { status: 200 } };
+      }
+      return { ok: false, error: errorOf(status, rec) };
+    },
+    async archive(id) {
+      const sent = await send(`/api/recipes/${encodeURIComponent(id)}`, 'DELETE');
+      if (sent === 'network') return { ok: false, error: 'network' };
+      const { status, rec } = sent;
+      return status === 204 ? { ok: true } : { ok: false, error: errorOf(status, rec) };
+    },
+    async restore(id) {
+      const sent = await send(`/api/recipes/${encodeURIComponent(id)}/restore`, 'POST');
       if (sent === 'network') return { ok: false, error: 'network' };
       const { status, rec } = sent;
       if (status === 200) {

@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useParams, useRouter } from '@tanstack/react-router';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { meKey } from '@/auth/session';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
-import { SwitchField } from '@/components/form';
+import { Button, SwitchField } from '@/components/form';
 import { Notice } from '@/components/notice';
 import { DelayedLoadingState, ErrorState } from '@/components/states';
 import { t } from '@/i18n';
+import { useOnline } from '@/lib/use-online';
 import { RecipesLoadError } from '@/recipes/api';
 import type { RecipeDetail } from '@/recipes/api';
 import {
@@ -17,6 +18,8 @@ import {
   labelEffort,
   labelEquipment,
 } from '@/recipes/format';
+import { lifecycleFailure } from '@/recipes/editor-issues';
+import { useArchiveRecipe, useRestoreRecipe } from '@/recipes/lifecycle';
 import { recipeQuery } from '@/recipes/query';
 import { BackLink } from '@/shell/BackLink';
 import { Screen } from '@/shell/Screen';
@@ -58,9 +61,88 @@ function Section({
   );
 }
 
-function RecipeBody({ recipe }: { recipe: RecipeDetail }) {
+type LifecycleMessage = 'removed' | 'restored';
+
+function RecipeBody({
+  recipe,
+  onLifecycle,
+}: {
+  recipe: RecipeDetail;
+  /** Called when a remove or restore succeeds, so older status messages go. */
+  onLifecycle: () => void;
+}) {
   const { content, derived } = recipe;
   const ids = useId();
+  const { recipes } = useRouter().options.context;
+  const online = useOnline();
+  const archive = useArchiveRecipe(recipes, recipe.id);
+  const restore = useRestoreRecipe(recipes, recipe.id);
+  const [message, setMessage] = useState<LifecycleMessage | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const busy = useRef(false);
+  const undoRef = useRef<HTMLButtonElement>(null);
+  const editRef = useRef<HTMLAnchorElement>(null);
+  const restoreRef = useRef<HTMLButtonElement>(null);
+
+  // The partner restored it while "Desfazer" was shown: back to the normal view. The cache
+  // update lands a tick after the click, so only a refetch that follows an archived view counts.
+  const sawArchived = useRef(false);
+  useEffect(() => {
+    if (message !== 'removed') sawArchived.current = false;
+    else if (recipe.archived) sawArchived.current = true;
+    else if (sawArchived.current) setMessage(null);
+  }, [recipe.archived, message]);
+  useEffect(() => {
+    if (message === 'removed' && recipe.archived) undoRef.current?.focus();
+    else if (message === 'restored' && !recipe.archived) editRef.current?.focus();
+  }, [message, recipe.archived]);
+
+  async function run(kind: 'archive' | 'restore') {
+    if (busy.current || !online) return;
+    busy.current = true;
+    setFailure(null);
+    const res = await (kind === 'archive' ? archive : restore).mutateAsync();
+    busy.current = false;
+    if (res.ok) {
+      onLifecycle();
+      setMessage(kind === 'archive' ? 'removed' : 'restored');
+      return;
+    }
+    const f = lifecycleFailure(kind, res.error);
+    setFailure(f.kind === 'notice' ? t(f.key) : null);
+  }
+  const removing = archive.isPending;
+  const restoring = restore.isPending;
+  const lifecycleBlocked = removing || restoring || !online;
+  const offlineId = `${ids}-offline`;
+  const hintId = `${ids}-remove-hint`;
+  const showRemoved = message === 'removed' && recipe.archived;
+  const statusText = showRemoved
+    ? t('screens.recipes.removed')
+    : recipe.archived
+      ? t('screens.recipes.archived')
+      : message === 'restored'
+        ? t('screens.recipes.restored')
+        : null;
+  const restoreButton = (label: string) => (
+    <Button
+      ref={showRemoved ? undoRef : restoreRef}
+      aria-disabled={lifecycleBlocked || undefined}
+      aria-describedby={online ? undefined : offlineId}
+      className={`self-start ${nativeNeutralButtonClass}`}
+      onClick={() => {
+        void run('restore');
+      }}
+    >
+      {restoring ? t('screens.recipes.restoring') : label}
+    </Button>
+  );
+  const failureNotice = <Notice tone="danger">{failure}</Notice>;
+  const offlineHint = online ? null : (
+    <p id={offlineId} className="text-sm text-ink-muted">
+      {t('screens.recipes.lifecycleOffline')}
+    </p>
+  );
   const [bimbyOn, setBimbyOn] = useState(readBimby);
   const bimby = content.bimby;
   const useBimby = bimby !== undefined && bimbyOn;
@@ -72,17 +154,25 @@ function RecipeBody({ recipe }: { recipe: RecipeDetail }) {
 
   return (
     <div className="mt-4 flex flex-col gap-8">
-      {recipe.archived ? (
-        <Notice tone="info">{t('screens.recipes.archived')}</Notice>
-      ) : (
-        <Link
-          to="/receitas/$id/editar"
-          params={{ id: recipe.id }}
-          className={`self-start ${nativeNeutralButtonClass} inline-flex min-h-11 items-center justify-center rounded-input px-4 font-semibold`}
-        >
-          {t('screens.recipes.edit')}
-        </Link>
-      )}
+      <div className="flex flex-col gap-2">
+        <Notice tone={recipe.archived && !showRemoved ? 'info' : 'success'}>{statusText}</Notice>
+        {recipe.archived ? (
+          <>
+            {restoreButton(showRemoved ? t('screens.recipes.undo') : t('screens.recipes.restore'))}
+            {offlineHint}
+            {failureNotice}
+          </>
+        ) : (
+          <Link
+            ref={editRef}
+            to="/receitas/$id/editar"
+            params={{ id: recipe.id }}
+            className={`self-start ${nativeNeutralButtonClass} inline-flex min-h-11 items-center justify-center rounded-input px-4 font-semibold`}
+          >
+            {t('screens.recipes.edit')}
+          </Link>
+        )}
+      </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
         <dt className="font-semibold">{t('screens.recipes.summary.servings')}</dt>
         <dd>
@@ -179,6 +269,25 @@ function RecipeBody({ recipe }: { recipe: RecipeDetail }) {
           )}
         </p>
       ) : null}
+      {recipe.archived ? null : (
+        <div className="flex flex-col gap-2">
+          <Button
+            aria-disabled={lifecycleBlocked || undefined}
+            aria-describedby={online ? hintId : `${hintId} ${offlineId}`}
+            className={`self-start ${nativeNeutralButtonClass}`}
+            onClick={() => {
+              void run('archive');
+            }}
+          >
+            {removing ? t('screens.recipes.removing') : t('screens.recipes.remove')}
+          </Button>
+          <p id={hintId} className="text-sm text-ink-muted">
+            {t('screens.recipes.removeHint')}
+          </p>
+          {offlineHint}
+          {failureNotice}
+        </div>
+      )}
     </div>
   );
 }
@@ -256,7 +365,13 @@ export function Receita() {
             </Link>
           </div>
         ) : (
-          <RecipeBody key={recipe.id} recipe={recipe} />
+          <RecipeBody
+            key={recipe.id}
+            recipe={recipe}
+            onLifecycle={() => {
+              setSavedMsg(null);
+            }}
+          />
         )}
       </Screen>
     </>

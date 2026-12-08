@@ -45,6 +45,8 @@ const EXPECTED_4XX = [
   /\/api\/invites\/accept$/,
   // 026b: an unknown recipe id is a 404, shown as the not-found state.
   /\/api\/recipes\/[^/]+$/,
+  // 026d: restoring a recipe whose name another recipe took is a 409, shown as its own notice.
+  /\/api\/recipes\/[^/]+\/restore$/,
   // 026c: the create form shows a 400 (missing allergen choice) and a 409 (name taken) inline.
   /\/api\/recipes$/,
   // 033c: the week endpoint lands with 033b; until then the 404 reads as the empty state. Remove with the shim in week/api.ts (033b).

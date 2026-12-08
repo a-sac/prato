@@ -2,7 +2,7 @@ import { RECIPE_ERROR_CODES } from '@prato/domain';
 import type { Issue } from '@prato/domain';
 import { describe, expect, it } from 'vitest';
 import { t } from '@/i18n';
-import { issueMessage, issueTarget, saveFailure } from './editor-issues.ts';
+import { issueMessage, issueTarget, lifecycleFailure, saveFailure } from './editor-issues.ts';
 import type { IssueMaps } from './editor-issues.ts';
 
 const maps: IssueMaps = {
@@ -109,8 +109,11 @@ describe('saveFailure', () => {
     });
     expect(saveFailure({ status: 401 })).toEqual({ kind: 'session' });
     expect(saveFailure({ status: 409, code: 'RECIPE_STALE' })).toEqual({ kind: 'stale' });
-    expect(saveFailure({ status: 409, code: 'RECIPE_ARCHIVED' })).toEqual({ kind: 'gone' });
-    expect(saveFailure({ status: 404 })).toEqual({ kind: 'gone' });
+    expect(saveFailure({ status: 409, code: 'RECIPE_ARCHIVED' })).toEqual({
+      kind: 'gone',
+      restorable: true,
+    });
+    expect(saveFailure({ status: 404 })).toEqual({ kind: 'gone', restorable: false });
     for (const e of ['network', { status: 500 }, { status: 201 }] as const) {
       expect(saveFailure(e)).toMatchObject({
         kind: 'form',
@@ -184,5 +187,64 @@ describe('026f: details', () => {
     }
     expect(run({ code: 'unknownValue', path: 'equipment[0]' }).target).toBe('form');
     expect(run({ code: 'duplicate', path: 'tags[1]' }).target).toBe('form');
+  });
+});
+
+describe('026d: lifecycleFailure', () => {
+  const STATUSES = [0, 200, 204, 400, 401, 404, 409, 413, 500, 502];
+  const CODES = [
+    undefined,
+    ...RECIPE_ERROR_CODES,
+    'RECIPE_NAME_TAKEN',
+    'RECIPE_LIMIT',
+    'RECIPE_ARCHIVED',
+    'junk',
+  ];
+
+  it('is total, never yields a raw code and resolves to catalog keys', () => {
+    for (const action of ['archive', 'restore'] as const) {
+      for (const status of STATUSES) {
+        for (const code of CODES) {
+          const f = lifecycleFailure(action, { status, code });
+          if (f.kind === 'notice') expect(t(f.key)).not.toBe(f.key);
+        }
+      }
+      expect(lifecycleFailure(action, 'network').kind).toBe('notice');
+    }
+  });
+
+  it('maps the documented cases', () => {
+    expect(lifecycleFailure('archive', { status: 500 })).toEqual({
+      kind: 'notice',
+      key: 'screens.recipes.removeFailed',
+    });
+    expect(lifecycleFailure('restore', { status: 200 })).toEqual({
+      kind: 'notice',
+      key: 'screens.recipes.restoreFailed',
+    });
+    expect(lifecycleFailure('restore', { status: 409, code: 'RECIPE_NAME_TAKEN' })).toEqual({
+      kind: 'notice',
+      key: 'screens.recipes.restoreNameTaken',
+    });
+    expect(lifecycleFailure('restore', { status: 409, code: 'RECIPE_LIMIT' })).toEqual({
+      kind: 'notice',
+      key: 'screens.recipes.editor.errors.limit',
+    });
+    expect(lifecycleFailure('archive', { status: 409, code: 'RECIPE_LIMIT' })).toMatchObject({
+      key: 'screens.recipes.removeFailed',
+    });
+    expect(lifecycleFailure('archive', { status: 404 })).toEqual({ kind: 'gone' });
+    expect(lifecycleFailure('restore', { status: 401 })).toEqual({ kind: 'session' });
+  });
+
+  it('saveFailure.gone.restorable iff 409 RECIPE_ARCHIVED', () => {
+    for (const status of STATUSES) {
+      for (const code of CODES) {
+        const f = saveFailure({ status, code });
+        if (f.kind === 'gone') {
+          expect(f.restorable).toBe(status === 409 && code === 'RECIPE_ARCHIVED');
+        }
+      }
+    }
   });
 });

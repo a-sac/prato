@@ -111,7 +111,14 @@ export function ReceitaEditar() {
         ) : (
           <RecipeForm
             key={`${shown.id}:${String(shown.rev)}:${String(generation)}`}
-            edit={{ recipe: shown, onReload: reload, focusName: reloaded }}
+            edit={{
+              recipe: shown,
+              onReload: reload,
+              onRestored: () => {
+                setStatus(t('screens.recipes.editor.restoredSave'));
+              },
+              focusName: reloaded,
+            }}
           />
         )}
       </Screen>
