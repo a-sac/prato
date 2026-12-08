@@ -18,6 +18,7 @@ import {
   upcomingModes,
 } from './modes';
 import type { ModeFormErrors } from './modes';
+import type { MessageKey } from '@/i18n';
 import { useHouseholdContextWrite } from './query';
 import { SectionStatus } from './SectionStatus';
 
@@ -32,6 +33,7 @@ export function ModesSection({ stored }: { stored: StoredContext }) {
   const [from, setFrom] = useState<string>(today);
   const [to, setTo] = useState<string>(today);
   const [errors, setErrors] = useState<ModeFormErrors>({});
+  const [sectionIssue, setSectionIssue] = useState<MessageKey | null>(null);
   const [entryId, setEntryId] = useState<string | null>(null);
   const [removed, setRemoved] = useState<HouseholdMode | null>(null);
 
@@ -82,12 +84,14 @@ export function ModesSection({ stored }: { stored: StoredContext }) {
     if (saving || entryId === null) return;
     const op = modeOp({ kind, from, to }, entryId);
     const found = modeFormErrors(context, op);
-    setErrors(found);
+    const { section, ...fieldErrors } = found;
+    setErrors(fieldErrors);
+    setSectionIssue(section ?? null);
     if (found.from ?? found.to) {
       setFocusNext('error');
       return;
     }
-    if (found.section) return;
+    if (section) return;
     setRemoved(null);
     write([op], {
       onSaved: () => {
@@ -101,6 +105,7 @@ export function ModesSection({ stored }: { stored: StoredContext }) {
   // One write at a time per section: a second `mutate` would detach the first call's `onSaved`.
   function remove(mode: HouseholdMode) {
     if (saving) return;
+    setSectionIssue(null);
     setRemoved(null);
     write([{ op: 'removeMode', id: mode.id }], {
       onSaved: () => {
@@ -112,6 +117,7 @@ export function ModesSection({ stored }: { stored: StoredContext }) {
 
   function undo(mode: HouseholdMode) {
     if (saving) return;
+    setSectionIssue(null);
     setRemoved(null);
     write([{ op: 'putMode', mode }], {
       onSaved: () => {
@@ -119,8 +125,6 @@ export function ModesSection({ stored }: { stored: StoredContext }) {
       },
     });
   }
-
-  const sectionError = errors.section ? t(errors.section) : null;
 
   return (
     <section ref={rootRef} aria-labelledby="rotina-ferias" className="flex flex-col gap-3">
@@ -223,11 +227,6 @@ export function ModesSection({ stored }: { stored: StoredContext }) {
               setTo(e.target.value);
             }}
           />
-          {sectionError ? (
-            <p role="alert" className="font-medium text-danger">
-              {sectionError}
-            </p>
-          ) : null}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" aria-disabled={saving || undefined}>
               {t('screens.routine.away.submit')}
@@ -240,6 +239,7 @@ export function ModesSection({ stored }: { stored: StoredContext }) {
       ) : null}
       <SectionStatus
         notice={notice}
+        error={sectionIssue ? t(sectionIssue) : null}
         undoRef={undoRef}
         undo={
           removed

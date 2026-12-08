@@ -17,11 +17,14 @@ export interface SectionUndo {
  */
 export function SectionStatus({
   notice,
+  error,
   sticky = false,
   undo,
   undoRef,
 }: {
   notice: WriteNotice;
+  /** A section-level validation message (not a write outcome); shown in the alert region. */
+  error?: string | null;
   sticky?: boolean;
   undo?: SectionUndo | null | undefined;
   /** Where the "Desfazer" button's ref goes, so the section can move focus to it. */
@@ -51,7 +54,9 @@ export function SectionStatus({
       }
     >
       <Notice tone={polite?.tone ?? 'info'}>{polite?.text}</Notice>
-      <Notice tone="danger">{failed && failed.tone !== 'warning' ? t(failed.key) : null}</Notice>
+      <Notice tone="danger">
+        {failed && failed.tone !== 'warning' ? t(failed.key) : (error ?? null)}
+      </Notice>
       {undo && notice.kind === 'saved' ? (
         <Button
           ref={undoRef}

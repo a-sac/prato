@@ -1442,7 +1442,12 @@ describe('Férias e ausências (029f)', () => {
     await withNow({ context: ctx });
     await openForm(user);
     await user.click(away().getByRole('button', { name: t('screens.routine.away.submit') }));
-    expect(await away().findByText(t('screens.routine.errors.issue.tooMany'))).toBeVisible();
+    const msg = await away().findByText(t('screens.routine.errors.issue.tooMany'));
+    expect(msg).toBeVisible();
+    const alert = msg.closest('[role="alert"]');
+    expect(alert).not.toBeNull();
+    expect(alert?.closest('form')).toBeNull();
+    expect(alert?.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     expect(ctx.householdOps).not.toHaveBeenCalled();
   });
 
