@@ -8,13 +8,22 @@ import fc from 'fast-check';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { PersonTableName, ScopedTableName, SharedTableName } from '../scope.ts';
 import type { InsertValues, PROD_REGISTRY, UpdateSet } from '../scoped.ts';
+import type { TestDb } from './pglite.ts';
 
 export interface RowArbitrary<T extends PgTable> {
   insert: fc.Arbitrary<InsertValues<T>>;
   update: fc.Arbitrary<UpdateSet<T>>;
   /** Rows allowed per scope owner by unique constraints; `null` when unbounded. */
   maxPerScope: number | null;
+  /**
+   * Parent rows a child table needs (a composite FK to the same owner): creates them for `owner`
+   * (the scope value) with trusted SQL and returns column overrides for that owner's inserts.
+   */
+  parentFor?: (t: TestDb, owner: string) => Promise<Partial<InsertValues<T>>>;
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const P7_SPEC = { name: 'Suplemento P7', timing: { at: 'anytime' }, frequency: { kind: 'daily' } };
 
 type Person = (typeof PROD_REGISTRY)['person'];
 type Shared = (typeof PROD_REGISTRY)['shared'];
@@ -66,6 +75,40 @@ export const ROW_ARBITRARIES: { [N in ScopedTableName]: ArbitraryFor<N> } = {
       .constantFrom('pdf', 'images', 'manual', 'claude' as const)
       .map((source) => ({ source })),
     maxPerScope: 1,
+  },
+  // 025f: synthetic items; one active name key per person, so one row per scope.
+  supplement: {
+    insert: fc.record({
+      spec: fc.constant(P7_SPEC),
+      nameKey: fc.constant('suplemento p7'),
+      source: fc.constantFrom('dietitian', 'otherProfessional', 'self' as const),
+    }),
+    update: fc
+      .constantFrom('dietitian', 'otherProfessional', 'self' as const)
+      .map((source) => ({ source })),
+    maxPerScope: 1,
+  },
+  // 025f: a log needs its owner's own item (composite FK); one log per item per day.
+  supplement_log: {
+    insert: fc.record({
+      supplementId: fc.constant('00000000-0000-4000-8000-000000000000'),
+      takenOn: fc.constantFrom('2026-03-01', '2026-03-02'),
+      status: fc.constantFrom('taken', 'skipped' as const),
+      source: fc.constantFrom('app', 'claude' as const),
+    }),
+    update: fc.constantFrom('taken', 'skipped' as const).map((status) => ({ status })),
+    maxPerScope: 1,
+    parentFor: async (t, owner) => {
+      if (!UUID.test(owner)) throw new Error('owner must be a uuid');
+      const [row] = await t.query<{ id: string }>(
+        `insert into supplement (person_id, spec, name_key, source)
+         values ('${owner}', '${JSON.stringify(P7_SPEC)}', 'p7 parent', 'self')
+         on conflict (person_id, name_key) where stopped_on is null
+         do update set name_key = excluded.name_key returning id`,
+      );
+      if (!row) throw new Error('no parent row');
+      return { supplementId: row.id };
+    },
   },
   household_context: {
     insert: fc.record({

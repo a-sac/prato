@@ -26,6 +26,7 @@ import { householdInviteRoutes, inviteAcceptRoutes } from './routes/invite.ts';
 import { meRoutes } from './routes/me.ts';
 import { oauthRoutes } from './routes/oauth.ts';
 import { recipeRoutes } from './routes/recipes.ts';
+import { supplementRoutes } from './routes/supplements.ts';
 import { mcpRoutes } from './mcp/routes.ts';
 
 import type { FoodReference } from './foods/catalog.ts';
@@ -149,6 +150,13 @@ export function createApp({
   app.route(
     '/me/claude',
     claudeRoutes({ provideGrants: provideGrants(db ? grantsFor(db) : null) }),
+  );
+  app.route(
+    '/me/supplements',
+    supplementRoutes({
+      requireScope: scoped,
+      today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+    }),
   );
   app.route(
     '/me',

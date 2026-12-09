@@ -26,6 +26,8 @@ export const TABLE_SCOPE = {
   household_context: 'household',
   person_context: 'person',
   plan_rules_version: 'person',
+  supplement: 'person',
+  supplement_log: 'person',
   deploy_target: 'system',
   auth_user: 'system',
   auth_session: 'user',
@@ -126,6 +128,10 @@ export const PEER_CATEGORY = {
   // column facet cannot split; drafts are work in progress. Opened only by a spec that adds a
   // projection (ADR-033), so private for now (fail closed).
   plan_rules_version: 'self',
+  // 025f: supplements are diet data under the `supplements` switch (ADR-033), but no route reads
+  // them for the other member yet, so they stay private (fail closed) until a spec adds a peer view.
+  supplement: 'self',
+  supplement_log: 'self',
 } as const satisfies { readonly [N in PersonTableName]: PeerSpec<SchemaTable<N>> };
 
 /** Household-shared tables: `sdb.shared` filters and forces `household_id` (012). */

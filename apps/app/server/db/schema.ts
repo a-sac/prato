@@ -159,6 +159,74 @@ export const planRulesVersion = pgTable(
 );
 
 /**
+ * A person's supplements (spec 025f, ADR-039). `spec` is 025's `SupplementSpec`, always
+ * `validateSupplementSpec`-clean before any write and re-validated on read; `name_key` is
+ * `supplementKey(name)`, unique among active items. `source` is set only by the app. Stopped items
+ * stay for history. Reached only through `sdb.own` by `server/supplements/store.ts`.
+ */
+export const supplement = pgTable(
+  'supplement',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    spec: jsonb('spec').$type<unknown>().notNull(),
+    nameKey: text('name_key').notNull(),
+    source: text('source', { enum: ['dietitian', 'otherProfessional', 'self'] }).notNull(),
+    stoppedOn: date('stopped_on', { mode: 'string' }),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'supplement_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    // The target of supplement_log's composite FK: a log can only point at its own person's item.
+    unique('supplement_id_person_id_key').on(t.id, t.personId),
+    uniqueIndex('supplement_person_active_name_key')
+      .on(t.personId, t.nameKey)
+      .where(sql`${t.stoppedOn} IS NULL`),
+    check('supplement_spec_check', sql`jsonb_typeof(${t.spec}) = 'object'`),
+    check(
+      'supplement_source_check',
+      sql`${t.source} IN ('dietitian', 'otherProfessional', 'self')`,
+    ),
+  ],
+);
+
+/**
+ * One log per supplement per day (spec 025f): taken or skipped; no row means unlogged, never
+ * "missed". The composite FK makes a log pointing at another person's item impossible.
+ */
+export const supplementLog = pgTable(
+  'supplement_log',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    supplementId: uuid('supplement_id').notNull(),
+    takenOn: date('taken_on', { mode: 'string' }).notNull(),
+    status: text('status', { enum: ['taken', 'skipped'] }).notNull(),
+    source: text('source', { enum: ['app', 'claude'] }).notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'supplement_log_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'supplement_log_supplement_person_fkey',
+      columns: [t.supplementId, t.personId],
+      foreignColumns: [supplement.id, supplement.personId],
+    }).onDelete('cascade'),
+    unique('supplement_log_supplement_day_key').on(t.supplementId, t.takenOn),
+    check('supplement_log_status_check', sql`${t.status} IN ('taken', 'skipped')`),
+    check('supplement_log_source_check', sql`${t.source} IN ('app', 'claude')`),
+  ],
+);
+
+/**
  * Household invite (spec 012a, ADR-020): only `sha256(token)` is stored, bound to the invitee's
  * normalized email, 72 h, single use. At most one open (not accepted, not revoked) invite per
  * household. Touched only by `server/db/invites.ts`; never exposed through `sdb.shared`.

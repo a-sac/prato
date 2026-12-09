@@ -396,7 +396,11 @@ describe('P7 every production scoped table', () => {
             for (const [i, values] of perOwner.entries()) {
               const owner = owners[i];
               if (owner && values.length > 0) {
-                await generic(owner, kind).insert(name, values);
+                const parent = (await arb.parentFor?.(t, keyOf(kind, owner))) ?? {};
+                await generic(owner, kind).insert(
+                  name,
+                  values.map((v) => ({ ...v, ...parent })),
+                );
               }
             }
             const before = await snapshot();

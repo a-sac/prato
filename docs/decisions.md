@@ -855,3 +855,14 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 ## ADR-084: Rotina da casa — recurring events reuse the 029f section pattern (spec 029h)
 - **Date**: 2026-12-08 · **Status**: accepted (loop default, not critical)
 — "Eventos que se repetem" follows ADR-080 unchanged: client-minted ids, remove with inline "Desfazer", the pure trial `applyHouseholdOps` for form errors, one write at a time per section. The domain gains two pure functions, `occursOn` and `nextOccurrence` (the internal `occurs` without the meal). "Fora do habitual" shows busy events as lines under "Pouco tempo" and never writes them as busy days. No new dependency, endpoint or schema.
+
+## ADR-085: Supplements storage and API — own-only, private peer spec, composite-FK logs (spec 025f)
+- **Date**: 2026-12-08 · **Status**: accepted (implements the design approved in ADR-039)
+- **Decision**:
+  - Two person tables, `supplement` and `supplement_log` (create-only migration 0011). A log references `(supplement_id, person_id)`, so a forged id can never attach a log to another person's item. Active names are unique per person through a partial unique index on `name_key`; a `23505` maps to `duplicateName`.
+  - `/api/me/supplements*` reads and writes only the caller's own rows through `server/supplements/store.ts` (typed on `scope`/`own`/`transaction`, so 025h's MCP capability can reuse it). Specs are trimmed at the boundary, validated before every write, the whole own list is re-checked after each write, and stored specs are re-validated on read. Another person's id answers exactly like an unknown one (404 `NOT_FOUND`; `DELETE /:id` is 204 always).
+  - Both tables are `'self'` in `PEER_CATEGORY` for now. Supplements belong to the `supplements` switch (ADR-033), but no route reads them for the other member yet; the spec that adds a peer view replaces `'self'` with a `supplements` entry and its facet map (fail closed until then).
+  - The P7 row arbitraries gain an optional `parentFor` hook so a child table with a same-owner composite FK gets its parent row from trusted test SQL.
+- **Why**: the composite FK makes cross-person logs structurally impossible; one store keeps app and MCP writes on the same validation path; keeping the peer spec closed avoids exposing a free-text `notes` column before a projection is designed.
+- **Alternatives**: a `PeerEntry` under `supplements` now (no consumer, and a facet map for jsonb `spec` would expose notes and doses together); a single-column FK plus an app check (a forged id would only be caught by code).
+

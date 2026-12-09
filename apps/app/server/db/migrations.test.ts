@@ -130,6 +130,27 @@ describe('migrations (AC3)', () => {
     }
   });
 
+  it('0011_supplements is create-only: two new person tables and their constraints (025f)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_supplements'));
+    if (!entry) throw new Error('supplements migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    expect(stmts.map((x) => x.split(/\s+/).slice(0, 3).join(' '))).toEqual([
+      'CREATE TABLE "supplement"',
+      'CREATE TABLE "supplement_log"',
+      'ALTER TABLE "supplement"',
+      'ALTER TABLE "supplement_log"',
+      'ALTER TABLE "supplement_log"',
+      'CREATE UNIQUE INDEX',
+    ]);
+    expect(file.replace(/ON (DELETE|UPDATE) [a-z ]+/g, '')).not.toMatch(
+      /\b(DROP|RENAME|UPDATE|DELETE)\b/i,
+    );
+  });
+
   it('0010_portion_scale adds exactly one column to person (031b AC1)', () => {
     const entry = journal.entries.find((e) => e.tag.endsWith('_portion_scale'));
     if (!entry) throw new Error('portion_scale migration missing');
