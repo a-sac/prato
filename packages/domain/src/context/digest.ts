@@ -2,11 +2,13 @@
  * The MCP `context` digest (spec 013b): what Claude needs first, in a few hundred tokens. Pure: the
  * caller reads the clock and passes `now`. Ids never appear in the output; only display names,
  * the caller's role and the household's calendar date. `plan` is the caller's own plan line
- * (spec 022); later items fill `week` and `pending` (and bump `v` if the shape changes).
+ * (spec 022); `supplements` is the caller's own count line (spec 025h, full adds today's entries);
+ * later items fill `week` and `pending` (and bump `v` if the shape changes).
  */
 import { type IsoDate, localIsoDate } from '../dates';
 import { HOUSEHOLD_MAX_MEMBERS } from '../household/invite';
 import type { ContextPlanLine } from '../plan-rules/digest';
+import type { SupplementDigest, SupplementDigestEntry } from '../supplements/digest';
 import { isPlainText, toDigestLine } from '../text';
 
 export const CONTEXT_DIGEST_VERSION = 1;
@@ -36,6 +38,8 @@ export interface ContextDigestInput {
   readonly others: readonly { readonly id?: string; readonly name: string }[];
   /** The caller's own plan line (spec 022 AC10); absent or null before any plan exists. */
   readonly plan?: ContextPlanLine | null;
+  /** The caller's own supplement line (spec 025h AC10); null without active supplements. */
+  readonly supplements?: SupplementDigest | null;
 }
 
 export interface ContextDigest {
@@ -45,6 +49,7 @@ export interface ContextDigest {
   readonly me: { readonly name: string; readonly role: DigestRole };
   readonly household: { readonly name: string | null; readonly others: readonly string[] };
   readonly plan: ContextPlanLine | null;
+  readonly supplements: SupplementDigest | null;
   readonly week: null;
   readonly pending: readonly never[];
 }
@@ -113,6 +118,7 @@ export function contextDigest(input: ContextDigestInput): ContextDigest {
         .map((o) => digestText(o.name, MAX_DIGEST_NAME_LENGTH, MAX_DIGEST_NAME_BYTES)),
     },
     plan: input.plan ? planLine(input.plan) : null,
+    supplements: input.supplements ? supplementLine(input.supplements) : null,
     week: null,
     pending: [],
   };
@@ -123,6 +129,26 @@ function planLine(p: ContextPlanLine): ContextPlanLine {
   return {
     active: p.active && { version: p.active.version, effectiveFrom: p.active.effectiveFrom },
     draft: p.draft && { version: p.draft.version },
+  };
+}
+
+/**
+ * Copies only the known fields: counts (brief) and, for `full`, each entry with its name made one
+ * escaped, capped digest line like every other household-entered name.
+ */
+function supplementLine(s: SupplementDigest): SupplementDigest {
+  const counts = { due: s.due, taken: s.taken, skipped: s.skipped };
+  if (!s.entries) return counts;
+  return {
+    ...counts,
+    entries: s.entries.map((e): SupplementDigestEntry => ({
+      name: digestText(e.name, MAX_DIGEST_NAME_LENGTH, MAX_DIGEST_NAME_BYTES),
+      dose: e.dose && { amount: e.dose.amount, unit: e.dose.unit },
+      at: e.at,
+      ...(e.slot === undefined ? {} : { slot: e.slot }),
+      status: e.status,
+      prescribed: e.prescribed,
+    })),
   };
 }
 
