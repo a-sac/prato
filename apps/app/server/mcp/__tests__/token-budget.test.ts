@@ -32,6 +32,12 @@ describe('MCP token budget (CLAUDE.md rule 3)', () => {
     expect(estimateTokens(JSON.stringify(def))).toBeLessThanOrEqual(350);
   });
 
+  it('the log definition stays within 280 tokens (025h, ADR-086)', async () => {
+    const def = (await listToolDefinitions()).find((d) => d.name === 'log');
+    expect(def).toBeDefined();
+    expect(estimateTokens(JSON.stringify(def))).toBeLessThanOrEqual(280);
+  });
+
   it('every brief sample stays within budget', async () => {
     for (const s of await briefSamples()) {
       expect(estimateTokens(s.text), s.label).toBeLessThanOrEqual(BRIEF_BUDGET);

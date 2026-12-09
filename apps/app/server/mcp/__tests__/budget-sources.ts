@@ -9,6 +9,7 @@ import { createTestDb } from '../../db/test/pglite.ts';
 import { seedActivePlan } from '../../db/test/plan-rules.ts';
 import { scopeForPerson } from '../../db/test/scope.ts';
 import { saveDraftFor } from '../../plan-rules/store.ts';
+import { createSupplement } from '../../supplements/store.ts';
 import { connectMcp, seedMcpWorld, textOf, type McpWorld } from '../test/mcp-client.ts';
 import { MAX_TOOL_ISSUES } from '../tools/plan-rules.ts';
 import type { BriefSample, ToolDefinition } from './tokens.ts';
@@ -142,9 +143,31 @@ async function seedNames(names: [string, string, string], plans = false): Promis
       source: 'images',
     });
     if (!saved.ok) throw new Error(`budget seed: ${saved.error}`);
+    // 29 daily items with a dose; the `create` sample adds the 30th (the active cap).
+    for (const name of SUPPLEMENT_NAMES.slice(0, 29)) {
+      const r = await createSupplement(
+        sdb,
+        {
+          name,
+          dose: { amount: 9999.99, unit: 'mcg' },
+          timing: { at: 'withMeal', slot: 'midMorning' },
+          frequency: { kind: 'daily' },
+        },
+        'otherProfessional',
+      );
+      if (!r.ok) throw new Error('budget seed: supplement');
+    }
   }
   return { w };
 }
+
+/** 30 distinct 60-character synthetic supplement names (the active-list cap, spec 025h). */
+export const SUPPLEMENT_NAMES = Array.from({ length: 30 }, (_, i) =>
+  `Suplemento sintético de teste número ${String(i + 1).padStart(2, '0')} com nome muito longo`
+    .padEnd(60, 'x')
+    .slice(0, 60),
+);
+for (const n of SUPPLEMENT_NAMES) if (Array.from(n).length !== 60) throw new Error('fixture size');
 
 let world: Promise<{ w: McpWorld }> | undefined;
 let worstWorld: Promise<{ w: McpWorld }> | undefined;
@@ -230,6 +253,40 @@ async function planRulesTexts(): Promise<{
   }
 }
 
+let logSamples: Promise<BriefSample[]> | undefined;
+
+/** `log` samples (memoised: the `create` call must create once): logged, created, unknown. */
+function logTexts(): Promise<BriefSample[]> {
+  return (logSamples ??= (async () => {
+    const c = await client();
+    const text = (r: { content: { type: string; text?: string }[] }) =>
+      r.content.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join('');
+    const call = (args: Record<string, unknown>) =>
+      c.callTool({ name: 'log', arguments: { action: 'supplement', ...args } });
+    try {
+      const logged = text(await call({ name: SUPPLEMENT_NAMES[0], status: 'skipped' }));
+      const created = text(
+        await call({
+          name: SUPPLEMENT_NAMES[29],
+          create: true,
+          dose: { amount: 9999.99, unit: 'mcg' },
+        }),
+      );
+      if (!created.includes('"created":true')) throw new Error('log create fixture not applied');
+      const unknownRes = await call({ name: 'Nome que não existe' });
+      const known = (textOf(unknownRes) as { known?: unknown[] }).known ?? [];
+      if (known.length !== 30) throw new Error('log unknown fixture not applied');
+      return [
+        { label: 'log.supplement', text: logged },
+        { label: 'log.supplement.create', text: created },
+        { label: 'log.supplement.unknown', text: text(unknownRes) },
+      ];
+    } finally {
+      await c.close();
+    }
+  })());
+}
+
 export async function briefSamples(): Promise<BriefSample[]> {
   const text = await contextText('max');
   if (!text.includes(NAME) || !text.includes(HOUSEHOLD)) throw new Error('fixture not applied');
@@ -239,7 +296,10 @@ export async function briefSamples(): Promise<BriefSample[]> {
   if (!markup.includes('&lt;') || markup.includes('<')) throw new Error('fixture not applied');
   if (!text.includes('"draft":{"version":3}')) throw new Error('plan fixture not applied');
   const plan = await planRulesTexts();
+  const log = await logTexts();
+  if (!text.includes('"supplements":{"due":')) throw new Error('supplement fixture not applied');
   return [
+    ...log,
     { label: 'plan_rules.get', text: plan.get },
     { label: 'plan_rules.save_draft', text: plan.saved },
     { label: 'plan_rules.save_draft.invalid', text: plan.invalid },
