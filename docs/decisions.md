@@ -866,3 +866,14 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Why**: the composite FK makes cross-person logs structurally impossible; one store keeps app and MCP writes on the same validation path; keeping the peer spec closed avoids exposing a free-text `notes` column before a projection is designed.
 - **Alternatives**: a `PeerEntry` under `supplements` now (no consumer, and a facet map for jsonb `spec` would expose notes and doses together); a single-column FK plus an app check (a forged id would only be caught by code).
 
+## ADR-086: Supplements over MCP — `log` tool with a `supplement` action (spec 025h)
+- **Date**: 2026-12-09 · **Status**: accepted (implements the design approved in ADR-039)
+- **Decision**:
+  - The `log` tool ships with `action: "supplement"` only (050 adds `meal`). It reuses 025f's store (`server/supplements/store.ts`) on the MCP capability, so app and Claude writes share validation; logs carry source `claude`. Claude logs by name (`matchByName`) and may add an item only with `create: true`, always as `self` / `anytime` / `asNeeded`; source, schedule, stop, edit and delete stay app-only. A created item returns a neutral `note` once (owner note in ADR-039).
+  - `dose.unit` is a plain string in the tool schema and checked by the domain (`unknownValue`); a unit error adds `units` to the response, like `plan_rules` adds `shape` on `badShape`.
+  - The `log` definition budget is 280 tokens, not the spec's 220: the spec's own description (≈ 70) plus annotations (≈ 33) and the SDK's `$schema` line leave too little for the six specified inputs. Total definitions stay well inside the 2.5k CI budget.
+  - `context` gains `supplements: { due, taken, skipped } | null` (the caller's own, day type null until 039); `detail: "full"` adds today's entries with names escaped like other digest names.
+  - Tool responses with names use JSON `\u003c`/`\u003e` for `<`/`>` (ADR-077 pattern).
+- **Why**: one store keeps the privacy and validation path single; a string unit saves ≈ 35 tokens per tool listing while keeping the unit list discoverable on error.
+- **Alternatives**: a `dose.unit` enum (≈ 310-token definition); dropping annotations (clients would treat the tool as destructive); a shorter description than the one the spec fixed.
+
