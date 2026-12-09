@@ -263,7 +263,13 @@ export async function writeLog(
 ): Promise<StoreResult<LogWrite>> {
   const run = () =>
     sdb.transaction(async (tx): Promise<StoreResult<LogWrite>> => {
-      const d = logDecision(await listSupplements(tx), op, today);
+      const items = await listSupplements(tx);
+      // A clear skips the `stopped` check: a log on or after a later stop date must stay clearable.
+      const d = logDecision(
+        op.status === null ? items.map((s) => ({ ...s, stoppedOn: null })) : items,
+        op,
+        today,
+      );
       if (!d.ok) {
         const issues = d.issues ?? [];
         return issues.some((i) => i.code === 'unknownSupplement') ? notFound : invalid(issues);

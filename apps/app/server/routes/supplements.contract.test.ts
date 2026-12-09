@@ -470,6 +470,25 @@ describe('today and logs (AC7, AC8)', () => {
     ).toBe(200);
   });
 
+  it('a log on or after the stop date can still be cleared', async () => {
+    const a = await create('a', 'Suplemento A');
+    const path = `/api/me/supplements/${a}/log/${TODAY}`;
+    expect((await call('a', 'PUT', path, { status: 'taken' })).status).toBe(200);
+    const stop = await call('a', 'PUT', `/api/me/supplements/${a}`, {
+      spec: spec('Suplemento A'),
+      source: 'self',
+      stoppedOn: TODAY,
+    });
+    expect(stop.status).toBe(200);
+    // Changing the status stays rejected; clearing is allowed.
+    expect((await call('a', 'PUT', path, { status: 'skipped' })).json).toEqual({
+      code: 'SUPPLEMENT_INVALID',
+      issues: [{ code: 'stopped', path: 'date' }],
+    });
+    expect((await call('a', 'DELETE', path)).status).toBe(204);
+    expect(await t.query('select 1 from supplement_log')).toEqual([]);
+  });
+
   it.each<[string, unknown]>([
     ['null status', { status: null }],
     ['missed', { status: 'missed' }],
