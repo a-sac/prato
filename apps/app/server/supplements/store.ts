@@ -172,19 +172,33 @@ export async function createSupplement(
   }
 }
 
-/** Replaces spec, source and stop date of an own item. */
+/** Earliest stop date Postgres `date` and the store accept (year 0000 is not a Postgres date). */
+const MIN_STOP_DATE = '0001-01-01';
+
+/**
+ * `stoppedOn` must be null or a real date from year 1 up to `today`. A future stop date would be
+ * "stopped" for the set check and the unique index but still due on today's list (AC4).
+ */
+function stopIssue(raw: unknown, today: IsoDate): SupplementIssue | null {
+  if (raw === null) return null;
+  if (typeof raw !== 'string') return { code: 'badShape', path: 'stoppedOn' };
+  if (!isIsoDate(raw) || raw < MIN_STOP_DATE) return { code: 'badDate', path: 'stoppedOn' };
+  if (raw > today) return { code: 'futureDate', path: 'stoppedOn' };
+  return null;
+}
+
+/** Replaces spec, source and stop date (not after `today`) of an own item. */
 export async function updateSupplement(
   sdb: SupplementStoreDb,
   id: string,
   rawSpec: unknown,
   rawSource: unknown,
   rawStoppedOn: unknown,
+  today: IsoDate,
 ): Promise<StoreResult<Supplement>> {
   const input = parseInput(rawSpec, rawSource);
-  const stopIssues: SupplementIssue[] =
-    rawStoppedOn === null || isIsoDate(rawStoppedOn)
-      ? []
-      : [{ code: typeof rawStoppedOn === 'string' ? 'badDate' : 'badShape', path: 'stoppedOn' }];
+  const stop = stopIssue(rawStoppedOn, today);
+  const stopIssues: SupplementIssue[] = stop === null ? [] : [stop];
   if (!input.ok || stopIssues.length > 0) {
     return invalid([...(input.ok ? [] : input.issues), ...stopIssues]);
   }

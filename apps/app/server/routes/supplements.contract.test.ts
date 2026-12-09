@@ -311,7 +311,7 @@ describe('validation (AC1–AC4 at the boundary)', () => {
     expect(r.json.issues).toEqual([{ code: 'tooMany', path: '', params: { max: 30 } }]);
   });
 
-  it('PUT requires spec, source and stoppedOn and a real stoppedOn date', async () => {
+  it('PUT requires spec, source and stoppedOn and a real stoppedOn date not after today', async () => {
     const id = await create('a', 'Suplemento A');
     const before = await allRows();
     for (const [body, issue] of [
@@ -322,6 +322,18 @@ describe('validation (AC1–AC4 at the boundary)', () => {
       [
         { spec: spec('A'), source: 'self', stoppedOn: '2026-02-30' },
         { code: 'badDate', path: 'stoppedOn' },
+      ],
+      [
+        { spec: spec('A'), source: 'self', stoppedOn: '0000-01-01' },
+        { code: 'badDate', path: 'stoppedOn' },
+      ],
+      [
+        { spec: spec('A'), source: 'self', stoppedOn: '2026-12-03' },
+        { code: 'futureDate', path: 'stoppedOn' },
+      ],
+      [
+        { spec: spec('A'), source: 'self', stoppedOn: '2099-01-01' },
+        { code: 'futureDate', path: 'stoppedOn' },
       ],
       [
         { spec: spec('A'), source: 'self', stoppedOn: null, x: 1 },

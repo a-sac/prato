@@ -118,7 +118,14 @@ export function supplementRoutes({ requireScope, today }: SupplementsDeps) {
     const read = await readObject(c.req.raw, ['spec', 'source', 'stoppedOn']);
     if (!read.ok) return invalid(c, read.issues);
     const { spec, source, stoppedOn } = read.body;
-    const r = await updateSupplement(c.var.sdb, c.req.param('id'), spec, source, stoppedOn);
+    const r = await updateSupplement(
+      c.var.sdb,
+      c.req.param('id'),
+      spec,
+      source,
+      stoppedOn,
+      today(),
+    );
     return r.ok ? c.json({ item: toItem(r.value) }, 200) : fail(c, r);
   });
 
