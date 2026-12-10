@@ -287,6 +287,75 @@ function logTexts(): Promise<BriefSample[]> {
   })());
 }
 
+/**
+ * Worst-case `known` lists (025h): A, B and C each hold 30 active 60-character names made of `<`/`>`
+ * (6 emitted bytes each), astral CJK and emoji, with a two-digit suffix so the name keys differ.
+ */
+const worstLogNames = (unit: string): string[] =>
+  Array.from({ length: 30 }, (_, i) => `${unit.repeat(29)}${String(i).padStart(2, '0')}`);
+export const WORST_LOG_NAMES = {
+  a: worstLogNames('<>'),
+  b: worstLogNames('𠮷'.repeat(2)),
+  c: worstLogNames('😀'.repeat(2)),
+} as const;
+
+let worstLogSamples: Promise<BriefSample[]> | undefined;
+
+function logWorstTexts(): Promise<BriefSample[]> {
+  return (worstLogSamples ??= (async () => {
+    const t = await createTestDb();
+    const w = await seedMcpWorld(t.db);
+    const samples: BriefSample[] = [];
+    for (const [who, person, app] of [
+      ['a', w.ids.personA, w.h.app],
+      ['b', w.ids.personB, w.h.app],
+      ['c', w.ids.personC, w.hc.app],
+    ] as const) {
+      const sdb = scopedDb(t.db, await scopeForPerson(t.db, person));
+      for (const name of WORST_LOG_NAMES[who]) {
+        const r = await createSupplement(
+          sdb,
+          { name, timing: { at: 'anytime' }, frequency: { kind: 'daily' } },
+          'self',
+        );
+        if (!r.ok) throw new Error('budget seed: worst supplement');
+      }
+      const c = await connectMcp(app, w.tokens[who]);
+      try {
+        const res = await c.callTool({
+          name: 'log',
+          arguments: { action: 'supplement', name: 'Nome que não existe' },
+        });
+        const text = res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+        if (!text.includes('unknownSupplement')) throw new Error('log worst fixture not applied');
+        samples.push({ label: `log.supplement.unknown.worst-${who}`, text });
+      } finally {
+        await c.close();
+      }
+    }
+    return samples;
+  })());
+}
+
+/**
+ * `context` with `detail: "full"` (025h) at max fixture sizes: 30 entries of 60-character names
+ * with a dose and a slot. Not a brief sample; it has its own looser cap.
+ */
+export async function fullSamples(): Promise<BriefSample[]> {
+  await logTexts(); // creates the 30th active item
+  const c = await client();
+  try {
+    const res = await c.callTool({ name: 'context', arguments: { detail: 'full' } });
+    const text = res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+    const entries =
+      (textOf(res) as { supplements?: { entries?: unknown[] } }).supplements?.entries ?? [];
+    if (entries.length !== 30) throw new Error('context full fixture not applied');
+    return [{ label: 'context.full', text }];
+  } finally {
+    await c.close();
+  }
+}
+
 export async function briefSamples(): Promise<BriefSample[]> {
   const text = await contextText('max');
   if (!text.includes(NAME) || !text.includes(HOUSEHOLD)) throw new Error('fixture not applied');
@@ -296,7 +365,7 @@ export async function briefSamples(): Promise<BriefSample[]> {
   if (!markup.includes('&lt;') || markup.includes('<')) throw new Error('fixture not applied');
   if (!text.includes('"draft":{"version":3}')) throw new Error('plan fixture not applied');
   const plan = await planRulesTexts();
-  const log = await logTexts();
+  const log = [...(await logTexts()), ...(await logWorstTexts())];
   if (!text.includes('"supplements":{"due":')) throw new Error('supplement fixture not applied');
   return [
     ...log,

@@ -21,7 +21,7 @@ export const MAX_DIGEST_HOUSEHOLD_LENGTH = 80;
  */
 export const MAX_DIGEST_NAME_BYTES = 90;
 export const MAX_DIGEST_HOUSEHOLD_BYTES = 120;
-/** Upper bound on the rendered digest for every input (property-tested). */
+/** Upper bound on the rendered brief digest (no `entries`) for every input (property-tested). */
 export const MAX_DIGEST_CHARS = 1200;
 
 export type DigestRole = 'owner' | 'partner';

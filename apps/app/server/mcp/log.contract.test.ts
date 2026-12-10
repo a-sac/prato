@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { scopedDb } from '../db/scoped.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { scopeForPerson } from '../db/test/scope.ts';
-import { createSupplement, updateSupplement } from '../supplements/store.ts';
+import { createSupplement, listSupplements, updateSupplement } from '../supplements/store.ts';
 import { estimateTokens } from './__tests__/tokens.ts';
 import { NOT_IN_PLAN_NOTE } from './tools/log.ts';
 
@@ -22,6 +22,18 @@ import {
   toolsCall,
   type McpWorld,
 } from './test/mcp-client.ts';
+
+// Pass-through spies, so a test can force the concurrent-create race or a thrown DB error.
+vi.mock('../supplements/store.ts', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../supplements/store.ts')>();
+  return {
+    ...real,
+    createSupplement: vi.fn(real.createSupplement),
+    listSupplements: vi.fn(real.listSupplements),
+  };
+});
+const store =
+  await vi.importActual<typeof import('../supplements/store.ts')>('../supplements/store.ts');
 
 let t: TestDb;
 let w: McpWorld;
@@ -327,6 +339,76 @@ describe('025h log supplement', () => {
       expect(r.isError).toBe(true);
     }
     expect(await rows()).toBe(before);
+  });
+
+  it('create with 30 active items is invalid (tooMany) and writes nothing', async () => {
+    for (let i = 0; i < 30; i++) await seed('a', `Suplemento ${String(i).padStart(2, '0')}`);
+    const before = await rows();
+    const r = await log('a', { name: 'Suplemento Novo', create: true });
+    expect(r.isError).toBe(true);
+    expect(r.json).toMatchObject({ ok: false, error: 'invalid', issues: [{ code: 'tooMany' }] });
+    expect(r.text).not.toContain('Suplemento');
+    expect(await rows()).toBe(before);
+  });
+
+  it('a concurrent create of the same name logs against the winner (created: false, no note)', async () => {
+    // The other request creates the item between this call's snapshot and its own create.
+    vi.mocked(createSupplement).mockImplementationOnce(async (sdb, spec, source) => {
+      const winner = await store.createSupplement(sdb, spec, source);
+      if (!winner.ok) throw new Error('race seed');
+      return store.createSupplement(sdb, spec, source);
+    });
+    const r = await log('a', { name: 'Suplemento Novo', create: true });
+    expect(r.isError).toBe(false);
+    expect(r.json).toMatchObject({
+      ok: true,
+      status: 'taken',
+      item: { name: 'Suplemento Novo', prescribed: false, created: false },
+    });
+    expect(r.json).not.toHaveProperty('note');
+    expect(await t.query(`select id from supplement`)).toHaveLength(1);
+    expect(await logRows()).toHaveLength(1);
+  });
+
+  it('a thrown DB error is { error: "internal" } and the log line carries no name', async () => {
+    await seed('a', 'Suplemento Secreto');
+    vi.mocked(listSupplements).mockRejectedValueOnce(new Error('boom Suplemento Secreto'));
+    const r = await log('a', { name: 'Suplemento Secreto' });
+    expect(r.isError).toBe(true);
+    expect(r.json).toEqual({ error: 'internal' });
+    expect(logLines.length).toBeGreaterThan(0);
+    for (const line of logLines) expect(line).not.toContain('Secreto');
+    expect(await logRows()).toEqual([]);
+  });
+
+  it('no household: isError no_household', async () => {
+    await t.query(`update person set user_id = null where id = '${w.ids.personC}'`);
+    try {
+      const r = await log('c', { name: 'Suplemento A', create: true });
+      expect(r.isError).toBe(true);
+      expect(r.json).toEqual({ error: 'no_household' });
+      expect(await t.query(`select id from supplement`)).toHaveLength(0);
+    } finally {
+      await t.query(`update person set user_id = '${w.users.c}' where id = '${w.ids.personC}'`);
+    }
+  });
+
+  it('the unknown list caps each name and the total; the rest are counted in more', async () => {
+    const markup = Array.from({ length: 30 }, (_, i) => `${'<>'.repeat(29)}${String(i)}`);
+    const astral = Array.from({ length: 5 }, (_, i) => `${'𠮷😀'.repeat(29)}${String(i)}`);
+    for (const n of [...markup, ...astral]) await seed(n.startsWith('<') ? 'a' : 'b', n);
+    const a = await log('a', { name: 'Outro' });
+    expect(a.text).not.toMatch(/[<>]/);
+    const known = a.json.known as string[];
+    // 90 emitted bytes per name: 15 tag characters of 6 bytes each.
+    for (const n of known) expect(n).toBe('<>'.repeat(7) + '<');
+    expect(known.length + (a.json.more as number)).toBe(30);
+    expect(estimateTokens(a.text)).toBeLessThanOrEqual(800);
+    const b = await log('b', { name: 'Outro' });
+    for (const n of b.json.known as string[]) {
+      expect(Buffer.byteLength(n)).toBeLessThanOrEqual(90);
+    }
+    expect(estimateTokens(b.text)).toBeLessThanOrEqual(800);
   });
 
   it('injection-shaped names come back as JSON strings without raw tag characters', async () => {

@@ -74,9 +74,50 @@ const invalid = (issues: readonly SupplementIssue[]) =>
     true,
   );
 
-/** The caller's active names on `today`, in name-key order. */
-function activeNames(items: readonly Supplement[], today: IsoDate): string[] {
-  return items
+/** Per name, like the context digest: 60 characters and 90 emitted bytes (`\u003c` is 6). */
+const MAX_LOG_NAME_CHARS = 60;
+const MAX_LOG_NAME_BYTES = 90;
+/**
+ * Total cost of `known`, in quarter tokens (a pessimistic cl100k proxy: ASCII letters, digits and
+ * spaces 1; other ASCII 4; `<`/`>` 12; non-ASCII 4 per UTF-8 byte). 30 × 60-character Latin names
+ * fit; astral CJK, emoji or all-markup names stop early and the rest are counted in `more`, so the
+ * response stays within the 800-token brief budget (CLAUDE.md rule 3).
+ */
+const MAX_KNOWN_COST = 2300;
+
+const utf8Bytes = (cp: number) => (cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4);
+const emittedBytes = (ch: string) =>
+  ch === '<' || ch === '>' ? 6 : ch === '"' || ch === '\\' ? 2 : utf8Bytes(ch.codePointAt(0) ?? 0);
+function cost(ch: string): number {
+  if (ch === '<' || ch === '>') return 12;
+  const cp = ch.codePointAt(0) ?? 0;
+  if (cp >= 0x80) return 4 * utf8Bytes(cp);
+  return /[A-Za-z0-9 ]/.test(ch) ? 1 : 4;
+}
+
+/** One stored name capped by characters and emitted bytes, with its cost. */
+function capName(name: string): { name: string; cost: number } {
+  let out = '';
+  let bytes = 0;
+  let count = 0;
+  let total = 0;
+  for (const ch of Array.from(name)) {
+    const size = emittedBytes(ch);
+    if (count + 1 > MAX_LOG_NAME_CHARS || bytes + size > MAX_LOG_NAME_BYTES) break;
+    out += ch;
+    bytes += size;
+    count++;
+    total += cost(ch);
+  }
+  return { name: out, cost: total };
+}
+
+/** The caller's active names on `today`, in name-key order, capped (see `MAX_KNOWN_COST`). */
+function activeNames(
+  items: readonly Supplement[],
+  today: IsoDate,
+): { known: string[]; more: number } {
+  const names = items
     .filter((s) => isActiveOn(s, today))
     .map((s) => s.spec.name)
     .sort((a, b) => {
@@ -84,10 +125,24 @@ function activeNames(items: readonly Supplement[], today: IsoDate): string[] {
       const kb = supplementKey(b);
       return ka < kb ? -1 : ka > kb ? 1 : 0;
     });
+  const known: string[] = [];
+  let spent = 0;
+  for (const n of names) {
+    const capped = capName(n);
+    if (spent + capped.cost > MAX_KNOWN_COST) break;
+    known.push(capped.name);
+    spent += capped.cost;
+  }
+  return { known, more: names.length - known.length };
 }
 
-const unknown = (items: readonly Supplement[], today: IsoDate) =>
-  text({ ok: false, error: 'unknownSupplement', known: activeNames(items, today) }, true);
+const unknown = (items: readonly Supplement[], today: IsoDate) => {
+  const { known, more } = activeNames(items, today);
+  return text(
+    { ok: false, error: 'unknownSupplement', known, ...(more > 0 ? { more } : {}) },
+    true,
+  );
+};
 
 type Resolved =
   { ok: true; item: Supplement; created: boolean } | { ok: false; res: CallToolResult };
@@ -149,7 +204,7 @@ export async function logResult(deps: ToolDeps, args: LogArgs): Promise<CallTool
     ok: true,
     date,
     status,
-    item: { name: item.spec.name, prescribed: isPrescribed(item), created },
+    item: { name: capName(item.spec.name).name, prescribed: isPrescribed(item), created },
     today: { due: counts.due, taken: counts.taken, skipped: counts.skipped },
     ...(created ? { note: NOT_IN_PLAN_NOTE } : {}),
   });
