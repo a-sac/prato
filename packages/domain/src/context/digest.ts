@@ -74,19 +74,27 @@ function emittedBytes(piece: string): number {
 }
 
 /**
- * One digest line of at most `max` source code points whose EMITTED form (after `&`/`<`/`>` become
- * entities, counting JSON's extra byte for `"` and `\\`) is at most `maxBytes` UTF-8 bytes: line
- * breaks fold and unsafe characters drop, so household-entered text can never close or open a tag
- * in the host's tool-result framing.
+ * How `<` and `>` leave the domain: `entity` writes `&lt;`/`&gt;` (and `&` as `&amp;`), as the
+ * `context` digest does; `json` keeps them raw because the tool's JSON step writes them as
+ * `\u003c`/`\u003e` (6 bytes each), so a name round-trips unchanged (ADR-077, ADR-086).
  */
-function digestText(s: string, max: number, maxBytes: number): string {
+export type DigestEscape = 'entity' | 'json';
+
+/**
+ * One digest line of at most `max` source code points whose EMITTED form (after `&`/`<`/`>` become
+ * entities, or `<`/`>` JSON escapes, counting JSON's extra byte for `"` and `\\`) is at most
+ * `maxBytes` UTF-8 bytes: line breaks fold and unsafe characters drop, so household-entered text
+ * can never close or open a tag in the host's tool-result framing.
+ */
+function digestText(s: string, max: number, maxBytes: number, escape: DigestEscape): string {
   let out = '';
   let bytes = 0;
   let count = 0;
   for (const raw of Array.from(toDigestLine(s))) {
     if (!isPlainText(raw)) continue;
-    const ch = ESCAPES[raw] ?? raw;
-    const size = emittedBytes(ch);
+    const tag = raw === '<' || raw === '>';
+    const ch = escape === 'entity' ? (ESCAPES[raw] ?? raw) : raw;
+    const size = escape === 'json' && tag ? 6 : emittedBytes(ch);
     if (count + 1 > max || bytes + size > maxBytes) break;
     out += ch;
     bytes += size;
@@ -95,13 +103,21 @@ function digestText(s: string, max: number, maxBytes: number): string {
   return out;
 }
 
+/**
+ * One household-entered name (person, supplement) as a capped digest line: 60 characters and 90
+ * emitted bytes. Shared by the `context` digest (`entity`) and the `log` tool (`json`).
+ */
+export function digestName(name: string, escape: DigestEscape = 'entity'): string {
+  return digestText(name, MAX_DIGEST_NAME_LENGTH, MAX_DIGEST_NAME_BYTES, escape);
+}
+
 export function contextDigest(input: ContextDigestInput): ContextDigest {
   return {
     v: CONTEXT_DIGEST_VERSION,
     today: localIsoDate(input.now, input.timeZone),
     tz: input.timeZone,
     me: {
-      name: digestText(input.me.name, MAX_DIGEST_NAME_LENGTH, MAX_DIGEST_NAME_BYTES),
+      name: digestName(input.me.name),
       role: input.me.role,
     },
     household: {
@@ -112,10 +128,9 @@ export function contextDigest(input: ContextDigestInput): ContextDigest {
               input.household.name,
               MAX_DIGEST_HOUSEHOLD_LENGTH,
               MAX_DIGEST_HOUSEHOLD_BYTES,
+              'entity',
             ),
-      others: input.others
-        .slice(0, HOUSEHOLD_MAX_MEMBERS - 1)
-        .map((o) => digestText(o.name, MAX_DIGEST_NAME_LENGTH, MAX_DIGEST_NAME_BYTES)),
+      others: input.others.slice(0, HOUSEHOLD_MAX_MEMBERS - 1).map((o) => digestName(o.name)),
     },
     plan: input.plan ? planLine(input.plan) : null,
     supplements: input.supplements ? supplementLine(input.supplements) : null,
@@ -142,7 +157,7 @@ function supplementLine(s: SupplementDigest): SupplementDigest {
   return {
     ...counts,
     entries: s.entries.map((e): SupplementDigestEntry => ({
-      name: digestText(e.name, MAX_DIGEST_NAME_LENGTH, MAX_DIGEST_NAME_BYTES),
+      name: digestName(e.name),
       dose: e.dose && { amount: e.dose.amount, unit: e.dose.unit },
       at: e.at,
       ...(e.slot === undefined ? {} : { slot: e.slot }),
