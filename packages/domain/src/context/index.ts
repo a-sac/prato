@@ -27,11 +27,13 @@ export {
 export {
   CONTEXT_DIGEST_VERSION,
   contextDigest,
+  digestName,
   MAX_DIGEST_CHARS,
   MAX_DIGEST_HOUSEHOLD_LENGTH,
   MAX_DIGEST_NAME_LENGTH,
   renderContextDigest,
   type ContextDigest,
   type ContextDigestInput,
+  type DigestEscape,
   type DigestRole,
 } from './digest';
