@@ -15,3 +15,5 @@ export * from './derived';
 export * from './household';
 export * from './servings';
 export * from './estimates';
+export * from './week';
+export * from './grocery';

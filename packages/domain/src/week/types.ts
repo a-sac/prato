@@ -1,0 +1,108 @@
+import type { DayContext, PersonId } from '../context/types';
+import type { IsoDate } from '../dates';
+import type { SharingPrefs } from '../household/visibility';
+import type {
+  CellKind,
+  PersonalMeal,
+  PersonalSlot,
+  PlannedMeal,
+  RelaxCode,
+  Serving,
+  WeekPlanDraft,
+} from '../planner/types';
+import type { HouseholdServing } from '../servings/types';
+
+export const WEEK_DOC_VERSION = 1;
+
+/** A week starts as a `proposta` and becomes `aprovada` once every member approved (ADR-041). */
+export const WEEK_STATUS = ['proposta', 'aprovada'] as const;
+export type WeekStatus = (typeof WEEK_STATUS)[number];
+
+/** `load*` issue codes (ADR-017: code and path only, never stored text). */
+export const WEEK_ISSUE_CODES = [
+  'badShape',
+  'badVersion',
+  'badDate',
+  'badId',
+  'badCode',
+  'badKey',
+  'duplicateKey',
+  'unknownMember',
+  'outOfBounds',
+  'tooMany',
+] as const;
+export type WeekIssueCode = (typeof WEEK_ISSUE_CODES)[number];
+
+/**
+ * The stored household week (`week_plan.doc`): household data only. The resolved days it was
+ * planned from (never `own`), one 030 cell per `mealCells(days)` entry, the household servings
+ * (031, no diet field by type) and the approval state.
+ */
+export interface WeekDoc {
+  readonly v: typeof WEEK_DOC_VERSION;
+  readonly start: IsoDate;
+  readonly seed: number;
+  readonly days: readonly DayContext[];
+  readonly meals: readonly PlannedMeal[];
+  readonly servings: readonly HouseholdServing[];
+  readonly relaxed: readonly RelaxCode[];
+  readonly stats: WeekPlanDraft['stats'];
+  /** Members who approved, in membership order. */
+  readonly approvedBy: readonly PersonId[];
+  /** Set the day every member had approved; once set the week stays `aprovada`. */
+  readonly approvedAt: IsoDate | null;
+}
+
+/** The stored person week (`week_plan_person.doc`, `self`): diet data of one member. */
+export interface PersonWeekDoc {
+  readonly v: typeof WEEK_DOC_VERSION;
+  readonly meals: readonly PersonalMeal[];
+  readonly servings: readonly Serving[];
+  readonly ruleShort: readonly string[];
+}
+
+/** What a write touched: a 030 cell of that kind, or the editor's own personal meals. */
+export type EditKind = CellKind | 'personal';
+
+export interface WeekMember {
+  readonly id: PersonId;
+  readonly displayName: string;
+  /** The member's own sharing prefs (012b): only decides what others see of their cells. */
+  readonly sharing: SharingPrefs;
+}
+
+/** A 030 cell as one viewer may see it: hidden facets are absent, never `null`ed. */
+export type WeekMealView = Pick<
+  PlannedMeal,
+  'key' | 'date' | 'meal' | 'kind' | 'eaters' | 'cook' | 'minutes'
+> &
+  Partial<PlannedMeal>;
+
+export interface PersonalMealView {
+  readonly key: string;
+  readonly date: IsoDate;
+  readonly slot: PersonalSlot;
+  readonly recipeId: string | null;
+  /** Catalog food ids of the meal's plan equivalents (none without a plan). */
+  readonly foodIds: readonly string[];
+  readonly unfilled?: 'noEligibleRecipe';
+}
+
+/** The pure part of `GET /api/weeks/:start` (the server adds `rev`, `drift` and recipe names). */
+export interface WeekView {
+  readonly start: IsoDate;
+  readonly status: WeekStatus;
+  readonly members: readonly {
+    readonly id: PersonId;
+    readonly displayName: string;
+    readonly isSelf: boolean;
+    readonly approved: boolean;
+  }[];
+  readonly listReady: boolean;
+  readonly relaxed: boolean;
+  readonly meals: readonly WeekMealView[];
+  readonly mine: {
+    readonly meals: readonly PersonalMealView[];
+    readonly servings: readonly HouseholdServing[];
+  };
+}

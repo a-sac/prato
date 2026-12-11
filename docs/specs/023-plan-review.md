@@ -32,6 +32,7 @@ They fix misreads one meal, group or rule at a time, then activate or discard th
 **023a — Domain (pure, `packages/domain/src/plan-rules/`)**
 - [ ] AC1 Diff. `diffPlanRules(base: PlanRulesContent | null, next): PlanDiff`.
   - Matching keys: slots by `kind` + sorted `dayTypes`; groups and rules by `id`; daily targets by day type × macro. `tolerance` (effective pct) and root `notes` are scalars.
+  - Daily rows (amended, PR 99): when only one side stores `daily.training`, both sides' training rows are read through the training → rest fallback (`dailyTargetsFor`), so adding, dropping or partially replacing the block shows the targets training days actually gain, lose or change. A changed daily target has the single field `target` (the whole `Target`).
   - Each item is `added {after}`, `removed {before}` or `changed {before, after, fields}`, where `fields` lists only the changed leaves:
     - slot: `exchange:<groupId>` portions (`null` when absent), `target:<macro>` (the whole `Target`, labels included), `notes`;
     - group: `name`, `equivalent:<food>` (grams, measure);
@@ -41,7 +42,7 @@ They fix misreads one meal, group or rule at a time, then activate or discard th
 - [ ] AC2 Diff invariants.
   - `diffPlanRules(x, x)` has no changes.
   - With `base = null`, every item and every daily target is `added`.
-  - The diff's keys are the union of both sides' keys: `added` ⇔ the key is only in `next`; `removed` ⇔ it is only in `base`.
+  - The diff's keys are the union of both sides' keys: `added` ⇔ the key is only in `next`; `removed` ⇔ it is only in `base`. For daily rows, "keys" are the effective keys of AC1's fallback rule when the training block is on one side only.
 - [ ] AC3 Edit. `applyPlanEdit(base, edit): Result<PlanRulesContent, 'invalid' | 'badIndex', PlanIssueCode>`. `PlanEdit` is one of:
   - `{ kind: 'slot'|'group'|'rule', index: number|null, item: DraftSlot|DraftGroup|DraftRule|null }` (a `null` index appends; a `null` item removes);
   - `{ kind: 'daily', daily: { rest; training? } }`;
@@ -50,11 +51,11 @@ They fix misreads one meal, group or rule at a time, then activate or discard th
   Out-of-range indices, or a `null` index with a `null` item, give `badIndex`. The result must pass `validatePlanRules`; otherwise the outcome is `invalid`, with issues at content paths (e.g. `slots[2].exchanges[0].portions`).
 - [ ] AC4 Locality. Every part the edit does not name (other items, `daily`, `tolerance`, `notes`) is `===` its counterpart in `base`.
 - [ ] AC5 Labels (ADR-037).
-  - In the edited part, a target whose `min`, `max` and estimated flag equal the base target at the same position keeps the base object, so a Claude estimate keeps `claude-import`.
+  - In the edited part, a target whose `min`, `max` and estimated flag equal the base target at the same position keeps the base object, so a Claude estimate keeps `claude-import`. The base target's flag is "source is not `dietitian`" (amended, PR 99), so an unchanged `derived` target keeps its label too.
   - Any other target goes through 022a's labelling, exported as `labelTarget(t, method)`: unmarked → `dietitian`/`confirmedByDietitian`; `estimated: true` → `estimated`/`pending` with `APP_ESTIMATE_METHOD = 'app-entry'`.
   - No edit can yield `derived`.
   - An equivalent whose `food` text is unchanged keeps its `foodId`.
-- [ ] AC6 Projections. `toDraftSlot`, `toDraftGroup`, `toDraftRule` and `toDraftDaily` map `source: 'estimated'` (and only that) to `estimated: true`, and drop `foodId`. For valid `c`, `applyPlanEdit(c, { kind, index: i, item: toDraftX(c[i]) })` deep-equals `c`. `EMPTY_PLAN` (no groups, slots or rules; `daily: { rest: {} }`) validates clean.
+- [ ] AC6 Projections. `toDraftSlot`, `toDraftGroup`, `toDraftRule` and `toDraftDaily` map every target whose `source` is not `dietitian` (`estimated` and `derived`) to `estimated: true`, as `toDraftMacros` does (ADR-077; amended, PR 99), and drop `foodId`. Only `dietitian` targets are unmarked. For valid `c`, `applyPlanEdit(c, { kind, index: i, item: toDraftX(c[i]) })` deep-equals `c`. `EMPTY_PLAN` (no groups, slots or rules; `daily: { rest: {} }`) validates clean.
 - [ ] Privacy and purity: no signature takes a person id; deep-frozen inputs never throw; issues carry only code, path and numeric params (020 P4).
 
 **023b — API (`server/routes/plan.ts` at `/api/me/plan`, behind `requireScope`)**
@@ -111,7 +112,7 @@ Every response sets `cache-control: no-store`.
   - Each change carries a text badge "Novo", "Removido" or "Alterado" (DR-15).
   - Values use `Intl` pt-PT: "3 → 4 porções", "1800–2000 kcal", or "2000 kcal" for a point value. Each section ends with "{n} sem alterações". Added items show every value.
   - A group with more than 5 equivalents collapses behind "Ver equivalentes ({n})" (`aria-expanded`).
-- [ ] AC15 Estimates (ADR-037, DR-58). Every estimated target shows "estimativa · não consta do plano" wherever it appears.
+- [ ] AC15 Estimates (ADR-037, DR-58). Every estimated target (any `source` other than `dietitian`, `derived` included; amended, PR 99) shows "estimativa · não consta do plano" wherever it appears.
 - [ ] AC16 Notes (ADR-027).
   - Notes render as their own `<p class="whitespace-pre-line">` block, never inside a change line.
   - A changed note shows "Notas alteradas" with an "Antes" block and an "Agora" block.
