@@ -735,7 +735,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Consequences**: 026b and 026c ship in the same release (026b alone has no way to add a recipe).
 
 ## ADR-067: Stored week proposal, trusted planner capability and Semana defaults (spec 033)
-- **Date**: 2026-12-07 · **Status**: proposed (spec 033; 033a/033b/033d are critical and need owner approval)
+- **Date**: 2026-12-07 · **Status**: accepted (owner approved defaults 2026-12-11, #69)
 - **Decision**:
   - A week is two documents: `week_plan` (household: resolved days, 030 meals, household servings, relaxation, approvals) and `week_plan_person` (person, `PEER_CATEGORY` `self`: personal meals, private `Serving`s, `ruleShort`). Both are untrusted jsonb read through fail-closed `load*` (ADR-056 pattern), with CAS on `rev`. Create-only migration.
   - Generation reads every member's constraints through one trusted `sdb.weekPlanning` capability in `server/db` (never serialised, not on `McpScopedDb` until 035) and writes all members' rows in one transaction. The seed comes from an injected `newSeed` and is stored.
@@ -766,7 +766,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - (1) "Renaming a row" (ADR-069) means any edit to its Nome field, even back to the same text, so retyping always re-links (and fixes `unknownFoodId`). (2) Carried-through fields are emitted unchanged except two normalisations: chips in `SENSITIVITIES` order and q.b. rows saved with `unit: 'g'`; `gramsEach` only while the unit is "un.". (3) Keys loaded with the recipe are never reused for new rows in the same edit. (4) The form is built once from the first load and only rebuilt on "Recarregar receita"; background refetches never touch it or its `rev`. (5) `404` on save uses the archived copy. *Why*: predictable links and allergen derivation, no silent data change, CAS that actually detects concurrent edits. *Alternatives*: value-compare rename detection (retyping the same text would keep a dead `foodId`); keeping the stored q.b. unit (extra hidden state for no visible effect).
 
 ## ADR-072: Rotina da casa — exceptions ("Fora do habitual") and the private split (spec 029e)
-- **Date**: 2026-12-08 · **Status**: accepted (loop default, spec 029e, not critical; the 029g part needs owner approval)
+- **Date**: 2026-12-08 · **Status**: accepted (loop default, spec 029e, not critical; 029g approved by the owner with defaults 2026-12-11, #80)
 - (1) 029e splits into 029e (shared exceptions) and 029g (private "Doente", critical) by size and review need. (2) The section is "Fora do habitual" with an "Esta semana / Próxima semana" switch instead of an "Esta semana" section, so exceptions can be set before 033 generates next week; past days of this week are hidden. It sits first on the screen. (3) Choosing the value a cell has without an override clears the override (`null`) instead of storing a redundant one. (4) The GET parser reads only `week.days[].date` (the server's Lisbon week start); `week.own` is never read, and private data reaches the client only through `/api/me/context` (029g), one cache entry. (5) "Pouco tempo" is a 15-minute busy entry per member and day; recurring busy events do not toggle it. *Why*: smaller reviewable PRs, a critical gate only where private data flows, the planner's real week, no hidden state. *Alternatives*: one ~1,150-line item; displaying the server's resolved `days` (stale while a write is pending, two sources of truth); parsing `week.own` for a "Doente" badge (a second private cache entry without the ids needed to remove a period).
 
 ## ADR-073: Recipe details — Bimby split to 026g, breakfast/snack edited as meals, vocabulary order (spec 026f)
@@ -783,7 +783,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - *Alternatives*: a plain JSON schema in the tool definition (too many tokens); labels sent by Claude and checked (a model could claim `dietitian` for an estimate); a `plan` peer facet on the whole row (would leak `goals` under the `plan` switch).
 
 ## ADR-075: Plan review, activation and editing (spec 023)
-- **Date**: 2026-12-08 · **Status**: proposed (023a/023b are critical: owner approval pending)
+- **Date**: 2026-12-08 · **Status**: accepted (owner approved defaults 2026-12-11, #85)
 - **API**: `/api/me/plan` has GET, `draft/edits`, `draft/activate` and `draft/discard`. Requests carry no ids. `rev` (`updatedAt`, in ms) is the CAS token, and every mismatch gets the same 404 or 409 body. `effectiveFrom` must be on or before the household's today.
 - **Activation**: `activateDraft` runs only in `server/plan-activation/`, which only the app route can reach. An import allow-list test enforces this.
 - **Edits**: each edit changes one part and goes through the pure `applyPlanEdit`. Targets the edit leaves unchanged keep their labels. A typed value is `dietitian` unless the person marks it as an estimate (`app-entry`). The draft keeps its `source`; a draft created in the app is `manual`.
@@ -812,7 +812,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - *Alternatives*: reject `<`/`>` as `badText` in `validatePlanRules` (plans legitimately say "< 10 g", so imports would fail on real text); HTML entities at render as in `context` (`&lt;` would be copied back by Claude on save_draft and degrade the stored text each round trip).
 
 ## ADR-078: `recipes` MCP tool — server-derived allergens, per-item batch results, names not ids (spec 035a)
-- **Date**: 2026-12-08 · **Status**: proposed (035a1/035a2 are critical: owner approval pending)
+- **Date**: 2026-12-08 · **Status**: accepted (owner approved defaults 2026-12-11, #87)
 `recipes` has the actions `add`, `search` and `get`. Recipes are referred to by name, never by id: `name_key` is unique among unarchived rows, names suit voice, and they are cheaper in tokens.
 - **Model input**: `RecipeContent` without `v`, `key` or `foodId`. The server sets the keys, links foods by name and derives allergens; `contains` only adds.
 - **Batches**: up to 8 recipes per call (body cap and brief budget), each in its own transaction, with per-item results; `isError` is set only when nothing was added. At most 16 issues per response, or 8 when it carries `shape`. Stored with `origin: 'claude'`.
@@ -865,6 +865,18 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - The P7 row arbitraries gain an optional `parentFor` hook so a child table with a same-owner composite FK gets its parent row from trusted test SQL.
 - **Why**: the composite FK makes cross-person logs structurally impossible; one store keeps app and MCP writes on the same validation path; keeping the peer spec closed avoids exposing a free-text `notes` column before a projection is designed.
 - **Alternatives**: a `PeerEntry` under `supplements` now (no consumer, and a facet map for jsonb `spec` would expose notes and doses together); a single-column FK plus an app check (a forged id would only be caught by code).
+
+
+## ADR-086: Grocery aggregation — English aisle keys, pack choice by least leftover, anonymous week demand (spec 040; split 040a–c)
+- **Date**: 2026-12-11 · **Status**: accepted (loop default, not critical: pure domain, output carries no member/meal/date fields)
+The 031 servings and 030b personal meals become anonymous `Demand`s, keyed `food:<id>` or `name:<normalised>`. Each `Demand` is converted to the item's buy unit through density, `gramsEach` or `buyAs` with a yield factor, and conversions are never guessed. Packs: least total ≥ need, then fewest packs, then larger packs (cheapest comes with 061). Loose items round up to the kitchen step. q.b. goes to "verificar em casa". Staples and pantry are one `onHand` input (`'enough'` or an amount); an unconvertible amount is ignored. `uses` comes only from shared cells, and the list carries no member, meal, date or plan data. Aisles are 12 English keys in walking order; their pt-PT labels live in the catalog. Content in `content/foods/grocery.json` is validated for completeness against the catalog. *Why*: real packs (ADR-022), the list covers both members' meals with no diet data (ADR-020/033), fail toward buying, one engine for 037/042/043/045. *Alternatives*: guessing conversions (wrong lists with no visible cue); per-member lines (leaks portions and personal meals); `uses` for every recipe (reveals personal meals); pt-PT aisle keys (breaks rule 5); cheapest-pack now (no prices until 061).
+- **Owner questions (loop defaults, none blocking)**: Q1 q.b. items go in a separate "Verificar em casa" group rather than on the list, by default. Q2 cooked foods with no raw catalog entry are bought by cooked weight with a hint. Q3 the pack choice minimises surplus first, then the number of packs. Q4 the 12 aisles follow typical PT walking order, with per-store order later. Q5 lines for personal meals never say which recipe they are for.
+
+## ADR-087: Hoje, Refeição and cook mode — per-viewer day view, recipe-dose words, Refeição livre moves to 050 (spec 034; split 034a–e)
+- **Date**: 2026-12-11 · **Status**: proposed (034a/034b are critical: owner approval pending)
+- **Decision**: (1) Hoje and Refeição read one per-viewer day view (`GET /api/weeks/:start/days/:date`, pure `dayViewFor`) with only the viewer's meals; the other member's individual/lunch-box cells and personal meals never appear on Hoje even when shared. (2) Cook totals merge components into ingredient lines with no member or source marker, rounded last; the size is a closed `COOK_SIZES` phrase plus recipe doses. (3) Portions are recipe-dose words (ADR-082), grams secondary. (4) Cook mode keeps the step in the URL, uses the Wake Lock API silently and has no timers. (5) The "Refeição livre" control (ADR-058) moves from 034 to 050, where compliance first becomes visible. (6) 034a–e split; screens merge only after the API.
+- **Why**: one cached query serves Hoje, Refeição and cook mode (offline after load, DR-37); no key-addressed endpoint means no 404 probing of the other member's meals; cook by feel (ADR-036); a free-meal toggle with no visible effect adds a decision and removes none (DR-1).
+- **Alternatives**: parsing `mine.servings` from `GET /api/weeks/:start` (no cook totals when portions are hidden, no personal-meal scale); a per-meal `GET …/meals/:key` (one request per card, 404 probing surface); plate words ("meio prato") with no data behind them; timers from free-text steps.
 
 ## ADR-088: Supplements over MCP — `log` tool with a `supplement` action (spec 025h)
 - **Date**: 2026-12-09 · **Status**: accepted (implements the design approved in ADR-039)
