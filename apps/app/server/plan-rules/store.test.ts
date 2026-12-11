@@ -350,9 +350,13 @@ describe('editDraftFor (spec 023 AC8)', () => {
     const r = await editDraftFor(a, clock, { expect: null, edit: general('Outra') });
     expect(r.ok && r.value).toMatchObject({ version: 2, basedOn: 1, source: 'manual' });
     // A `null` tolerance in a general edit removes it (the 10% default applies).
-    const rest: Partial<PlanRulesContent> = { ...SYNTHETIC_PLAN };
-    delete rest.tolerance;
-    expect(r.ok && r.value.content).toEqual({ ...rest, notes: 'Outra' });
+    expect(r.ok && r.value.content).toEqual({
+      groups: SYNTHETIC_PLAN.groups,
+      slots: SYNTHETIC_PLAN.slots,
+      daily: SYNTHETIC_PLAN.daily,
+      rules: SYNTHETIC_PLAN.rules,
+      notes: 'Outra',
+    });
     expect(await nonDrafts()).toEqual(before);
   });
 
