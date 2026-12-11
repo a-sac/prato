@@ -5,8 +5,12 @@
  * Items match by key: slots by `kind` + sorted `dayTypes`, groups and rules by `id`, daily targets
  * by day type × macro. A key that occurs twice (invalid content only) gets a `#n` suffix so no
  * item is dropped. Order: present items in `next` order (slots in `SLOT_ORDER`), removed ones last.
+ *
+ * Training days fall back to rest-day targets as a whole block (`dailyTargetsFor`). When only one
+ * side stores `daily.training`, its training row is compared with the other side's effective
+ * (inherited) targets, so adding or dropping the block is never a silent change.
  */
-import { effectiveTolerance } from './tolerance';
+import { dailyTargetsFor, effectiveTolerance } from './tolerance';
 import {
   MACRO_KEYS,
   SLOT_ORDER,
@@ -202,10 +206,14 @@ function daily(
   const items: DailyDiff[] = [];
   const removed: DailyDiff[] = [];
   let unchanged = 0;
+  const blockToggled =
+    base !== null && (base.daily.training === undefined) !== (next.daily.training === undefined);
+  const row = (c: PlanRulesContent, dayType: DayType) =>
+    blockToggled ? dailyTargetsFor(c, dayType) : c.daily[dayType];
   for (const dayType of DAILY_ORDER)
     for (const macro of MACRO_KEYS) {
-      const a = base?.daily[dayType]?.[macro];
-      const b = next.daily[dayType]?.[macro];
+      const a = base ? row(base, dayType)?.[macro] : undefined;
+      const b = row(next, dayType)?.[macro];
       const key = `${dayType}.${macro}`;
       const at = { key, dayType, macro };
       if (a === undefined) {

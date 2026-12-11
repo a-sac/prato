@@ -8,6 +8,7 @@ import {
 } from '../../test/arbitraries/plan-rules';
 import { diffPlanRules, hasChanges, slotKey, type ItemDiff, type PlanDiff } from './diff';
 import { applyPlanEdit, toDraftGroup, toDraftRule, toDraftSlot } from './edit';
+import { dailyTargetsFor } from './tolerance';
 import type { CountRule, PlanRulesContent } from './types';
 import { DAY_TYPES, MACRO_KEYS, SLOT_ORDER } from './types';
 
@@ -26,14 +27,16 @@ const PLAN: PlanRulesContent = deepFreeze(clone(SYNTHETIC_PLAN));
 const keys = (items: readonly ItemDiff<unknown>[], kind?: string) =>
   items.filter((i) => kind === undefined || i.kind === kind).map((i) => i.key);
 
-function sectionKeys(c: PlanRulesContent | null) {
+/** Section keys; `effective` reads daily rows through the training → rest fallback. */
+function sectionKeys(c: PlanRulesContent | null, effective = false) {
   if (!c) return { slots: [], groups: [], rules: [], daily: [] };
+  const row = (d: (typeof DAY_TYPES)[number]) => (effective ? dailyTargetsFor(c, d) : c.daily[d]);
   return {
     slots: c.slots.map(slotKey),
     groups: c.groups.map((g) => g.id),
     rules: c.rules.map((r) => r.id),
     daily: DAY_TYPES.flatMap((d) =>
-      MACRO_KEYS.filter((k) => c.daily[d]?.[k] !== undefined).map((k) => `${d}.${k}`),
+      MACRO_KEYS.filter((k) => row(d)?.[k] !== undefined).map((k) => `${d}.${k}`),
     ),
   };
 }
@@ -128,8 +131,14 @@ describe('diffPlanRules (AC1)', () => {
       { kind: 'removed', key: 'sem-fritos', before: PLAN.rules[1] },
     ]);
 
-    expect(keys(d.daily, 'changed')).toEqual(['rest.kcal']);
-    expect(keys(d.daily, 'removed')).toEqual(['training.kcal']);
+    // Dropping the training block: training days now inherit the (new) rest targets.
+    expect(keys(d.daily, 'changed')).toEqual(['rest.kcal', 'training.kcal']);
+    expect(keys(d.daily, 'added')).toEqual([
+      'training.proteinG',
+      'training.carbsG',
+      'training.fatG',
+    ]);
+    expect(keys(d.daily, 'removed')).toEqual([]);
     expect(d.unchanged.daily).toBe(3);
     expect(d.tolerance).toEqual({ before: 0.1, after: 0.05 });
     expect(d.notes).toBeNull();
@@ -185,14 +194,17 @@ describe('diff invariants (AC2, D1–D3)', () => {
         for (const s of SECTIONS) expect(same[s]).toEqual([]);
 
         const fresh = diffPlanRules(null, b);
-        const kb = sectionKeys(b);
+        const kbStored = sectionKeys(b);
         for (const s of SECTIONS) {
           expect(fresh[s].every((i) => i.kind === 'added')).toBe(true);
-          expect(fresh[s]).toHaveLength(kb[s].length);
+          expect(fresh[s]).toHaveLength(kbStored[s].length);
         }
 
         const d = diffPlanRules(a, b);
-        const ka = sectionKeys(a);
+        // Only one side storing a training block compares it with the inherited rest targets.
+        const toggled = (a.daily.training === undefined) !== (b.daily.training === undefined);
+        const ka = sectionKeys(a, toggled);
+        const kb = sectionKeys(b, toggled);
         for (const s of SECTIONS) {
           const all: readonly ItemDiff<unknown>[] = d[s];
           const onlyB = kb[s].filter((k) => !ka[s].includes(k)).sort();
@@ -246,6 +258,66 @@ describe('diff invariants (AC2, D1–D3)', () => {
       ),
       runs,
     );
+  });
+
+  it('D4: no daily changes means the same effective daily targets on both day types', () => {
+    const variants = (c: PlanRulesContent, other: PlanRulesContent) => [
+      other.daily,
+      { rest: c.daily.rest },
+      { rest: c.daily.rest, training: {} },
+      { rest: c.daily.rest, training: c.daily.rest },
+      { rest: c.daily.rest, training: other.daily.training ?? other.daily.rest },
+    ];
+    fc.assert(
+      fc.property(validPlanArb, validPlanArb, (a, b) => {
+        for (const v of variants(a, b))
+          for (const [x, y] of [
+            [a, { ...a, daily: v }],
+            [{ ...a, daily: v }, a],
+          ] as const)
+            if (!hasChanges(diffPlanRules(x, y)))
+              for (const d of DAY_TYPES)
+                expect(dailyTargetsFor(y, d)).toEqual(dailyTargetsFor(x, d));
+      }),
+      runs,
+    );
+  });
+
+  it('shows adding or dropping the training block (training falls back to rest)', () => {
+    const rest = PLAN.daily.rest;
+    const noBlock: PlanRulesContent = { ...PLAN, daily: { rest } };
+    const empty: PlanRulesContent = { ...PLAN, daily: { rest, training: {} } };
+    const restKeys = MACRO_KEYS.filter((k) => rest[k] !== undefined);
+    expect(restKeys.length).toBeGreaterThan(0);
+
+    const dropped = diffPlanRules(noBlock, empty);
+    expect(hasChanges(dropped)).toBe(true);
+    expect(keys(dropped.daily, 'removed')).toEqual(restKeys.map((k) => `training.${k}`));
+
+    const restored = diffPlanRules(empty, noBlock);
+    expect(hasChanges(restored)).toBe(true);
+    expect(keys(restored.daily, 'added')).toEqual(restKeys.map((k) => `training.${k}`));
+
+    // Same targets stored explicitly as inherited: nothing to show.
+    const explicit = { ...PLAN, daily: { rest, training: rest } };
+    expect(hasChanges(diffPlanRules(noBlock, explicit))).toBe(false);
+  });
+
+  it('shows inherited training targets that a partial block drops', () => {
+    const rest = PLAN.daily.rest;
+    const kcal = rest.kcal;
+    if (!kcal) throw new Error('synthetic plan has rest kcal');
+    const noBlock: PlanRulesContent = { ...PLAN, daily: { rest } };
+    const partial: PlanRulesContent = {
+      ...PLAN,
+      daily: { rest, training: { kcal: { ...kcal, min: kcal.min + 100, max: kcal.max + 100 } } },
+    };
+    const d = diffPlanRules(noBlock, partial);
+    expect(keys(d.daily, 'changed')).toEqual(['training.kcal']);
+    expect(keys(d.daily, 'removed')).toEqual(
+      MACRO_KEYS.filter((k) => k !== 'kcal' && rest[k] !== undefined).map((k) => `training.${k}`),
+    );
+    expect(d.unchanged.daily).toBe(MACRO_KEYS.filter((k) => rest[k] !== undefined).length);
   });
 
   it('projections re-applied give an empty diff', () => {
