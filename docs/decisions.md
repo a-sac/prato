@@ -792,6 +792,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
   - A full-document PUT: it would relabel every target and lose where each estimate came from.
   - Row ids in the API: they would let one member probe for another's rows.
   - A dialog on activate: it adds friction and prevents no loss.
+- Amendment (2026-12-11, PR 99): (1) the editor projections mark every target that is not `dietitian` (`estimated` and `derived`) as `estimated: true`, the same draft form as `get detail=full` (`toDraftMacros`, ADR-077), not only `estimated` as spec AC6 first said. A derived value is an estimate and must show as one (safety: estimates show their uncertainty); leaving it unmarked would also relabel it `dietitian` on an unchanged re-save. An unchanged marked range keeps its label; a changed one becomes `app-entry`, never `dietitian`. (2) When only one side stores `daily.training`, the diff reads training rows through the training → rest fallback instead of plain stored keys (AC1/AC2), so adding, dropping or partly replacing the block shows what training days actually gain, lose or change; with plain keys, targets training days inherited would vanish without a line in the review. A changed daily target's field is `target`.
 
 ## ADR-076: `plan_rules` MCP tool and `importar-plano` prompt (spec 022b)
 - **Date**: 2026-12-08 · **Status**: accepted (owner-approved spec 022, issue #35, ADR-037; implements ADR-074)

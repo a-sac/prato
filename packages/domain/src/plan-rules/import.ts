@@ -61,15 +61,13 @@ export interface PlanDraftInput {
   readonly notes?: string;
 }
 
-function label(t: DraftTarget): Target {
+/**
+ * 022a's labelling (ADR-037): an unmarked target is `dietitian`/`confirmedByDietitian` with no
+ * method; one marked `estimated: true` is `estimated`/`pending` with `method`. Never `derived`.
+ */
+export function labelTarget(t: DraftTarget, method: string): Target {
   return t.estimated === true
-    ? {
-        min: t.min,
-        max: t.max,
-        source: 'estimated',
-        reviewStatus: 'pending',
-        method: IMPORT_ESTIMATE_METHOD,
-      }
+    ? { min: t.min, max: t.max, source: 'estimated', reviewStatus: 'pending', method }
     : { min: t.min, max: t.max, source: 'dietitian', reviewStatus: 'confirmedByDietitian' };
 }
 
@@ -77,15 +75,16 @@ function macros(m: DraftMacroTargets): MacroTargets {
   const out: Partial<Record<MacroKey, Target>> = {};
   for (const k of MACRO_KEYS) {
     const t = m[k];
-    if (t !== undefined) out[k] = label(t);
+    if (t !== undefined) out[k] = labelTarget(t, IMPORT_ESTIMATE_METHOD);
   }
   return out;
 }
 
-const opt = <K extends string, V>(k: K, v: V | undefined): Partial<Record<K, V>> =>
+export const opt = <K extends string, V>(k: K, v: V | undefined): Partial<Record<K, V>> =>
   v === undefined ? {} : ({ [k]: v } as Record<K, V>);
 
-function rule(r: DraftRule): DraftRule {
+/** A fresh copy of a rule with only its known keys. */
+export function copyRule(r: DraftRule): DraftRule {
   if (r.kind === 'note') return { kind: 'note', id: r.id, text: r.text };
   return {
     kind: 'count',
@@ -121,7 +120,7 @@ export function fromDraftInput(input: PlanDraftInput): PlanRulesContent {
       rest: macros(input.daily.rest),
       ...opt('training', input.daily.training && macros(input.daily.training)),
     },
-    rules: input.rules.map(rule),
+    rules: input.rules.map(copyRule),
     ...opt('tolerance', input.tolerance && { pct: input.tolerance.pct }),
     ...opt('notes', input.notes),
   };
@@ -170,7 +169,7 @@ export function toDraftInput(c: PlanRulesContent): PlanDraftInput {
       rest: toDraftMacros(c.daily.rest),
       ...opt('training', c.daily.training && toDraftMacros(c.daily.training)),
     },
-    rules: c.rules.map(rule),
+    rules: c.rules.map(copyRule),
     ...opt('tolerance', c.tolerance && { pct: c.tolerance.pct }),
     ...opt('notes', c.notes),
   };

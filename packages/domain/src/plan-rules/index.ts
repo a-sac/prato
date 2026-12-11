@@ -22,6 +22,7 @@ export {
 export {
   IMPORT_ESTIMATE_METHOD,
   fromDraftInput,
+  labelTarget,
   toDraftInput,
   toDraftMacros,
   type DraftGroup,
@@ -42,3 +43,27 @@ export {
   type PlanRulesDigest,
   type PlanVersionSummary,
 } from './digest';
+export {
+  diffPlanRules,
+  hasChanges,
+  slotKey,
+  type DailyDiff,
+  type FieldChange,
+  type FieldValue,
+  type ItemDiff,
+  type PlanDiff,
+  type ScalarChange,
+} from './diff';
+export {
+  APP_ESTIMATE_METHOD,
+  EMPTY_PLAN,
+  applyPlanEdit,
+  toDraftDaily,
+  toDraftGroup,
+  toDraftRule,
+  toDraftSlot,
+  type DraftDaily,
+  type PlanEdit,
+  type PlanEditError,
+  type PlanEditResult,
+} from './edit';
