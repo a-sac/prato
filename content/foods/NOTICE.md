@@ -38,3 +38,7 @@ Transformations applied by `apps/app/scripts/foods/`:
 - Unqualified meat and fish entries (for example `lombo-de-porco`, `coxa-de-frango`) mean raw weight, because recipes and shopping use raw weights. Cooked variants carry an explicit state in the id and name (`-cozido`, `-grelhado`).
 - `refNotes.<source>` records proxy uncertainty: `{ match: 'exact' | 'approx', note }`. No note means exact. `approx` means the source row is a stand-in (another species, a sweetened variant, an average row), and consumers must present the values as an estimate ("estimativa"). The type is exported from the domain (`RefNote`) and is available on every built `Food`.
 - `bacalhau-cru` is dried salted cod as sold, before soaking (Ciqual 26098); soaked cod is not a catalog entry.
+
+## Product reference
+
+`content/products/reference.json` lists generic non-food and pantry extras (cleaning, paper goods, personal care, drinks and dry goods that are not in the food catalog) with their supermarket aisle. It is Prato's own curation, MIT-licensed. It has no brands, prices or data from `data/`.

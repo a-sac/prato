@@ -1,0 +1,433 @@
+[
+  {
+    "name": "Detergente da loiça",
+    "aliases": ["detergente manual", "lava-loiça"],
+    "aisle": "household"
+  },
+  {
+    "name": "Detergente da roupa",
+    "aliases": ["detergente de máquina"],
+    "aisle": "household"
+  },
+  {
+    "name": "Amaciador",
+    "aliases": ["amaciador de roupa"],
+    "aisle": "household"
+  },
+  {
+    "name": "Pastilhas para a máquina da loiça",
+    "aliases": ["pastilhas da loiça"],
+    "aisle": "household"
+  },
+  {
+    "name": "Sal para a máquina da loiça",
+    "aisle": "household"
+  },
+  {
+    "name": "Abrilhantador",
+    "aisle": "household"
+  },
+  {
+    "name": "Limpa-vidros",
+    "aisle": "household"
+  },
+  {
+    "name": "Lixívia",
+    "aliases": ["água sanitária"],
+    "aisle": "household"
+  },
+  {
+    "name": "Multiusos",
+    "aliases": ["limpa-tudo", "limpador multiusos"],
+    "aisle": "household"
+  },
+  {
+    "name": "Desengordurante",
+    "aisle": "household"
+  },
+  {
+    "name": "Limpa-casa de banho",
+    "aliases": ["anticalcário"],
+    "aisle": "household"
+  },
+  {
+    "name": "Desinfetante",
+    "aisle": "household"
+  },
+  {
+    "name": "Esfregões",
+    "aliases": ["esfregão", "palha de aço"],
+    "aisle": "household"
+  },
+  {
+    "name": "Esponjas",
+    "aliases": ["esponja"],
+    "aisle": "household"
+  },
+  {
+    "name": "Panos de cozinha",
+    "aliases": ["pano da loiça"],
+    "aisle": "household"
+  },
+  {
+    "name": "Panos de limpeza",
+    "aliases": ["bayetas", "baeta"],
+    "aisle": "household"
+  },
+  {
+    "name": "Luvas de limpeza",
+    "aliases": ["luvas de borracha"],
+    "aisle": "household"
+  },
+  {
+    "name": "Papel higiénico",
+    "aliases": ["papel de casa de banho"],
+    "aisle": "household"
+  },
+  {
+    "name": "Rolos de cozinha",
+    "aliases": ["papel de cozinha", "rolo de cozinha"],
+    "aisle": "household"
+  },
+  {
+    "name": "Guardanapos",
+    "aliases": ["guardanapos de papel"],
+    "aisle": "household"
+  },
+  {
+    "name": "Lenços de papel",
+    "aliases": ["lenços"],
+    "aisle": "household"
+  },
+  {
+    "name": "Sacos do lixo",
+    "aliases": ["sacos de lixo"],
+    "aisle": "household"
+  },
+  {
+    "name": "Sacos de congelação",
+    "aliases": ["sacos de congelar"],
+    "aisle": "household"
+  },
+  {
+    "name": "Película aderente",
+    "aliases": ["película", "película de cozinha"],
+    "aisle": "household"
+  },
+  {
+    "name": "Papel de alumínio",
+    "aliases": ["alumínio", "folha de alumínio"],
+    "aisle": "household"
+  },
+  {
+    "name": "Papel vegetal",
+    "aliases": ["papel de forno"],
+    "aisle": "household"
+  },
+  {
+    "name": "Pilhas",
+    "aliases": ["pilhas AA"],
+    "aisle": "household"
+  },
+  {
+    "name": "Lâmpadas",
+    "aliases": ["lâmpada"],
+    "aisle": "household"
+  },
+  {
+    "name": "Velas",
+    "aliases": ["vela"],
+    "aisle": "household"
+  },
+  {
+    "name": "Fósforos",
+    "aliases": ["isqueiro"],
+    "aisle": "household"
+  },
+  {
+    "name": "Ambientador",
+    "aisle": "household"
+  },
+  {
+    "name": "Pastilhas de WC",
+    "aliases": ["pastilhas de sanita"],
+    "aisle": "household"
+  },
+  {
+    "name": "Gel de banho",
+    "aliases": ["gel de duche"],
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Sabonete",
+    "aliases": ["sabonete líquido"],
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Champô",
+    "aliases": ["shampoo"],
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Amaciador de cabelo",
+    "aliases": ["condicionador"],
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Pasta de dentes",
+    "aliases": ["dentífrico"],
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Escovas de dentes",
+    "aliases": ["escova de dentes"],
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Fio dentário",
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Elixir",
+    "aliases": ["colutório", "elixir bocal"],
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Desodorizante",
+    "aliases": ["desodorizante roll-on"],
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Protetor solar",
+    "aliases": ["protetor"],
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Creme hidratante",
+    "aliases": ["hidratante"],
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Máquinas de barbear",
+    "aliases": ["lâminas de barbear", "gilete"],
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Espuma de barbear",
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Cotonetes",
+    "aliases": ["cotonete"],
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Discos de algodão",
+    "aliases": ["algodão"],
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Pensos rápidos",
+    "aliases": ["penso rápido"],
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Absorventes",
+    "aliases": ["pensos higiénicos", "tampões"],
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Lenços desmaquilhantes",
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Gel para o cabelo",
+    "aliases": ["cera para o cabelo"],
+    "aisle": "personalCare"
+  },
+  {
+    "name": "Café em grão",
+    "aliases": ["café moído", "café em cápsulas", "cápsulas de café"],
+    "aisle": "drinks"
+  },
+  {
+    "name": "Café solúvel",
+    "aisle": "drinks"
+  },
+  {
+    "name": "Chá preto",
+    "aliases": ["chá de ceilão"],
+    "aisle": "drinks"
+  },
+  {
+    "name": "Chá verde",
+    "aisle": "drinks"
+  },
+  {
+    "name": "Chá de camomila",
+    "aliases": ["camomila"],
+    "aisle": "drinks"
+  },
+  {
+    "name": "Infusões",
+    "aliases": ["chá de ervas", "infusão"],
+    "aisle": "drinks"
+  },
+  {
+    "name": "Chocolate em pó",
+    "aliases": ["cacau em pó", "achocolatado"],
+    "aisle": "drinks"
+  },
+  {
+    "name": "Água com gás",
+    "aliases": ["água gaseificada"],
+    "aisle": "drinks"
+  },
+  {
+    "name": "Sumo de fruta",
+    "aliases": ["néctar"],
+    "aisle": "drinks"
+  },
+  {
+    "name": "Sal grosso",
+    "aliases": ["sal marinho"],
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Pimenta",
+    "aliases": ["pimenta preta", "pimenta moída"],
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Colorau",
+    "aliases": ["pimentão doce"],
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Pimentão fumado",
+    "aliases": ["pimentão defumado"],
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Canela",
+    "aliases": ["canela em pó", "canela em pau"],
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Orégãos",
+    "aliases": ["orégão"],
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Louro",
+    "aliases": ["folhas de louro"],
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Cominhos",
+    "aliases": ["cominho"],
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Caril",
+    "aliases": ["curry"],
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Noz-moscada",
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Gengibre em pó",
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Ervas aromáticas",
+    "aliases": ["ervas secas", "ervas de provença"],
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Fermento em pó",
+    "aliases": ["fermento químico"],
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Fermento de padeiro",
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Bicarbonato de sódio",
+    "aliases": ["bicarbonato"],
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Amido de milho",
+    "aliases": ["maizena"],
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Açúcar amarelo",
+    "aliases": ["açúcar mascavado", "açúcar de cana"],
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Adoçante",
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Extrato de baunilha",
+    "aliases": ["baunilha"],
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Cacau",
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Concentrado de tomate",
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Polpa de tomate",
+    "aliases": ["tomate pelado", "tomate triturado"],
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Mostarda",
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Molho picante",
+    "aliases": ["piri-piri"],
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Pickles",
+    "aliases": ["pepininhos", "pepinos em conserva"],
+    "aisle": "dryGoods"
+  },
+  {
+    "name": "Palitos",
+    "aliases": ["palitos de dentes"],
+    "aisle": "other"
+  },
+  {
+    "name": "Sacos de papel",
+    "aisle": "other"
+  },
+  {
+    "name": "Cartões de oferta",
+    "aliases": ["cartão de felicitações"],
+    "aisle": "other"
+  },
+  {
+    "name": "Ração para animais",
+    "aliases": ["ração"],
+    "aisle": "other"
+  },
+  {
+    "name": "Areia para gatos",
+    "aliases": ["areia de gato"],
+    "aisle": "other"
+  }
+]
