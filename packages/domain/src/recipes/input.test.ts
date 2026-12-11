@@ -154,7 +154,7 @@ describe('fromRecipeInput (AC1)', () => {
               : { ...ing, name: names[picks[k] % names.length] ?? ing.name },
           ),
         };
-        const before = recipeContains(r, FOODS) ?? [];
+        const before = recipeContains(r, FOODS) ?? [...SENSITIVITIES];
         const back = fromRecipeInput(toRecipeInput(r, FOODS));
         expect(back.ok).toBe(true);
         if (!back.ok) return;
@@ -168,7 +168,7 @@ describe('fromRecipeInput (AC1)', () => {
     );
   });
 
-  it("toRecipeInput carries the food's allergens, or omits contains when the food is unknown", () => {
+  it("toRecipeInput carries the food's allergens, or every allergen when the food is unknown", () => {
     const r: RecipeContent = {
       v: 1,
       name: 'Prato sintético',
@@ -197,13 +197,39 @@ describe('fromRecipeInput (AC1)', () => {
     expect(out.ingredients[0]?.contains).toEqual(
       SENSITIVITIES.filter((s) => ['milk', 'sesame', 'lactose'].includes(s)),
     );
-    expect(out.ingredients[1] && 'contains' in out.ingredients[1]).toBe(false);
-    const back = fromRecipeInput(out);
+    expect(out.ingredients[1]?.contains).toEqual([...SENSITIVITIES]);
+  });
+
+  it('toRecipeInput keeps own allergens of an unknown food whose name links again', () => {
+    const r: RecipeContent = {
+      v: 1,
+      name: 'Prato sintético',
+      servings: 2,
+      meals: ['dinner'],
+      totalMinutes: 30,
+      activeMinutes: 10,
+      effort: 'easy',
+      equipment: [],
+      protein: 'eggs',
+      tags: [],
+      ingredients: [
+        {
+          key: 'a',
+          name: 'Legume sintetico',
+          foodId: 'f-gone',
+          contains: ['sesame'],
+          qty: 1,
+          unit: 'g',
+        },
+      ],
+      steps: ['Misturar.'],
+    };
+    const back = fromRecipeInput(toRecipeInput(r, FOODS));
     expect(back.ok).toBe(true);
-    if (back.ok) {
-      const v = validateRecipe(prepareRecipeInput(back.value, CATALOG, FOODS), FOODS);
-      expect(v.errors).toContainEqual({ code: 'missingContains', path: 'ingredients[1].contains' });
-    }
+    if (!back.ok) return;
+    const prepared = prepareRecipeInput(back.value, CATALOG, FOODS) as RecipeContent;
+    expect(validateRecipe(prepared, FOODS).ok).toBe(true);
+    expect(recipeContains(prepared, FOODS)).toContain('sesame');
   });
 
   it('I2: an injected v, key or foodId gives exactly one unknownKey at that path', () => {
