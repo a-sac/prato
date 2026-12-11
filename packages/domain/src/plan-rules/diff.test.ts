@@ -283,7 +283,7 @@ describe('diff invariants (AC2, D1–D3)', () => {
     );
   });
 
-  it('shows adding or dropping the training block (training falls back to rest)', () => {
+  it('AC1/AC2 (amended): shows adding or dropping the training block (training falls back to rest)', () => {
     const rest = PLAN.daily.rest;
     const noBlock: PlanRulesContent = { ...PLAN, daily: { rest } };
     const empty: PlanRulesContent = { ...PLAN, daily: { rest, training: {} } };
@@ -303,7 +303,7 @@ describe('diff invariants (AC2, D1–D3)', () => {
     expect(hasChanges(diffPlanRules(noBlock, explicit))).toBe(false);
   });
 
-  it('shows inherited training targets that a partial block drops', () => {
+  it('AC1/AC2 (amended): shows inherited training targets that a partial block drops', () => {
     const rest = PLAN.daily.rest;
     const kcal = rest.kcal;
     if (!kcal) throw new Error('synthetic plan has rest kcal');

@@ -101,7 +101,7 @@ describe('EMPTY_PLAN and projections (AC6)', () => {
     expect(validatePlanRules(EMPTY_PLAN)).toEqual({ ok: true, errors: [], warnings: [] });
   });
 
-  it('marks every non-dietitian target as estimated (ADR-077) and drops foodId', () => {
+  it('AC6: marks every non-dietitian target (estimated and derived) as estimated and drops foodId', () => {
     const slot = toDraftSlot(nth(PLAN.slots, 1));
     // A derived target is never shown as a typed (dietitian) value.
     expect(slot.targets?.kcal).toEqual({ min: 550, max: 650, estimated: true });
@@ -111,6 +111,16 @@ describe('EMPTY_PLAN and projections (AC6)', () => {
       estimated: true,
     });
     expect(toDraftDaily(PLAN.daily).rest.kcal).toEqual({ min: 1900, max: 2100 });
+    // AC6 (amended, PR 99): a derived daily target is marked too, and re-applying it keeps `derived`.
+    const derived = { min: 140, max: 160, source: 'derived', reviewStatus: 'pending' } as const;
+    const withDerived = deepFreeze({
+      ...PLAN,
+      daily: { ...PLAN.daily, rest: { ...PLAN.daily.rest, proteinG: derived } },
+    });
+    const draft = toDraftDaily(withDerived.daily);
+    expect(draft.rest.proteinG).toEqual({ min: 140, max: 160, estimated: true });
+    const back = ok(applyPlanEdit(withDerived, { kind: 'daily', daily: draft }));
+    expect(back.daily.rest.proteinG).toBe(derived);
     const group = toDraftGroup(nth(PLAN.groups, 0));
     expect(JSON.stringify(group)).not.toContain('foodId');
     expect(toDraftRule(nth(PLAN.rules, 0))).toEqual(PLAN.rules[0]);
