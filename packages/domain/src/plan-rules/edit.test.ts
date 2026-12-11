@@ -101,10 +101,10 @@ describe('EMPTY_PLAN and projections (AC6)', () => {
     expect(validatePlanRules(EMPTY_PLAN)).toEqual({ ok: true, errors: [], warnings: [] });
   });
 
-  it('marks only estimated targets as estimated and drops foodId', () => {
+  it('marks every non-dietitian target as estimated (ADR-077) and drops foodId', () => {
     const slot = toDraftSlot(nth(PLAN.slots, 1));
-    // A derived target is not an app estimate: it is shown unmarked.
-    expect(slot.targets?.kcal).toEqual({ min: 550, max: 650 });
+    // A derived target is never shown as a typed (dietitian) value.
+    expect(slot.targets?.kcal).toEqual({ min: 550, max: 650, estimated: true });
     expect(toDraftDaily(PLAN.daily).training?.kcal).toEqual({
       min: 2300,
       max: 2500,
@@ -223,6 +223,26 @@ describe('labels on edit (AC5, ADR-037)', () => {
     daily: { rest, ...(training ? { training } : {}) },
   });
 
+  it('keeps an untouched derived target and never promotes a changed one to dietitian', () => {
+    const lunch = toDraftSlot(nth(PLAN.slots, 1));
+    const kept = ok(applyPlanEdit(PLAN, { kind: 'slot', index: 1, item: lunch }));
+    expect(kept.slots[1]?.targets?.kcal).toBe(PLAN.slots[1]?.targets?.kcal);
+    const changed = ok(
+      applyPlanEdit(PLAN, {
+        kind: 'slot',
+        index: 1,
+        item: { ...lunch, targets: { kcal: { min: 550, max: 700, estimated: true } } },
+      }),
+    );
+    expect(changed.slots[1]?.targets?.kcal).toEqual({
+      min: 550,
+      max: 700,
+      source: 'estimated',
+      reviewStatus: 'pending',
+      method: APP_ESTIMATE_METHOD,
+    });
+  });
+
   it('keeps an untouched Claude estimate and relabels typed values', () => {
     const d = toDraftDaily(PLAN.daily);
     const next = ok(
@@ -315,7 +335,7 @@ describe('labels on edit (AC5, ADR-037)', () => {
                 b !== undefined &&
                 b.min === d?.min &&
                 b.max === d.max &&
-                (b.source === 'estimated') === (d.estimated === true);
+                (b.source !== 'dietitian') === (d.estimated === true);
               if (same) expect(t).toBe(b);
               else if (t.source === 'estimated') expect(t.method).toBe(APP_ESTIMATE_METHOD);
               else expect(t).toEqual(labelTarget({ min: t.min, max: t.max }, 'x'));

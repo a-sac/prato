@@ -7,6 +7,9 @@
  * target at the same position keeps the base object (so a Claude estimate stays `claude-import`).
  * Anything else is labelled like an import: a typed value is the dietitian's unless it is marked
  * as an estimate, which is stored with method `APP_ESTIMATE_METHOD`. No edit creates `derived`.
+ * The editor's draft form is 022b's `toDraftMacros` (ADR-077): every non-dietitian target, also
+ * `derived`, is marked `estimated`. An unchanged marked range keeps its base label (`derived`
+ * included); a changed one becomes an app estimate, never the dietitian's.
  * Pure; no person id anywhere.
  */
 import type { Result } from '../result';
@@ -14,6 +17,7 @@ import {
   copyRule,
   labelTarget,
   opt,
+  toDraftMacros,
   type DraftGroup,
   type DraftMacroTargets,
   type DraftRule,
@@ -63,12 +67,12 @@ export type PlanEditResult = Result<PlanRulesContent, PlanEditError, PlanIssueCo
 
 const BAD_INDEX: PlanEditResult = { ok: false, error: 'badIndex' };
 
-/** The base target when the typed range and flag are unchanged, else a fresh label. */
+/** The base target when the typed range and flag (marked = not `dietitian`) are unchanged, else a fresh label. */
 function keepOrLabel(t: DraftTarget, prev: Target | undefined): Target {
   if (
     prev?.min === t.min &&
     prev.max === t.max &&
-    (prev.source === 'estimated') === (t.estimated === true)
+    (prev.source !== 'dietitian') === (t.estimated === true)
   )
     return prev;
   return labelTarget(t, APP_ESTIMATE_METHOD);
@@ -173,27 +177,13 @@ export function applyPlanEdit(base: PlanRulesContent, edit: PlanEdit): PlanEditR
   return v.ok ? { ok: true, value: next } : { ok: false, error: 'invalid', issues: v.errors };
 }
 
-/** Only `estimated` targets are marked; `dietitian` and `derived` show as typed values. */
-function draftMacros(m: MacroTargets): DraftMacroTargets {
-  const out: Partial<Record<MacroKey, DraftTarget>> = {};
-  for (const k of MACRO_KEYS) {
-    const t = m[k];
-    if (t !== undefined)
-      out[k] =
-        t.source === 'estimated'
-          ? { min: t.min, max: t.max, estimated: true }
-          : { min: t.min, max: t.max };
-  }
-  return out;
-}
-
 /** A slot as the editor shows it; re-applying it unchanged gives the slot back. */
 export function toDraftSlot(s: Slot): DraftSlot {
   return {
     kind: s.kind,
     dayTypes: [...s.dayTypes],
     exchanges: s.exchanges.map((x) => ({ groupId: x.groupId, portions: x.portions })),
-    ...opt('targets', s.targets && draftMacros(s.targets)),
+    ...opt('targets', s.targets && toDraftMacros(s.targets)),
     ...opt('notes', s.notes),
   };
 }
@@ -217,7 +207,7 @@ export function toDraftRule(r: Rule): DraftRule {
 
 export function toDraftDaily(d: PlanRulesContent['daily']): DraftDaily {
   return {
-    rest: draftMacros(d.rest),
-    ...opt('training', d.training && draftMacros(d.training)),
+    rest: toDraftMacros(d.rest),
+    ...opt('training', d.training && toDraftMacros(d.training)),
   };
 }

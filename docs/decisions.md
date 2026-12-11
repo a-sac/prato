@@ -786,7 +786,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Date**: 2026-12-08 · **Status**: accepted (owner approved defaults 2026-12-11, #85)
 - **API**: `/api/me/plan` has GET, `draft/edits`, `draft/activate` and `draft/discard`. Requests carry no ids. `rev` (`updatedAt`, in ms) is the CAS token, and every mismatch gets the same 404 or 409 body. `effectiveFrom` must be on or before the household's today.
 - **Activation**: `activateDraft` runs only in `server/plan-activation/`, which only the app route can reach. An import allow-list test enforces this.
-- **Edits**: each edit changes one part and goes through the pure `applyPlanEdit`. Targets the edit leaves unchanged keep their labels. A typed value is `dietitian` unless the person marks it as an estimate (`app-entry`). The draft keeps its `source`; a draft created in the app is `manual`.
+- **Edits**: each edit changes one part and goes through the pure `applyPlanEdit`. Targets the edit leaves unchanged keep their labels. A typed value is `dietitian` unless the person marks it as an estimate (`app-entry`). The draft keeps its `source`; a draft created in the app is `manual`. The editor shows targets in the same draft form as `get detail=full` (`toDraftMacros`, ADR-077): every target that is not `dietitian`, `derived` included, is marked an estimate, so an unchanged marked range keeps its label and a changed one becomes `app-entry`, never `dietitian`.
 - **Diff and dialogs**: the client computes the diff, so there is no diff route. Activation has no dialog; discard and remove ask for confirmation in an alert dialog.
 - **Rejected**:
   - A full-document PUT: it would relabel every target and lose where each estimate came from.
