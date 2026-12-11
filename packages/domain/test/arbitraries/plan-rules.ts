@@ -1,8 +1,22 @@
 import fc from 'fast-check';
 import { fromDraftInput, toDraftInput } from '../../src/plan-rules/import';
 import { validatePlanRules } from '../../src/plan-rules/validate';
-import type { PlanDraftInput } from '../../src/plan-rules/import';
-import { SLOT_ORDER } from '../../src/plan-rules/types';
+import type {
+  DraftGroup,
+  DraftMacroTargets,
+  DraftRule,
+  DraftSlot,
+  DraftTarget,
+  PlanDraftInput,
+} from '../../src/plan-rules/import';
+import {
+  toDraftDaily,
+  toDraftGroup,
+  toDraftRule,
+  toDraftSlot,
+  type PlanEdit,
+} from '../../src/plan-rules/edit';
+import { MACRO_KEYS, SLOT_ORDER } from '../../src/plan-rules/types';
 import type {
   DayType,
   ExchangeGroup,
@@ -325,4 +339,127 @@ export function deepFreeze<T>(v: T): T {
     for (const x of Object.values(v)) deepFreeze(x);
   }
   return v;
+}
+
+/** How an edit arbitrary changes one target: keep it, move its range, toggle the estimate flag, drop it. */
+type TargetOp = 'keep' | 'bump' | 'flag' | 'drop';
+const targetOpsArb = fc.array(fc.constantFrom<TargetOp>('keep', 'keep', 'bump', 'flag', 'drop'), {
+  minLength: MACRO_KEYS.length,
+  maxLength: MACRO_KEYS.length,
+});
+
+function mutateMacros(m: DraftMacroTargets, ops: readonly TargetOp[]): DraftMacroTargets {
+  const out: Partial<Record<(typeof MACRO_KEYS)[number], DraftTarget>> = {};
+  MACRO_KEYS.forEach((k, i) => {
+    const t = m[k];
+    const op = ops[i] ?? 'keep';
+    if (t === undefined) {
+      if (op === 'bump') out[k] = { min: 10, max: 20 };
+      return;
+    }
+    if (op === 'drop') return;
+    if (op === 'bump') out[k] = { ...t, max: t.max + 1 };
+    else if (op === 'flag')
+      out[k] = t.estimated === true ? { min: t.min, max: t.max } : { ...t, estimated: true };
+    else out[k] = t;
+  });
+  return out;
+}
+
+const indexArb = (len: number) =>
+  fc.oneof(
+    fc.constant(null),
+    fc.integer({ min: 0, max: Math.max(0, len - 1) }),
+    fc.constantFrom(-1, len, 1.5),
+  );
+
+/** A draft item copied (and maybe changed) from position `pick` of `list`, or `null`. */
+function itemArb<T, D>(
+  list: readonly T[],
+  project: (t: T) => D,
+  mutate: (d: D) => fc.Arbitrary<D>,
+): fc.Arbitrary<D | null> {
+  if (list.length === 0) return fc.constant(null);
+  return fc.oneof(
+    { arbitrary: fc.constant(null), weight: 1 },
+    {
+      arbitrary: fc
+        .integer({ min: 0, max: list.length - 1 })
+        .chain((j) => mutate(project(list[j] as T))),
+      weight: 4,
+    },
+  );
+}
+
+const mutateSlot = (s: DraftSlot): fc.Arbitrary<DraftSlot> =>
+  fc.record({ ops: targetOpsArb, portions: fc.boolean(), notes: fc.boolean() }).map((m) => ({
+    ...s,
+    exchanges: m.portions
+      ? s.exchanges.map((x) => ({ ...x, portions: x.portions + 0.25 }))
+      : s.exchanges,
+    ...(s.targets || m.ops.includes('bump')
+      ? { targets: mutateMacros(s.targets ?? {}, m.ops) }
+      : {}),
+    ...(m.notes ? { notes: 'Nota nova' } : {}),
+  }));
+
+const mutateGroup = (g: DraftGroup): fc.Arbitrary<DraftGroup> =>
+  fc.record({ grams: fc.boolean(), food: fc.boolean(), name: fc.boolean() }).map((m) => ({
+    ...g,
+    ...(m.name ? { name: 'Outro nome' } : {}),
+    equivalents: g.equivalents.map((e, i) => ({
+      ...e,
+      ...(m.grams && i === 0 ? { grams: e.grams + 5 } : {}),
+      ...(m.food && i === 0 ? { food: `${e.food} novo` } : {}),
+    })),
+  }));
+
+const mutateRule = (r: DraftRule): fc.Arbitrary<DraftRule> =>
+  fc.record({ text: fc.boolean(), id: fc.boolean() }).map((m) => ({
+    ...r,
+    ...(m.text ? { text: 'Texto novo' } : {}),
+    ...(m.id ? { id: 'r-novo' } : {}),
+  }));
+
+/**
+ * One edit to `c`: a changed, copied, removed or appended item (sometimes at a bad index, or
+ * invalid, e.g. a clashing slot or a duplicate id), new daily targets or new general settings.
+ */
+export function planEditArb(c: PlanRulesContent): fc.Arbitrary<PlanEdit> {
+  return fc.oneof(
+    fc.record({
+      kind: fc.constant('slot' as const),
+      index: indexArb(c.slots.length),
+      item: itemArb(c.slots, toDraftSlot, mutateSlot),
+    }),
+    fc.record({
+      kind: fc.constant('group' as const),
+      index: indexArb(c.groups.length),
+      item: itemArb(c.groups, toDraftGroup, mutateGroup),
+    }),
+    fc.record({
+      kind: fc.constant('rule' as const),
+      index: indexArb(c.rules.length),
+      item: itemArb(c.rules, toDraftRule, mutateRule),
+    }),
+    fc
+      .record({ rest: targetOpsArb, training: targetOpsArb, dropTraining: fc.boolean() })
+      .map(({ rest, training, dropTraining }) => {
+        const d = toDraftDaily(c.daily);
+        return {
+          kind: 'daily' as const,
+          daily: {
+            rest: mutateMacros(d.rest, rest),
+            ...(d.training && !dropTraining
+              ? { training: mutateMacros(d.training, training) }
+              : {}),
+          },
+        };
+      }),
+    fc.record({
+      kind: fc.constant('general' as const),
+      tolerancePct: fc.oneof(fc.constant(null), pctArb, fc.constant(0.3)),
+      notes: fc.constantFrom(null, 'Nota geral', 'a\u0000b'),
+    }),
+  );
 }
