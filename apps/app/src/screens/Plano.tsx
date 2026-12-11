@@ -130,7 +130,7 @@ export function Plano() {
           actions={{
             plan,
             today: state.today,
-            reload: () => query.refetch(),
+            reload: () => query.refetch().then((r) => !r.isError),
             announce: setNotice,
           }}
         />
