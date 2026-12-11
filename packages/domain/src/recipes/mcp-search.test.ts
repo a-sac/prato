@@ -150,6 +150,7 @@ describe('searchPage (AC8)', () => {
           const rs = names.map((n) => recipe(n));
           const out = searchPage(rs, from, 'brief', FOODS);
           expect(out).not.toMatch(/[<>]/);
+          expect(utf8Bytes(out)).toBeLessThanOrEqual(BRIEF_SEARCH_BYTES);
           const j = JSON.parse(out) as { total: number; items: [string, number][] };
           if (rs.length > from) expect(j.items.length).toBeGreaterThanOrEqual(1);
           expect(j.items.map((i) => i[0])).toEqual(
@@ -177,6 +178,15 @@ describe('searchPage (AC8)', () => {
       ),
       cfg,
     );
+  });
+  it('S2: a lone worst-case item at the end of a long list still fits', () => {
+    for (const name of ['<'.repeat(80), '\ud800'.repeat(80)]) {
+      const rs = Array.from({ length: 800 }, (_, k) => recipe(k === 799 ? name : `P${String(k)}`));
+      const out = searchPage(rs, 799, 'brief', FOODS);
+      const j = JSON.parse(out) as { items: unknown[] };
+      expect(j.items).toHaveLength(1);
+      expect(utf8Bytes(out)).toBeLessThanOrEqual(BRIEF_SEARCH_BYTES);
+    }
   });
   it('S3: the query ignores accents and case', () => {
     fc.assert(
