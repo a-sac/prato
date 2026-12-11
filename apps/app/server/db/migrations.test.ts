@@ -130,6 +130,26 @@ describe('migrations (AC3)', () => {
     }
   });
 
+  it('0012_week_plan is create-only: a household and a person week table (033b)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_week_plan'));
+    if (!entry) throw new Error('week_plan migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    expect(stmts.map((x) => x.split(/\s+/).slice(0, 3).join(' '))).toEqual([
+      'CREATE TABLE "week_plan"',
+      'CREATE TABLE "week_plan_person"',
+      'ALTER TABLE "week_plan"',
+      'ALTER TABLE "week_plan_person"',
+      'ALTER TABLE "week_plan_person"',
+    ]);
+    expect(file.replace(/ON (DELETE|UPDATE) [a-z ]+/g, '')).not.toMatch(
+      /\b(DROP|RENAME|UPDATE|DELETE)\b/i,
+    );
+  });
+
   it('0011_supplements is create-only: two new person tables and their constraints (025f)', () => {
     const entry = journal.entries.find((e) => e.tag.endsWith('_supplements'));
     if (!entry) throw new Error('supplements migration missing');

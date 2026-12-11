@@ -110,6 +110,36 @@ export const ROW_ARBITRARIES: { [N in ScopedTableName]: ArbitraryFor<N> } = {
       return { supplementId: row.id };
     },
   },
+  // 033: one person doc per week and member; the parent week is the owner's household's.
+  week_plan_person: {
+    insert: fc.record({
+      weekPlanId: fc.constant('00000000-0000-4000-8000-000000000000'),
+      doc: fc.constant({ v: 1, meals: [], servings: [], ruleShort: [] }),
+      rev: fc.nat({ max: 1000 }),
+    }),
+    update: fc.nat({ max: 1000 }).map((rev) => ({ rev })),
+    maxPerScope: 1,
+    parentFor: async (t, owner) => {
+      if (!UUID.test(owner)) throw new Error('owner must be a uuid');
+      const [row] = await t.query<{ id: string }>(
+        `insert into week_plan (household_id, start, doc)
+         select household_id, '2026-03-02', '{}' from person where id = '${owner}'
+         on conflict (household_id, start) do update set rev = week_plan.rev returning id`,
+      );
+      if (!row) throw new Error('no parent row');
+      return { weekPlanId: row.id };
+    },
+  },
+  // 033: one week per household and Monday; the update leaves the unique columns alone.
+  week_plan: {
+    insert: fc.record({
+      start: fc.constantFrom('2026-03-02'),
+      doc: fc.constant({ v: 1 }),
+      rev: fc.nat({ max: 1000 }),
+    }),
+    update: fc.nat({ max: 1000 }).map((rev) => ({ rev })),
+    maxPerScope: 1,
+  },
   household_context: {
     insert: fc.record({
       doc: fc.constantFrom(defaultHouseholdContext([]), defaultHouseholdContext(['m-a', 'm-b'])),
