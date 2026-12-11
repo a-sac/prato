@@ -867,3 +867,52 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Why**: the composite FK makes cross-person logs structurally impossible; one store keeps app and MCP writes on the same validation path; keeping the peer spec closed avoids exposing a free-text `notes` column before a projection is designed.
 - **Alternatives**: a `PeerEntry` under `supplements` now (no consumer, and a facet map for jsonb `spec` would expose notes and doses together); a single-column FK plus an app check (a forged id would only be caught by code).
 
+
+## ADR-086: Grocery aggregation — English aisle keys, pack choice by least leftover, anonymous week demand (spec 040; split 040a–c)
+- **Date**: 2026-12-11 · **Status**: accepted (loop default, not critical: pure domain, output carries no member/meal/date fields)
+The 031 servings and 030b personal meals become anonymous `Demand`s, keyed `food:<id>` or `name:<normalised>`. Each `Demand` is converted to the item's buy unit through density, `gramsEach` or `buyAs` with a yield factor, and conversions are never guessed. Packs: least total ≥ need, then fewest packs, then larger packs (cheapest comes with 061). Loose items round up to the kitchen step. q.b. goes to "verificar em casa". Staples and pantry are one `onHand` input (`'enough'` or an amount); an unconvertible amount is ignored. `uses` comes only from shared cells, and the list carries no member, meal, date or plan data. Aisles are 12 English keys in walking order; their pt-PT labels live in the catalog. Content in `content/foods/grocery.json` is validated for completeness against the catalog. *Why*: real packs (ADR-022), the list covers both members' meals with no diet data (ADR-020/033), fail toward buying, one engine for 037/042/043/045. *Alternatives*: guessing conversions (wrong lists with no visible cue); per-member lines (leaks portions and personal meals); `uses` for every recipe (reveals personal meals); pt-PT aisle keys (breaks rule 5); cheapest-pack now (no prices until 061).
+- **Owner questions (loop defaults, none blocking)**: Q1 q.b. items go in a separate "Verificar em casa" group rather than on the list, by default. Q2 cooked foods with no raw catalog entry are bought by cooked weight with a hint. Q3 the pack choice minimises surplus first, then the number of packs. Q4 the 12 aisles follow typical PT walking order, with per-store order later. Q5 lines for personal meals never say which recipe they are for.
+
+## ADR-087: Hoje, Refeição and cook mode — per-viewer day view, recipe-dose words, Refeição livre moves to 050 (spec 034; split 034a–e)
+- **Date**: 2026-12-11 · **Status**: proposed (034a/034b are critical: owner approval pending)
+- **Decision**: (1) Hoje and Refeição read one per-viewer day view (`GET /api/weeks/:start/days/:date`, pure `dayViewFor`) with only the viewer's meals; the other member's individual/lunch-box cells and personal meals never appear on Hoje even when shared. (2) Cook totals merge components into ingredient lines with no member or source marker, rounded last; the size is a closed `COOK_SIZES` phrase plus recipe doses. (3) Portions are recipe-dose words (ADR-082), grams secondary. (4) Cook mode keeps the step in the URL, uses the Wake Lock API silently and has no timers. (5) The "Refeição livre" control (ADR-058) moves from 034 to 050, where compliance first becomes visible. (6) 034a–e split; screens merge only after the API.
+- **Why**: one cached query serves Hoje, Refeição and cook mode (offline after load, DR-37); no key-addressed endpoint means no 404 probing of the other member's meals; cook by feel (ADR-036); a free-meal toggle with no visible effect adds a decision and removes none (DR-1).
+- **Alternatives**: parsing `mine.servings` from `GET /api/weeks/:start` (no cook totals when portions are hidden, no personal-meal scale); a per-meal `GET …/meals/:key` (one request per card, 404 probing surface); plate words ("meio prato") with no data behind them; timers from free-text steps.
+
+## ADR-089: Per-person MCP usage — bytes not tokens, own-only, content-free rows, single tool/action registry (spec 015; split 015a/015b)
+- **Date**: 2026-12-11 · **Status**: proposed (015b is critical: owner approval pending; 015a accepted as loop default)
+- **Decision**: one `mcp_usage` row per recorded MCP request: `rpc`, an allowlisted `tool` (or prompt) and `action`, request and response bytes, HTTP status and time. The row is person-scoped through `sdb.own` from the gate's capability, and is `'self'` for peers.
+- **Recording**: awaited after the response, never altering it; errors are logged by class only.
+- **Estimates and retention**: tokens are estimated in the domain at read time (`bytes / 3`, calibrated in CI against cl100k × 1.3) and shown as estimates. Retention is 90 days, pruned on `tools/list` and on read.
+- **Registry**: `TOOL_ACTIONS` and `PROMPT_NAMES` are the single registry for logging, kept in sync with `tools/list` by a CI drift test.
+- **Why**:
+  - 065 needs real per-person numbers, and the budget test only covers fixtures.
+  - Storing bytes keeps the data recalibratable.
+  - The allowlists keep prompt text and arguments out by construction.
+  - `sdb.own` reuses the privacy layer instead of adding a user-keyed write.
+- **Alternatives**:
+  - Storing token estimates (a recalibration would need a rewrite).
+  - A user-keyed insert in `server/db` (bypasses `scopedDb`, and the user id would reach `server/mcp`).
+  - `waitUntil` (a new dependency).
+  - Parsing stdout logs (no person, and log retention is outside our control).
+  - CHECK enums on `tool` (a migration for every new tool).
+  - Sharing usage under a switch (it records behaviour, and nothing needs it).
+
+## ADR-090: Product catalog — foods + reference non-food + household products, fading purchase frequency, recurring items (spec 041; split 041a–e)
+- **Date**: 2026-12-11 · **Status**: accepted (loop default, not critical: household-shared data only, create-only table)
+*Decision*:
+1. One catalog over three sources: buyable foods, reference non-food, and household custom products. Keys stay 040's `food:`/`name:`, and on a clash food beats reference beats custom.
+2. One create-only `household_product` table (household scope, no person id) holds custom products, usage and recurring settings.
+3. Frequency is a weekly-decayed count of check-offs (0.9 per week, at most one per week), recorded by 042.
+4. Ranking puts an exact match first, then frequency, then match tier.
+5. Recurring items repeat every 1, 2 or 4 weeks with a quantity in the product's unit. They feed 040 as `Demand`, so pantry and staples subtract them.
+6. A new product's aisle is guessed from the closest suggestion, and custom products count in units.
+7. `QuickAdd` reuses 026h's lazy combobox, and the "Itens recorrentes" screen ships before the list (042).
+
+*Why*: one engine for the list, recurring items and Claude (ADR-086), fast adds sorted by habit (ADR-041), and no diet or member data on shared rows (ADR-020/033). *Alternatives*: a raw all-time counter (never forgets old habits); a purchase history table (more rows, no current use); a "monthly on day X" schedule (does not fit a weekly list); new product keys such as `product:<uuid>` (break 040 merging); an aisle picker on every new item (slows quick-add).
+
+**Owner questions (loop defaults, none blocking):**
+- Q1: Count a purchase at check-off, once per week, with a slow fade. Default yes.
+- Q2: Recurring cadence of 1, 2 or 4 weeks only. Default yes.
+- Q3: Guess a new product's aisle, editable later in 042. Default yes.
+- Q4: A generic starter non-food list (~70 items), which households extend. Default yes. Q5: "Itens recorrentes" lives under Compras now. Default yes.
