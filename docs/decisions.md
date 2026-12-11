@@ -735,7 +735,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Consequences**: 026b and 026c ship in the same release (026b alone has no way to add a recipe).
 
 ## ADR-067: Stored week proposal, trusted planner capability and Semana defaults (spec 033)
-- **Date**: 2026-12-07 · **Status**: proposed (spec 033; 033a/033b/033d are critical and need owner approval)
+- **Date**: 2026-12-07 · **Status**: accepted (owner approved defaults 2026-12-11, #69)
 - **Decision**:
   - A week is two documents: `week_plan` (household: resolved days, 030 meals, household servings, relaxation, approvals) and `week_plan_person` (person, `PEER_CATEGORY` `self`: personal meals, private `Serving`s, `ruleShort`). Both are untrusted jsonb read through fail-closed `load*` (ADR-056 pattern), with CAS on `rev`. Create-only migration.
   - Generation reads every member's constraints through one trusted `sdb.weekPlanning` capability in `server/db` (never serialised, not on `McpScopedDb` until 035) and writes all members' rows in one transaction. The seed comes from an injected `newSeed` and is stored.
@@ -766,7 +766,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - (1) "Renaming a row" (ADR-069) means any edit to its Nome field, even back to the same text, so retyping always re-links (and fixes `unknownFoodId`). (2) Carried-through fields are emitted unchanged except two normalisations: chips in `SENSITIVITIES` order and q.b. rows saved with `unit: 'g'`; `gramsEach` only while the unit is "un.". (3) Keys loaded with the recipe are never reused for new rows in the same edit. (4) The form is built once from the first load and only rebuilt on "Recarregar receita"; background refetches never touch it or its `rev`. (5) `404` on save uses the archived copy. *Why*: predictable links and allergen derivation, no silent data change, CAS that actually detects concurrent edits. *Alternatives*: value-compare rename detection (retyping the same text would keep a dead `foodId`); keeping the stored q.b. unit (extra hidden state for no visible effect).
 
 ## ADR-072: Rotina da casa — exceptions ("Fora do habitual") and the private split (spec 029e)
-- **Date**: 2026-12-08 · **Status**: accepted (loop default, spec 029e, not critical; the 029g part needs owner approval)
+- **Date**: 2026-12-08 · **Status**: accepted (loop default, spec 029e, not critical; 029g approved by the owner with defaults 2026-12-11, #80)
 - (1) 029e splits into 029e (shared exceptions) and 029g (private "Doente", critical) by size and review need. (2) The section is "Fora do habitual" with an "Esta semana / Próxima semana" switch instead of an "Esta semana" section, so exceptions can be set before 033 generates next week; past days of this week are hidden. It sits first on the screen. (3) Choosing the value a cell has without an override clears the override (`null`) instead of storing a redundant one. (4) The GET parser reads only `week.days[].date` (the server's Lisbon week start); `week.own` is never read, and private data reaches the client only through `/api/me/context` (029g), one cache entry. (5) "Pouco tempo" is a 15-minute busy entry per member and day; recurring busy events do not toggle it. *Why*: smaller reviewable PRs, a critical gate only where private data flows, the planner's real week, no hidden state. *Alternatives*: one ~1,150-line item; displaying the server's resolved `days` (stale while a write is pending, two sources of truth); parsing `week.own` for a "Doente" badge (a second private cache entry without the ids needed to remove a period).
 
 ## ADR-073: Recipe details — Bimby split to 026g, breakfast/snack edited as meals, vocabulary order (spec 026f)
@@ -783,7 +783,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - *Alternatives*: a plain JSON schema in the tool definition (too many tokens); labels sent by Claude and checked (a model could claim `dietitian` for an estimate); a `plan` peer facet on the whole row (would leak `goals` under the `plan` switch).
 
 ## ADR-075: Plan review, activation and editing (spec 023)
-- **Date**: 2026-12-08 · **Status**: proposed (023a/023b are critical: owner approval pending)
+- **Date**: 2026-12-08 · **Status**: accepted (owner approved defaults 2026-12-11, #85)
 - **API**: `/api/me/plan` has GET, `draft/edits`, `draft/activate` and `draft/discard`. Requests carry no ids. `rev` (`updatedAt`, in ms) is the CAS token, and every mismatch gets the same 404 or 409 body. `effectiveFrom` must be on or before the household's today.
 - **Activation**: `activateDraft` runs only in `server/plan-activation/`, which only the app route can reach. An import allow-list test enforces this.
 - **Edits**: each edit changes one part and goes through the pure `applyPlanEdit`. Targets the edit leaves unchanged keep their labels. A typed value is `dietitian` unless the person marks it as an estimate (`app-entry`). The draft keeps its `source`; a draft created in the app is `manual`.
@@ -812,7 +812,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - *Alternatives*: reject `<`/`>` as `badText` in `validatePlanRules` (plans legitimately say "< 10 g", so imports would fail on real text); HTML entities at render as in `context` (`&lt;` would be copied back by Claude on save_draft and degrade the stored text each round trip).
 
 ## ADR-078: `recipes` MCP tool — server-derived allergens, per-item batch results, names not ids (spec 035a)
-- **Date**: 2026-12-08 · **Status**: proposed (035a1/035a2 are critical: owner approval pending)
+- **Date**: 2026-12-08 · **Status**: accepted (owner approved defaults 2026-12-11, #87)
 `recipes` has the actions `add`, `search` and `get`. Recipes are referred to by name, never by id: `name_key` is unique among unarchived rows, names suit voice, and they are cheaper in tokens.
 - **Model input**: `RecipeContent` without `v`, `key` or `foodId`. The server sets the keys, links foods by name and derives allergens; `contains` only adds.
 - **Batches**: up to 8 recipes per call (body cap and brief budget), each in its own transaction, with per-item results; `isError` is set only when nothing was added. At most 16 issues per response, or 8 when it carries `shape`. Stored with `origin: 'claude'`.
