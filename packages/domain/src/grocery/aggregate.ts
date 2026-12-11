@@ -47,7 +47,9 @@ export function aggregateDemand(
   const quantified = new Set<ItemKey>();
 
   for (const d of demand) {
-    const item = itemKeyOf(d, foods);
+    const valid = finitePositive(d.qty);
+    const c = valid ? toBuyUnit({ ...d, qty: d.qty }, foods) : undefined;
+    const item = c?.item ?? itemKeyOf(d, foods);
     let acc = items.get(item);
     if (!acc) {
       acc = { item, names: [], uses: new Set(), amounts: new Map() };
@@ -59,8 +61,7 @@ export function aggregateDemand(
     }
     if (d.name !== undefined && d.name.trim() !== '') acc.names.push(d.name.trim());
     if (d.use !== undefined) acc.uses.add(d.use);
-    if (!finitePositive(d.qty)) continue; // q.b. or invalid: fail-visible, handled below
-    const c = toBuyUnit({ ...d, qty: d.qty }, foods);
+    if (!c) continue; // q.b. or invalid: fail-visible, handled below
     quantified.add(item);
     const list = acc.amounts.get(c.unit) ?? [];
     list.push(c.qty);
@@ -97,11 +98,17 @@ export function aggregateDemand(
     let haveIn: { unit: IngredientUnit; qty: number } | null = null;
     if (have && finitePositive(have.qty)) {
       const units = [...acc.amounts.keys()];
-      const target =
-        buyUnit && units.includes(buyUnit) ? buyUnit : units.includes(have.unit) ? have.unit : null;
-      if (target) {
+      const candidates = [
+        ...(buyUnit && units.includes(buyUnit) ? [buyUnit] : []),
+        ...(units.includes(have.unit) ? [have.unit] : []),
+        ...INGREDIENT_UNITS.filter((u) => units.includes(u)),
+      ];
+      for (const target of new Set(candidates)) {
         const q = convertAmount(have.qty, have.unit, target, food?.densityGPerMl, food?.gramsEach);
-        if (q !== null && finitePositive(q)) haveIn = { unit: target, qty: q };
+        if (q !== null && finitePositive(q)) {
+          haveIn = { unit: target, qty: q };
+          break;
+        }
       }
     }
     const itemLines: ShoppingLine[] = [];

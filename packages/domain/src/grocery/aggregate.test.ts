@@ -121,7 +121,13 @@ describe('lines, toCheck and atHome partition the demanded items (AC8)', () => {
         const a = new Set(l.lines.map((x) => x.item));
         const b = new Set(l.toCheck.map((x) => x.item));
         const c = new Set(l.atHome.map((x) => x.item));
-        const demanded = new Set(d.map((x) => itemKeyOf(x, foods)));
+        const demanded = new Set(
+          d.map((x) =>
+            typeof x.qty === 'number' && Number.isFinite(x.qty) && x.qty > 0
+              ? toBuyUnit({ ...x, qty: x.qty }, foods).item
+              : itemKeyOf(x, foods),
+          ),
+        );
         expect(new Set([...a, ...b, ...c])).toEqual(demanded);
         for (const i of a) expect(b.has(i) || c.has(i)).toBe(false);
         for (const i of b) expect(c.has(i)).toBe(false);
@@ -314,5 +320,38 @@ describe('pack tie-break, exactMax boundary and names (AC4, AC8)', () => {
       none,
     );
     expect(l.lines.map((x) => `${x.name}/${x.unit}`)).toEqual(['Sal/g', 'Sal/ml', 'Zeta/g']);
+  });
+});
+
+describe('failure paths stay separate (review fixes)', () => {
+  it('a failed buyAs conversion never merges cooked grams into the raw item', () => {
+    const noRaw = new Map(foods);
+    noRaw.delete('f-raw');
+    const l = aggregateDemand(
+      [
+        { foodId: 'f-cooked', unit: 'g', qty: 500 },
+        { foodId: 'f-raw', unit: 'g', qty: 100 },
+      ],
+      noRaw,
+      none,
+    );
+    expect(l.lines.map((x) => `${x.item}/${x.unit}/${String(x.need)}`).sort()).toEqual([
+      'food:f-cooked/g/500',
+      'food:f-raw/g/100',
+    ]);
+  });
+
+  it('on-hand applies to a line in its own unit when the buy-unit line cannot convert', () => {
+    const l = aggregateDemand(
+      [
+        { foodId: 'f-a', unit: 'g', qty: 100 },
+        { foodId: 'f-a', unit: 'ml', qty: 100 },
+      ],
+      foods,
+      new Map([['food:f-a', { qty: 100, unit: 'ml' as const }]]),
+    );
+    const ml = l.lines.find((x) => x.unit === 'ml');
+    expect(ml === undefined || ml.need === 0).toBe(true);
+    expect(l.lines.find((x) => x.unit === 'g')?.need).toBe(100);
   });
 });

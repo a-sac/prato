@@ -71,6 +71,8 @@ export function toBuyUnit(
   if (!food) return own;
   const demandEach = ok(d.gramsEach) ? d.gramsEach : food.gramsEach;
   if (food.buyAs) {
+    // Failed buyAs conversion: keep the cooked amount out of the raw target's bucket.
+    const own: Converted = { item: `food:${d.foodId}`, unit: d.unit, qty: d.qty, converted: false };
     const target = foods.get(food.buyAs.foodId);
     if (!target) return own;
     const cooked = convertAmount(d.qty, d.unit, 'g', food.densityGPerMl, demandEach);
