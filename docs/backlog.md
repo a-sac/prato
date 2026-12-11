@@ -143,7 +143,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 ## M4 — Shopping
 | id | title | deps | critical | status | notes |
 |---|---|---|---|---|---|
-| 040 | Domain: grocery aggregation (units, conversions, pack rounding), aisles, staples exclusion | 030 | no | specced | property tests; buy in real pack sizes (600 g needed → 1 × 1 kg pack), leftover goes to pantry (045) — ADR-022 · split into 040a–040c, spec docs/specs/040-grocery-aggregation.md (ADR-086 proposed) |
+| 040 | Domain: grocery aggregation (units, conversions, pack rounding), aisles, staples exclusion | 030 | no | done | property tests; buy in real pack sizes (600 g needed → 1 × 1 kg pack), leftover goes to pantry (045) — ADR-022 · split into 040a–040c, spec docs/specs/040-grocery-aggregation.md (ADR-086 proposed) |
 | 040a | Grocery core (pure): `AISLES`, item keys, buy-unit conversion (density, gramsEach, buyAs yield), `choosePacks`/`buyRound`, `aggregateDemand` with q.b. → toCheck and `onHand` (staples/pantry) | 030 | no | done | designed in 040 spec · property tests incl. brute-force pack oracle |
 | 040b | `weekDemand`: approved week (030 cells, 031 servings, 030b personal meals) → anonymous demand; past days, leftover roots, `uses` only from shared cells; privacy property tests | 040a | no | done | designed in 040 spec |
 | 040d | `unconverted` flag on aggregated lines (PR 100 follow-up): when one demand for an item fails `buyAs` conversion but another converts, the failed amount is dropped silently; flag the line so 042 shows "confirmar quantidade" (never under-buy silently) | 040a | no | todo | must land before 042 · aggregate.ts/types.ts |
