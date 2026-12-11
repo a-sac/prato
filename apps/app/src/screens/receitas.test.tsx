@@ -185,6 +185,7 @@ describe('detail (AC5-AC10)', () => {
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     expect(link).toHaveTextContent(t('screens.recipes.opensNew'));
+    expect(link).toHaveTextContent('(example.com)');
     await axeClean();
   });
 
@@ -210,6 +211,24 @@ describe('detail (AC5-AC10)', () => {
     expect(screen.getByText('Fonte: Livro')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Livro/ })).toBeNull();
     expect(screen.queryByRole('switch')).toBeNull();
+  });
+
+  it('a source link always shows its destination host next to the label (035a2)', async () => {
+    await setup({
+      path: '/receitas/r-001',
+      recipes: withRecipe((r) => ({
+        ...r,
+        origin: 'claude',
+        content: {
+          ...r.content,
+          source: { label: 'Receita original', url: 'https://other.example.net/x?y=1' },
+        },
+      })),
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Feijoada teste' });
+    const link = screen.getByRole('link', { name: /Receita original/ });
+    expect(link).toHaveAttribute('href', 'https://other.example.net/x?y=1');
+    expect(link).toHaveTextContent('Receita original (other.example.net)');
   });
 
   it('Bimby switch swaps steps and times and is remembered per device', async () => {

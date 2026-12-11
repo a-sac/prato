@@ -133,7 +133,7 @@ describe('addDigest (AC4/AC6)', () => {
       }),
       fc.record({
         ok: fc.constant(false as const),
-        error: fc.constantFrom('nameTaken' as const, 'limit' as const),
+        error: fc.constantFrom('nameTaken' as const, 'limit' as const, 'internal' as const),
       }),
     );
     fc.assert(

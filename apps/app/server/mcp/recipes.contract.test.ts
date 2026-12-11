@@ -4,13 +4,17 @@
  * are household-shared (ADR-059). Synthetic dishes only.
  */
 import { readFileSync } from 'node:fs';
-import { RECIPE_INPUT_SHAPE, SENSITIVITIES } from '@prato/domain';
+import { addDigest, RECIPE_INPUT_SHAPE, SENSITIVITIES } from '@prato/domain';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ptPT } from '../../src/i18n/pt-PT.ts';
 import { PERSON_TABLES } from '../db/scope.ts';
+import { scopedDb } from '../db/scoped.ts';
+import { scopeForPerson } from '../db/test/scope.ts';
+import { foodReference } from '../foods/catalog.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { api } from '../http/test/api.ts';
-import { RECIPE_LIMIT } from '../recipes/store.ts';
+import { RECIPE_LIMIT, type RecipeStoreDb } from '../recipes/store.ts';
+import { addRecipes, RECIPE_ISSUE_CAP } from './tools/recipes.ts';
 import { estimateTokens } from './__tests__/tokens.ts';
 import {
   connectMcp,
@@ -104,7 +108,11 @@ interface RecipeRow {
   household_id: string;
   name_key: string;
   origin: string;
-  content: { name: string; ingredients: { key: string; foodId?: string; contains?: string[] }[] };
+  content: {
+    name: string;
+    source?: { label: string; url?: string };
+    ingredients: { key: string; foodId?: string; contains?: string[] }[];
+  };
 }
 
 const recipeRows = async (household?: string) =>
@@ -234,6 +242,61 @@ describe('035a2 AC4 add', () => {
       results: [{ i: 0, ok: false, error: 'nameTaken' }],
     });
     expect(await recipeRows()).toEqual(before);
+  });
+});
+
+describe('035a2 AC4 server error on one item', () => {
+  it('a throwing transaction on item 2 still reports items 0-1 and marks it internal', async () => {
+    const sdb = scopedDb(t.db, await scopeForPerson(t.db, w.ids.personA));
+    let n = 0;
+    const flaky: RecipeStoreDb = {
+      shared: sdb.shared,
+      transaction: (fn) => {
+        n += 1;
+        if (n === 3) return Promise.reject(new Error('§ connection reset'));
+        return sdb.transaction(fn);
+      },
+    };
+    const items = await addRecipes(
+      flaky,
+      [dish('Um'), dish('Dois', { ingredients: [LEITE] }), dish('Tres'), dish('Quatro')],
+      foodReference(),
+    );
+    expect(addDigest(items, RECIPE_ISSUE_CAP)).toEqual({
+      ok: true,
+      added: 3,
+      failed: 1,
+      results: [
+        { i: 0, ok: true, contains: [] },
+        { i: 1, ok: true, contains: MILK },
+        { i: 2, ok: false, error: 'internal' },
+        { i: 3, ok: true, contains: [] },
+      ],
+    });
+    expect((await recipeRows(w.ids.h1)).map((x) => x.content.name)).toEqual([
+      'Dois',
+      'Quatro',
+      'Um',
+    ]);
+    expect(lines.join('\n')).not.toContain('§');
+  });
+});
+
+describe('035a2 source link', () => {
+  it('a Claude-added source.url is stored intact (the app shows it with its host)', async () => {
+    const url = 'https://other.example.net/receita?x=1';
+    const r = await add('a', [dish('Com fonte', { source: { label: 'Receita original', url } })]);
+    expect(r.json).toMatchObject({ ok: true, added: 1 });
+    const [row] = await recipeRows(w.ids.h1);
+    expect(row?.origin).toBe('claude');
+    expect(row?.content.source).toEqual({
+      label: 'Receita original',
+      url,
+    });
+  });
+
+  it('the prompt asks Claude to show the source in the confirmation summary', () => {
+    expect(ptPT.mcp.prompts.adicionarReceitas.text).toContain('`source`');
   });
 });
 

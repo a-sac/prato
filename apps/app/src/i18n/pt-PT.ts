@@ -482,6 +482,7 @@ export const ptPT = {
       },
       notes: 'Notas',
       source: 'Fonte: {label}',
+      sourceHost: '({host})',
       opensNew: '(abre noutra janela)',
       archived: 'Esta receita foi removida das receitas da casa.',
       notFound: {
@@ -855,7 +856,7 @@ export const ptPT = {
         description: 'Junta à app, de uma vez, pratos que já fazem em casa.',
         text: [
           'Quero juntar à app Prato pratos que já fazemos cá em casa. Vou dizer-te quais (podem ser vários).',
-          '1. Para cada prato propõe, numa lista curta: doses, refeições (almoço, jantar), tempo total e ativo em minutos, esforço, proteína principal, ingredientes com quantidades e passos curtos. Não adivinhes o que não sabes: pergunta-me. Mostra-me tudo numa só mensagem e espera que eu confirme antes de guardar.',
+          '1. Para cada prato propõe, numa lista curta: doses, refeições (almoço, jantar), tempo total e ativo em minutos, esforço, proteína principal, ingredientes com quantidades, passos curtos e a fonte (`source`, com o endereço completo), se houver. Não adivinhes o que não sabes: pergunta-me. Mostra-me tudo numa só mensagem e espera que eu confirme antes de guardar.',
           '2. Não envies alergénios (`contains`) por tua conta. A Prato reconhece os ingredientes que conhece. Se vier `missingContains`, pergunta-me que alergénios tem cada um desses ingredientes (ou se não tem nenhum) e reenvia só essas receitas com a minha resposta.',
           '3. Usa esta forma (sem `v`, `key` nem `foodId`): {shape}',
           '4. Chama `recipes` com `action: "add"`, até 8 receitas por chamada. Nas falhas, corrige só os campos indicados (`code` + `path`); `nameTaken` quer dizer que essa receita já existe.',

@@ -44,7 +44,7 @@ const render = (body: unknown, isError: boolean): CallToolResult => ({
   content: [{ type: 'text', text: escapeTags(JSON.stringify(body)) }],
 });
 
-/** Adds the batch in order, one transaction per item; never throws on bad input. */
+/** Adds the batch in order, one transaction per item; a failed item never hides the others. */
 export async function addRecipes(
   db: RecipeStoreDb,
   recipes: readonly unknown[],
@@ -69,7 +69,16 @@ export async function addRecipes(
       continue;
     }
     seen.add(prepared.nameKey);
-    const saved = await insertRecipe(db, prepared, 'claude');
+    let saved: Awaited<ReturnType<typeof insertRecipe>>;
+    try {
+      saved = await insertRecipe(db, prepared, 'claude');
+    } catch (e) {
+      // Earlier items are already committed: report them and mark this one `internal` (AC4).
+      // Name and SQLSTATE only (012 AC10): never the recipe or the driver's message.
+      console.error(errorLogLine(e));
+      out.push({ ok: false, error: 'internal' });
+      continue;
+    }
     if (!saved.ok) {
       out.push({ ok: false, error: saved.error });
       continue;

@@ -10,7 +10,7 @@ import { RECIPE_INPUT_SHAPE } from './input';
 export type AddItemResult =
   | { readonly ok: true; readonly contains: readonly Sensitivity[] }
   | { readonly ok: false; readonly error: 'invalid'; readonly issues: readonly Issue[] }
-  | { readonly ok: false; readonly error: 'nameTaken' | 'limit' };
+  | { readonly ok: false; readonly error: 'nameTaken' | 'limit' | 'internal' };
 
 export interface DigestIssue {
   readonly code: string;
@@ -29,7 +29,7 @@ export type AddDigestItem =
       readonly issues: readonly DigestIssue[];
       readonly more?: number;
     }
-  | { readonly i: number; readonly ok: false; readonly error: 'nameTaken' | 'limit' };
+  | { readonly i: number; readonly ok: false; readonly error: 'nameTaken' | 'limit' | 'internal' };
 
 export interface AddDigest {
   /** True when at least one recipe was added (the tool's `isError` is its negation). */
