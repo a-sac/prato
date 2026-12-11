@@ -1,6 +1,13 @@
 /** Display helpers for the plan review screen (spec 023c). Labels come from the pt-PT catalog. */
-import { MACRO_KEYS, toDigestLine } from '@prato/domain';
-import type { FieldValue, MacroKey, PlanRulesContent, PlanSource, Target } from '@prato/domain';
+import { MACRO_KEYS, toDigestLine, toDraftDaily, toDraftSlot } from '@prato/domain';
+import type {
+  DraftMacroTargets,
+  FieldValue,
+  MacroKey,
+  PlanRulesContent,
+  PlanSource,
+  Target,
+} from '@prato/domain';
 import { t } from '@/i18n';
 
 const number = new Intl.NumberFormat('pt-PT', { maximumFractionDigits: 2 });
@@ -41,16 +48,19 @@ export function formatTarget(target: Target, macro: MacroKey): string {
   return t('screens.plan.diff.valueUnit', { value, unit });
 }
 
-/** How many targets (daily and per slot) are estimates. */
+/**
+ * How many targets (daily and per slot) are estimates. The domain's draft projection is the single
+ * source of the marker (ADR-075/077): every target whose source is not `dietitian` is `estimated`.
+ */
 export function countEstimates(content: PlanRulesContent): number {
-  let n = 0;
-  const count = (m: Readonly<Partial<Record<MacroKey, Target>>> | undefined) => {
-    if (m) n += MACRO_KEYS.filter((k) => m[k] !== undefined && isEstimate(m[k])).length;
-  };
-  count(content.daily.rest);
-  count(content.daily.training);
-  for (const s of content.slots) count(s.targets);
-  return n;
+  const count = (m: DraftMacroTargets | undefined) =>
+    m ? MACRO_KEYS.filter((k) => m[k]?.estimated === true).length : 0;
+  const daily = toDraftDaily(content.daily);
+  return (
+    count(daily.rest) +
+    count(daily.training) +
+    content.slots.reduce((n, s) => n + count(toDraftSlot(s).targets), 0)
+  );
 }
 
 export interface Val {

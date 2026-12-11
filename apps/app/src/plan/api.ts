@@ -1,5 +1,5 @@
 /**
- * Plan adapter (spec 023c): the only place that knows `GET /api/me/plan` (023b). The router context
+ * Plan adapter (spec 023c, 023d): the only place that knows `/api/me/plan` (023b). The router context
  * carries a `PlanApi`, so tests pass a fake. The parser is strict and fails closed: a malformed body
  * throws, and a version's content must pass `validatePlanRules` apart from value-level issues the
  * person can fix in review (`badShape` or `unknownKey` mean the body is not a plan at all). Errors
@@ -30,7 +30,25 @@ export interface PlanState {
 export interface PlanApi {
   /** `GET /api/me/plan`; throws on a network failure, a non-200 or a malformed body. */
   get(): Promise<PlanState>;
+  /** `POST /api/me/plan/draft/activate` (023d); never throws. */
+  activate(input: {
+    version: number;
+    rev: string;
+    effectiveFrom: string;
+  }): Promise<PlanActionResult>;
+  /** `POST /api/me/plan/draft/discard` (023d); never throws. */
+  discard(input: { version: number; rev: string }): Promise<PlanActionResult>;
 }
+
+/** Why an activate or discard failed; server text is never kept, only this classification. */
+export type PlanActionFailure =
+  | {
+      kind:
+        'network' | 'changed' | 'notFound' | 'dateInvalid' | 'invalid' | 'unauthorized' | 'other';
+    }
+  | { kind: 'beforeActive'; activeFrom: string | null };
+
+export type PlanActionResult = { ok: true } | { ok: false; failure: PlanActionFailure };
 
 export class PlanParseError extends Error {
   override readonly name = 'PlanParseError';
@@ -90,7 +108,49 @@ export function parsePlanState(body: unknown): PlanState {
 
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+function classify(status: number, body: unknown): PlanActionFailure {
+  if (status === 401) return { kind: 'unauthorized' };
+  if (status === 404) return { kind: 'notFound' };
+  if (status === 409) return { kind: 'changed' };
+  if (status === 400 && isRecord(body)) {
+    if (body.code === 'PLAN_DATE_INVALID') return { kind: 'dateInvalid' };
+    if (body.code === 'PLAN_INVALID') return { kind: 'invalid' };
+    if (body.code === 'PLAN_DATE_BEFORE_ACTIVE') {
+      const from = body.activeFrom;
+      return {
+        kind: 'beforeActive',
+        activeFrom: typeof from === 'string' && DAY.test(from) ? from : null,
+      };
+    }
+  }
+  return { kind: 'other' };
+}
+
 export function createPlanApi(fetchImpl: FetchLike = (url, init) => fetch(url, init)): PlanApi {
+  async function post(url: string, data: unknown, okStatus: number): Promise<PlanActionResult> {
+    let res: Response;
+    try {
+      res = await fetchImpl(url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+    } catch {
+      return { ok: false, failure: { kind: 'network' } };
+    }
+    let body: unknown;
+    try {
+      body = await res.json();
+    } catch {
+      body = undefined;
+    }
+    if (res.status === okStatus) return { ok: true };
+    return { ok: false, failure: classify(res.status, body) };
+  }
+
   return {
     async get() {
       let res: Response;
@@ -115,5 +175,7 @@ export function createPlanApi(fetchImpl: FetchLike = (url, init) => fetch(url, i
       }
       return parsePlanState(body);
     },
+    activate: (input) => post('/api/me/plan/draft/activate', input, 200),
+    discard: (input) => post('/api/me/plan/draft/discard', input, 204),
   };
 }

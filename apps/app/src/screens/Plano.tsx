@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@tanstack/react-router';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { diffPlanRules, validatePlanRules } from '@prato/domain';
 import { meKey } from '@/auth/session';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
@@ -9,6 +9,8 @@ import { NoticeBox } from '@/components/notice';
 import { DelayedLoadingState, EmptyState } from '@/components/states';
 import { t } from '@/i18n';
 import { useOnline } from '@/lib/use-online';
+import { ActivateSection, DiscardSection } from '@/plan/ActivateSection';
+import type { PlanNotice, SectionProps } from '@/plan/ActivateSection';
 import { PlanLoadError } from '@/plan/api';
 import type { PlanVersionView } from '@/plan/api';
 import { countEstimates, formatDay, formatInstant, sourceLabel } from '@/plan/format';
@@ -29,7 +31,15 @@ function ActiveView({ active }: { active: PlanVersionView }) {
   );
 }
 
-function DraftView({ draft, active }: { draft: PlanVersionView; active: PlanVersionView | null }) {
+function DraftView({
+  draft,
+  active,
+  actions,
+}: {
+  draft: PlanVersionView;
+  active: PlanVersionView | null;
+  actions: Omit<SectionProps, 'draft' | 'active'>;
+}) {
   const base = active?.content ?? null;
   const diff = useMemo(() => diffPlanRules(base, draft.content), [base, draft]);
   const checked = useMemo(() => validatePlanRules(draft.content), [draft]);
@@ -71,6 +81,8 @@ function DraftView({ draft, active }: { draft: PlanVersionView; active: PlanVers
         {active ? t('screens.plan.diff.titleChange') : t('screens.plan.diff.titleFirst')}
       </h2>
       <PlanDiffView diff={diff} base={base} next={draft.content} badges />
+      <ActivateSection {...actions} draft={draft} active={active} problems={problems} />
+      <DiscardSection {...actions} draft={draft} active={active} />
     </div>
   );
 }
@@ -86,6 +98,12 @@ export function Plano() {
   const { plan } = router.options.context;
   const query = useQuery(planQuery(plan));
   const online = useOnline();
+  const [notice, setNotice] = useState<PlanNotice | null>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The activate and discard buttons leave with the draft: focus moves to what happened.
+    if (notice) noticeRef.current?.focus();
+  }, [notice]);
 
   const loadStatus = query.error instanceof PlanLoadError ? query.error.status : undefined;
   useEffect(() => {
@@ -104,8 +122,20 @@ export function Plano() {
   const state = query.data;
   let body;
   if (state) {
-    if (state.draft) body = <DraftView draft={state.draft} active={state.active} />;
-    else if (state.active) body = <ActiveView active={state.active} />;
+    if (state.draft) {
+      body = (
+        <DraftView
+          draft={state.draft}
+          active={state.active}
+          actions={{
+            plan,
+            today: state.today,
+            reload: () => query.refetch(),
+            announce: setNotice,
+          }}
+        />
+      );
+    } else if (state.active) body = <ActiveView active={state.active} />;
     else {
       body = (
         <EmptyState
@@ -144,6 +174,9 @@ export function Plano() {
     <>
       <BackToEu />
       <Screen title={t('screens.plan.title')}>
+        <div ref={noticeRef} role="status" tabIndex={-1} className="mt-4 focus:outline-none">
+          {notice ? <NoticeBox tone={notice.tone}>{notice.text}</NoticeBox> : null}
+        </div>
         <div className="mt-4 flex flex-col gap-4">{body}</div>
       </Screen>
     </>
