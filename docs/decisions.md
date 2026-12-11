@@ -866,7 +866,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Why**: the composite FK makes cross-person logs structurally impossible; one store keeps app and MCP writes on the same validation path; keeping the peer spec closed avoids exposing a free-text `notes` column before a projection is designed.
 - **Alternatives**: a `PeerEntry` under `supplements` now (no consumer, and a facet map for jsonb `spec` would expose notes and doses together); a single-column FK plus an app check (a forged id would only be caught by code).
 
-## ADR-086: Supplements over MCP — `log` tool with a `supplement` action (spec 025h)
+## ADR-088: Supplements over MCP — `log` tool with a `supplement` action (spec 025h)
 - **Date**: 2026-12-09 · **Status**: accepted (implements the design approved in ADR-039)
 - **Decision**:
   - The `log` tool ships with `action: "supplement"` only (050 adds `meal`). It reuses 025f's store (`server/supplements/store.ts`) on the MCP capability, so app and Claude writes share validation; logs carry source `claude`. Claude logs by name (`matchByName`) and may add an item only with `create: true`, always as `self` / `anytime` / `asNeeded`; source, schedule, stop, edit and delete stay app-only. A created item returns a neutral `note` once (owner note in ADR-039).

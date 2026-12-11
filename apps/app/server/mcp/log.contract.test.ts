@@ -12,7 +12,7 @@ import { createSupplement, listSupplements, updateSupplement } from '../suppleme
 import { estimateTokens } from './__tests__/tokens.ts';
 import { NOT_IN_PLAN_NOTE } from './tools/log.ts';
 
-/** Spec 025h set 220; the input it specifies costs ~270 with the SDK's `$schema` (ADR-086). */
+/** Spec 025h set 220; the input it specifies costs ~270 with the SDK's `$schema` (ADR-088). */
 const LOG_DEF_BUDGET = 280;
 import {
   connectMcp,
