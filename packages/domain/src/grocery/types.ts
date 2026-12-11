@@ -53,6 +53,8 @@ export interface ShoppingLine {
   readonly surplus: number;
   readonly cookedWeight: boolean;
   readonly uses: readonly string[];
+  /** Present (true) when another demand for this item failed conversion and is not in `need`. */
+  readonly unconverted?: true;
 }
 
 /** An item with no line: to check at home, or already at home. */

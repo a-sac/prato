@@ -27,7 +27,17 @@ interface Acc {
 const finitePositive = (n: unknown): n is number =>
   typeof n === 'number' && Number.isFinite(n) && n > 0;
 
-const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+export const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** The list order of check lines: aisle, normalised name, item key. */
+export const compareRefs = (a: CheckLine, b: CheckLine): number =>
+  aisleIndex(a.aisle) - aisleIndex(b.aisle) ||
+  cmp(normaliseName(a.name), normaliseName(b.name)) ||
+  cmp(a.item, b.item);
+
+/** The list order of shopping lines: as `compareRefs`, then unit. */
+export const compareLines = (a: ShoppingLine, b: ShoppingLine): number =>
+  compareRefs(a, b) || INGREDIENT_UNITS.indexOf(a.unit) - INGREDIENT_UNITS.indexOf(b.unit);
 
 /** Sum in ascending order so the result does not depend on the order of the demand. */
 function sum(xs: readonly number[]): number {
@@ -45,6 +55,7 @@ export function aggregateDemand(
 ): ShoppingList {
   const items = new Map<ItemKey, Acc>();
   const quantified = new Set<ItemKey>();
+  const unconverted = new Set<ItemKey>();
 
   for (const d of demand) {
     const valid = finitePositive(d.qty);
@@ -62,7 +73,11 @@ export function aggregateDemand(
     if (d.name !== undefined && d.name.trim() !== '') acc.names.push(d.name.trim());
     if (d.use !== undefined) acc.uses.add(d.use);
     if (!c) continue; // q.b. or invalid: fail-visible, handled below
-    if (c.failed) continue; // buyAs conversion failed: never counted, the item is checked by hand
+    if (c.failed) {
+      // buyAs conversion failed: never counted; the item is checked by hand, or its line is flagged.
+      unconverted.add(item);
+      continue;
+    }
     quantified.add(item);
     const list = acc.amounts.get(c.unit) ?? [];
     list.push(c.qty);
@@ -137,20 +152,15 @@ export function aggregateDemand(
         surplus: buy - need,
         cookedWeight: food?.cookedWeight === true,
         uses,
+        ...(unconverted.has(acc.item) ? { unconverted: true } : {}),
       });
     }
     if (itemLines.length === 0) atHome.push(ref);
     else lines.push(...itemLines);
   }
 
-  const byRef = (a: CheckLine, b: CheckLine): number =>
-    aisleIndex(a.aisle) - aisleIndex(b.aisle) ||
-    cmp(normaliseName(a.name), normaliseName(b.name)) ||
-    cmp(a.item, b.item);
-  lines.sort(
-    (a, b) => byRef(a, b) || INGREDIENT_UNITS.indexOf(a.unit) - INGREDIENT_UNITS.indexOf(b.unit),
-  );
-  toCheck.sort(byRef);
-  atHome.sort(byRef);
+  lines.sort(compareLines);
+  toCheck.sort(compareRefs);
+  atHome.sort(compareRefs);
   return { lines, toCheck, atHome };
 }
