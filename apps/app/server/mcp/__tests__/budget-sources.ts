@@ -1,5 +1,6 @@
 import {
   fromDraftInput,
+  SENSITIVITIES,
   SLOT_ORDER,
   type DraftMacroTargets,
   type PlanDraftInput,
@@ -12,6 +13,7 @@ import { saveDraftFor } from '../../plan-rules/store.ts';
 import { createSupplement } from '../../supplements/store.ts';
 import { connectMcp, seedMcpWorld, textOf, type McpWorld } from '../test/mcp-client.ts';
 import { MAX_TOOL_ISSUES } from '../tools/plan-rules.ts';
+import { MAX_BATCH } from '../tools/recipes.ts';
 import type { BriefSample, ToolDefinition } from './tokens.ts';
 
 /**
@@ -337,6 +339,84 @@ function logWorstTexts(): Promise<BriefSample[]> {
   })());
 }
 
+/** An 80-character synthetic pt dish name (the 026 name cap), distinct per `n`. */
+const dishName = (n: number): string =>
+  `Arroz de pato à moda antiga com chouriço, laranja e salsa fresca, travessa ${String(n).padStart(2, '0')}`
+    .padEnd(80, 'x')
+    .slice(0, 80);
+
+/** A synthetic recipe in model input form with 60 unlinked ingredients (the 026 cap). */
+function maxDish(n: number, ing: (k: number) => Record<string, unknown> = () => ({})) {
+  return {
+    name: dishName(n),
+    servings: 4,
+    meals: ['lunch', 'dinner'],
+    totalMinutes: 90,
+    activeMinutes: 40,
+    effort: 'medium',
+    protein: 'none',
+    ingredients: Array.from({ length: 60 }, (_, k) => ({
+      name: `Ingrediente sintético ${String(k)}`,
+      qty: 1,
+      unit: 'unit',
+      contains: [],
+      ...ing(k),
+    })),
+    steps: ['Cozinhar.'],
+  };
+}
+
+let recipeSamples: Promise<BriefSample[]> | undefined;
+
+/**
+ * `recipes` add samples (035a2, memoised: the success call adds once): 8 successes each declaring
+ * all 15 allergens; 8 failures with 16 max-path `outOfBounds` issues and `more`; 8 `unknownKey`
+ * issues plus the shape.
+ */
+function recipesTexts(): Promise<BriefSample[]> {
+  return (recipeSamples ??= (async () => {
+    const c = await client();
+    const call = async (recipes: unknown[]) => {
+      const res = await c.callTool({ name: 'recipes', arguments: { action: 'add', recipes } });
+      return {
+        text: res.content.map((b) => (b.type === 'text' ? b.text : '')).join(''),
+        json: textOf(res) as { added?: number; results?: { more?: number }[]; shape?: string },
+      };
+    };
+    try {
+      const all = Array.from({ length: MAX_BATCH }, (_, n) => ({
+        ...maxDish(n),
+        ingredients: [
+          { name: 'Ingrediente sintético', qty: 1, unit: 'unit', contains: [...SENSITIVITIES] },
+        ],
+      }));
+      const added = await call(all);
+      if (added.json.added !== MAX_BATCH || !added.text.includes('"lactose"'))
+        throw new Error('recipes add fixture not applied');
+      const bounds = Array.from({ length: MAX_BATCH }, (_, n) =>
+        maxDish(10 + n, (k) => (k >= 44 ? { gramsEach: 2001 } : {})),
+      );
+      const invalid = await call(bounds);
+      if (invalid.json.added !== 0 || !invalid.text.includes('ingredients[59].gramsEach'))
+        throw new Error('recipes invalid fixture not applied');
+      if (invalid.json.results?.[1]?.more !== 16) throw new Error('recipes more not applied');
+      const keyed = Array.from({ length: MAX_BATCH }, (_, n) =>
+        maxDish(20 + n, (k) => (k >= 56 ? { key: 'x', foodId: 'arroz-cozido' } : {})),
+      );
+      const shape = await call(keyed);
+      if (!shape.json.shape || !shape.text.includes('ingredients[59].foodId'))
+        throw new Error('recipes shape fixture not applied');
+      return [
+        { label: 'recipes.add', text: added.text },
+        { label: 'recipes.add.invalid', text: invalid.text },
+        { label: 'recipes.add.invalid-shape', text: shape.text },
+      ];
+    } finally {
+      await c.close();
+    }
+  })());
+}
+
 /**
  * `context` with `detail: "full"` (025h) at max fixture sizes: 30 entries of 60-character names
  * with a dose and a slot. Not a brief sample; it has its own looser cap.
@@ -366,9 +446,11 @@ export async function briefSamples(): Promise<BriefSample[]> {
   if (!text.includes('"draft":{"version":3}')) throw new Error('plan fixture not applied');
   const plan = await planRulesTexts();
   const log = [...(await logTexts()), ...(await logWorstTexts())];
+  const recipes = await recipesTexts();
   if (!text.includes('"supplements":{"due":')) throw new Error('supplement fixture not applied');
   return [
     ...log,
+    ...recipes,
     { label: 'plan_rules.get', text: plan.get },
     { label: 'plan_rules.save_draft', text: plan.saved },
     { label: 'plan_rules.save_draft.invalid', text: plan.invalid },

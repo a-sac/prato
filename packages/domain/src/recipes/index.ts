@@ -32,6 +32,7 @@ export {
 } from './input';
 export {
   addDigest,
+  escapeTags,
   type AddDigest,
   type AddDigestItem,
   type AddItemResult,

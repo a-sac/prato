@@ -42,6 +42,19 @@ function writeBimby(on: boolean): void {
   }
 }
 
+/**
+ * The host of an https source link, or undefined when the URL is not a usable https link. The host
+ * is shown next to the label so a model-written label cannot hide where the link goes (035a2).
+ */
+function linkHost(url: string | undefined): string | undefined {
+  if (!url?.startsWith('https://')) return undefined;
+  try {
+    return new URL(url).host || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function Section({
   id,
   title,
@@ -151,6 +164,7 @@ function RecipeBody({
   const active = useBimby ? bimby.activeMinutes : content.activeMinutes;
   const source = content.source;
   const url = source?.url;
+  const host = linkHost(url);
 
   return (
     <div className="mt-4 flex flex-col gap-8">
@@ -251,7 +265,7 @@ function RecipeBody({
       ) : null}
       {source ? (
         <p className="[overflow-wrap:anywhere]">
-          {url?.startsWith('https://') ? (
+          {url && host ? (
             <>
               {t('screens.recipes.source', { label: '' })}
               <a
@@ -260,7 +274,7 @@ function RecipeBody({
                 rel="noopener noreferrer"
                 className="inline-flex min-h-11 items-center font-semibold text-primary underline"
               >
-                {source.label}
+                {source.label} {t('screens.recipes.sourceHost', { host })}
                 <span className="sr-only"> {t('screens.recipes.opensNew')}</span>
               </a>
             </>

@@ -277,7 +277,7 @@ describe('013b protocol: the context tool on both eras', () => {
     const client = await connectMcp(w.h.app, w.tokens.a, era);
     try {
       const { tools } = await client.listTools();
-      expect(tools.map((x) => x.name)).toEqual(['context', 'plan_rules', 'log']);
+      expect(tools.map((x) => x.name)).toEqual(['context', 'plan_rules', 'log', 'recipes']);
       const [tool] = tools;
       expect(tool?.annotations).toEqual({
         readOnlyHint: true,

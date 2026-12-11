@@ -10,7 +10,7 @@ import { RECIPE_INPUT_SHAPE } from './input';
 export type AddItemResult =
   | { readonly ok: true; readonly contains: readonly Sensitivity[] }
   | { readonly ok: false; readonly error: 'invalid'; readonly issues: readonly Issue[] }
-  | { readonly ok: false; readonly error: 'nameTaken' | 'limit' };
+  | { readonly ok: false; readonly error: 'nameTaken' | 'limit' | 'internal' };
 
 export interface DigestIssue {
   readonly code: string;
@@ -29,7 +29,7 @@ export type AddDigestItem =
       readonly issues: readonly DigestIssue[];
       readonly more?: number;
     }
-  | { readonly i: number; readonly ok: false; readonly error: 'nameTaken' | 'limit' };
+  | { readonly i: number; readonly ok: false; readonly error: 'nameTaken' | 'limit' | 'internal' };
 
 export interface AddDigest {
   /** True when at least one recipe was added (the tool's `isError` is its negation). */
@@ -90,4 +90,13 @@ export function addDigest(items: readonly AddItemResult[], cap: IssueCap): AddDi
     results,
     ...(withShape ? { shape: RECIPE_INPUT_SHAPE } : {}),
   };
+}
+
+/**
+ * Writes `<` and `>` in rendered JSON as `\u003c`/`\u003e` (ADR-077 pattern): the raw response never
+ * holds a tag character, and `JSON.parse` returns the stored text unchanged. Outside strings JSON
+ * has no `<` or `>`, so a plain replace is exact.
+ */
+export function escapeTags(json: string): string {
+  return json.replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
 }
