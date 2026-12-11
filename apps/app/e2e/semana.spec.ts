@@ -45,9 +45,8 @@ test.describe('semana', () => {
         storageState: state,
         ...(baseURL ? { baseURL } : {}),
         ...(extraHTTPHeaders ? { extraHTTPHeaders } : {}),
-        // Tall enough that the sticky action bar and the nav never cover a link: axe's target-size
-        // rule counts the covered part of a target as missing.
-        viewport: { width: 360, height: 1600 },
+        // The project's real phone size: the sticky action bar and the nav must not cover content.
+        viewport: { width: 360, height: 640 },
       });
     const a = await ctx(STATE.a);
     const b = await ctx(STATE.b);
@@ -64,18 +63,15 @@ test.describe('semana', () => {
         created.push(((await res.json()) as { id: string }).id);
       }
 
-      // A previous run may have left a week: reset it so the journey starts from a fresh proposal.
+      const breakfastName = `Pequeno ${suffix}`;
+      const bres = await a.request.post('/api/recipes', {
+        headers,
+        data: { content: recipe(breakfastName, ['breakfast'], ['breakfast']) },
+      });
+      expect(bres.status()).toBe(201);
+      created.push(((await bres.json()) as { id: string }).id);
+
       const start = nextMonday();
-      const existing = (await (await a.request.get(`/api/weeks/${start}`)).json()) as {
-        week: { rev: number } | null;
-      };
-      if (existing.week) {
-        const reset = await a.request.post(`/api/weeks/${start}/generate`, {
-          headers,
-          data: { rev: existing.week.rev },
-        });
-        expect(reset.status()).toBe(201);
-      }
 
       const pa = await a.newPage();
       await pa.goto('/semana');
@@ -86,12 +82,33 @@ test.describe('semana', () => {
       );
       const generate = pa.getByRole('button', { name: w.generate });
       const approve = pa.getByRole('button', { name: w.approve });
-      // The week loads first: either the empty state (generate) or the stored proposal.
+      // The week loads first: the empty state (fresh DB: click "Gerar semana") or a stored proposal
+      // (a previous run on a shared server: go through the regenerate confirm, which also proves
+      // "Manter esta semana" leaves it alone).
       await expect(generate.or(approve)).toBeVisible();
-      if (await generate.isVisible()) await generate.click();
+      if (await generate.isVisible()) {
+        await generate.click();
+      } else {
+        await pa.getByRole('button', { name: w.regenerate }).click();
+        await pa.getByRole('button', { name: w.regenerateKeep }).click();
+        await expect(pa.getByRole('alertdialog')).toBeHidden();
+        await pa.getByRole('button', { name: w.regenerate }).click();
+        await pa
+          .getByRole('alertdialog')
+          .getByRole('button', { name: w.regenerate, exact: true })
+          .click();
+      }
       await expect(pa.getByText(w.proposal, { exact: true })).toBeVisible();
       await expect(approve).toBeVisible();
+      // The shared meals, an attendance chip and A's own breakfast (the other member's is hidden).
+      await expect(pa.getByText(new RegExp(`Prato ${suffix}`)).first()).toBeVisible();
+      await expect(pa.getByText(/: (Casa|Fora|Marmita)$/).first()).toBeVisible();
+      await expect(pa.getByRole('heading', { name: w.yours }).first()).toBeVisible();
+      await expect(pa.getByText(breakfastName).first()).toBeVisible();
       await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'dark' });
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'light' });
       expect(await pa.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         360,
       );
@@ -107,7 +124,9 @@ test.describe('semana', () => {
       await pb.goto('/semana');
       await pb.getByRole('button', { name: w.nextWeek }).click();
       await expect(pb.getByText(w.proposal, { exact: true })).toBeVisible();
-      await expect(pb.getByText(w.lunch).first()).toBeVisible();
+      await expect(pb.getByText(new RegExp(`Prato ${suffix}`)).first()).toBeVisible();
+      await expect(pb.getByText(/: (Casa|Fora|Marmita)$/).first()).toBeVisible();
+      await expect(pb.getByText(breakfastName)).toHaveCount(0);
 
       // A approves: waiting for B.
       await pa.getByRole('button', { name: w.approve }).click();
