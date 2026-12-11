@@ -66,7 +66,8 @@ test.describe('semana', () => {
       const breakfastName = `Pequeno ${suffix}`;
       const bres = await a.request.post('/api/recipes', {
         headers,
-        data: { content: recipe(breakfastName, ['breakfast'], ['breakfast']) },
+        // Breakfast is a tag, not a meal: `meals` holds only lunch/dinner, so a breakfast recipe has none.
+        data: { content: recipe(breakfastName, [], ['breakfast']) },
       });
       expect(bres.status()).toBe(201);
       created.push(((await bres.json()) as { id: string }).id);
