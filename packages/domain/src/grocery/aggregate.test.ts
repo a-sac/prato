@@ -325,6 +325,43 @@ describe('pack tie-break, exactMax boundary and names (AC4, AC8)', () => {
   });
 });
 
+describe('unconverted demand (040 follow-up)', () => {
+  const bad: Demand = { foodId: 'f-cooked', unit: 'unit', qty: 2 }; // no gramsEach: cannot convert
+  const good: Demand = { foodId: 'f-cooked', unit: 'g', qty: 500 };
+
+  it('flags the line when one demand converts and another fails', () => {
+    expect(toBuyUnit({ ...bad, qty: 2 }, foods).failed).toBe(true);
+    const l = aggregateDemand([bad, good], foods, none);
+    expect(l.toCheck).toEqual([]);
+    expect(l.lines).toHaveLength(1);
+    expect(l.lines[0]).toMatchObject({ item: 'food:f-raw', unconverted: true });
+    expect(l.lines[0]?.need).toBeCloseTo(200);
+    const clean = aggregateDemand([good], foods, none);
+    expect(clean.lines[0]).not.toHaveProperty('unconverted');
+    expect(aggregateDemand([bad], foods, none).toCheck).toHaveLength(1);
+  });
+
+  it('a failed demand never disappears: its item is in toCheck or its lines are flagged', () => {
+    fc.assert(
+      fc.property(demandsArb, (d) => {
+        const l = aggregateDemand([...d, bad, good], foods, none);
+        for (const x of d) {
+          if (typeof x.qty !== 'number' || !Number.isFinite(x.qty) || x.qty <= 0) continue;
+          const c = toBuyUnit({ ...x, qty: x.qty }, foods);
+          if (!c.failed) continue;
+          const lines = l.lines.filter((y) => y.item === c.item);
+          const flagged = lines.length > 0 && lines.every((y) => y.unconverted === true);
+          expect(flagged || l.toCheck.some((y) => y.item === c.item)).toBe(true);
+        }
+        expect(l.lines.filter((y) => y.item === 'food:f-raw').every((y) => y.unconverted)).toBe(
+          true,
+        );
+      }),
+      RUN,
+    );
+  });
+});
+
 describe('failure paths stay separate (review fixes)', () => {
   it('a failed buyAs conversion sends the item to toCheck, never to both', () => {
     const noRaw = new Map(foods);
