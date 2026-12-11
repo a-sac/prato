@@ -45,12 +45,15 @@ test.describe('semana', () => {
         storageState: state,
         ...(baseURL ? { baseURL } : {}),
         ...(extraHTTPHeaders ? { extraHTTPHeaders } : {}),
-        viewport: { width: 360, height: 640 },
+        // Tall enough that the sticky action bar and the nav never cover a link: axe's target-size
+        // rule counts the covered part of a target as missing.
+        viewport: { width: 360, height: 1600 },
       });
     const a = await ctx(STATE.a);
     const b = await ctx(STATE.b);
+    const headers = { origin: baseURL ?? '' };
+    const created: string[] = [];
     try {
-      const headers = { origin: baseURL ?? '' };
       const suffix = Math.random().toString(36).slice(2, 8);
       for (let i = 0; i < 5; i++) {
         const res = await a.request.post('/api/recipes', {
@@ -58,6 +61,7 @@ test.describe('semana', () => {
           data: { content: recipe(`Prato ${suffix} ${String(i)}`, ['lunch', 'dinner'], ['rice']) },
         });
         expect(res.status()).toBe(201);
+        created.push(((await res.json()) as { id: string }).id);
       }
 
       // A previous run may have left a week: reset it so the journey starts from a fresh proposal.
@@ -81,11 +85,12 @@ test.describe('semana', () => {
         'true',
       );
       const generate = pa.getByRole('button', { name: w.generate });
-      if (await generate.isVisible().catch(() => false)) {
-        await generate.click();
-      }
-      await expect(pa.getByText(w.proposal)).toBeVisible();
-      await expect(pa.getByRole('button', { name: w.approve })).toBeVisible();
+      const approve = pa.getByRole('button', { name: w.approve });
+      // The week loads first: either the empty state (generate) or the stored proposal.
+      await expect(generate.or(approve)).toBeVisible();
+      if (await generate.isVisible()) await generate.click();
+      await expect(pa.getByText(w.proposal, { exact: true })).toBeVisible();
+      await expect(approve).toBeVisible();
       await expectNoAxeViolations(pa);
       expect(await pa.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         360,
@@ -101,7 +106,7 @@ test.describe('semana', () => {
       const pb = await b.newPage();
       await pb.goto('/semana');
       await pb.getByRole('button', { name: w.nextWeek }).click();
-      await expect(pb.getByText(w.proposal)).toBeVisible();
+      await expect(pb.getByText(w.proposal, { exact: true })).toBeVisible();
       await expect(pb.getByText(w.lunch).first()).toBeVisible();
 
       // A approves: waiting for B.
@@ -118,6 +123,8 @@ test.describe('semana', () => {
       await pb.emulateMedia({ colorScheme: 'dark' });
       await expectNoAxeViolations(pb);
     } finally {
+      // Leave the shared list as it was (routes.spec's /receitas axe runs on it).
+      for (const id of created) await a.request.delete(`/api/recipes/${id}`, { headers });
       await a.close();
       await b.close();
     }
