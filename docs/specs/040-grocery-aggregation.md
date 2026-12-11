@@ -33,6 +33,7 @@ Turn an approved week (030 cells + 031 household servings + 030b personal meals 
   - `ShoppingLine = { item, foodId?, name, aisle, unit, need, covered, packs: {size, count}[], buy, surplus, cookedWeight, uses }`.
   - `name` is the catalog name, else the first-seen ingredient text, else the food id.
   - `uses` holds the sorted, unique recipe ids taken from demands that carry `use`.
+  - `unconverted?: true` is set on every line of an item when at least one of its demands failed `buyAs`/unit conversion while another converted, so the failed amount is not in `need`. 042 should show it with the copy "confirmar quantidade". An item with no converted demand goes to `toCheck` as before.
   - Lines are sorted by aisle order, then `normaliseName(name)`, then `INGREDIENT_UNITS` order. `toCheck` and `atHome` are sorted by aisle, then name.
   - The function is deterministic and total, and it does not mutate its input.
   - Every demanded item appears in exactly one of `lines`, `toCheck` or `atHome`.

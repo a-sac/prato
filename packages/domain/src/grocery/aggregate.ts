@@ -45,6 +45,7 @@ export function aggregateDemand(
 ): ShoppingList {
   const items = new Map<ItemKey, Acc>();
   const quantified = new Set<ItemKey>();
+  const unconverted = new Set<ItemKey>();
 
   for (const d of demand) {
     const valid = finitePositive(d.qty);
@@ -62,7 +63,11 @@ export function aggregateDemand(
     if (d.name !== undefined && d.name.trim() !== '') acc.names.push(d.name.trim());
     if (d.use !== undefined) acc.uses.add(d.use);
     if (!c) continue; // q.b. or invalid: fail-visible, handled below
-    if (c.failed) continue; // buyAs conversion failed: never counted, the item is checked by hand
+    if (c.failed) {
+      // buyAs conversion failed: never counted; the item is checked by hand, or its line is flagged.
+      unconverted.add(item);
+      continue;
+    }
     quantified.add(item);
     const list = acc.amounts.get(c.unit) ?? [];
     list.push(c.qty);
@@ -137,6 +142,7 @@ export function aggregateDemand(
         surplus: buy - need,
         cookedWeight: food?.cookedWeight === true,
         uses,
+        ...(unconverted.has(acc.item) ? { unconverted: true } : {}),
       });
     }
     if (itemLines.length === 0) atHome.push(ref);
