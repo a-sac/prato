@@ -33,7 +33,6 @@
   },
   {
     "name": "Lixívia",
-    "aliases": ["água sanitária"],
     "aisle": "household"
   },
   {
@@ -141,7 +140,10 @@
   },
   {
     "name": "Fósforos",
-    "aliases": ["isqueiro"],
+    "aisle": "household"
+  },
+  {
+    "name": "Isqueiro",
     "aisle": "household"
   },
   {
@@ -209,7 +211,7 @@
   },
   {
     "name": "Máquinas de barbear",
-    "aliases": ["lâminas de barbear", "gilete"],
+    "aliases": ["lâminas de barbear"],
     "aisle": "personalCare"
   },
   {
@@ -217,8 +219,8 @@
     "aisle": "personalCare"
   },
   {
-    "name": "Cotonetes",
-    "aliases": ["cotonete"],
+    "name": "Hastes de algodão",
+    "aliases": ["cotonetes", "cotonete"],
     "aisle": "personalCare"
   },
   {
@@ -232,8 +234,8 @@
     "aisle": "personalCare"
   },
   {
-    "name": "Absorventes",
-    "aliases": ["pensos higiénicos", "tampões"],
+    "name": "Pensos higiénicos",
+    "aliases": ["absorventes"],
     "aisle": "personalCare"
   },
   {
@@ -247,7 +249,16 @@
   },
   {
     "name": "Café em grão",
-    "aliases": ["café moído", "café em cápsulas", "cápsulas de café"],
+    "aliases": ["grãos de café"],
+    "aisle": "drinks"
+  },
+  {
+    "name": "Café moído",
+    "aisle": "drinks"
+  },
+  {
+    "name": "Cápsulas de café",
+    "aliases": ["café em cápsulas"],
     "aisle": "drinks"
   },
   {
@@ -275,7 +286,7 @@
   },
   {
     "name": "Chocolate em pó",
-    "aliases": ["cacau em pó", "achocolatado"],
+    "aliases": ["cacau em pó"],
     "aisle": "drinks"
   },
   {
@@ -362,7 +373,6 @@
   },
   {
     "name": "Amido de milho",
-    "aliases": ["maizena"],
     "aisle": "dryGoods"
   },
   {
@@ -416,8 +426,8 @@
     "aisle": "other"
   },
   {
-    "name": "Cartões de oferta",
-    "aliases": ["cartão de felicitações"],
+    "name": "Cartões de felicitações",
+    "aliases": ["cartão de felicitações", "cartões de aniversário"],
     "aisle": "other"
   },
   {
