@@ -238,7 +238,7 @@ describe('AC6 registry', () => {
       | 'supplement_log'
     >();
     expectTypeOf<Parameters<ScopedDb['shared']['select']>[0]>().toEqualTypeOf<
-      'recipe' | 'household_context'
+      'recipe' | 'household_context' | 'household_product'
     >();
   });
 });

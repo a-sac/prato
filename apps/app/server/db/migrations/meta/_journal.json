@@ -85,6 +85,13 @@
       "when": 1796741763073,
       "tag": "0011_supplements",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797020729569,
+      "tag": "0012_household_product",
+      "breakpoints": true
     }
   ]
 }

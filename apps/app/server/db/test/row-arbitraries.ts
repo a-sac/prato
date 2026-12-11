@@ -56,6 +56,12 @@ export const ROW_ARBITRARIES: { [N in ScopedTableName]: ArbitraryFor<N> } = {
     update: fc.integer({ min: 1, max: 1000 }).map((rev) => ({ rev })),
     maxPerScope: 1,
   },
+  // 041c: one row per item key per household; the update leaves the key alone.
+  household_product: {
+    insert: fc.record({ itemKey: fc.constant('food:arroz-cru'), freq: fc.constant(0) }),
+    update: fc.integer({ min: 0, max: 100 }).map((freq) => ({ freq })),
+    maxPerScope: 1,
+  },
   // 029b: one context document per scope key; `doc` from the synthetic domain defaults.
   person_context: {
     insert: fc.record({ doc: fc.constant(defaultPersonContext()), rev: fc.nat({ max: 1000 }) }),

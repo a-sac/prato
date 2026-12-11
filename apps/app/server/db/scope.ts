@@ -22,6 +22,7 @@ export const TABLE_SCOPE = {
   person: 'household',
   household_invite: 'household',
   recipe: 'household',
+  household_product: 'household',
   nutrition_profile: 'person',
   household_context: 'household',
   person_context: 'person',

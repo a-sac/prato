@@ -26,6 +26,7 @@ import { householdInviteRoutes, inviteAcceptRoutes } from './routes/invite.ts';
 import { meRoutes } from './routes/me.ts';
 import { oauthRoutes } from './routes/oauth.ts';
 import { planRoutes } from './routes/plan.ts';
+import { productRoutes } from './routes/products.ts';
 import { recipeRoutes } from './routes/recipes.ts';
 import { supplementRoutes } from './routes/supplements.ts';
 import { mcpRoutes } from './mcp/routes.ts';
@@ -202,6 +203,13 @@ export function createApp({
               });
             }
           : null,
+    }),
+  );
+  app.route(
+    '/products',
+    productRoutes({
+      requireScope: scoped,
+      today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
     }),
   );
   app.route(

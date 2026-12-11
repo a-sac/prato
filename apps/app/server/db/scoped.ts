@@ -56,6 +56,7 @@ import { parseHouseholdName } from './onboarding.ts';
 import {
   household,
   householdContext,
+  householdProduct,
   nutritionProfile,
   person,
   personContext,
@@ -153,7 +154,7 @@ export const PROD_REGISTRY = {
     supplement,
     supplement_log: supplementLog,
   },
-  shared: { recipe, household_context: householdContext },
+  shared: { recipe, household_context: householdContext, household_product: householdProduct },
   peer: PEER_CATEGORY,
 } as const satisfies {
   person: TablesNamed<PersonTableName>;
