@@ -356,12 +356,23 @@ describe('approval (033a, AC7)', () => {
       true,
       START,
     );
-    expect(afterEdit(both, A, 'shared').approvedBy).toEqual([A]);
-    expect(afterEdit(both, A, 'individual')).toEqual(both);
-    expect(afterEdit(both, A, 'lunchbox')).toEqual(both);
-    expect(afterEdit(both, A, 'personal')).toEqual(both);
+    const three = [A, B, 'm-x'];
+    expect(afterEdit(both, three, A, 'shared').approvedBy).toEqual([A]);
+    expect(afterEdit(both, three, A, 'individual')).toEqual(both);
+    expect(afterEdit(both, three, A, 'lunchbox')).toEqual(both);
+    expect(afterEdit(both, three, A, 'personal')).toEqual(both);
     const approved = setApproval(both, MEMBER_IDS, B, true, START);
-    expect(afterEdit(approved, A, 'shared')).toEqual(approved);
+    expect(afterEdit(approved, MEMBER_IDS, A, 'shared')).toEqual(approved);
+  });
+
+  it('a shared edit keeps approvals on a doc every member approved but with no approvedAt', () => {
+    const { household } = build();
+    const doc = { ...household, approvedBy: [...MEMBER_IDS], approvedAt: null };
+    expect(loadWeekDoc(clone(doc), MEMBER_IDS).ok).toBe(true);
+    expect(weekStatus(doc, MEMBER_IDS)).toBe('aprovada');
+    const after = afterEdit(doc, MEMBER_IDS, A, 'shared');
+    expect(after).toEqual(doc);
+    expect(weekStatus(after, MEMBER_IDS)).toBe('aprovada');
   });
 });
 

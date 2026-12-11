@@ -315,7 +315,7 @@ describe('week module properties (033a)', () => {
           if (op.t === 'approve') doc = setApproval(doc, MEMBERS, op.id, op.on, c.household.start);
           else {
             const had = doc.approvedBy.includes(op.id);
-            doc = afterEdit(doc, op.id, op.kind);
+            doc = afterEdit(doc, MEMBERS, op.id, op.kind);
             if (had) expect(doc.approvedBy).toContain(op.id);
           }
           if (MEMBERS.every((m) => doc.approvedBy.includes(m))) reached = true;

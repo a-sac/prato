@@ -36,10 +36,16 @@ export function setApproval<T extends Approval>(
 /**
  * Approvals after `editor` changed the week (spec 033 AC7): while it is a proposal, a change to a
  * shared cell clears every other member's approval (they have not seen it); a change to one's own
- * cells or personal meals clears nothing. An approved week keeps its approvals.
+ * cells or personal meals clears nothing. An approved week (as `weekStatus` reads it) keeps its
+ * approvals.
  */
-export function afterEdit<T extends Approval>(doc: T, editor: PersonId, kind: EditKind): T {
-  if (kind !== 'shared' || doc.approvedAt !== null) return doc;
+export function afterEdit<T extends Approval>(
+  doc: T,
+  memberIds: readonly PersonId[],
+  editor: PersonId,
+  kind: EditKind,
+): T {
+  if (kind !== 'shared' || weekStatus(doc, memberIds) === 'aprovada') return doc;
   const approvedBy = doc.approvedBy.filter((id) => id === editor);
   return approvedBy.length === doc.approvedBy.length ? doc : { ...doc, approvedBy };
 }
