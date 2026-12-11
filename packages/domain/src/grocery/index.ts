@@ -2,6 +2,7 @@ export { AISLES, type Aisle } from './aisles';
 export { GROCERY_BOUNDS } from './bounds';
 export { aggregateDemand } from './aggregate';
 export { itemKeyOf, toBuyUnit, type Converted } from './convert';
+export { weekDemand, type WeekDemand, type WeekDemandInput } from './demand';
 export { buyRound, choosePacks, packTotal } from './packs';
 export type {
   CheckLine,
