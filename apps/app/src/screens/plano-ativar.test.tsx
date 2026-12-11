@@ -177,6 +177,19 @@ describe('activate outcomes (AC18)', () => {
     expect(plan.get).toHaveBeenCalledTimes(2);
   });
 
+  it('announces nothing when the refetch after activating fails, and retries', async () => {
+    const user = userEvent.setup();
+    const plan = fakePlan({ draft: DRAFT });
+    await setup(plan);
+    plan.get.mockRejectedValueOnce(new Error('offline'));
+    await user.click(button());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(t('screens.plan.loadFailed'));
+    expect(screen.queryByText(/Plano ativado/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: t('screens.plan.retry') }));
+    expect(await screen.findByText(/Plano ativado/)).toBeInTheDocument();
+  });
+
   it('PLAN_DATE_INVALID: shows the message on the field', async () => {
     const user = userEvent.setup();
     const plan = fakePlan({ draft: DRAFT });
@@ -186,6 +199,7 @@ describe('activate outcomes (AC18)', () => {
     expect(await screen.findByText(t('screens.plan.activate.dateInvalid'))).toBeInTheDocument();
     expect(field()).toHaveAttribute('aria-invalid', 'true');
     expect(field()).toHaveAccessibleDescription(new RegExp(t('screens.plan.activate.dateInvalid')));
+    expect(field()).toHaveFocus();
   });
 
   it('an emptied date is a field error without a request', async () => {
@@ -196,6 +210,15 @@ describe('activate outcomes (AC18)', () => {
     await user.click(button());
     expect(await screen.findByText(t('screens.plan.activate.dateInvalid'))).toBeInTheDocument();
     expect(plan.activate).not.toHaveBeenCalled();
+    expect(field()).toHaveAttribute('aria-invalid', 'true');
+    expect(field()).toHaveFocus();
+    // A second tap with the same error moves focus back to the field again.
+    button().focus();
+    await user.click(button());
+    await waitFor(() => {
+      expect(field()).toHaveFocus();
+    });
+    expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
   });
 
   it('PLAN_DATE_BEFORE_ACTIVE: names the start of the current plan', async () => {
@@ -292,9 +315,9 @@ describe('discard (AC19)', () => {
   });
 
   it.each([
-    ['changed', 'screens.plan.activate.changed'],
-    ['notFound', 'screens.plan.activate.notFound'],
-  ] as const)('%s is handled as in activate', async (kind, key) => {
+    ['changed', 'screens.plan.discard.changed'],
+    ['notFound', 'screens.plan.discard.notFound'],
+  ] as const)('%s uses the discard wording and refetches', async (kind, key) => {
     const user = userEvent.setup();
     const plan = fakePlan({ draft: DRAFT });
     plan.discard.mockImplementation(fail({ kind }));
@@ -305,6 +328,23 @@ describe('discard (AC19)', () => {
     );
     expect(await screen.findByText(t(key))).toBeInTheDocument();
     expect(plan.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('announces nothing when the refetch after discarding fails, and retries', async () => {
+    const user = userEvent.setup();
+    const plan = fakePlan({ active: ACTIVE, draft: DRAFT });
+    await setup(plan);
+    plan.get.mockRejectedValueOnce(new Error('offline'));
+    await user.click(trigger());
+    await user.click(
+      await screen.findByRole('button', { name: t('screens.plan.discard.confirm') }),
+    );
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(t('screens.plan.loadFailed'));
+    expect(screen.queryByText(t('screens.plan.discard.done'))).toBeNull();
+    await user.click(screen.getByRole('button', { name: t('screens.plan.retry') }));
+    expect(await screen.findByText(t('screens.plan.discard.done'))).toBeInTheDocument();
+    expect(await screen.findByText(t('screens.plan.activeTitle'))).toBeInTheDocument();
   });
 
   it('is axe clean with the section, an error and the dialog open', async () => {
