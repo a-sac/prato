@@ -25,6 +25,7 @@ import { householdRoutes } from './routes/household.ts';
 import { householdInviteRoutes, inviteAcceptRoutes } from './routes/invite.ts';
 import { meRoutes } from './routes/me.ts';
 import { oauthRoutes } from './routes/oauth.ts';
+import { planRoutes } from './routes/plan.ts';
 import { recipeRoutes } from './routes/recipes.ts';
 import { weekRoutes } from './routes/weeks.ts';
 import { foodReference } from './foods/catalog.ts';
@@ -165,6 +166,14 @@ export function createApp({
     supplementRoutes({
       requireScope: scoped,
       today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+    }),
+  );
+  app.route(
+    '/me/plan',
+    planRoutes({
+      requireScope: scoped,
+      today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+      clock,
     }),
   );
   app.route(

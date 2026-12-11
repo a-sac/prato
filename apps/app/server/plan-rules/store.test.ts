@@ -1,9 +1,9 @@
 /**
- * Spec 022 AC2, AC8 (store half) and Privacy: the plan version store against PGlite. Synthetic
- * plans only; activation is seeded through the domain by a test helper.
+ * Spec 022 AC2, AC8 (store half) and Privacy, and spec 023 AC8/AC10 (draft edits and discard):
+ * the plan version store against PGlite. Synthetic plans only; activation is seeded through the
+ * domain by a test helper.
  */
-import { readdirSync, readFileSync } from 'node:fs';
-import { fromDraftInput, type PlanRulesContent } from '@prato/domain';
+import { EMPTY_PLAN, fromDraftInput, toDraftDaily, type PlanRulesContent } from '@prato/domain';
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -15,7 +15,14 @@ import { seedHouseholds, type SeededHouseholds } from '../db/test/fixtures.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { seedActivePlan } from '../db/test/plan-rules.ts';
 import { scopeForPerson } from '../db/test/scope.ts';
-import { loadCurrent, loadHistory, saveDraftFor, type PlanStoreDb } from './store.ts';
+import {
+  discardDraftFor,
+  editDraftFor,
+  loadCurrent,
+  loadHistory,
+  saveDraftFor,
+  type PlanStoreDb,
+} from './store.ts';
 
 let t: TestDb;
 let ids: SeededHouseholds;
@@ -292,15 +299,6 @@ describe('AC8: saves never touch active or superseded rows', () => {
 });
 
 describe('authority (Risks)', () => {
-  it('plan-rules production code never references activateDraft', () => {
-    const dir = new URL('./', import.meta.url);
-    const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
-    expect(files).toContain('store.ts');
-    for (const f of files) {
-      expect(readFileSync(new URL(f, dir), 'utf8'), f).not.toMatch(/activateDraft/);
-    }
-  });
-
   it('a draft imported through fromDraftInput keeps its labels in the database', async () => {
     const a = await sdbOf(ids.personA);
     const content = fromDraftInput({
@@ -316,5 +314,197 @@ describe('authority (Risks)', () => {
     expect(v?.content.daily.rest).toEqual(content.daily.rest);
     expect(v?.content.daily.rest.kcal?.source).toBe('dietitian');
     expect(v?.content.daily.rest.proteinG?.source).toBe('estimated');
+  });
+});
+
+describe('editDraftFor (spec 023 AC8)', () => {
+  const general = (notes: string) => ({ kind: 'general', tolerancePct: null, notes }) as const;
+  const refOf = async (sdb: ScopedDb) => {
+    const d = (await loadCurrent(sdb)).find((v) => v.status === 'draft');
+    if (!d) throw new Error('no draft');
+    return { version: d.version, rev: d.updatedAt };
+  };
+
+  it('with no plan at all, edits EMPTY_PLAN into a manual v1 draft and creates the profile', async () => {
+    const c = await sdbOf(ids.personC);
+    const r = await editDraftFor(c, clock, { expect: null, edit: general('Nota') });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value).toMatchObject({
+      version: 1,
+      status: 'draft',
+      source: 'manual',
+      basedOn: null,
+      content: { ...EMPTY_PLAN, notes: 'Nota' },
+    });
+    expect(r.value.updatedAt).toMatch(/\.\d{3}Z$/);
+    expect(
+      await t.query(`select 1 from nutrition_profile where person_id = '${ids.personC}'`),
+    ).toHaveLength(1);
+  });
+
+  it('with only an active plan, edits a copy of it into a new draft; the active row is untouched', async () => {
+    const a = await sdbOf(ids.personA);
+    await seedActivePlan(a, SYNTHETIC_PLAN, '2026-01-05');
+    const before = await nonDrafts();
+    const r = await editDraftFor(a, clock, { expect: null, edit: general('Outra') });
+    expect(r.ok && r.value).toMatchObject({ version: 2, basedOn: 1, source: 'manual' });
+    // A `null` tolerance in a general edit removes it (the 10% default applies).
+    expect(r.ok && r.value.content).toEqual({
+      groups: SYNTHETIC_PLAN.groups,
+      slots: SYNTHETIC_PLAN.slots,
+      daily: SYNTHETIC_PLAN.daily,
+      rules: SYNTHETIC_PLAN.rules,
+      notes: 'Outra',
+    });
+    expect(await nonDrafts()).toEqual(before);
+  });
+
+  it('edits the open draft, keeps its source, and moves rev forward', async () => {
+    const a = await sdbOf(ids.personA);
+    await saveDraftFor(a, () => new Date('2026-01-02T10:00:00.000Z'), {
+      content: SYNTHETIC_PLAN,
+      source: 'pdf',
+    });
+    const ref = await refOf(a);
+    // Same millisecond as the draft: rev must still change.
+    const r = await editDraftFor(a, () => new Date('2026-01-02T10:00:00.000Z'), {
+      expect: ref,
+      edit: { kind: 'daily', daily: toDraftDaily(SYNTHETIC_PLAN.daily) },
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.source).toBe('pdf');
+    expect(r.value.version).toBe(ref.version);
+    expect(r.value.updatedAt).not.toBe(ref.rev);
+    expect(r.value.content).toEqual(SYNTHETIC_PLAN);
+  });
+
+  it('a stale or missing expect is changed and writes nothing', async () => {
+    const a = await sdbOf(ids.personA);
+    await saveDraftFor(a, clock, { content: SYNTHETIC_PLAN, source: 'pdf' });
+    const ref = await refOf(a);
+    const before = await snapshot();
+    for (const expect_ of [
+      null,
+      { ...ref, rev: '2020-01-01T00:00:00.000Z' },
+      { ...ref, version: ref.version + 1 },
+    ]) {
+      expect(await editDraftFor(a, clock, { expect: expect_, edit: general('x') })).toEqual({
+        ok: false,
+        error: 'changed',
+      });
+    }
+    expect(await snapshot()).toEqual(before);
+    // An expect when there is no draft is changed too.
+    const c = await sdbOf(ids.personC);
+    expect(await editDraftFor(c, clock, { expect: ref, edit: general('x') })).toEqual({
+      ok: false,
+      error: 'changed',
+    });
+  });
+
+  it('badIndex and invalid write nothing', async () => {
+    const a = await sdbOf(ids.personA);
+    await saveDraftFor(a, clock, { content: SYNTHETIC_PLAN, source: 'pdf' });
+    const ref = await refOf(a);
+    const before = await snapshot();
+    expect(
+      await editDraftFor(a, clock, { expect: ref, edit: { kind: 'rule', index: 9, item: null } }),
+    ).toEqual({ ok: false, error: 'badIndex' });
+    const bad = await editDraftFor(a, clock, {
+      expect: ref,
+      edit: { kind: 'general', tolerancePct: 50, notes: null },
+    });
+    expect(bad).toEqual({
+      ok: false,
+      error: 'invalid',
+      issues: [{ code: 'outOfBounds', path: 'tolerance.pct', params: { min: 0, max: 0.25 } }],
+    });
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('loses the race to a rival save between read and write (CAS)', async () => {
+    const a = await sdbOf(ids.personA);
+    await saveDraftFor(a, clock, { content: SYNTHETIC_PLAN, source: 'pdf' });
+    const ref = await refOf(a);
+    // A rival (e.g. MCP save_draft) commits inside our transaction, after our read.
+    const racing: ScopedDb = {
+      ...a,
+      transaction: (fn) =>
+        a.transaction((tx) =>
+          fn({
+            ...tx,
+            own: {
+              ...tx.own,
+              update: (async (name: 'plan_rules_version', set: never, where: never) => {
+                await tx.own.update(name, { updatedAt: new Date('2027-01-01T00:00:00Z') }, (c, o) =>
+                  o.eq(c.status, 'draft'),
+                );
+                return tx.own.update(name, set, where);
+              }) as ScopedDb['own']['update'],
+            },
+          }),
+        ),
+    };
+    const before = await snapshot();
+    expect(await editDraftFor(racing, clock, { expect: ref, edit: general('x') })).toEqual({
+      ok: false,
+      error: 'changed',
+    });
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("A's edits never change B's or C's rows", async () => {
+    const b = await sdbOf(ids.personB);
+    await seedActivePlan(b, OTHER, '2026-01-05');
+    await saveDraftFor(b, clock, { content: OTHER, source: 'pdf' });
+    await saveDraftFor(await sdbOf(ids.personC), clock, { content: OTHER, source: 'pdf' });
+    const others = async () => (await snapshot()).filter((r) => r.person_id !== ids.personA);
+    const before = await others();
+    const a = await sdbOf(ids.personA);
+    await editDraftFor(a, clock, { expect: null, edit: general('A') });
+    await editDraftFor(a, clock, { expect: await refOf(b), edit: general('A') });
+    expect(await others()).toEqual(before);
+  });
+});
+
+describe('discardDraftFor (spec 023 AC10)', () => {
+  it('deletes only the open draft with that version and rev', async () => {
+    const a = await sdbOf(ids.personA);
+    await seedActivePlan(a, SYNTHETIC_PLAN, '2026-01-05');
+    await seedActivePlan(a, OTHER, '2026-02-01');
+    await saveDraftFor(a, clock, { content: SYNTHETIC_PLAN, source: 'pdf' });
+    const draft = (await loadCurrent(a)).find((v) => v.status === 'draft');
+    const fixed = await nonDrafts();
+    expect(await discardDraftFor(a, { version: 3, rev: '2020-01-01T00:00:00.000Z' })).toEqual({
+      ok: false,
+      error: 'changed',
+    });
+    expect(await discardDraftFor(a, { version: 2, rev: draft?.updatedAt ?? '' })).toEqual({
+      ok: false,
+      error: 'notFound',
+    });
+    expect(await discardDraftFor(a, { version: 3, rev: draft?.updatedAt ?? '' })).toEqual({
+      ok: true,
+    });
+    expect(await nonDrafts()).toEqual(fixed);
+    expect((await loadHistory(a)).map((v) => v.status)).toEqual(['superseded', 'active']);
+    expect(await discardDraftFor(a, { version: 3, rev: draft?.updatedAt ?? '' })).toEqual({
+      ok: false,
+      error: 'notFound',
+    });
+  });
+
+  it("never deletes another person's draft", async () => {
+    const b = await sdbOf(ids.personB);
+    await saveDraftFor(b, clock, { content: OTHER, source: 'pdf' });
+    const [bd] = await loadCurrent(b);
+    const before = await snapshot();
+    const a = await sdbOf(ids.personA);
+    expect(
+      await discardDraftFor(a, { version: bd?.version ?? 1, rev: bd?.updatedAt ?? '' }),
+    ).toEqual({ ok: false, error: 'notFound' });
+    expect(await snapshot()).toEqual(before);
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { countTokens } from 'gpt-tokenizer/encoding/cl100k_base';
+import { RECIPE_INPUT_SHAPE } from '@prato/domain';
 import { briefSamples, fullSamples, listToolDefinitions } from './budget-sources.ts';
 import {
   BRIEF_BUDGET,
@@ -32,6 +33,10 @@ describe('MCP token budget (CLAUDE.md rule 3)', () => {
     const def = (await listToolDefinitions()).find((d) => d.name === 'plan_rules');
     expect(def).toBeDefined();
     expect(estimateTokens(JSON.stringify(def))).toBeLessThanOrEqual(350);
+  });
+
+  it('the recipe input shape stays within 340 tokens (035a AC2)', () => {
+    expect(estimateTokens(RECIPE_INPUT_SHAPE)).toBeLessThanOrEqual(340);
   });
 
   it('the log definition stays within 280 tokens (025h, ADR-088)', async () => {
