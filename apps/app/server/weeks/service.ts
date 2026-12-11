@@ -278,13 +278,18 @@ export async function generate(
   };
   const generated = generateWeek(input);
   if (!generated.ok) throw new WeekGenerateInvalid();
+  const noPlan = new Set(input.eaters.filter((e) => e.rules === null).map((e) => e.memberId));
+  // From today on; a no-plan member's slot recipes at their usual portion (031b).
   const draft = {
     ...generated.value,
     personal: Object.fromEntries(
-      Object.entries(generated.value.personal).map(([id, p]) => [
-        id,
-        { ...p, meals: dropPastPersonal(p.meals, today) },
-      ]),
+      Object.entries(generated.value.personal).map(([id, p]) => {
+        const scale = constraints.prefs[id]?.scale;
+        const meals = dropPastPersonal(p.meals, today).map((m) =>
+          noPlan.has(id) && scale !== undefined && m.recipeId !== null ? { ...m, scale } : m,
+        );
+        return [id, { ...p, meals }];
+      }),
     ),
   };
   const servings = servingsFor(input, draft, constraints.prefs);

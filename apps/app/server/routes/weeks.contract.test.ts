@@ -425,6 +425,11 @@ describe('AC3 plans and AC6 privacy', () => {
     for (const s of doc.servings) expect(s.scale).toBe(s.memberId === hh.ids.personB ? 2 : 1);
     const bWeek = await week(await get(b()));
     expect(bWeek.mine.servings.every((s) => s.scale === 2)).toBe(true);
+    const pb = await storedPerson(hh.ids.personB);
+    expect(pb.meals.some((m) => m.recipeId !== null)).toBe(true);
+    for (const m of pb.meals) if (m.recipeId !== null) expect(m.scale).toBe(2);
+    for (const m of (await storedPerson(hh.ids.personA)).meals)
+      if (m.recipeId !== null) expect(m.scale).toBe(1);
   });
 
   it('an active plan for A is used for A only; plan text never reaches the stored household doc or B', async () => {
