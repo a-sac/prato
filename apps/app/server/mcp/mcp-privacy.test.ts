@@ -112,7 +112,11 @@ describe('013b privacy: each digest is its caller’s', () => {
       const parsed = JSON.parse(after) as { me: object; household: object };
       expect(Object.keys(parsed.me).sort()).toEqual(['name', 'role']);
       expect(Object.keys(parsed.household).sort()).toEqual(['name', 'others']);
-      expect(after).not.toMatch(/share|measure|weight|goal|supplement|training|portion|log/i);
+      // `supplements` is A's own line (025h): null here, as A has none; B's never appears.
+      expect((JSON.parse(after) as { supplements: unknown }).supplements).toBeNull();
+      expect(after.replace('"supplements":null', '')).not.toMatch(
+        /share|measure|weight|goal|supplement|training|portion|log/i,
+      );
       expect(after).not.toContain(w.ids.personB);
     } finally {
       await t.query(

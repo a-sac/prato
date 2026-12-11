@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { countTokens } from 'gpt-tokenizer/encoding/cl100k_base';
-import { briefSamples, listToolDefinitions } from './budget-sources.ts';
+import { briefSamples, fullSamples, listToolDefinitions } from './budget-sources.ts';
 import {
   BRIEF_BUDGET,
   TOOL_DEFS_BUDGET,
@@ -13,6 +13,8 @@ import {
 
 /** Spec 013b: the `context` brief is at most 500 tokens, leaving room for later digest fields. */
 const CONTEXT_BRIEF_BUDGET = 500;
+/** 025h: `context` full (30 max-size supplement entries) is not a brief; a loose ceiling. */
+const CONTEXT_FULL_BUDGET = 2500;
 
 const tool = (name: string, actions?: string[]): ToolDefinition => ({
   name,
@@ -32,10 +34,22 @@ describe('MCP token budget (CLAUDE.md rule 3)', () => {
     expect(estimateTokens(JSON.stringify(def))).toBeLessThanOrEqual(350);
   });
 
+  it('the log definition stays within 280 tokens (025h, ADR-088)', async () => {
+    const def = (await listToolDefinitions()).find((d) => d.name === 'log');
+    expect(def).toBeDefined();
+    expect(estimateTokens(JSON.stringify(def))).toBeLessThanOrEqual(280);
+  });
+
   it('every brief sample stays within budget', async () => {
     for (const s of await briefSamples()) {
       expect(estimateTokens(s.text), s.label).toBeLessThanOrEqual(BRIEF_BUDGET);
     }
+  });
+
+  it('context detail "full" with 30 max-size supplement entries stays within 2,500 tokens (025h)', async () => {
+    const [full] = await fullSamples();
+    expect(full?.label).toBe('context.full');
+    expect(estimateTokens(full?.text ?? '')).toBeLessThanOrEqual(CONTEXT_FULL_BUDGET);
   });
 
   it('the context digest stays within its own 500-token budget at max fixture sizes (013b)', async () => {
