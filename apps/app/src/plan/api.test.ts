@@ -73,3 +73,57 @@ describe('createPlanApi.get', () => {
     );
   });
 });
+
+describe('createPlanApi.activate and discard (023d)', () => {
+  const res = (status: number, json?: unknown) =>
+    new Response(json === undefined ? null : JSON.stringify(json), { status });
+  const input = { version: 3, rev: '2026-12-01T10:00:00.000Z', effectiveFrom: '2026-12-05' };
+
+  it('posts the exact body and treats 200 (activate) and 204 (discard) as ok', async () => {
+    const fetchImpl = vi.fn(() => Promise.resolve(res(200, { active: {} })));
+    await expect(createPlanApi(fetchImpl).activate(input)).resolves.toEqual({ ok: true });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      '/api/me/plan/draft/activate',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }),
+    );
+    const d = vi.fn(() => Promise.resolve(res(204)));
+    await expect(createPlanApi(d).discard({ version: 3, rev: input.rev })).resolves.toEqual({
+      ok: true,
+    });
+    expect(d).toHaveBeenCalledWith(
+      '/api/me/plan/draft/discard',
+      expect.objectContaining({ body: JSON.stringify({ version: 3, rev: input.rev }) }),
+    );
+  });
+
+  it.each([
+    [401, { code: 'X' }, { kind: 'unauthorized' }],
+    [404, { code: 'PLAN_DRAFT_NOT_FOUND' }, { kind: 'notFound' }],
+    [409, { code: 'PLAN_DRAFT_CHANGED' }, { kind: 'changed' }],
+    [400, { code: 'PLAN_DATE_INVALID' }, { kind: 'dateInvalid' }],
+    [400, { code: 'PLAN_INVALID', issues: [] }, { kind: 'invalid' }],
+    [
+      400,
+      { code: 'PLAN_DATE_BEFORE_ACTIVE', activeFrom: '2026-11-01' },
+      { kind: 'beforeActive', activeFrom: '2026-11-01' },
+    ],
+    [
+      400,
+      { code: 'PLAN_DATE_BEFORE_ACTIVE', activeFrom: '<b>x</b>' },
+      { kind: 'beforeActive', activeFrom: null },
+    ],
+    [400, { code: 'INVALID_BODY' }, { kind: 'other' }],
+    [500, undefined, { kind: 'other' }],
+  ])('classifies %s %j', async (status, json, failure) => {
+    const api = createPlanApi(() => Promise.resolve(res(status, json)));
+    await expect(api.activate(input)).resolves.toEqual({ ok: false, failure });
+  });
+
+  it('reports a network failure without throwing', async () => {
+    const api = createPlanApi(() => Promise.reject(new Error('down')));
+    await expect(api.discard({ version: 1, rev: 'r' })).resolves.toEqual({
+      ok: false,
+      failure: { kind: 'network' },
+    });
+  });
+});
