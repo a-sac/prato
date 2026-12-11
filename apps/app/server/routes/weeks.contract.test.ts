@@ -379,6 +379,46 @@ describe('AC4 CAS and the gate', () => {
     expect(row?.doc).toEqual({ v: 2, secret: 'Pessoa B' });
   });
 
+  it('an explicit regenerate with rev null recovers an unreadable household doc; a readable one stays stale', async () => {
+    await seedRecipes();
+    await generated();
+    await t.query(`update week_plan set doc = '{"v": 2, "secret": "Pessoa B"}'`);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect((await get(a())).status).toBe(500);
+    for (const rev of [0, 2]) expect((await generate(a(), rev)).status).toBe(409);
+    const res = await generate(a(), null);
+    expect(res.status).toBe(201);
+    expect((await week(res)).rev).toBe(2);
+    expect((await get(a())).status).toBe(200);
+    expect((await get(b())).status).toBe(200);
+    expect((await storedDoc()).start).toBe(THIS);
+    const again = await generate(a(), null);
+    expect(again.status).toBe(409);
+    expect(await again.json()).toEqual({ code: 'WEEK_STALE' });
+    const lines = err.mock.calls.map((x) => String(x[0]));
+    expect(lines.every((l) => l.startsWith('week_doc_invalid'))).toBe(true);
+    expect(lines.join()).not.toContain('Pessoa');
+  });
+
+  it('an unreadable own person doc: approve is a 500 with nothing written; rev null regenerates', async () => {
+    await seedRecipes();
+    await generated();
+    await t.query(
+      `update week_plan_person set doc = '{"v": 2, "secret": "Pessoa A"}'
+       where person_id = '${hh.ids.personA}'`,
+    );
+    const before = await rows();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect((await approve(a(), 1)).status).toBe(500);
+    expect(await rows()).toEqual(before);
+    // B can still read and approve at rev 1: A's failed approval moved nothing.
+    expect((await approve(b(), 1)).status).toBe(200);
+    const res = await generate(a(), null);
+    expect(res.status).toBe(201);
+    expect((await week(res)).rev).toBe(3);
+    expect((await get(a())).status).toBe(200);
+  });
+
   it('a generated week that fails the gate is a 500 logged without ids, and writes no row', async () => {
     await seedRecipes();
     gate.fail = true;
@@ -606,6 +646,53 @@ describe('AC3 plans and AC6 privacy', () => {
     expect(Object.keys(aWeek.recipes).sort()).toEqual([...own].sort());
     expect(Object.values(aWeek.recipes).map((r) => r.name)).not.toContain('Arroz um');
     expect(aWeek.mine.servings).toEqual([]);
+  });
+
+  it("B's individual and lunch box cells reach A with the dish when B shares meal names (default)", async () => {
+    await seedRecipes();
+    const ops = async (who: Who, memberId: string, meals: string[], value: string) => {
+      const res = await api(who.app, 'POST', '/api/household/context/ops', {
+        cookie: who.cookie,
+        body: {
+          ops: [{ op: 'setAttendance', memberId, from: NEXT, to: '2026-03-15', meals, value }],
+        },
+      });
+      expect(res.status).toBe(200);
+    };
+    await ops(a(), hh.ids.personA, ['lunch', 'dinner'], 'out');
+    await ops(b(), hh.ids.personB, ['lunch'], 'lunchbox');
+    await generated(b(), NEXT);
+    const doc = await storedDoc(NEXT);
+    const aText = await (await get(a(), NEXT)).text();
+    const aWeek = (JSON.parse(aText) as Body).week;
+    if (!aWeek) throw new Error('no week');
+    expect(aWeek.meals).toHaveLength(14);
+    expect(new Set(aWeek.meals.map((m) => m.kind))).toEqual(new Set(['individual', 'lunchbox']));
+    for (const m of aWeek.meals) {
+      expect(m.eaters).toEqual([hh.ids.personB]);
+      const stored = doc.meals.find((x) => x.key === m.key);
+      expect(m).toMatchObject({
+        recipeId: stored?.recipeId,
+        why: stored?.why,
+        cooksFor: stored?.cooksFor,
+      });
+      if (m.recipeId) expect(aWeek.recipes[m.recipeId]).toBeDefined();
+    }
+    expect(aWeek.meals.some((m) => m.kind === 'lunchbox' && typeof m.recipeId === 'string')).toBe(
+      true,
+    );
+    // `recipes` names exactly B's visible dishes plus A's own personal meals.
+    const visible = [
+      ...aWeek.meals.flatMap((m) => (m.recipeId ? [m.recipeId] : [])),
+      ...aWeek.mine.meals.flatMap((m) => (m.recipeId ? [m.recipeId] : [])),
+    ];
+    expect(Object.keys(aWeek.recipes).sort()).toEqual([...new Set(visible)].sort());
+    // A eats no household meal this week; B's servings never reach A.
+    expect(aWeek.mine.servings).toEqual([]);
+    expect(doc.servings.some((x) => x.memberId === hh.ids.personB)).toBe(true);
+    expect(aWeek.mine.meals.every((m) => m.key.endsWith(`:${hh.ids.personA}`))).toBe(true);
+    expect(aText).not.toContain('servings":[{');
+    expect(aText).not.toContain('mealKey');
   });
 
   it('sick and freeMeal never change a stored or returned week', async () => {

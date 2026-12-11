@@ -2,7 +2,8 @@
  * `/api/weeks/:start` (spec 033b, ADR-067): read, generate and approve the household's stored week
  * proposal for this or next Lisbon week. The scope comes only from the session (no household or
  * person id in any request); every response is the caller's own projection. Errors are `{ code }`
- * only; a stored doc that fails to load is a 500 logged as codes, never overwritten here.
+ * only; a stored doc that fails to load is a 500 logged as codes, never overwritten except by an
+ * explicit regenerate (`rev: null` when the caller cannot read the stored week).
  */
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';

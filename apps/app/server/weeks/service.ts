@@ -177,6 +177,22 @@ async function viewOf(
   };
 }
 
+/** Whether the stored week and the caller's own person doc both load (no view is built). */
+async function readableFor(sdb: ScopedDb, start: IsoDate, memberIds: readonly PersonId[]) {
+  try {
+    const stored = await readStored(sdb, start, memberIds);
+    if (!stored) return true;
+    const [ownRow] = await sdb.own.select('week_plan_person', {
+      where: (t, o) => o.eq(t.weekPlanId, stored.id),
+      limit: 1,
+    });
+    return !ownRow || loadPersonWeekDoc(ownRow.doc, sdb.scope.personId, start).ok;
+  } catch (e) {
+    if (e instanceof StoredWeekInvalid) return false;
+    throw e;
+  }
+}
+
 export async function readWeek(sdb: ScopedDb, start: string, deps: WeekDeps) {
   const today = deps.today();
   if (!inRange(start, today)) return fail('WEEK_OUT_OF_RANGE');
@@ -248,7 +264,13 @@ export async function generate(
     where: (t, o) => o.eq(t.start, start),
     limit: 1,
   });
-  if ((current?.rev ?? null) !== rev) return fail('WEEK_STALE');
+  // A stored week this caller cannot read (GET is a 500, so no rev to send) is replaced by an
+  // explicit regenerate with `rev: null`, still CAS on the stored rev (spec 033: "never overwritten
+  // except by an explicit regenerate").
+  let expected = rev;
+  if (current && rev === null && !(await readableFor(sdb, start, memberIds)))
+    expected = current.rev;
+  if ((current?.rev ?? null) !== expected) return fail('WEEK_STALE');
 
   const { catalog, foods } = deps.reference();
   const rows = await sdb.shared.select('recipe', { where: (t, o) => o.isNull(t.archivedAt) });
@@ -302,7 +324,7 @@ export async function generate(
   )
     throw new WeekGenerateInvalid();
 
-  const saved = await sdb.weekPlanning.saveGenerated(start, rev, doc, persons);
+  const saved = await sdb.weekPlanning.saveGenerated(start, expected, doc, persons);
   if (!saved.ok) return fail('WEEK_STALE');
   return readWeek(sdb, start, deps);
 }
@@ -322,12 +344,12 @@ export async function approve(
   if (!stored) return fail('WEEK_NOT_FOUND');
   if (stored.rev !== rev) return fail('WEEK_STALE');
   const doc = setApproval(stored.doc, memberIds, sdb.scope.personId, approved, today);
+  // The view (incl. the caller's own person doc) is built before the write, so a doc that fails to
+  // load is a 500 with nothing written, never a stored approval answered as a failure.
+  const week = await viewOf(sdb, { id: stored.id, rev: rev + 1, doc }, members, today);
   const written = await sdb.shared.update('week_plan', { doc, rev: rev + 1 }, (t, o) =>
     o.and(o.eq(t.id, stored.id), o.eq(t.rev, rev)),
   );
   if (written.length === 0) return fail('WEEK_STALE');
-  return {
-    ok: true,
-    week: await viewOf(sdb, { id: stored.id, rev: rev + 1, doc }, members, today),
-  };
+  return { ok: true, week };
 }
