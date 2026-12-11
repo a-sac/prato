@@ -877,3 +877,60 @@ The 031 servings and 030b personal meals become anonymous `Demand`s, keyed `food
 - **Decision**: (1) Hoje and Refeição read one per-viewer day view (`GET /api/weeks/:start/days/:date`, pure `dayViewFor`) with only the viewer's meals; the other member's individual/lunch-box cells and personal meals never appear on Hoje even when shared. (2) Cook totals merge components into ingredient lines with no member or source marker, rounded last; the size is a closed `COOK_SIZES` phrase plus recipe doses. (3) Portions are recipe-dose words (ADR-082), grams secondary. (4) Cook mode keeps the step in the URL, uses the Wake Lock API silently and has no timers. (5) The "Refeição livre" control (ADR-058) moves from 034 to 050, where compliance first becomes visible. (6) 034a–e split; screens merge only after the API.
 - **Why**: one cached query serves Hoje, Refeição and cook mode (offline after load, DR-37); no key-addressed endpoint means no 404 probing of the other member's meals; cook by feel (ADR-036); a free-meal toggle with no visible effect adds a decision and removes none (DR-1).
 - **Alternatives**: parsing `mine.servings` from `GET /api/weeks/:start` (no cook totals when portions are hidden, no personal-meal scale); a per-meal `GET …/meals/:key` (one request per card, 404 probing surface); plate words ("meio prato") with no data behind them; timers from free-text steps.
+
+## ADR-089: Per-person MCP usage — bytes not tokens, own-only, content-free rows, single tool/action registry (spec 015; split 015a/015b)
+- **Date**: 2026-12-11 · **Status**: proposed (015b is critical: owner approval pending; 015a accepted as loop default)
+- **Decision**: one `mcp_usage` row per recorded MCP request: `rpc`, an allowlisted `tool` (or prompt) and `action`, request and response bytes, HTTP status and time. The row is person-scoped through `sdb.own` from the gate's capability, and is `'self'` for peers.
+- **Recording**: awaited after the response, never altering it; errors are logged by class only.
+- **Estimates and retention**: tokens are estimated in the domain at read time (`bytes / 3`, calibrated in CI against cl100k × 1.3) and shown as estimates. Retention is 90 days, pruned on `tools/list` and on read.
+- **Registry**: `TOOL_ACTIONS` and `PROMPT_NAMES` are the single registry for logging, kept in sync with `tools/list` by a CI drift test.
+- **Why**:
+  - 065 needs real per-person numbers, and the budget test only covers fixtures.
+  - Storing bytes keeps the data recalibratable.
+  - The allowlists keep prompt text and arguments out by construction.
+  - `sdb.own` reuses the privacy layer instead of adding a user-keyed write.
+- **Alternatives**:
+  - Storing token estimates (a recalibration would need a rewrite).
+  - A user-keyed insert in `server/db` (bypasses `scopedDb`, and the user id would reach `server/mcp`).
+  - `waitUntil` (a new dependency).
+  - Parsing stdout logs (no person, and log retention is outside our control).
+  - CHECK enums on `tool` (a migration for every new tool).
+  - Sharing usage under a switch (it records behaviour, and nothing needs it).
+
+## ADR-090: Product catalog — foods + reference non-food + household products, fading purchase frequency, recurring items (spec 041; split 041a–e)
+- **Date**: 2026-12-11 · **Status**: accepted (loop default, not critical: household-shared data only, create-only table)
+*Decision*:
+1. One catalog over three sources: buyable foods, reference non-food, and household custom products. Keys stay 040's `food:`/`name:`, and on a clash food beats reference beats custom.
+2. One create-only `household_product` table (household scope, no person id) holds custom products, usage and recurring settings.
+3. Frequency is a weekly-decayed count of check-offs (0.9 per week, at most one per week), recorded by 042.
+4. Ranking puts an exact match first, then frequency, then match tier.
+5. Recurring items repeat every 1, 2 or 4 weeks with a quantity in the product's unit. They feed 040 as `Demand`, so pantry and staples subtract them.
+6. A new product's aisle is guessed from the closest suggestion, and custom products count in units.
+7. `QuickAdd` reuses 026h's lazy combobox, and the "Itens recorrentes" screen ships before the list (042).
+
+*Why*: one engine for the list, recurring items and Claude (ADR-086), fast adds sorted by habit (ADR-041), and no diet or member data on shared rows (ADR-020/033). *Alternatives*: a raw all-time counter (never forgets old habits); a purchase history table (more rows, no current use); a "monthly on day X" schedule (does not fit a weekly list); new product keys such as `product:<uuid>` (break 040 merging); an aisle picker on every new item (slows quick-add).
+
+**Owner questions (loop defaults, none blocking):**
+- Q1: Count a purchase at check-off, once per week, with a slow fade. Default yes.
+- Q2: Recurring cadence of 1, 2 or 4 weeks only. Default yes.
+- Q3: Guess a new product's aisle, editable later in 042. Default yes.
+- Q4: A generic starter non-food list (~70 items), which households extend. Default yes. Q5: "Itens recorrentes" lives under Compras now. Default yes.
+
+## ADR-091: Compras — household list per week, field-level last-write-wins, one-tap "Fazer lista", anonymous origins, offline queue (spec 042; split 042a–f)
+- **Date**: 2026-12-11 · **Status**: proposed (042c is critical: owner approval pending; other parts accepted as loop defaults)
+(1) Generated lines are stored per (household, week) and merged on regenerate by `(key, unit)`; manual items belong to no week. (2) Check, "já temos em casa" and remove are LWW registers with client time clamped by the server; the domain `applyListOps` is the oracle and the client overlay. (3) The list is made by one tap, and a week change shows "Atualizar lista" rather than regenerating silently (both members see what changed). (4) The poll never reads person rows except through a hashed stamp; only rounded `buy` is stored and returned. (5) IndexedDB through a hand-written wrapper, no dependency. *Why*: supermarket use with no signal, two writers without locks, privacy by structure. *Alternatives*: one rolling list (loses which week a line serves); computing lines on every poll (reads both members' private rows every 3 s); server-order LWW (a stale offline op overwrites a newer change); auto-generate on approval (couples 033's approve route, surprise writes); `idb-keyval` (a dependency for ~60 lines).
+**Owner questions (defaults, none blocking):** Q1 the list is made by tapping "Fazer lista da semana", not automatically on approval. Q2 a changed week shows "Atualizar lista" instead of updating by itself. Q3 manual items show in both weeks and have no quantity in v1. Q4 checked items stay in "No carrinho" until "Limpar carrinho" or 3 days. Q5 opening the app offline from scratch is a separate item.
+
+## ADR-092: `plan` MCP tool — caller-only {date, meal} addressing, options-only patch, no approval via Claude, byte-bounded digests (spec 035; split 035b–e)
+- **Date**: 2026-12-11 · **Status**: proposed (035b/035c/035d are critical: owner approval pending)
+`plan` MCP tool: caller-only addressing by `{date, meal}` (no ids reach Claude), byte-bounded briefs (≤ 610 bytes, ADR-078), options-only `patch` (1–4 changes, all or nothing, `checkAll` gate, own plan fit + anonymous grocery diff of the changed meals), `generate` with `rev` and `keep` (fixed unchanged cells; also in the app), `set_attendance` never changes the week, a per-person write limit (30/10 min), approval app-only, `memberIds` then `weekPlanning` added to the MCP capability as server-only branded values, `destructiveHint: true`. *Why*: app parity, no new probing surface, the dietitian plan stays the authority, token frugality. *Alternatives*: free dish choice with refusals (probing); meal keys/ids in responses (leak member ids, costly); a separate `options` action (more definition tokens); auto re-plan on attendance change (changes the week without consent); approve via MCP (removes the personal review step).
+
+## ADR-093: Meal logging — private logs with a planned-meal snapshot, amount never changes fit, household leftovers, `meal` action on `log`, rule-based quick log (spec 050; split 050a–f)
+- **Date**: 2026-12-11 · **Status**: proposed (050a/050b/050c are critical: owner approval pending; 050d–f accepted as loop defaults)
+- **Decision**: one `meal_log` row per person, date and meal name (lunch, dinner, plan slots), addressed by `{date, meal}` resolved for the caller only, with a snapshot of the planned meal; statuses asPlanned/swapped/skipped/eatenOut; optional amount less/same/more never changes the outcome; swaps and meals out are `notApplicable` (no estimates); "Refeição livre" is 029's private `freeMeal` mode set from the log sheet or `log`. Leftovers are a household `leftover` table (no person column), only from shared cooked cells, one row per (date, meal), last write wins, `use_by` from household `fridgeDays`, written separately from the log. The `log` tool gains `meal` in the same flat strict schema (definition ≤ 460 tokens). "Registo rápido" is a pure pt-PT phrase parser with confirm chips. Logs `PEER_CATEGORY` `self` until a peer view exists.
+- **Why**: one tap removes a step (DR-1); the snapshot keeps history true after regenerates; no nutrition numbers from free text or Claude (rule 2); a household leftovers row with no person link keeps the privacy boundary structural; one tool keeps the definition budget.
+- **Alternatives**: logs inside `week_plan_person` (lost on regenerate, CAS contention); estimating swaps from recipe names (false precision); leftovers as person rows shared by facet (a peer view for fridge food); a separate `meals` MCP tool (≈ 200 more definition tokens); in-app AI parsing (API cost, ADR-047).
+
+## ADR-094: Batch cooking and leftovers — per-person "Como sobras reaquecidas" on the own row, rhythm-driven leftover groups, cross-week batches, soup/dessert extras (spec 032; split 032a–g)
+- **Date**: 2026-12-11 · **Status**: proposed (032a/c/e/f/g are critical: owner approval pending; 032b/032d accepted as loop defaults)
+*Decision*: AC1–AC11 as above. `cooksFor` is always derived (`cooksForOf`) and projected per viewer. The preference is an own-row column (ADR-082 pattern), read only by the trusted planner capability and snapshotted in `PersonWeekDoc`. Leftovers are judged by `checkWeek` (`badLeftover`, `noLeftovers`), and every generated week passes it. *Why*: it removes cooking decisions, uses the household's own rhythm and keeps ADR-042/086 intact; the snapshot stops one person's change from blocking the other's edits. *Alternatives*: the preference in the shared household context (either member could edit it, against ADR-041's "individual preferences only by their owner"); current preferences in edit gates (one change blocks every swap); stored, trusted `cooksFor` (could drift from `leftoverOf`); leftovers from any earlier cook (reveals hidden individual dishes); weeks starting on Sunday (breaks ADR-016); extras as personal components (do not fit one pot for several days).
