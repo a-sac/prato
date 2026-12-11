@@ -496,3 +496,61 @@ describe('safety', () => {
     expect(keys.filter((k) => banned.test(k))).toEqual([]);
   });
 });
+
+describe('activeSupplementNames (log tool known list)', () => {
+  const emitted = (s: string): number =>
+    Array.from(s).reduce((n, ch) => {
+      if (ch === '<' || ch === '>') return n + 6;
+      if (ch === '"' || ch === '\\') return n + 2;
+      const cp = ch.codePointAt(0) ?? 0;
+      return n + (cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4);
+    }, 0);
+  const nameArb = fc.oneof(
+    fc.string({ minLength: 1, maxLength: 60 }),
+    fc.string({ minLength: 1, maxLength: 60, unit: 'grapheme' }),
+    fc.string({
+      minLength: 1,
+      maxLength: 60,
+      unit: fc.constantFrom('<', '>', '"', '𠮷', '😀', 'á'),
+    }),
+  );
+  const listArb = fc
+    .array(fc.tuple(nameArb, fc.boolean()), { maxLength: 40 })
+    .map((xs) =>
+      xs.map(([name, stopped], i) =>
+        sup(String(i), { name }, { stoppedOn: stopped ? addDays(TODAY, -1) : null }),
+      ),
+    );
+
+  it('caps each name, keeps name-key order, counts the rest in more and only lists active items', () => {
+    fc.assert(
+      fc.property(listArb, (items) => {
+        const active = items.filter((s) => isActiveOn(s, TODAY));
+        const { known, more } = api.activeSupplementNames(items, TODAY);
+        expect(known.length + more).toBe(active.length);
+        for (const n of known) {
+          expect(Array.from(n).length).toBeLessThanOrEqual(60);
+          expect(emitted(n)).toBeLessThanOrEqual(90);
+        }
+        const all = active
+          .map((s) => ({ k: supplementKey(s.spec.name), n: api.digestName(s.spec.name, 'json') }))
+          .sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0))
+          .map((x) => x.n);
+        expect(known).toEqual(all.slice(0, known.length));
+        // Pessimistic bound on the emitted list: ≤ 4 quarter-token units per emitted byte.
+        expect(JSON.stringify(known).length).toBeLessThanOrEqual(api.MAX_KNOWN_NAMES_COST * 2);
+      }),
+      cfg,
+    );
+  });
+
+  it('30 Latin names of 60 characters always fit; the json form keeps tag characters raw', () => {
+    const items = Array.from({ length: 30 }, (_, i) =>
+      sup(String(i), { name: `${'a'.repeat(58)}${String(i).padStart(2, '0')}` }),
+    );
+    expect(api.activeSupplementNames(items, TODAY).more).toBe(0);
+    expect(api.digestName('<b>', 'json')).toBe('<b>');
+    expect(api.digestName('<b>')).toBe('&lt;b&gt;');
+    expect(api.digestName('<>'.repeat(30), 'json')).toBe('<>'.repeat(7) + '<');
+  });
+});
