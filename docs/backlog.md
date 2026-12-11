@@ -38,7 +38,9 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 014 | Connector guide screen (Eu → "Ligar ao Claude": URL + copy, claude.ai steps, privacy note, own connections with "Desligar"/"Desligar todos" via 013c) | 013a, 013b, 013c, 002b | no | done | spec docs/specs/014-connector-guide.md; install step split to 014a; ADR-065 |
 | 014b | Connections list: after a successful revoke, if the list refetch fails, drop the revoked row locally (or show the load-failed state) instead of keeping it with the success message (review follow-up, PR 65) | 014 | no | done | UX only; the server revoke already succeeded |
 | 014a | Install-to-home-screen step: one-time Hoje card after onboarding + Eu "Instalar a app" row; `beforeinstallprompt` on Chromium, Partilhar steps on iOS; hidden when standalone | 002b, 012c | no | done | split from 014; design decided in spec 014 |
-| 015 | Token-budget CI test live for MCP tools + per-user MCP usage logging | 013b | no | todo | ADR-004 |
+| 015 | Token-budget CI test live for MCP tools + per-user MCP usage logging | 013b | yes | specced | ADR-004 |
+| 015a | MCP usage domain (estimate, summary, retention) + `TOOL_ACTIONS`/`PROMPT_NAMES` registry + drift and calibration tests | 013b | no | specced | docs/specs/015-mcp-usage.md · ADR-089 |
+| 015b | `mcp_usage` table (create-only), content-free per-request recording via `sdb.own`, `GET /api/me/mcp-usage`, privacy tests | 015a | yes | awaiting-approval | docs/specs/015-mcp-usage.md · ADR-089 · 066 export/delete must include it |
 
 ## M2 — Plan rules, food data & recipes
 | id | title | deps | critical | status | notes |
@@ -134,8 +136,13 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 040a | Grocery core (pure): `AISLES`, item keys, buy-unit conversion (density, gramsEach, buyAs yield), `choosePacks`/`buyRound`, `aggregateDemand` with q.b. → toCheck and `onHand` (staples/pantry) | 030 | no | specced | designed in 040 spec · property tests incl. brute-force pack oracle |
 | 040b | `weekDemand`: approved week (030 cells, 031 servings, 030b personal meals) → anonymous demand; past days, leftover roots, `uses` only from shared cells; privacy property tests | 040a | no | specced | designed in 040 spec |
 | 040c | Reference content `content/foods/grocery.json` (aisle, buy unit, gramsEach, typical PT packs, cooked→raw `buyAs`) + `validateGroceryContent`/`groceryFoods` + completeness test | 040a | no | specced | designed in 040 spec · estimates sourced in NOTICE.md |
-| 041 | Product catalog incl. non-food, quick-add with autocomplete, recurring items | 040 | no | todo | · quick-add catalog incl. household items, sorted by how often the household buys each (ADR-041) |
-| 042 | Compras screen: by aisle, origin badges, live check-off (polling), offline queue | 041 | no | todo | ADR-007 · multi-select "já temos em casa" and delete; very fast add (ADR-041) |
+| 041 | Product catalog incl. non-food, quick-add with autocomplete, recurring items | 040 | no | specced | · quick-add catalog incl. household items, sorted by how often the household buys each (ADR-041) |
+| 041a | Product catalog domain (pure): index, resolve, aisle guess, suggestions, fading frequency, recurring demand, `withProductAisles` | 040a | no | specced | docs/specs/041-product-catalog.md · ADR-090 |
+| 041b | `content/products/reference.json` (~70 generic non-food items) + validation + completeness test | 041a | no | specced | docs/specs/041-product-catalog.md |
+| 041c | `household_product` table (create-only) + `/api/products` CRUD + `recordBought` + household A/B privacy tests | 041a | no | specced | docs/specs/041-product-catalog.md |
+| 041d | Lazy product index + `QuickAdd` component + aisle labels (pt-PT) | 041b, 041c, 040c | no | specced | docs/specs/041-product-catalog.md |
+| 041e | "Itens recorrentes" screen `/compras/recorrentes` + two-user e2e | 041d | no | specced | docs/specs/041-product-catalog.md |
+| 042 | Compras screen: by aisle, origin badges, live check-off (polling), offline queue | 041 | no | todo | ADR-007 · multi-select "já temos em casa" and delete; very fast add (ADR-041) · aisle labels and recurring model done in 041 |
 | 043 | `shopping` MCP tool (get, add, regenerate, estimate stub) + prompt "lista de compras" | 042 | no | todo | |
 | 044 | Partner's view audit: everything shared works with no diet content | 042 | no | todo | e2e as partner · audit with sharing off, on and mixed (incl. measurements trend) per ADR-033 · add merge-review test gaps: invite POST/DELETE in household.error REQUESTS; invite ops in P8 arbOp; accepted partner starts with DEFAULT_SHARING and invite null |
 | 045 | Pantry lite ("Já temos em casa"): mark staples/items we have and roughly how much; list generation subtracts them; quick toggle from the list; `shopping` MCP actions so either Claude can record what's at home from a photo or a sentence, and ask clarifying questions while building the list | 042, 043 | no | todo | owner request 2026-11-30 (ADR-020); predictions/auto-depletion stay in v1.5 · leftovers from 050 also count as "já temos em casa" (ADR-045) |
