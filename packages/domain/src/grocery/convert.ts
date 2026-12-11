@@ -4,13 +4,16 @@ import type { Demand, GroceryFood, GroceryFoods, ItemKey } from './types';
 
 const ok = (n: number | undefined): n is number => n !== undefined && Number.isFinite(n) && n > 0;
 
+/** The key of a name-only item: `name:<normalised name>`. */
+export const nameItemKey = (name: string): ItemKey => `name:${normaliseName(name)}`;
+
 /** The item a demand belongs to (AC2): `food:<id>` (via `buyAs`) or `name:<normalised>`. */
 export function itemKeyOf(d: Pick<Demand, 'foodId' | 'name'>, foods: GroceryFoods): ItemKey {
   if (d.foodId !== undefined) {
     const buyAs = foods.get(d.foodId)?.buyAs;
     return `food:${buyAs ? buyAs.foodId : d.foodId}`;
   }
-  return `name:${normaliseName(d.name ?? '')}`;
+  return nameItemKey(d.name ?? '');
 }
 
 /**

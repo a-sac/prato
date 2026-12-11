@@ -4,7 +4,7 @@ import { ALLERGENS, CATALOG } from '../../test/arbitraries/recipes';
 import { recipeFoods } from '../recipes/allergens';
 import { SENSITIVITIES } from '../sensitivities';
 import { uniqueHit, buildNameIndex } from './mapping';
-import { catalogFood, catalogMatch, foodSuggestIndex, suggestFoods } from './suggest';
+import { catalogFood, catalogMatch, foodSuggestIndex, matchTier, suggestFoods } from './suggest';
 
 const cfg = { numRuns: 200, seed: 26 };
 const index = foodSuggestIndex(CATALOG, ALLERGENS);
@@ -56,6 +56,14 @@ describe('suggestFoods (026h)', () => {
     for (const s of index.candidates) {
       expect(suggestFoods(index, s.name)[0]?.id).toBe(s.id);
     }
+  });
+
+  it('shares one tier ladder with matchTier, an exact alias counting as exact', () => {
+    expect(matchTier('farinha', ['farinha', 'po branco'], 'po branco')).toBe(0);
+    expect(matchTier('farinha', ['farinha', 'po branco'], 'far')).toBe(1);
+    expect(matchTier('farinha', ['farinha', 'po branco'], 'bran')).toBe(2);
+    expect(matchTier('farinha', ['farinha', 'po branco'], 'xx')).toBeUndefined();
+    expect(suggestFoods(index, 'pó branco')[0]?.id).toBe('f-flour');
   });
 
   it('carries the allergens of recipeFoods, in SENSITIVITIES order', () => {
