@@ -56,8 +56,7 @@ function Line({ label, vals, suffix }: { label: string; vals: readonly Val[]; su
   return (
     <li className="[overflow-wrap:anywhere]">
       <span className="font-semibold">{label}</span>
-      {t('screens.plan.diff.sep')}
-      <Values vals={vals} {...(suffix ? { suffix } : {})} />
+      {t('screens.plan.diff.sep')} <Values vals={vals} {...(suffix ? { suffix } : {})} />
     </li>
   );
 }

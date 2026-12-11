@@ -33,21 +33,21 @@ export function Eu() {
         </li>
         <li className="mt-2">
           <Link
-            to="/eu/plano"
-            className="flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold"
-          >
-            <ClipboardList aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
-            <span className="flex-1">{t('screens.plan.row')}</span>
-            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
-          </Link>
-        </li>
-        <li className="mt-2">
-          <Link
             to="/eu/rotina"
             className="flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold"
           >
             <CalendarClock aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
             <span className="flex-1">{t('screens.routine.row')}</span>
+            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+          </Link>
+        </li>
+        <li className="mt-2">
+          <Link
+            to="/eu/plano"
+            className="flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold"
+          >
+            <ClipboardList aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+            <span className="flex-1">{t('screens.plan.row')}</span>
             <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
           </Link>
         </li>

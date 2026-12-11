@@ -699,7 +699,7 @@ export const ptPT = {
         notesTitle: 'Notas',
         tolerance: 'Margem de tolerância',
         to: '→',
-        sep: ': ',
+        sep: ':',
         portionsUnit: 'porções',
         portionsUnitOne: 'porção',
         showEquivalents: 'Ver equivalentes ({n})',
