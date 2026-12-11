@@ -56,7 +56,7 @@ export function foodSuggestIndex(
   return { names, candidates, byId };
 }
 
-export const wordStart = (text: string, q: string): boolean => ` ${text}`.includes(` ${q}`);
+const wordStart = (text: string, q: string): boolean => ` ${text}`.includes(` ${q}`);
 
 /** Match tier of a normalised query: 0 exact (name or alias), 1 name prefix, 2 word prefix; else undefined. */
 export function matchTier(
@@ -69,7 +69,7 @@ export function matchTier(
   return texts.some((x) => wordStart(x, q)) ? 2 : undefined;
 }
 
-/** Up to `limit` suggestions: exact, then name prefix, then other word prefix (name or alias). */
+/** Up to `limit` suggestions: exact (name or alias), then name prefix, then other word prefix (name or alias). */
 export function suggestFoods(
   index: FoodSuggestIndex,
   query: string,
@@ -79,9 +79,8 @@ export function suggestFoods(
   if (q.length < SUGGEST_MIN_CHARS || limit <= 0) return [];
   const ranked: { c: Candidate; rank: number }[] = [];
   for (const c of index.candidates) {
-    if (c.norm === q) ranked.push({ c, rank: 0 });
-    else if (c.norm.startsWith(q)) ranked.push({ c, rank: 1 });
-    else if (c.texts.some((x) => wordStart(x, q))) ranked.push({ c, rank: 2 });
+    const rank = matchTier(c.norm, c.texts, q);
+    if (rank !== undefined) ranked.push({ c, rank });
   }
   ranked.sort(
     (a, b) =>
