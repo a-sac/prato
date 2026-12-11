@@ -878,6 +878,17 @@ The 031 servings and 030b personal meals become anonymous `Demand`s, keyed `food
 - **Why**: one cached query serves Hoje, Refeição and cook mode (offline after load, DR-37); no key-addressed endpoint means no 404 probing of the other member's meals; cook by feel (ADR-036); a free-meal toggle with no visible effect adds a decision and removes none (DR-1).
 - **Alternatives**: parsing `mine.servings` from `GET /api/weeks/:start` (no cook totals when portions are hidden, no personal-meal scale); a per-meal `GET …/meals/:key` (one request per card, 404 probing surface); plate words ("meio prato") with no data behind them; timers from free-text steps.
 
+## ADR-088: Supplements over MCP — `log` tool with a `supplement` action (spec 025h)
+- **Date**: 2026-12-09 · **Status**: accepted (implements the design approved in ADR-039)
+- **Decision**:
+  - The `log` tool ships with `action: "supplement"` only (050 adds `meal`). It reuses 025f's store (`server/supplements/store.ts`) on the MCP capability, so app and Claude writes share validation; logs carry source `claude`. Claude logs by name (`matchByName`) and may add an item only with `create: true`, always as `self` / `anytime` / `asNeeded`; source, schedule, stop, edit and delete stay app-only. A created item returns a neutral `note` once (owner note in ADR-039).
+  - `dose.unit` is a plain string in the tool schema and checked by the domain (`unknownValue`); a unit error adds `units` to the response, like `plan_rules` adds `shape` on `badShape`.
+  - The `log` definition budget is 280 tokens, not the spec's 220: the spec's own description (≈ 70) plus annotations (≈ 33) and the SDK's `$schema` line leave too little for the six specified inputs. Total definitions stay well inside the 2.5k CI budget.
+  - `context` gains `supplements: { due, taken, skipped } | null` (the caller's own, day type null until 039); `detail: "full"` adds today's entries with names escaped like other digest names.
+  - Tool responses with names use JSON `\u003c`/`\u003e` for `<`/`>` (ADR-077 pattern).
+- **Why**: one store keeps the privacy and validation path single; a string unit saves ≈ 35 tokens per tool listing while keeping the unit list discoverable on error.
+- **Alternatives**: a `dose.unit` enum (≈ 310-token definition); dropping annotations (clients would treat the tool as destructive); a shorter description than the one the spec fixed.
+
 ## ADR-089: Per-person MCP usage — bytes not tokens, own-only, content-free rows, single tool/action registry (spec 015; split 015a/015b)
 - **Date**: 2026-12-11 · **Status**: proposed (015b is critical: owner approval pending; 015a accepted as loop default)
 - **Decision**: one `mcp_usage` row per recorded MCP request: `rpc`, an allowlisted `tool` (or prompt) and `action`, request and response bytes, HTTP status and time. The row is person-scoped through `sdb.own` from the gate's capability, and is `'self'` for peers.
@@ -934,3 +945,9 @@ The 031 servings and 030b personal meals become anonymous `Demand`s, keyed `food
 ## ADR-094: Batch cooking and leftovers — per-person "Como sobras reaquecidas" on the own row, rhythm-driven leftover groups, cross-week batches, soup/dessert extras (spec 032; split 032a–g)
 - **Date**: 2026-12-11 · **Status**: proposed (032a/c/e/f/g are critical: owner approval pending; 032b/032d accepted as loop defaults)
 *Decision*: AC1–AC11 as above. `cooksFor` is always derived (`cooksForOf`) and projected per viewer. The preference is an own-row column (ADR-082 pattern), read only by the trusted planner capability and snapshotted in `PersonWeekDoc`. Leftovers are judged by `checkWeek` (`badLeftover`, `noLeftovers`), and every generated week passes it. *Why*: it removes cooking decisions, uses the household's own rhythm and keeps ADR-042/086 intact; the snapshot stops one person's change from blocking the other's edits. *Alternatives*: the preference in the shared household context (either member could edit it, against ADR-041's "individual preferences only by their owner"); current preferences in edit gates (one change blocks every swap); stored, trusted `cooksFor` (could drift from `leftoverOf`); leftovers from any earlier cook (reveals hidden individual dishes); weeks starting on Sunday (breaks ADR-016); extras as personal components (do not fit one pot for several days).
+
+## ADR-095: Union merge for append-only docs
+- **Date**: 2026-12-11 · **Status**: accepted (loop default)
+- **Context**: specs commit new ADRs to develop while feature branches append their own, so open PRs keep hitting conflicts at the end of `docs/decisions.md` and `docs/progress.md` and auto-merge stalls.
+- **Decision**: `.gitattributes` sets `merge=union` (git's built-in driver) for those two append-only files. Local merges of develop into a branch keep both sides. `docs/backlog.md` is edited in place and keeps the normal merge.
+- **Consequences**: duplicate ADR numbers are not caught by git; the loop checks numbering after each merge. GitHub's own mergeability check does not use the driver, so branches still merge develop locally (the feature workflow already does).
