@@ -36,6 +36,20 @@ interface MutableCell {
   cooksFor: string[];
   unfilled?: unknown;
 }
+/** Deep copy that keeps shared references (the domain tsconfig has no DOM/Node lib types). */
+const structuredCopy = <T>(x: T): T =>
+  (globalThis as unknown as { structuredClone: <U>(v: U) => U }).structuredClone(x);
+/** Changes every number, string and array of `v` in place (a twin of A's person doc for W5). */
+function mutateInPlace(v: unknown): void {
+  if (!v || typeof v !== 'object') return;
+  const o = v as Record<string, unknown>;
+  for (const [k, x] of Object.entries(o)) {
+    if (typeof x === 'number') o[k] = x + 1;
+    else if (typeof x === 'string') o[k] = `${x}-twin`;
+    else if (Array.isArray(x) && x.every((e) => typeof e === 'string')) o[k] = [...x, '§twin'];
+    else mutateInPlace(x);
+  }
+}
 const toJson = (x: unknown): Json => JSON.parse(JSON.stringify(x)) as Json;
 
 /** Every object node of a JSON value, with its path. */
@@ -194,8 +208,17 @@ describe('week module properties (033a)', () => {
         const pB = c.persons[b];
         if (!pB) throw new Error('no person doc');
         const view = weekViewFor(b, c.household, pB, members);
-        // A's person doc is never an input; a different one changes nothing.
-        expect(JSON.stringify(weekViewFor(b, c.household, pB, members))).toBe(JSON.stringify(view));
+        // Twin: change every value of A's person doc in place (structuredCopy keeps any shared
+        // references between the stored docs); B's view stays byte-identical.
+        const twin = structuredCopy({ household: c.household, persons: c.persons });
+        const twinB = twin.persons[b];
+        if (!twinB) throw new Error('no person doc');
+        const twinView = (): string =>
+          JSON.stringify(weekViewFor(b, twin.household, twinB, members));
+        const viewBefore = twinView();
+        expect(viewBefore).toBe(JSON.stringify(view));
+        mutateInPlace(twin.persons[a]);
+        expect(twinView()).toBe(viewBefore);
         expect(JSON.stringify(view)).not.toMatch(
           new RegExp(`\\d{4}-\\d{2}-\\d{2}:(${PERSONAL_SLOTS.join('|')}):${a}`),
         );
