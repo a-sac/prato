@@ -147,7 +147,7 @@ describe('fromRecipeInput (AC1)', () => {
         fc.nat(),
         fc.jsonValue(),
         (raw, what, at, val) => {
-          const input = toRecipeInput(unlinked(raw)) as Record<string, unknown> & {
+          const input = toRecipeInput(unlinked(raw)) as unknown as Record<string, unknown> & {
             ingredients: Record<string, unknown>[];
           };
           let path = 'v';

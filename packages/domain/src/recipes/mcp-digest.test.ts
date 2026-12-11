@@ -111,14 +111,16 @@ describe('addDigest (AC4/AC6)', () => {
   });
 
   it('D1: bounded, conserving, deterministic and free of text', () => {
-    const issueArb = fc.record({
-      code: fc.constantFrom(...RECIPE_ERROR_CODES),
-      path: fc.constantFrom('', 'name', 'ingredients[59].contains[14]', 'bimby.steps[39]'),
-      params: fc.option(
-        fc.record({ min: fc.integer(), max: fc.integer(), step: fc.double({ noNaN: true }) }),
-        { nil: undefined },
-      ),
-    });
+    const issueArb = fc
+      .tuple(
+        fc.constantFrom(...RECIPE_ERROR_CODES),
+        fc.constantFrom('', 'name', 'ingredients[59].contains[14]', 'bimby.steps[39]'),
+        fc.option(
+          fc.record({ min: fc.integer(), max: fc.integer(), step: fc.double({ noNaN: true }) }),
+          { nil: undefined },
+        ),
+      )
+      .map(([code, path, params]) => issue(code, path, params));
     const itemArb: fc.Arbitrary<AddItemResult> = fc.oneof(
       fc.record({
         ok: fc.constant(true as const),
