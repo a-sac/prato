@@ -10,7 +10,7 @@ const read = (p: string): unknown => JSON.parse(readFileSync(new URL(p, root), '
 const catalog = read('content/foods/catalog.json') as CatalogEntry[];
 const content = read('content/foods/grocery.json') as GroceryContent;
 
-/** Cooked or grilled entries whose weight stays within 20% of the raw one: no flag, no `buyAs`. */
+/** Cooked or grilled entries whose weight stays within 20% of the raw one (AC10; fish loses about 23%, so it is flagged): no flag, no `buyAs`. */
 const SAME_WEIGHT = new Set([
   'brocolos-cozidos',
   'couve-flor-cozida',
@@ -19,7 +19,6 @@ const SAME_WEIGHT = new Set([
   'beterraba-cozida',
   'milho-cozido',
   'ervilhas-cozidas',
-  'sardinha-grelhada',
 ]);
 
 describe('content/foods/grocery.json', () => {
@@ -56,6 +55,18 @@ describe('content/foods/grocery.json', () => {
     expect(line?.need).toBeCloseTo(200);
     expect(line?.packs).toEqual([{ size: 500, count: 1 }]);
     expect(line?.aisle).toBe('dryGoods');
+  });
+  it('keeps potatoes with the produce, cooked next to raw', () => {
+    for (const id of ['batata-crua', 'batata-cozida', 'batata-doce-crua', 'batata-doce-cozida']) {
+      expect(content[id]?.aisle, id).toBe('produce');
+    }
+  });
+  it('never under-buys cooked eggs', () => {
+    const foods = groceryFoods(catalog, content);
+    for (const qty of [6, 7, 12, 13, 18]) {
+      const l = aggregateDemand([{ foodId: 'ovo-cozido', unit: 'unit', qty }], foods, new Map());
+      expect(l.lines[0]?.buy, String(qty)).toBeGreaterThanOrEqual(qty);
+    }
   });
   it('buys eggs in packs of 6 or 12', () => {
     const foods = groceryFoods(catalog, content);
