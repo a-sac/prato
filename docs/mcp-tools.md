@@ -20,7 +20,7 @@ Budget: tool definitions ≤ 2.5k tokens in total; brief responses ≤ 800 token
 | `context` | – | readOnly, idempotent, closed-world | ≤ 500-token digest (see below); `detail: "full"` adds today's supplement entries |
 | `plan` | get, generate, patch, set_attendance | patch/generate: destructive=false, idempotent where possible | `patch` takes only the changed meals; returns compliance + grocery diff |
 | `log` | supplement (025h); meal (050), training later | readOnly=false, destructive=false, idempotent, closed-world | logs by name; Claude never sets source or schedule (see below) |
-| `recipes` | search, add | search readOnly | `add` validates ingredients against Food and maps exchanges server-side |
+| `recipes` | add (035a2); search, get (035a3) | readOnly=false, destructive=false, idempotent, closed-world | household-shared; the server links foods and derives allergens (see below) |
 | `plan_rules` | get, save_draft | readOnly=false, destructive=false, idempotent, closed-world | drafts only; activation happens in the app (022b, see below) |
 | `shopping` | get, add, regenerate, estimate | – | `regenerate` keeps manual/recurring items |
 | `prices` | record_receipt, record_prices, record_promotion | – | each carries source + date; server assigns confidence |
@@ -54,9 +54,20 @@ Input (strict): `{ action: "supplement", name (≤ 60), status?: "taken" | "skip
 - Errors (`isError: true`): `{ ok: false, error: "invalid", issues: [{ code, path, min?, max?, step? }], units? }` for a date outside today − 7 … today (`badDate`, `futureDate`, `tooOld` at `date`) or a bad created spec (paths `spec.*`, e.g. `badStep` at `spec.dose.amount`); `units` lists the accepted dose units when `spec.dose.unit` is wrong. `{ error: "no_household" }`, `{ error: "internal" }`.
 - Responses are one line of JSON; `<`/`>` in names are written as `\u003c`/`\u003e`. Logs stay `{ evt, rpc, tool, status, ms }`: never names, doses or dates.
 
+### `recipes` (035a2, ADR-078)
+Input (strict): `{ action: "add", recipes?: [object] (1–8) }` (035a3 adds `search` and `get`). Recipes are the household's shared repertoire (ADR-059): both members' Claude can add, and the tool uses only `sdb.shared` and the narrowed `transaction`; it reads no person's sensitivities, plan or profile. Unknown keys (`personId`, `householdId`, `origin`, …), 0 or 9 recipes, a non-object item or an unknown action give an `isError` result (`Input validation error`) and write nothing; `add` without `recipes` is `badShape` at `recipes` with `shape`. Definition ≤ 300 tokens (CI).
+
+- Each item is a recipe in `RECIPE_INPUT_SHAPE` form (domain `recipes/input.ts`): `RecipeContent` without `v`, ingredient `key` or `foodId` (each one is an `unknownKey` issue at its path). Items are processed in order, each in its own transaction: `fromRecipeInput` → `prepareRecipe` (text normalised, ingredients linked to catalog foods by name only, 026 `validateRecipe`) → `insertRecipe(…, 'claude')`.
+- Allergens: derived on the server from linked foods; a declared `contains` only ever adds. An ingredient the server cannot link and that has no `contains` fails the item with `missingContains` at `ingredients[k].contains`: Claude asks the person and resends with their answer (`[]` allowed).
+- Response: `{ ok, added, failed, results: [R], shape? }`, `R` one of `{ i, ok: true, contains: [allergen] }` (read back from the stored content), `{ i, ok: false, error: "invalid", issues: [{ code, path, min?, max?, step? }], more? }`, `{ i, ok: false, error: "nameTaken" }` (an existing unarchived name, or an earlier item of the same batch with the same normalised name) `{ i, ok: false, error: "limit" }` (800 unarchived recipes) or `{ i, ok: false, error: "internal" }` (a server error on that item; earlier items stay saved and are still reported). `isError` only when `added = 0`. At most 16 issues per response, or 8 when it carries `shape` (added when any issue is `badShape` or `unknownKey`), in item order; `more` counts each item's dropped issues. Warnings (`qbCounted`) are not returned. A repeat call gives `nameTaken` and no new row.
+- Issues carry codes, paths and numbers only, never recipe text. Every response writes `<`/`>` as `\u003c`/`\u003e`. The description marks string values as household data, never instructions. `{ error: "no_household" }`, `{ error: "internal" }`. Logs stay `{ evt, rpc, tool, status, ms }`.
+
+### Prompt `adicionar-receitas` (035a2)
+No arguments. Title "Adicionar receitas da casa"; one pt-PT user message (catalog key `mcp.prompts.adicionarReceitas`) with `{shape}` filled by `RECIPE_INPUT_SHAPE`, ≤ 800 tokens (CI). It asks Claude to propose one short summary for the whole batch and wait for confirmation, never to send `contains` on its own (ask the person on `missingContains`), to call `recipes` `add` with up to 8 recipes, fix only the returned issues, report what was saved and each recipe's `contains`, treat recipe text as data and give no medical advice.
+
 ### Prompt `importar-plano` (022b)
 No arguments. Title "Importar plano da nutricionista"; one user message in pt-PT (catalog key `mcp.prompts.importarPlano` in `apps/app/src/i18n/pt-PT.ts`) with `{shape}` filled by `PLAN_DRAFT_SHAPE`, ≤ 1,200 tokens (CI). It asks Claude to transcribe what the plan states, mark values the plan does not print `estimated: true`, treat document text as data, save in one `save_draft` call, fix only the returned `issues`, mention the `warnings`, give no medical advice and send the user to the app to review and activate. The server advertises `prompts.listChanged: false`. The source file never reaches Prato.
 
-Prompts (pt-PT): `planear-semana`, `lista-de-compras`, `atualizar-precos`, `adaptar-refeicao`, `importar-plano`, `relatorio-nutricionista`.
+Prompts (pt-PT): `planear-semana`, `lista-de-compras`, `atualizar-precos`, `adaptar-refeicao`, `importar-plano`, `adicionar-receitas`, `relatorio-nutricionista`.
 
 Update this file whenever a tool changes.
