@@ -5,8 +5,9 @@ import type { CellKind, PersonalMeal, PlannedMeal } from '../planner/types';
 import type { Ingredient, RecipeContent } from '../recipes/types';
 import type { HouseholdServing } from '../servings/types';
 import { plannedMeal } from '../../test/arbitraries/servings';
+import { aggregateDemand } from './aggregate';
 import { weekDemand, type WeekDemandInput } from './demand';
-import type { Demand } from './types';
+import type { Demand, GroceryFoods, ShoppingList } from './types';
 
 const RUN = { numRuns: 200, seed: 40_002 } as const;
 
@@ -72,8 +73,38 @@ const base = (o: Partial<WeekDemandInput> = {}): WeekDemandInput => ({
   ...o,
 });
 
+const FOODS: GroceryFoods = new Map([
+  ['f-a', { name: 'Rice', basis: 'g', aisle: 'dryGoods' }],
+  ['f-b', { name: 'Oil', basis: 'ml', aisle: 'dryGoods' }],
+  ['f-c', { name: 'Beans', basis: 'g', aisle: 'dryGoods' }],
+  ['f-e', { name: 'Fruit', basis: 'g', aisle: 'produce' }],
+] as const);
+
+const allLines = (l: ShoppingList) => [...l.lines, ...l.toCheck, ...l.atHome];
+
 const sumOf = (d: readonly Demand[], foodId: string, unit: string) =>
   d.filter((x) => x.foodId === foodId && x.unit === unit).reduce((s, x) => s + (x.qty ?? 0), 0);
+
+describe('weekDemand into aggregateDemand (AC9)', () => {
+  it('shared and personal meals of two members give one line per food', () => {
+    const r = weekDemand(
+      base({
+        meals: [plannedMeal()],
+        servings: [sv('2027-01-04:lunch', 'm-a', 1), sv('2027-01-04:lunch', 'm-b', 1)],
+        personalMeals: [
+          pm({ key: '2027-01-04:breakfast:m-a', recipeId: 'r-shared' }),
+          pm({ key: '2027-01-04:breakfast:m-b', recipeId: 'r-shared' }),
+        ],
+      }),
+    );
+    const list = aggregateDemand(r.demand, FOODS);
+    const rice = list.lines.filter((l) => l.foodId === 'f-a');
+    expect(rice).toHaveLength(1);
+    expect(rice[0]?.need).toBeCloseTo(200 + 2 * 100);
+    expect(new Set(list.lines.map((l) => l.item)).size).toBe(list.lines.length);
+    expect(rice[0]?.uses).toEqual(['r-1']);
+  });
+});
 
 describe('weekDemand examples (AC9)', () => {
   it('sums the servings of a shared cell and tags use', () => {
@@ -464,6 +495,27 @@ describe('weekDemand conservation and privacy properties', () => {
         for (const d of marked.demand) {
           if (d.use !== undefined) expect(d.use).toBe('r-shared');
           if (d.foodId === 'f-b' || d.foodId === 'f-e') expect(d.use).toBeUndefined();
+        }
+      }),
+      RUN,
+    );
+  });
+
+  it('the final list holds no marker and uses only shared recipes, whatever the ownership', () => {
+    fc.assert(
+      fc.property(scenario, ([chains, personal, from]) => {
+        const plain = aggregateDemand(
+          weekDemand(build(chains, personal, from, '').input).demand,
+          FOODS,
+        );
+        const marked = aggregateDemand(
+          weekDemand(build(chains, personal, from, '§').input).demand,
+          FOODS,
+        );
+        expect(JSON.stringify(marked)).not.toContain('§');
+        expect(marked).toEqual(plain);
+        for (const line of allLines(marked)) {
+          for (const u of line.uses) expect(u).toBe('r-shared');
         }
       }),
       RUN,
