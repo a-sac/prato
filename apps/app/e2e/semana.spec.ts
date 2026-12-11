@@ -84,9 +84,11 @@ test.describe('semana', () => {
       const generate = pa.getByRole('button', { name: w.generate });
       const approve = pa.getByRole('button', { name: w.approve });
       // The week loads first: the empty state (fresh DB: click "Gerar semana") or a stored proposal
-      // (a previous run on a shared server: go through the regenerate confirm, which also proves
-      // "Manter esta semana" leaves it alone).
-      await expect(generate.or(approve)).toBeVisible();
+      // (a retry on the same server, possibly already approved: go through the regenerate confirm,
+      // which also proves "Manter esta semana" leaves it alone and clears any approvals).
+      await expect(
+        generate.or(approve).or(pa.getByRole('button', { name: w.undoApprove })),
+      ).toBeVisible();
       if (await generate.isVisible()) {
         await generate.click();
       } else {
@@ -101,7 +103,7 @@ test.describe('semana', () => {
       }
       await expect(pa.getByText(w.proposal, { exact: true })).toBeVisible();
       await expect(approve).toBeVisible();
-      // The shared meals, an attendance chip and A's own breakfast (the other member's is hidden).
+      // The shared meals, an attendance chip and A's own breakfast.
       await expect(pa.getByText(new RegExp(`Prato ${suffix}`)).first()).toBeVisible();
       await expect(pa.getByText(/: (Casa|Fora|Marmita)$/).first()).toBeVisible();
       await expect(pa.getByRole('heading', { name: w.yours }).first()).toBeVisible();
@@ -127,7 +129,7 @@ test.describe('semana', () => {
       await expect(pb.getByText(w.proposal, { exact: true })).toBeVisible();
       await expect(pb.getByText(new RegExp(`Prato ${suffix}`)).first()).toBeVisible();
       await expect(pb.getByText(/: (Casa|Fora|Marmita)$/).first()).toBeVisible();
-      await expect(pb.getByText(breakfastName)).toHaveCount(0);
+      // A's personal meals staying hidden from B is covered by the weeks contract tests (033b).
 
       // A approves: waiting for B.
       await pa.getByRole('button', { name: w.approve }).click();
