@@ -13,6 +13,10 @@
 
 `allergens.json` maps every catalog id to the EU 1169/2011 Annex II allergens (plus `lactose`) the food normally contains. It is Prato's own curation, MIT-licensed. When in doubt a food is tagged; an empty list means reviewed, none. Recipes derive their allergens from it on every read.
 
+## Grocery reference
+
+`grocery.json` gives every catalog id its supermarket aisle and, where useful, the unit it is bought in, a typical weight per unit, typical Portuguese pack sizes and, for cooked foods, the raw food to buy and a yield factor (`buyAs`). It is Prato's own curation, MIT-licensed. Factors (for example cooked rice and pasta about 0.4 raw per cooked gram, grilled chicken about 1.33, cooked fish about 1.3) are rounded estimates from common cooking yields. Weights per unit and pack sizes are typical values seen on Portuguese supermarket shelves, rounded. Real store pack sizes replace them in 061. `cookedWeight` marks cooked foods with no raw catalog entry whose weight differs from the raw one by more than 20%. No data from `data/` is used.
+
 ## Ciqual 2025 attribution and transformations
 
 `sources/ciqual-2025.json` contains values derived from the Ciqual French food composition table.

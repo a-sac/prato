@@ -58,11 +58,12 @@ describe('content/foods/sources/ciqual-2025.json', () => {
     expect(ciqual.file.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(ciqual.attribution).toContain('10.57745/RDMHWY');
   });
-  it('content/foods holds only the catalog, allergens, the notice and Ciqual tables', () => {
+  it('content/foods holds only the catalog, allergens, grocery reference, the notice and Ciqual tables', () => {
     expect(readdirSync(new URL('content/foods/', root)).sort()).toEqual([
       'NOTICE.md',
       'allergens.json',
       'catalog.json',
+      'grocery.json',
       'sources',
     ]);
     for (const f of readdirSync(new URL('content/foods/sources/', root))) {
