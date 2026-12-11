@@ -271,7 +271,12 @@ describe('week module properties (033a)', () => {
         const src = doc.meals.find((m) => m.kind !== 'shared' && m.eaters[0] === a);
         const dst = doc.meals.find((m) => m.kind === 'shared');
         if (!src || !dst || src.recipeId === null) return;
-        Object.assign(dst, { leftoverOf: src.key, recipeId: src.recipeId, cooksFor: [src.key] });
+        Object.assign(dst, {
+          leftoverOf: src.key,
+          recipeId: src.recipeId,
+          cooksFor: [src.key],
+          why: ['leftover'],
+        });
         delete dst.unfilled;
         const loaded = loadWeekDoc(doc, c.memberIds);
         expect(loaded.ok).toBe(true);
@@ -284,9 +289,11 @@ describe('week module properties (033a)', () => {
         const shared = view.meals.find((m) => m.key === dst.key);
         expect(shared?.leftoverOf).toBeNull();
         expect(shared?.cooksFor).toEqual([]);
+        expect(shared?.why).not.toContain('leftover');
         // A sees their own links unchanged.
         const own = weekViewFor(a, loaded.value, c.persons[a] ?? null, members);
         expect(own.meals.find((m) => m.key === dst.key)?.leftoverOf).toBe(src.key);
+        expect(own.meals.find((m) => m.key === dst.key)?.why).toEqual(['leftover']);
       }),
       OPTS,
     );

@@ -68,8 +68,12 @@ export function weekViewFor(
     const v = projectForViewer(m, plannedMealFacetMap(m.kind), visibleOf(m)) as WeekMealView;
     return {
       ...v,
+      // A `leftover` reason without a visible source would still point at the hidden cell.
       ...(v.leftoverOf !== undefined && v.leftoverOf !== null && hidden.has(v.leftoverOf)
-        ? { leftoverOf: null }
+        ? {
+            leftoverOf: null,
+            ...(v.why === undefined ? {} : { why: v.why.filter((w) => w !== 'leftover') }),
+          }
         : {}),
       ...(v.cooksFor === undefined ? {} : { cooksFor: v.cooksFor.filter((k) => !hidden.has(k)) }),
     };
