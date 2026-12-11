@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { CatalogEntry } from '../src/foods/types';
 import { aggregateDemand } from '../src/grocery/aggregate';
+import { GROCERY_BOUNDS } from '../src/grocery/bounds';
 import { groceryFoods, validateGroceryContent } from '../src/grocery/content';
 import type { GroceryContent } from '../src/grocery/content';
 
@@ -30,7 +31,7 @@ describe('content/foods/grocery.json', () => {
     expect(content['massa-cozida']?.buyAs).toEqual({ foodId: 'massa-crua', factor: 0.4 });
   });
   it('flags every other cooked entry whose weight changes, and only those', () => {
-    for (const e of catalog.filter((c) => /cozid|grelhad/.test(c.id))) {
+    for (const e of catalog.filter((c) => /cozid|grelhad|^papa-de-/.test(c.id))) {
       const line = content[e.id];
       if (line?.buyAs) {
         expect(line.cookedWeight, e.id).toBeUndefined();
@@ -39,6 +40,23 @@ describe('content/foods/grocery.json', () => {
       } else {
         expect(line?.cookedWeight, e.id).toBe(true);
       }
+    }
+  });
+  it('never gives a cooked-weight line a pack size', () => {
+    for (const [id, line] of Object.entries(content)) {
+      if (line.cookedWeight) expect(line.packs, id).toBeUndefined();
+    }
+  });
+  it('links porridge to oats and keeps spinach flagged, not clamped', () => {
+    expect(content['papa-de-aveia']?.buyAs?.foodId).toBe('flocos-de-aveia');
+    expect(content['papa-de-aveia']?.packs).toBeUndefined();
+    expect(content['espinafres-cozidos']?.buyAs).toBeUndefined();
+    expect(content['espinafres-cozidos']?.cookedWeight).toBe(true);
+  });
+  it('keeps no buyAs factor at the upper bound (it would silently under-buy)', () => {
+    for (const [id, line] of Object.entries(content)) {
+      if (!line.buyAs) continue;
+      expect(line.buyAs.factor, id).toBeLessThan(GROCERY_BOUNDS.factor.max);
     }
   });
   it('joins name and density from the catalog', () => {
