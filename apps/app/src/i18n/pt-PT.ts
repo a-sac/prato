@@ -760,6 +760,8 @@ export const ptPT = {
         confirm: 'Descartar',
         cancel: 'Cancelar',
         done: 'Rascunho descartado',
+        changed: 'O rascunho mudou entretanto. Revê-o outra vez antes de descartar.',
+        notFound: 'Já não há rascunho para descartar.',
         failed: 'Não foi possível descartar o rascunho. Tenta outra vez.',
       },
       edit: {
