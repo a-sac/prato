@@ -6,6 +6,7 @@
 import {
   contextDigest,
   contextPlanLine,
+  type IsoDate,
   localIsoDate,
   renderContextDigest,
   supplementDigest,
@@ -14,7 +15,7 @@ import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { errorLogLine } from '../../http/errors.ts';
 import { loadCurrent } from '../../plan-rules/store.ts';
-import { listSupplements, logsOn } from '../../supplements/store.ts';
+import { listSupplements, logsOn, type SupplementStoreDb } from '../../supplements/store.ts';
 import type { ToolDeps } from '../server.ts';
 
 export const contextInput = z.strictObject({
@@ -26,6 +27,21 @@ export function toolError(error: string): CallToolResult {
   return { isError: true, content: [{ type: 'text', text: JSON.stringify({ error }) }] };
 }
 
+/**
+ * The caller's own supplement line. A failing read omits the part (the digest shows `null`) so the
+ * rest of `context` still answers; the log line carries the name and SQLSTATE only (012 AC10).
+ */
+async function supplementsPart(sdb: SupplementStoreDb, today: IsoDate, detail: 'brief' | 'full') {
+  try {
+    const [supplements, logs] = await Promise.all([listSupplements(sdb), logsOn(sdb, today)]);
+    // Day type is null until 039 provides training days (025 AC6).
+    return supplementDigest(supplements, logs, today, null, detail);
+  } catch (e) {
+    console.error(errorLogLine(e));
+    return null;
+  }
+}
+
 export async function contextResult(
   deps: ToolDeps,
   detail: 'brief' | 'full' = 'brief',
@@ -35,12 +51,11 @@ export async function contextResult(
   if (!sdb) return toolError('no_household');
   const now = clock().getTime();
   const today = localIsoDate(now, timeZone);
-  const [household, members, history, supplements, logs] = await Promise.all([
+  const [household, members, history, supplementLine] = await Promise.all([
     sdb.household(),
     sdb.members(),
     loadCurrent(sdb),
-    listSupplements(sdb),
-    logsOn(sdb, today),
+    supplementsPart(sdb, today, detail),
   ]);
   const me = members.find((m) => m.isSelf);
   if (!me) return toolError('no_household');
@@ -51,8 +66,7 @@ export async function contextResult(
     household: { name: household.name },
     others: members.filter((m) => !m.isSelf).map((m) => ({ name: m.displayName })),
     plan: contextPlanLine(history, sdb.scope.personId),
-    // Day type is null until 039 provides training days (025 AC6).
-    supplements: supplementDigest(supplements, logs, today, null, detail),
+    ...(supplementLine ? { supplements: supplementLine } : {}),
   });
   return { content: [{ type: 'text', text: renderContextDigest(digest) }] };
 }
