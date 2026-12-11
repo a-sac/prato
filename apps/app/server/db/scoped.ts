@@ -53,6 +53,7 @@ import {
 } from '@prato/domain';
 import { type Clock, inviteOps, type InviteOps } from './invites.ts';
 import { parseHouseholdName } from './onboarding.ts';
+import { type WeekPlanning, weekPlanningOps } from './weeks.ts';
 import {
   household,
   householdContext,
@@ -327,6 +328,11 @@ export interface ScopedDb<R extends Registry = typeof PROD_REGISTRY> {
   renameHousehold(name: string | null): Promise<RenameHouseholdResult>;
   /** Household invites (012a), owner-gated by `can(role, 'invite')`; never via `shared`. */
   readonly invites: InviteOps;
+  /**
+   * The trusted planner capability (033b, ADR-067): every member's planning constraints and the
+   * write of a generated week. Server-only; never on `McpScopedDb`.
+   */
+  readonly weekPlanning: WeekPlanning;
   /** Runs `fn` with a `ScopedDb` of the same scope on one transaction. */
   transaction<T>(fn: (sdb: ScopedDb<R>) => Promise<T>): Promise<T>;
 }
@@ -807,6 +813,7 @@ export function createScopedDb<R extends Registry>(
   const sdb: ScopedDb<R> = {
     scope,
     invites: inviteOps(db, scope, clock),
+    weekPlanning: weekPlanningOps(db, scope),
     own: access(db, registry.person, 'personId', scope.personId),
     shared: access(db, registry.shared, 'householdId', scope.householdId),
     peer: peerAccess(db, scope, registry.person, registry.peer, clock),

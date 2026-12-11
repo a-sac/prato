@@ -134,6 +134,17 @@ export const mcpNoPeer = {
         message:
           'MCP tools must not read peer data (013b): the other member is never shared with Claude.',
       })),
+      // 033b (ADR-067): the trusted planner capability reads every member's constraints; MCP gets
+      // it only through a spec that narrows it (035).
+      ...[
+        "MemberExpression[property.name='weekPlanning']",
+        "ObjectPattern > Property[key.name='weekPlanning']",
+        "Literal[value='weekPlanning']",
+        "TemplateLiteral[expressions.length=0][quasis.0.value.cooked='weekPlanning']",
+      ].map((selector) => ({
+        selector,
+        message: 'MCP tools must not use the trusted planner capability (033b) before spec 035.',
+      })),
       // Type-only and dynamic routes to the same module bypass `no-restricted-imports`.
       {
         selector: `TSImportType[source.value=${selectorRegex(SCOPED_MODULE)}][qualifier.name=/^(${MCP_BANNED_SCOPED_NAMES.join('|')})$/]`,

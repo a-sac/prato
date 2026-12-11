@@ -140,7 +140,8 @@ describe('013b privacy: each digest is its caller’s', () => {
       'shared',
       'transaction',
     ]);
-    for (const k of ['peer', 'setSharing', 'renameHousehold', 'invites']) {
+    // 033b: the trusted planner capability is not on MCP until 035.
+    for (const k of ['peer', 'setSharing', 'renameHousehold', 'invites', 'weekPlanning']) {
       expect(k in (sdb ?? {}), k).toBe(false);
     }
     expect(Object.isFrozen(sdb)).toBe(true);
