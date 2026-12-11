@@ -655,6 +655,7 @@ export const ptPT = {
         body: 'Pede ao teu Claude para importar o plano da nutricionista (PDF ou fotos). O rascunho aparece aqui para reveres e ativares.',
         connect: 'Ligar o Claude',
       },
+      activeTitle: 'Plano em vigor',
       inForce: 'Em vigor desde {date}.',
       draft: {
         title: 'Rascunho por ativar',
@@ -718,6 +719,11 @@ export const ptPT = {
         subjectTag: 'etiqueta {id}',
         rule: 'Regra {id}',
         range: '{min}–{max}',
+        noPortions: 'sem porções',
+        percent: '{n}\u00a0%',
+        gramsValue: '{n}\u00a0g',
+        gramsMeasure: '{n}\u00a0g ({measure})',
+        valueUnit: '{value}\u00a0{unit}',
         dayTypes: {
           rest: 'dia de descanso',
           training: 'dia de treino',

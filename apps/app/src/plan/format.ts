@@ -38,7 +38,7 @@ export function formatTarget(target: Target, macro: MacroKey): string {
           min: formatNumber(target.min),
           max: formatNumber(target.max),
         });
-  return `${value} ${unit}`;
+  return t('screens.plan.diff.valueUnit', { value, unit });
 }
 
 /** How many targets (daily and per slot) are estimates. */
@@ -78,14 +78,17 @@ export function formatValue(
     return {
       text: opts.macro
         ? formatTarget(v, opts.macro)
-        : `${formatNumber(v.min)}–${formatNumber(v.max)}`,
+        : t('screens.plan.diff.range', { min: formatNumber(v.min), max: formatNumber(v.max) }),
       estimate: isEstimate(v),
     };
   }
   if ('grams' in v) {
     const grams = formatNumber(v.grams);
     return {
-      text: v.measure === null ? `${grams} g` : `${grams} g (${toDigestLine(v.measure)})`,
+      text:
+        v.measure === null
+          ? t('screens.plan.diff.gramsValue', { n: grams })
+          : t('screens.plan.diff.gramsMeasure', { n: grams, measure: toDigestLine(v.measure) }),
       estimate: false,
     };
   }

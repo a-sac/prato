@@ -1,10 +1,11 @@
 import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { markSignedOut } from '@/auth/continuation';
+import { meKey } from '@/auth/session';
 import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
 import { PlanLoadError } from '@/plan/api';
@@ -159,7 +160,10 @@ describe('draft (AC14, AC15)', () => {
     const daily = within(screen.getByRole('region', { name: t('screens.plan.diff.daily') }));
     expect(
       daily.getByText(
-        whole('LI', `Meta: 1800–2000 kcal → 1800–2000 kcal ${t('screens.plan.diff.estimate')}`),
+        whole(
+          'LI',
+          `Meta: 1800–2000\u00a0kcal → 1800–2000\u00a0kcal ${t('screens.plan.diff.estimate')}`,
+        ),
       ),
     ).toBeInTheDocument();
     expect(daily.getAllByText(t('screens.plan.diff.estimate'))).toHaveLength(1);
@@ -212,6 +216,189 @@ describe('draft (AC14, AC15)', () => {
     await setup(state({ active: ACTIVE, draft }));
     await h2(t('screens.plan.draft.title'));
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
+  });
+});
+
+const EST = t('screens.plan.diff.estimate');
+const NB = '\u00a0';
+
+describe('states: session and reconnect (AC13)', () => {
+  it('a 401 on load invalidates me', async () => {
+    const get = vi.fn<PlanApi['get']>().mockRejectedValue(new PlanLoadError(401));
+    const { queryClient } = await setup({ get });
+    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledWith({ queryKey: meKey });
+    });
+  });
+
+  it('refetches once on reconnect after an offline error', async () => {
+    const get = vi
+      .fn<PlanApi['get']>()
+      .mockRejectedValueOnce(new PlanLoadError(0))
+      .mockResolvedValue({ today: '2026-12-05', active: ACTIVE, draft: null });
+    await setup({ get });
+    expect(await screen.findByText(t('screens.plan.loadFailed'))).toBeInTheDocument();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    act(() => {
+      onlineManager.setOnline(true);
+    });
+    expect(
+      await screen.findByText(t('screens.plan.inForce', { date: '1 de novembro de 2026' })),
+    ).toBeInTheDocument();
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it('is axe clean in the active-only, empty and error states', async () => {
+    await setup(state({ active: ACTIVE }));
+    await screen.findByText(t('screens.plan.inForce', { date: '1 de novembro de 2026' }));
+    expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
+    cleanup();
+    await setup(state({}));
+    await screen.findByText(t('screens.plan.empty.title'));
+    expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
+    cleanup();
+    await setup({ get: () => Promise.reject(new PlanLoadError(500)) });
+    await screen.findByText(t('screens.plan.loadFailed'));
+    expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
+  });
+});
+
+describe('draft values (AC14)', () => {
+  it.each([
+    ['pdf', 'importado de PDF'],
+    ['images', 'importado de fotos'],
+    ['manual', 'escrito na app'],
+    ['claude', 'criado com o Claude'],
+  ] as const)('names the origin %s', async (source, label) => {
+    await setup(state({ draft: syntheticVersion({ version: 2, source }) }));
+    expect(
+      await screen.findByText(`Versão 2 · ${label} · atualizado a 1 de dezembro de 2026`),
+    ).toBeInTheDocument();
+  });
+
+  it('reads a removed and an added exchange as natural copy', async () => {
+    const lunch = (exchanges: { groupId: string; portions: number }[]) =>
+      syntheticContent({ slots: [{ kind: 'lunch', dayTypes: ['rest'], exchanges }] });
+    await setup(
+      state({
+        active: syntheticVersion({ content: lunch([{ groupId: 'proteina', portions: 3 }]) }),
+        draft: syntheticVersion({
+          version: 2,
+          content: lunch([{ groupId: 'cereais', portions: 2 }]),
+        }),
+      }),
+    );
+    await h2(t('screens.plan.draft.title'));
+    expect(screen.getByText(whole('LI', 'Proteína: 3 → sem porções'))).toBeInTheDocument();
+    expect(screen.getByText(whole('LI', 'Cereais: sem porções → 2 porções'))).toBeInTheDocument();
+    expect(screen.queryByText(/nenhum porções/)).toBeNull();
+  });
+
+  it('shows a changed tolerance with a non-breaking space before the percent', async () => {
+    await setup(
+      state({
+        active: syntheticVersion({ content: syntheticContent({ tolerance: { pct: 10 } }) }),
+        draft: syntheticVersion({
+          version: 2,
+          content: syntheticContent({ tolerance: { pct: 15 } }),
+        }),
+      }),
+    );
+    expect(
+      await screen.findByText(whole('LI', `Margem de tolerância: 10${NB}% → 15${NB}%`)),
+    ).toBeInTheDocument();
+  });
+
+  it('shows every value of an added group and rule, and a changed group equivalent', async () => {
+    const base = syntheticContent();
+    const content = syntheticContent({
+      groups: [
+        { id: 'proteina', name: 'Proteína', equivalents: base.groups[0]?.equivalents ?? [] },
+        { id: 'cereais', name: 'Cereais', equivalents: [{ food: 'Aveia', grams: 50 }] },
+        {
+          id: 'leite',
+          name: 'Leite',
+          equivalents: [{ food: 'Leite', grams: 200, measure: '1 copo' }],
+        },
+      ],
+      rules: [
+        {
+          kind: 'count',
+          id: 'r2',
+          subject: { type: 'group', id: 'leite' },
+          per: 'week',
+          min: 2,
+          max: 4,
+          text: 'Leite 2 a 4 vezes',
+        },
+      ],
+    });
+    await setup(state({ active: ACTIVE, draft: syntheticVersion({ version: 2, content }) }));
+    await h2(t('screens.plan.draft.title'));
+    expect(screen.getByText(whole('LI', `Aveia: 40${NB}g → 50${NB}g`))).toBeInTheDocument();
+    expect(screen.getByText('Leite: 200 g (1 copo)')).toBeInTheDocument();
+    expect(screen.getByText(whole('LI', 'Grupo: Leite'))).toBeInTheDocument();
+    expect(screen.getByText(whole('LI', 'Período: por semana'))).toBeInTheDocument();
+    expect(screen.getByText(whole('LI', 'Mínimo: 2'))).toBeInTheDocument();
+    expect(screen.getByText(whole('LI', 'Máximo: 4'))).toBeInTheDocument();
+  });
+});
+
+describe('estimates (AC15)', () => {
+  it('flags a derived daily target', async () => {
+    const content = syntheticContent({
+      daily: { rest: { kcal: { ...dietitian(1800, 2000), source: 'derived' } } },
+    });
+    await setup(state({ active: ACTIVE, draft: syntheticVersion({ version: 2, content }) }));
+    expect(await screen.findByText(t('screens.plan.draft.estimatesOne'))).toBeInTheDocument();
+    expect(screen.getAllByText(EST).length).toBeGreaterThan(0);
+  });
+
+  it('flags an estimate on an added slot', async () => {
+    const content = syntheticContent({
+      slots: [
+        ...syntheticContent().slots,
+        {
+          kind: 'dinner',
+          dayTypes: ['rest'],
+          exchanges: [],
+          targets: { kcal: estimate(600, 700) },
+        },
+      ],
+    });
+    await setup(state({ active: ACTIVE, draft: syntheticVersion({ version: 2, content }) }));
+    await h2(t('screens.plan.draft.title'));
+    expect(screen.getByText(whole('LI', `Energia: 600–700${NB}kcal ${EST}`))).toBeInTheDocument();
+  });
+
+  it('flags an estimate in a slot-level change', async () => {
+    const content = syntheticContent({
+      slots: [
+        syntheticContent().slots[0] as never,
+        {
+          kind: 'lunch',
+          dayTypes: ['rest', 'training'],
+          exchanges: [{ groupId: 'proteina', portions: 3 }],
+          targets: { kcal: estimate(500, 650) },
+        },
+      ],
+    });
+    await setup(state({ active: ACTIVE, draft: syntheticVersion({ version: 2, content }) }));
+    await h2(t('screens.plan.draft.title'));
+    expect(
+      screen.getByText(whole('LI', `Energia: 500–600${NB}kcal → 500–650${NB}kcal ${EST}`)),
+    ).toBeInTheDocument();
+  });
+
+  it('flags an estimate in the active-only view', async () => {
+    const content = syntheticContent({ daily: { rest: { kcal: estimate(1800, 2000) } } });
+    await setup(state({ active: syntheticVersion({ ...ACTIVE, content }) }));
+    await screen.findByText(t('screens.plan.inForce', { date: '1 de novembro de 2026' }));
+    expect(screen.getByText(EST)).toBeInTheDocument();
+    expect(screen.queryByText(t('screens.plan.draft.estimatesOne'))).toBeNull();
   });
 });
 

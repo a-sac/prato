@@ -4,9 +4,9 @@ import { dietitian, estimate, syntheticContent } from '@/test/fake-plan';
 
 describe('format', () => {
   it('formats range and point targets with their unit', () => {
-    expect(formatTarget(dietitian(1800, 2000), 'kcal')).toBe('1800–2000 kcal');
-    expect(formatTarget(dietitian(2000), 'kcal')).toBe('2000 kcal');
-    expect(formatTarget(dietitian(1.5), 'proteinG')).toBe('1,5 g');
+    expect(formatTarget(dietitian(1800, 2000), 'kcal')).toBe('1800–2000\u00a0kcal');
+    expect(formatTarget(dietitian(2000), 'kcal')).toBe('2000\u00a0kcal');
+    expect(formatTarget(dietitian(1.5), 'proteinG')).toBe('1,5\u00a0g');
   });
 
   it('formats dates in pt-PT and omits unparsable ones', () => {

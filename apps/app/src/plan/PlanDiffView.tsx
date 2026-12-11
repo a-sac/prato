@@ -127,11 +127,15 @@ function FieldLine({ change, names }: { change: FieldChange; names: Names }) {
     [before, after].map((v) => formatValue(v, { names, field, ...(macro ? { macro } : {}) }));
   if (field.startsWith('exchange:')) {
     const id = field.slice('exchange:'.length);
+    const exchangeVals = [before, after].map((v): Val => ({
+      text: v === null ? t('screens.plan.diff.noPortions') : formatNumber(Number(v)),
+      estimate: false,
+    }));
     return (
       <Line
         label={names.get(id) ?? id}
-        vals={vals()}
-        suffix={portionsUnit(typeof after === 'number' ? after : null)}
+        vals={exchangeVals}
+        {...(typeof after === 'number' ? { suffix: portionsUnit(after) } : {})}
       />
     );
   }
@@ -371,7 +375,10 @@ export function PlanDiffView({
     [c.before, c.after]
       .filter((x, i) => i === 1 || x !== null)
       .map((x) => ({
-        text: x === null ? t('screens.plan.diff.none') : `${formatNumber(x)} %`,
+        text:
+          x === null
+            ? t('screens.plan.diff.none')
+            : t('screens.plan.diff.percent', { n: formatNumber(x) }),
         estimate: false,
       }));
   return (

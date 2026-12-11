@@ -22,6 +22,7 @@ function ActiveView({ active }: { active: PlanVersionView }) {
   const since = active.effectiveFrom ? formatDay(active.effectiveFrom) : '';
   return (
     <section aria-label={t('screens.plan.title')} className="flex flex-col gap-4">
+      <h2 className="text-xl">{t('screens.plan.activeTitle')}</h2>
       {since ? <p>{t('screens.plan.inForce', { date: since })}</p> : null}
       <PlanDiffView diff={diff} base={null} next={active.content} badges={false} />
     </section>
