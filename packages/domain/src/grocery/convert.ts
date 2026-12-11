@@ -88,7 +88,14 @@ export function toBuyUnit(
       : { item, unit, qty: q, converted: true };
   }
   const unit = buyUnitOf(food);
-  const q = convertAmount(d.qty, d.unit, unit, food.densityGPerMl, demandEach);
+  // Only the unit -> g leg may use the demand's own weight; g -> unit uses the food's.
+  let q: number | null;
+  if (d.unit === 'unit' && unit !== 'unit') {
+    const grams = convertAmount(d.qty, 'unit', 'g', food.densityGPerMl, demandEach);
+    q = grams === null ? null : convertAmount(grams, 'g', unit, food.densityGPerMl, food.gramsEach);
+  } else {
+    q = convertAmount(d.qty, d.unit, unit, food.densityGPerMl, food.gramsEach);
+  }
   return q === null || !Number.isFinite(q) || q <= 0
     ? own
     : { item, unit, qty: q, converted: true };

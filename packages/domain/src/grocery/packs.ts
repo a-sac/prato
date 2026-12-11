@@ -15,8 +15,9 @@ export function choosePacks(need: number, sizes: readonly number[]): PackCount[]
   if (!Number.isFinite(need)) return [];
   const n = Math.ceil(need - EPS);
   const desc = [...new Set(sizes)]
-    .filter((s) => Number.isInteger(s) && s > 0)
-    .sort((a, b) => b - a);
+    .filter((s) => Number.isInteger(s) && s > 0 && s <= GROCERY_BOUNDS.packs.maxSize)
+    .sort((a, b) => b - a)
+    .slice(0, GROCERY_BOUNDS.packs.max);
   if (n <= 0 || desc.length === 0) return [];
   const largest = at(desc, 0);
   if (n > GROCERY_BOUNDS.exactMax || desc.length === 1) {

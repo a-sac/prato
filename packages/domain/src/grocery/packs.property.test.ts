@@ -97,6 +97,24 @@ describe('choosePacks properties', () => {
   });
 });
 
+describe('choosePacks bounds', () => {
+  it('never throws or allocates beyond exactMax + maxSize for hostile sizes', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 250_000 }),
+        fc.array(fc.integer({ min: 1, max: 2 ** 31 - 1 }), { maxLength: 300 }),
+        (need, sizes) => {
+          const p = choosePacks(need, sizes);
+          for (const x of p) expect(x.size).toBeLessThanOrEqual(25_000);
+          expect(p.length).toBeLessThanOrEqual(4);
+        },
+      ),
+      { numRuns: 50, seed: 40_003 },
+    );
+    expect(choosePacks(1, [2_000_000_000, 5])).toEqual([{ size: 5, count: 1 }]);
+  });
+});
+
 describe('buyRound (AC5)', () => {
   it('covers the need within one step and is idempotent', () => {
     fc.assert(

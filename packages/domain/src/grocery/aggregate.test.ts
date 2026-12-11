@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { demandsArb, foodsFixture } from '../../test/arbitraries/grocery';
 import { AISLES } from './aisles';
 import { aggregateDemand } from './aggregate';
-import { toBuyUnit } from './convert';
+import { GROCERY_BOUNDS } from './bounds';
+import { choosePacks, packTotal } from './packs';
+import { convertAmount, itemKeyOf, toBuyUnit } from './convert';
 import type { Demand, OnHand } from './types';
 
 const RUN = { numRuns: 200, seed: 40_002 } as const;
@@ -52,6 +54,12 @@ describe('conversion (AC3)', () => {
     expect(toBuyUnit({ foodId: 'f-b', unit: 'g', qty: 91 }, foods).qty).toBeCloseTo(100);
     expect(toBuyUnit({ foodId: 'f-c', unit: 'g', qty: 200 }, foods).qty).toBeCloseTo(4 / 3);
     expect(toBuyUnit({ foodId: 'f-c', unit: 'unit', qty: 2, gramsEach: 10 }, foods).qty).toBe(2);
+    // g -> unit uses the food's gramsEach, never the demand's (150 g each, not 100 g).
+    expect(
+      toBuyUnit({ foodId: 'f-c', unit: 'g', qty: 200, gramsEach: 100 }, foods).qty,
+    ).toBeCloseTo(4 / 3);
+    // unit -> g -> unit: the demand's weight first, then the food's.
+    expect(toBuyUnit({ foodId: 'f-c', unit: 'unit', qty: 3, gramsEach: 50 }, foods).qty).toBe(3);
     const l = aggregateDemand([{ foodId: 'f-c', unit: 'g', qty: 200 }], foods, none);
     expect(l.lines[0]).toMatchObject({ unit: 'unit', buy: 2 });
   });
@@ -81,6 +89,42 @@ describe('conversion (AC3)', () => {
         const a = toBuyUnit({ foodId: 'f-cooked', unit: 'g', qty: q }, foods).qty;
         const b = toBuyUnit({ foodId: 'f-cooked', unit: 'g', qty: 2 * q }, foods).qty;
         expect(b).toBeCloseTo(2 * a, 9);
+      }),
+      RUN,
+    );
+  });
+});
+
+describe('conversion round trip', () => {
+  it('g -> ml -> g is the identity within 1e-9', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: 0.001, max: 100_000, noNaN: true }),
+        fc.double({ min: 0.1, max: 3, noNaN: true }),
+        (g, density) => {
+          const ml = convertAmount(g, 'g', 'ml', density);
+          expect(ml).not.toBeNull();
+          const back = convertAmount(ml ?? 0, 'ml', 'g', density);
+          expect(Math.abs((back ?? Number.NaN) - g) / g).toBeLessThan(1e-9);
+        },
+      ),
+      RUN,
+    );
+  });
+});
+
+describe('lines, toCheck and atHome partition the demanded items (AC8)', () => {
+  it('covers every demanded item exactly once', () => {
+    fc.assert(
+      fc.property(demandsArb, (d) => {
+        const l = aggregateDemand(d, foods, none);
+        const a = new Set(l.lines.map((x) => x.item));
+        const b = new Set(l.toCheck.map((x) => x.item));
+        const c = new Set(l.atHome.map((x) => x.item));
+        const demanded = new Set(d.map((x) => itemKeyOf(x, foods)));
+        expect(new Set([...a, ...b, ...c])).toEqual(demanded);
+        for (const i of a) expect(b.has(i) || c.has(i)).toBe(false);
+        for (const i of b) expect(c.has(i)).toBe(false);
       }),
       RUN,
     );
@@ -237,5 +281,38 @@ describe('aggregateDemand properties (AC8)', () => {
     );
     expect(l.lines.map((x) => x.aisle)).toEqual(['produce', 'butcher', 'dryGoods']);
     expect(l.lines[1]?.uses).toEqual(['r-1', 'r-2']);
+  });
+});
+
+describe('pack tie-break, exactMax boundary and names (AC4, AC8)', () => {
+  it('prefers larger packs on equal total and pack count', () => {
+    expect(choosePacks(6, [2, 3, 4])).toEqual([
+      { size: 4, count: 1 },
+      { size: 2, count: 1 },
+    ]);
+    expect(choosePacks(6, [2, 3])).toEqual([{ size: 3, count: 2 }]);
+  });
+
+  it('solves exactly at exactMax and falls back to the largest pack above it', () => {
+    expect(packTotal(choosePacks(GROCERY_BOUNDS.exactMax, [3, 7]))).toBe(200_000);
+    expect(choosePacks(GROCERY_BOUNDS.exactMax + 1, [3, 7])).toEqual([{ size: 7, count: 28_572 }]);
+  });
+
+  it('falls back to the food id as the name', () => {
+    const l = aggregateDemand([{ foodId: 'f-missing', unit: 'g', qty: 3 }], foods, none);
+    expect(l.lines[0]?.name).toBe('f-missing');
+  });
+
+  it('sorts by name, then unit, within an aisle', () => {
+    const l = aggregateDemand(
+      [
+        { name: 'Zeta', unit: 'g', qty: 1 },
+        { name: 'Sal', unit: 'ml', qty: 1 },
+        { name: 'Sal', unit: 'g', qty: 1 },
+      ],
+      foods,
+      none,
+    );
+    expect(l.lines.map((x) => `${x.name}/${x.unit}`)).toEqual(['Sal/g', 'Sal/ml', 'Zeta/g']);
   });
 });
