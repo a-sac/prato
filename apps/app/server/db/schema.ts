@@ -370,6 +370,65 @@ export const recipe = pgTable(
 );
 
 /**
+ * A stored week proposal (spec 033, ADR-067): the household part (`WeekDoc`: resolved days, 030
+ * cells, household servings, approvals), one row per household and Monday. Untrusted jsonb read
+ * through `loadWeekDoc`; writes are compare-and-swap on `rev`. Household scope, via `sdb.shared`.
+ */
+export const weekPlan = pgTable(
+  'week_plan',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    start: date('start', { mode: 'string' }).notNull(),
+    doc: jsonb('doc').$type<unknown>().notNull(),
+    rev: integer('rev').notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'week_plan_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    unique('week_plan_household_start_key').on(t.householdId, t.start),
+    check('week_plan_rev_check', sql`${t.rev} >= 0`),
+    check('week_plan_doc_check', sql`jsonb_typeof(${t.doc}) = 'object'`),
+  ],
+);
+
+/**
+ * One member's private part of a stored week (`PersonWeekDoc`: personal meals, private servings,
+ * `ruleShort`; spec 033). Person scope (`self`): the owner reads it through `sdb.own`; only the
+ * trusted `sdb.weekPlanning` writes every member's rows of a generated week.
+ */
+export const weekPlanPerson = pgTable(
+  'week_plan_person',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    weekPlanId: uuid('week_plan_id').notNull(),
+    doc: jsonb('doc').$type<unknown>().notNull(),
+    rev: integer('rev').notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'week_plan_person_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'week_plan_person_week_plan_id_fkey',
+      columns: [t.weekPlanId],
+      foreignColumns: [weekPlan.id],
+    }).onDelete('cascade'),
+    unique('week_plan_person_week_person_key').on(t.weekPlanId, t.personId),
+    check('week_plan_person_rev_check', sql`${t.rev} >= 0`),
+    check('week_plan_person_doc_check', sql`jsonb_typeof(${t.doc}) = 'object'`),
+  ],
+);
+
+/**
  * Deploy guard (spec 010a, `system` scope): which Vercel environment owns this database host. The
  * primary key ties one host hash to exactly one environment. Stores no plaintext host and no person
  * or household data; written only by `scripts/db-migrate.ts`.

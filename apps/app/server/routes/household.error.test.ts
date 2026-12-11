@@ -74,6 +74,10 @@ describe('AC10 errors on scoped routes', () => {
           revoke: () => Promise.reject(make()),
           current: () => Promise.reject(make()),
         },
+        weekPlanning: {
+          constraints: () => Promise.reject(make()),
+          saveGenerated: () => Promise.reject(make()),
+        },
         transaction: () => Promise.reject(make()),
       }));
       await expectInternal(method, path, body, line);
@@ -128,6 +132,10 @@ describe('AC10 errors on scoped routes', () => {
           create: () => Promise.reject(new Error('unused')),
           revoke: () => Promise.reject(new Error('unused')),
           current: () => Promise.resolve(null),
+        },
+        weekPlanning: {
+          constraints: () => Promise.reject(new Error('unused')),
+          saveGenerated: () => Promise.reject(new Error('unused')),
         },
         transaction: () => Promise.reject(new Error('unused')),
       };

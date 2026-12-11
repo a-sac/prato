@@ -28,6 +28,8 @@ import { oauthRoutes } from './routes/oauth.ts';
 import { planRoutes } from './routes/plan.ts';
 import { productRoutes } from './routes/products.ts';
 import { recipeRoutes } from './routes/recipes.ts';
+import { weekRoutes } from './routes/weeks.ts';
+import { foodReference } from './foods/catalog.ts';
 import { supplementRoutes } from './routes/supplements.ts';
 import { mcpRoutes } from './mcp/routes.ts';
 
@@ -52,8 +54,14 @@ export interface AppOptions {
   clock?: () => Date;
   /** Id source for new context entries (029b); defaults to `crypto.randomUUID`. */
   newId?: () => string;
-  /** Test seam: the food catalog and allergen map for `/api/recipes`. */
+  /** Test seam: the food catalog and allergen map for `/api/recipes` and `/api/weeks`. */
   recipeReference?: () => FoodReference;
+  /** Seed source for week generation (033b); defaults to a random uint32. */
+  newSeed?: () => number;
+}
+
+function randomSeed(): number {
+  return crypto.getRandomValues(new Uint32Array(1))[0] ?? 0;
 }
 
 export { HOUSEHOLD_TIME_ZONE };
@@ -77,6 +85,7 @@ export function createApp({
   clock = () => new Date(),
   newId = () => crypto.randomUUID(),
   recipeReference,
+  newSeed = randomSeed,
 }: AppOptions) {
   const app = new Hono<SessionEnv>().basePath('/api');
   const root = new Hono();
@@ -217,6 +226,15 @@ export function createApp({
     recipeRoutes({
       requireScope: scoped,
       ...(recipeReference ? { reference: recipeReference } : {}),
+    }),
+  );
+  app.route(
+    '/weeks',
+    weekRoutes({
+      requireScope: scoped,
+      today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+      newSeed,
+      reference: recipeReference ?? foodReference,
     }),
   );
 

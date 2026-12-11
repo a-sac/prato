@@ -1,5 +1,5 @@
 {
-  "id": "e75b9af0-02bd-433b-bcb1-6d39d5ed00c5",
+  "id": "3d7f51fd-82bc-4d63-ab0e-e7876f6880bd",
   "prevId": "96b4dc6d-db4d-4bc2-9246-9abf694e364a",
   "version": "7",
   "dialect": "postgresql",
@@ -795,149 +795,6 @@
         "household_invite_accepted_by_check": {
           "name": "household_invite_accepted_by_check",
           "value": "\"household_invite\".\"accepted_by_person_id\" IS NULL OR \"household_invite\".\"accepted_at\" IS NOT NULL"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.household_product": {
-      "name": "household_product",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "household_id": {
-          "name": "household_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "item_key": {
-          "name": "item_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "aisle": {
-          "name": "aisle",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "freq": {
-          "name": "freq",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "last_week": {
-          "name": "last_week",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "every_weeks": {
-          "name": "every_weeks",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "recurring_qty": {
-          "name": "recurring_qty",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "recurring_from": {
-          "name": "recurring_from",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "household_product_household_id_fkey": {
-          "name": "household_product_household_id_fkey",
-          "tableFrom": "household_product",
-          "tableTo": "household",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "household_product_household_key": {
-          "name": "household_product_household_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "household_id",
-            "item_key"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "household_product_item_key_check": {
-          "name": "household_product_item_key_check",
-          "value": "\"household_product\".\"item_key\" ~ '^(food|name):'"
-        },
-        "household_product_custom_check": {
-          "name": "household_product_custom_check",
-          "value": "(\"household_product\".\"name\" IS NULL) = (\"household_product\".\"aisle\" IS NULL) AND (\"household_product\".\"name\" IS NULL OR \"household_product\".\"item_key\" LIKE 'name:%')"
-        },
-        "household_product_freq_check": {
-          "name": "household_product_freq_check",
-          "value": "\"household_product\".\"freq\" >= 0"
-        },
-        "household_product_recurring_check": {
-          "name": "household_product_recurring_check",
-          "value": "(\"household_product\".\"every_weeks\" IS NULL) = (\"household_product\".\"recurring_qty\" IS NULL) AND (\"household_product\".\"every_weeks\" IS NULL) = (\"household_product\".\"recurring_from\" IS NULL)"
-        },
-        "household_product_every_weeks_check": {
-          "name": "household_product_every_weeks_check",
-          "value": "\"household_product\".\"every_weeks\" IN (1, 2, 4)"
-        },
-        "household_product_recurring_qty_check": {
-          "name": "household_product_recurring_qty_check",
-          "value": "\"household_product\".\"recurring_qty\" > 0"
         }
       },
       "isRLSEnabled": false
@@ -2925,6 +2782,201 @@
         "supplement_log_source_check": {
           "name": "supplement_log_source_check",
           "value": "\"supplement_log\".\"source\" IN ('app', 'claude')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.week_plan": {
+      "name": "week_plan",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "household_id": {
+          "name": "household_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "start": {
+          "name": "start",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "doc": {
+          "name": "doc",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rev": {
+          "name": "rev",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "week_plan_household_id_fkey": {
+          "name": "week_plan_household_id_fkey",
+          "tableFrom": "week_plan",
+          "tableTo": "household",
+          "columnsFrom": [
+            "household_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "week_plan_household_start_key": {
+          "name": "week_plan_household_start_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "household_id",
+            "start"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "week_plan_rev_check": {
+          "name": "week_plan_rev_check",
+          "value": "\"week_plan\".\"rev\" >= 0"
+        },
+        "week_plan_doc_check": {
+          "name": "week_plan_doc_check",
+          "value": "jsonb_typeof(\"week_plan\".\"doc\") = 'object'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.week_plan_person": {
+      "name": "week_plan_person",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "week_plan_id": {
+          "name": "week_plan_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "doc": {
+          "name": "doc",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rev": {
+          "name": "rev",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "week_plan_person_person_id_fkey": {
+          "name": "week_plan_person_person_id_fkey",
+          "tableFrom": "week_plan_person",
+          "tableTo": "person",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "week_plan_person_week_plan_id_fkey": {
+          "name": "week_plan_person_week_plan_id_fkey",
+          "tableFrom": "week_plan_person",
+          "tableTo": "week_plan",
+          "columnsFrom": [
+            "week_plan_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "week_plan_person_week_person_key": {
+          "name": "week_plan_person_week_person_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "week_plan_id",
+            "person_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "week_plan_person_rev_check": {
+          "name": "week_plan_person_rev_check",
+          "value": "\"week_plan_person\".\"rev\" >= 0"
+        },
+        "week_plan_person_doc_check": {
+          "name": "week_plan_person_doc_check",
+          "value": "jsonb_typeof(\"week_plan_person\".\"doc\") = 'object'"
         }
       },
       "isRLSEnabled": false
