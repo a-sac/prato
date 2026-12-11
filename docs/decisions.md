@@ -878,6 +878,17 @@ The 031 servings and 030b personal meals become anonymous `Demand`s, keyed `food
 - **Why**: one cached query serves Hoje, Refeição and cook mode (offline after load, DR-37); no key-addressed endpoint means no 404 probing of the other member's meals; cook by feel (ADR-036); a free-meal toggle with no visible effect adds a decision and removes none (DR-1).
 - **Alternatives**: parsing `mine.servings` from `GET /api/weeks/:start` (no cook totals when portions are hidden, no personal-meal scale); a per-meal `GET …/meals/:key` (one request per card, 404 probing surface); plate words ("meio prato") with no data behind them; timers from free-text steps.
 
+## ADR-088: Supplements over MCP — `log` tool with a `supplement` action (spec 025h)
+- **Date**: 2026-12-09 · **Status**: accepted (implements the design approved in ADR-039)
+- **Decision**:
+  - The `log` tool ships with `action: "supplement"` only (050 adds `meal`). It reuses 025f's store (`server/supplements/store.ts`) on the MCP capability, so app and Claude writes share validation; logs carry source `claude`. Claude logs by name (`matchByName`) and may add an item only with `create: true`, always as `self` / `anytime` / `asNeeded`; source, schedule, stop, edit and delete stay app-only. A created item returns a neutral `note` once (owner note in ADR-039).
+  - `dose.unit` is a plain string in the tool schema and checked by the domain (`unknownValue`); a unit error adds `units` to the response, like `plan_rules` adds `shape` on `badShape`.
+  - The `log` definition budget is 280 tokens, not the spec's 220: the spec's own description (≈ 70) plus annotations (≈ 33) and the SDK's `$schema` line leave too little for the six specified inputs. Total definitions stay well inside the 2.5k CI budget.
+  - `context` gains `supplements: { due, taken, skipped } | null` (the caller's own, day type null until 039); `detail: "full"` adds today's entries with names escaped like other digest names.
+  - Tool responses with names use JSON `\u003c`/`\u003e` for `<`/`>` (ADR-077 pattern).
+- **Why**: one store keeps the privacy and validation path single; a string unit saves ≈ 35 tokens per tool listing while keeping the unit list discoverable on error.
+- **Alternatives**: a `dose.unit` enum (≈ 310-token definition); dropping annotations (clients would treat the tool as destructive); a shorter description than the one the spec fixed.
+
 ## ADR-089: Per-person MCP usage — bytes not tokens, own-only, content-free rows, single tool/action registry (spec 015; split 015a/015b)
 - **Date**: 2026-12-11 · **Status**: proposed (015b is critical: owner approval pending; 015a accepted as loop default)
 - **Decision**: one `mcp_usage` row per recorded MCP request: `rpc`, an allowlisted `tool` (or prompt) and `action`, request and response bytes, HTTP status and time. The row is person-scoped through `sdb.own` from the gate's capability, and is `'self'` for peers.

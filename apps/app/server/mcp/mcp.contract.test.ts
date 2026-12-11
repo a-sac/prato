@@ -277,7 +277,7 @@ describe('013b protocol: the context tool on both eras', () => {
     const client = await connectMcp(w.h.app, w.tokens.a, era);
     try {
       const { tools } = await client.listTools();
-      expect(tools.map((x) => x.name)).toEqual(['context', 'plan_rules']);
+      expect(tools.map((x) => x.name)).toEqual(['context', 'plan_rules', 'log']);
       const [tool] = tools;
       expect(tool?.annotations).toEqual({
         readOnlyHint: true,
@@ -298,9 +298,11 @@ describe('013b protocol: the context tool on both eras', () => {
         me: { name: 'Pessoa A', role: 'owner' },
         household: { name: 'Casa 1', others: ['Pessoa B'] },
         plan: { active: null, draft: null },
+        supplements: null,
         week: null,
         pending: [],
       });
+      // Without supplements, full adds nothing (025h adds today's entries when there are any).
       const full = await client.callTool({ name: 'context', arguments: { detail: 'full' } });
       expect(textOf(full)).toEqual(textOf(brief));
     } finally {
