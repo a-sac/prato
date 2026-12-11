@@ -118,6 +118,7 @@ describe('states (AC13)', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(t('screens.plan.diff.added'))).toBeNull();
     expect(screen.queryByText(t('screens.plan.draft.title'))).toBeNull();
+    expect(screen.queryByText(t('screens.plan.diff.generalNone'))).toBeNull();
   });
 });
 

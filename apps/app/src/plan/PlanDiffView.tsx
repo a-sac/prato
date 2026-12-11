@@ -417,29 +417,31 @@ export function PlanDiffView({
       >
         {diff.rules.map(ruleItem)}
       </Section>
-      <Section id="plan-general" title={t('screens.plan.diff.general')} unchanged={0}>
-        {general ? (
-          <>
-            {diff.tolerance ? (
-              <ul>
-                <Line
-                  label={t('screens.plan.diff.tolerance')}
-                  vals={toleranceVals(diff.tolerance)}
-                />
-              </ul>
-            ) : null}
-            {diff.notes ? (
-              diff.notes.before === null ? (
-                <NotesAdded text={diff.notes.after ?? ''} />
-              ) : (
-                <NotesChange before={diff.notes.before} after={diff.notes.after} />
-              )
-            ) : null}
-          </>
-        ) : (
-          <p className="text-ink-muted">{t('screens.plan.diff.generalNone')}</p>
-        )}
-      </Section>
+      {general || badges ? (
+        <Section id="plan-general" title={t('screens.plan.diff.general')} unchanged={0}>
+          {general ? (
+            <>
+              {diff.tolerance ? (
+                <ul>
+                  <Line
+                    label={t('screens.plan.diff.tolerance')}
+                    vals={toleranceVals(diff.tolerance)}
+                  />
+                </ul>
+              ) : null}
+              {diff.notes ? (
+                diff.notes.before === null ? (
+                  <NotesAdded text={diff.notes.after ?? ''} />
+                ) : (
+                  <NotesChange before={diff.notes.before} after={diff.notes.after} />
+                )
+              ) : null}
+            </>
+          ) : (
+            <p className="text-ink-muted">{t('screens.plan.diff.generalNone')}</p>
+          )}
+        </Section>
+      ) : null}
     </div>
   );
 }
