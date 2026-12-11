@@ -1,5 +1,5 @@
 export { AISLES, type Aisle } from './aisles';
-export { GROCERY_BOUNDS } from './bounds';
+export { GROCERY_BOUNDS, PRODUCT_BOUNDS } from './bounds';
 export { aggregateDemand } from './aggregate';
 export { itemKeyOf, toBuyUnit, type Converted } from './convert';
 export { weekDemand, type WeekDemand, type WeekDemandInput } from './demand';
@@ -22,3 +22,28 @@ export type {
   ShoppingLine,
   ShoppingList,
 } from './types';
+export { compareLines, compareRefs } from './aggregate';
+export {
+  frequentProducts,
+  guessAisle,
+  nameKey,
+  productIndex,
+  resolveProduct,
+  suggestProducts,
+  withProductAisles,
+  type HouseholdProduct,
+  type Product,
+  type ProductIndex,
+  type ProductIndexInput,
+  type ProductReferenceEntry,
+  type ResolvedProduct,
+  type SuggestOptions,
+} from './products';
+export {
+  RECURRING_EVERY,
+  recurringDemand,
+  recurringDue,
+  validRecurringQty,
+  type Recurring,
+} from './recurring';
+export { NO_USAGE, USAGE_DECAY, bumpUsage, usageScore, type ProductUsage } from './usage';

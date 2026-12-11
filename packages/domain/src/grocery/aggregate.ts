@@ -29,6 +29,16 @@ const finitePositive = (n: unknown): n is number =>
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+/** The list order of check lines: aisle, normalised name, item key. */
+export const compareRefs = (a: CheckLine, b: CheckLine): number =>
+  aisleIndex(a.aisle) - aisleIndex(b.aisle) ||
+  cmp(normaliseName(a.name), normaliseName(b.name)) ||
+  cmp(a.item, b.item);
+
+/** The list order of shopping lines: as `compareRefs`, then unit. */
+export const compareLines = (a: ShoppingLine, b: ShoppingLine): number =>
+  compareRefs(a, b) || INGREDIENT_UNITS.indexOf(a.unit) - INGREDIENT_UNITS.indexOf(b.unit);
+
 /** Sum in ascending order so the result does not depend on the order of the demand. */
 function sum(xs: readonly number[]): number {
   return [...xs].sort((a, b) => a - b).reduce((s, x) => s + x, 0);
@@ -143,14 +153,8 @@ export function aggregateDemand(
     else lines.push(...itemLines);
   }
 
-  const byRef = (a: CheckLine, b: CheckLine): number =>
-    aisleIndex(a.aisle) - aisleIndex(b.aisle) ||
-    cmp(normaliseName(a.name), normaliseName(b.name)) ||
-    cmp(a.item, b.item);
-  lines.sort(
-    (a, b) => byRef(a, b) || INGREDIENT_UNITS.indexOf(a.unit) - INGREDIENT_UNITS.indexOf(b.unit),
-  );
-  toCheck.sort(byRef);
-  atHome.sort(byRef);
+  lines.sort(compareLines);
+  toCheck.sort(compareRefs);
+  atHome.sort(compareRefs);
   return { lines, toCheck, atHome };
 }
