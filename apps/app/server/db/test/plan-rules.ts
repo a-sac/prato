@@ -1,7 +1,7 @@
 /**
- * Test-only: seeds an active plan version through the domain `activateDraft` (022 test plan).
- * Production has no activate path until 023; the lint-style test in `server/plan-rules` bans
- * `activateDraft` outside test code.
+ * Test-only: seeds an active plan version through the domain `activateDraft` (022 test plan), with
+ * a fixed date and no `rev` check. Production activates only through `server/plan-activation/`
+ * (023); `server/plan-activation/authority.test.ts` bans `activateDraft` elsewhere outside tests.
  */
 import { activateDraft, type IsoDate, type PlanRulesContent } from '@prato/domain';
 import type { ScopedDb } from '../scoped.ts';
