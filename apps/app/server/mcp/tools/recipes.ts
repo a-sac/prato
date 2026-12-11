@@ -51,7 +51,8 @@ export async function addRecipes(
   ref: FoodReference,
 ): Promise<AddItemResult[]> {
   const out: AddItemResult[] = [];
-  // Name keys of earlier valid items: a repeat in the same batch is `nameTaken` (AC4).
+  // Name keys of earlier stored items: a repeat in the same batch is `nameTaken` (AC4).
+  // Added only after a successful insert, so a repeat of a failed item is retried.
   const seen = new Set<string>();
   for (const input of recipes) {
     const mapped = fromRecipeInput(input);
@@ -68,7 +69,6 @@ export async function addRecipes(
       out.push({ ok: false, error: 'nameTaken' });
       continue;
     }
-    seen.add(prepared.nameKey);
     let saved: Awaited<ReturnType<typeof insertRecipe>>;
     try {
       saved = await insertRecipe(db, prepared, 'claude');
@@ -83,6 +83,7 @@ export async function addRecipes(
       out.push({ ok: false, error: saved.error });
       continue;
     }
+    seen.add(prepared.nameKey);
     // Read back from the stored content; unknown foods read as every allergen (fail closed).
     const contains = recipeContains(prepared.content, ref.foods) ?? [...SENSITIVITIES];
     out.push({ ok: true, contains });

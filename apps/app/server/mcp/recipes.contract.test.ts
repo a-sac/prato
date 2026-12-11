@@ -280,6 +280,30 @@ describe('035a2 AC4 server error on one item', () => {
     ]);
     expect(lines.join('\n')).not.toContain('§');
   });
+
+  it('a repeat of an item that failed internal is retried, not nameTaken', async () => {
+    const sdb = scopedDb(t.db, await scopeForPerson(t.db, w.ids.personA));
+    let n = 0;
+    const flaky: RecipeStoreDb = {
+      shared: sdb.shared,
+      transaction: (fn) => {
+        n += 1;
+        if (n === 1) return Promise.reject(new Error('§ connection reset'));
+        return sdb.transaction(fn);
+      },
+    };
+    const items = await addRecipes(flaky, [dish('Caldo'), dish('caldo')], foodReference());
+    expect(addDigest(items, RECIPE_ISSUE_CAP)).toEqual({
+      ok: true,
+      added: 1,
+      failed: 1,
+      results: [
+        { i: 0, ok: false, error: 'internal' },
+        { i: 1, ok: true, contains: [] },
+      ],
+    });
+    expect((await recipeRows(w.ids.h1)).map((x) => x.content.name)).toEqual(['caldo']);
+  });
 });
 
 describe('035a2 source link', () => {
