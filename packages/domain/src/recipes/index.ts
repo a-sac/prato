@@ -22,3 +22,19 @@ export { matchIngredients, type IngredientCoverage } from './mapping';
 export { servingSummary, type ServingSummary } from './summary';
 export { recipePool, toPlannerRecipe } from './pool';
 export { linkIngredients, normaliseRecipeInput, prepareRecipeInput } from './prepare';
+export {
+  fromRecipeInput,
+  RECIPE_INPUT_SHAPE,
+  toRecipeInput,
+  type IngredientInput,
+  type RecipeInput,
+  type RecipeInputResult,
+} from './input';
+export {
+  addDigest,
+  type AddDigest,
+  type AddDigestItem,
+  type AddItemResult,
+  type DigestIssue,
+  type IssueCap,
+} from './mcp-digest';
