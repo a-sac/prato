@@ -10,7 +10,7 @@ import {
   toDraftInput,
   validDraftArb,
 } from '../../../../packages/domain/test/arbitraries/plan-rules.ts';
-import { MAX_PARSE_ISSUES, parsePlanDraft } from './parse.ts';
+import { MAX_PARSE_ISSUES, parsePlanDraft, parsePlanEdit } from './parse.ts';
 
 const runs = { numRuns: 200, seed: 2024 };
 const DRAFT = toDraftInput(SYNTHETIC_PLAN);
@@ -203,5 +203,113 @@ describe('typing', () => {
     const r = parsePlanDraft(json(DRAFT));
     const v: PlanDraftInput | undefined = r.ok ? r.value : undefined;
     expect(v).toBeDefined();
+  });
+});
+
+describe('parsePlanEdit (spec 023 AC8)', () => {
+  const slot = DRAFT.slots[0];
+  const ok = (body: unknown) => {
+    const r = parsePlanEdit(json(body));
+    if (!r.ok) throw new Error(JSON.stringify(r.issues));
+    return r.value;
+  };
+  const bad = (body: unknown) => {
+    const r = parsePlanEdit(body);
+    if (r.ok) throw new Error('expected invalid');
+    expect(new Set(r.issues.map((i) => i.code))).toEqual(new Set(['badShape']));
+    return r;
+  };
+
+  it('accepts every edit kind with a null or a full expect', () => {
+    const expect_ = { version: 2, rev: '2026-01-02T10:00:00.000Z' };
+    for (const edit of [
+      { kind: 'slot', index: 0, item: slot },
+      { kind: 'slot', index: null, item: slot },
+      { kind: 'slot', index: 1, item: null },
+      { kind: 'group', index: 0, item: DRAFT.groups[0] },
+      { kind: 'rule', index: null, item: { kind: 'note', id: 'r9', text: 'Nota' } },
+      { kind: 'rule', index: 0, item: null },
+      { kind: 'daily', daily: DRAFT.daily },
+      { kind: 'general', tolerancePct: 10, notes: null },
+      { kind: 'general', tolerancePct: null, notes: 'Beber agua' },
+    ]) {
+      expect(ok({ expect: null, edit })).toEqual({ expect: null, edit });
+      expect(ok({ expect: expect_, edit })).toEqual({ expect: expect_, edit });
+    }
+  });
+
+  it('normalises CRLF in general and slot notes', () => {
+    const v = ok({ expect: null, edit: { kind: 'general', tolerancePct: null, notes: 'a\r\nb' } });
+    expect(v.edit).toEqual({ kind: 'general', tolerancePct: null, notes: 'a\nb' });
+  });
+
+  it.each([
+    [
+      'personId at the root',
+      { expect: null, edit: { kind: 'daily', daily: DRAFT.daily }, personId: 'x' },
+      '',
+    ],
+    [
+      'personId in expect',
+      {
+        expect: { version: 1, rev: 'r', personId: 'x' },
+        edit: { kind: 'daily', daily: DRAFT.daily },
+      },
+      'expect',
+    ],
+    [
+      'personId in the edit',
+      { expect: null, edit: { kind: 'daily', daily: DRAFT.daily, personId: 'x' } },
+      'edit',
+    ],
+    ['missing expect', { edit: { kind: 'daily', daily: DRAFT.daily } }, 'expect'],
+    ['missing edit', { expect: null }, 'edit'],
+    ['unknown kind', { expect: null, edit: { kind: 'status', status: 'active' } }, 'edit.kind'],
+    [
+      'fractional index',
+      { expect: null, edit: { kind: 'slot', index: 0.5, item: null } },
+      'edit.index',
+    ],
+    [
+      'wrong item shape',
+      { expect: null, edit: { kind: 'slot', index: 0, item: { ...slot, kind: 'brunch' } } },
+      'edit.item.kind',
+    ],
+    [
+      'target source',
+      {
+        expect: null,
+        edit: { kind: 'daily', daily: { rest: { kcal: { min: 1, max: 2, source: 'derived' } } } },
+      },
+      'edit.daily.rest.kcal',
+    ],
+    [
+      'non-finite tolerance',
+      { expect: null, edit: { kind: 'general', tolerancePct: 'x', notes: null } },
+      'edit.tolerancePct',
+    ],
+    [
+      'version not an integer',
+      { expect: { version: 1.5, rev: 'r' }, edit: { kind: 'daily', daily: DRAFT.daily } },
+      'expect.version',
+    ],
+  ])('rejects %s as badShape at its path', (_n, body, path) => {
+    expect(bad(json(body)).issues).toContainEqual({ code: 'badShape', path });
+  });
+
+  it('rejects non-objects at the root', () => {
+    for (const raw of [null, 1, 'x', [], undefined]) {
+      expect(bad(raw).issues).toEqual([{ code: 'badShape', path: '' }]);
+    }
+  });
+
+  it('caps issues at 25 and never echoes text', () => {
+    const groups = Array.from({ length: 40 }, () => ({ id: 1, name: '§', equivalents: [] }));
+    const r = bad({
+      expect: null,
+      edit: { kind: 'group', index: null, item: { id: '§', name: 1, equivalents: groups } },
+    });
+    expect(r.issues.length).toBeLessThanOrEqual(MAX_PARSE_ISSUES);
+    expect(JSON.stringify(r)).not.toContain('§');
   });
 });
