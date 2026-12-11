@@ -125,7 +125,9 @@ export function ActivateSection({
         }}
       />
       {invalid && problems === 0 ? (
-        <NoticeBox tone="danger">{t('screens.plan.draft.problemsOne')}</NoticeBox>
+        <div role="alert">
+          <NoticeBox tone="danger">{t('screens.plan.draft.problemsUnknown')}</NoticeBox>
+        </div>
       ) : null}
       {failed ? (
         <div role="alert">

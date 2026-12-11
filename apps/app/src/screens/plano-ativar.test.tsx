@@ -192,7 +192,9 @@ describe('activate outcomes (AC18)', () => {
     plan.activate.mockImplementation(fail({ kind: 'invalid' }));
     await setup(plan);
     await user.click(button());
-    expect(await screen.findByText(t('screens.plan.draft.problemsOne'))).toBeInTheDocument();
+    const notice = await screen.findByText(t('screens.plan.draft.problemsUnknown'));
+    expect(notice.closest('[role="alert"]')).not.toBeNull();
+    expect(screen.queryByText(t('screens.plan.draft.problemsOne'))).toBeNull();
   });
 
   it('401 invalidates me', async () => {

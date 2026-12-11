@@ -666,6 +666,7 @@ export const ptPT = {
           '1 meta é uma estimativa: não consta do plano. Confirma-a com a nutricionista.',
         problems: 'Este rascunho tem {n} problemas a corrigir antes de ativar.',
         problemsOne: 'Este rascunho tem 1 problema a corrigir antes de ativar.',
+        problemsUnknown: 'Este rascunho tem problemas a corrigir antes de ativar.',
       },
       source: {
         pdf: 'importado de PDF',
