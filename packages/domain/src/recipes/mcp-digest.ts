@@ -91,3 +91,12 @@ export function addDigest(items: readonly AddItemResult[], cap: IssueCap): AddDi
     ...(withShape ? { shape: RECIPE_INPUT_SHAPE } : {}),
   };
 }
+
+/**
+ * Writes `<` and `>` in rendered JSON as `\u003c`/`\u003e` (ADR-077 pattern): the raw response never
+ * holds a tag character, and `JSON.parse` returns the stored text unchanged. Outside strings JSON
+ * has no `<` or `>`, so a plain replace is exact.
+ */
+export function escapeTags(json: string): string {
+  return json.replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+}
