@@ -744,7 +744,7 @@ describe('035a3 AC9 get', () => {
       counts: { ingredients: 3, unlinked: 1, steps: 1 },
       bimby: true,
     });
-    expect(g.json.contains).toEqual(expect.arrayContaining(MILK));
+    expect(g.json.contains).toEqual(expect.arrayContaining([...MILK]));
     expect(g.json).not.toHaveProperty('content');
     await add('c', [dish('Só da casa C')]);
     const unknown = await get('a', 'Não existe');
@@ -766,7 +766,7 @@ describe('035a3 AC9 get', () => {
     const [row] = await recipeRows();
     expect(row?.content.ingredients.every((i) => i.foodId !== undefined)).toBe(true);
     expect((again.json.results as { contains: string[] }[])[0]?.contains).toEqual(
-      expect.arrayContaining(MILK),
+      expect.arrayContaining([...MILK]),
     );
   });
 
