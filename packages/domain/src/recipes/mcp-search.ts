@@ -6,6 +6,7 @@
  */
 import { normaliseName } from '../foods/normalise';
 import { SENSITIVITIES, type Sensitivity } from '../sensitivities';
+import { utf8Bytes } from '../utf8';
 import { recipeContains } from './allergens';
 import { toRecipeInput } from './input';
 import { escapeTags } from './mcp-digest';
@@ -20,16 +21,6 @@ export const FULL_SEARCH_PAGE = 25;
 export interface RecipeRowLike {
   readonly nameKey: string;
   readonly content: RecipeContent;
-}
-
-/** UTF-8 length of a JS string (lone surrogates count 3, as `JSON.stringify` escapes them to 6). */
-export function utf8Bytes(s: string): number {
-  let n = 0;
-  for (const ch of s) {
-    const c = ch.codePointAt(0) ?? 0;
-    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
-  }
-  return n;
 }
 
 const SEARCH_TAGS: readonly string[] = [...RECIPE_TAGS, ...DERIVED_PROTEIN_TAGS];

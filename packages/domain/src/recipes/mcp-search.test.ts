@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { normaliseName } from '../foods/normalise';
+import { utf8Bytes } from '../utf8';
 import { RECIPE_PROTEINS, RECIPE_TAGS, type RecipeContent, type RecipeFoods } from './types';
 import {
   BRIEF_SEARCH_BYTES,
@@ -9,7 +10,6 @@ import {
   recipeBrief,
   searchPage,
   searchRecipes,
-  utf8Bytes,
 } from './mcp-search';
 import { toRecipeInput } from './input';
 

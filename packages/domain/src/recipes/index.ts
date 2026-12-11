@@ -46,6 +46,5 @@ export {
   recipeBrief,
   searchPage,
   searchRecipes,
-  utf8Bytes,
   type RecipeRowLike,
 } from './mcp-search';
