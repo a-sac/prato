@@ -17,8 +17,8 @@ import {
   weekStart,
 } from '@prato/domain';
 import { Hono, type MiddlewareHandler } from 'hono';
-import { bodyLimit } from 'hono/body-limit';
-import { isUniqueViolation } from '../db/errors.ts';
+import { retryOnUnique } from '../db/errors.ts';
+import { jsonBodyLimit, readJsonObject as readBody } from '../http/body.ts';
 import type { ScopeEnv } from '../http/scope.ts';
 import { indexOf, loadRows, type ProductRow, toHousehold } from '../products/usage.ts';
 
@@ -30,25 +30,7 @@ export interface ProductsDeps {
   today: () => IsoDate;
 }
 
-async function readBody(req: Request): Promise<Record<string, unknown> | null> {
-  try {
-    const v: unknown = JSON.parse(await req.text());
-    if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
-      return v as Record<string, unknown>;
-    }
-  } catch {
-    // falls through
-  }
-  return null;
-}
-
-const limit = bodyLimit({
-  maxSize: MAX_BODY_BYTES,
-  onError: (c) => {
-    c.header('cache-control', 'no-store');
-    return c.json({ code: 'PAYLOAD_TOO_LARGE' }, 413);
-  },
-});
+const limit = jsonBodyLimit(MAX_BODY_BYTES);
 
 const isAisle = (a: unknown): a is Aisle => (AISLES as readonly unknown[]).includes(a);
 
@@ -87,7 +69,7 @@ export function productRoutes({ requireScope, today }: ProductsDeps) {
     const rows = await loadRows(c.var.sdb);
     const live = rows
       .filter((r) => r.archivedAt === null)
-      .sort((a, b) => cmp(a.itemKey, b.itemKey));
+      .sort((a, b) => (a.itemKey < b.itemKey ? -1 : a.itemKey > b.itemKey ? 1 : 0));
     return c.json({ products: live.map(publicRow) });
   });
 
@@ -98,56 +80,50 @@ export function productRoutes({ requireScope, today }: ProductsDeps) {
     }
     const text = body.name;
     // One retry: a parallel insert of the same key wins the unique index, then this call is a read.
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const out = await c.var.sdb.transaction(async (tx) => {
-          const rows = await loadRows(tx);
-          const index = indexOf(rows);
-          const r = resolveProduct(index, text);
-          if ('invalid' in r)
-            return {
-              status: 400 as const,
-              body: { code: 'INVALID_BODY', issues: [{ code: r.invalid, path: 'name' }] },
-            };
-          if ('existing' in r) {
-            return {
-              status: 200 as const,
-              body: { product: publicProduct(r.existing), created: false },
-            };
-          }
-          const { key, name, aisle } = r.new;
-          const archived = rows.find((x) => x.itemKey === key);
-          if (liveCustom(rows) >= PRODUCT_BOUNDS.customMax) {
-            return { status: 409 as const, body: { code: 'PRODUCT_LIMIT' } };
-          }
-          let row: ProductRow | undefined;
-          if (archived) {
-            [row] = await tx.shared.update(
-              'household_product',
-              { archivedAt: null, ...(archived.name === null ? { name, aisle } : {}) },
-              (t, o) => o.eq(t.id, archived.id),
-            );
-          } else {
-            [row] = await tx.shared.insert('household_product', { itemKey: key, name, aisle });
-          }
-          if (!row?.name || !row.aisle) throw new Error('insert_failed');
-          const product: Product = {
-            key,
-            name: row.name,
-            aliases: [],
-            aisle: row.aisle as Aisle,
-            unit: 'unit',
-            source: 'custom',
+    const out = await retryOnUnique(() =>
+      c.var.sdb.transaction(async (tx) => {
+        const rows = await loadRows(tx);
+        const index = indexOf(rows);
+        const r = resolveProduct(index, text);
+        if ('invalid' in r)
+          return {
+            status: 400 as const,
+            body: { code: 'INVALID_BODY', issues: [{ code: r.invalid, path: 'name' }] },
           };
-          return { status: 201 as const, body: { product: publicProduct(product), created: true } };
-        });
-        return c.json(out.body, out.status);
-      } catch (err) {
-        if (attempt === 0 && isUniqueViolation(err)) continue;
-        throw err;
-      }
-    }
-    return c.json({ code: 'INTERNAL' }, 500);
+        if ('existing' in r) {
+          return {
+            status: 200 as const,
+            body: { product: publicProduct(r.existing), created: false },
+          };
+        }
+        const { key, name, aisle } = r.new;
+        const archived = rows.find((x) => x.itemKey === key);
+        if (liveCustom(rows) >= PRODUCT_BOUNDS.customMax) {
+          return { status: 409 as const, body: { code: 'PRODUCT_LIMIT' } };
+        }
+        let row: ProductRow | undefined;
+        if (archived) {
+          [row] = await tx.shared.update(
+            'household_product',
+            { archivedAt: null, ...(archived.name === null ? { name, aisle } : {}) },
+            (t, o) => o.eq(t.id, archived.id),
+          );
+        } else {
+          [row] = await tx.shared.insert('household_product', { itemKey: key, name, aisle });
+        }
+        if (!row?.name || !row.aisle) throw new Error('insert_failed');
+        const product: Product = {
+          key,
+          name: row.name,
+          aliases: [],
+          aisle: row.aisle as Aisle,
+          unit: 'unit',
+          source: 'custom',
+        };
+        return { status: 201 as const, body: { product: publicProduct(product), created: true } };
+      }),
+    );
+    return c.json(out.body, out.status);
   });
 
   app.patch('/:key', limit, async (c) => {
@@ -181,63 +157,55 @@ export function productRoutes({ requireScope, today }: ProductsDeps) {
     }
     if (issues.length > 0) return c.json({ code: 'INVALID_BODY', issues }, 400);
 
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const out = await c.var.sdb.transaction(async (tx) => {
-          const rows = await loadRows(tx);
-          const index = indexOf(rows);
-          const product = index.products.get(key);
-          if (!product) return { status: 404 as const, body: { code: 'PRODUCT_NOT_FOUND' } };
-          if ('aisle' in body && product.source !== 'custom') {
-            return { status: 400 as const, body: { code: 'PRODUCT_NOT_CUSTOM' } };
-          }
-          const row = rows.find((x) => x.itemKey === key && x.archivedAt === null);
-          const set: Partial<
-            Pick<ProductRow, 'aisle' | 'everyWeeks' | 'recurringQty' | 'recurringFrom'>
-          > = {};
-          if ('aisle' in body) set.aisle = body.aisle as string;
-          if (hasRec) {
-            if (rec === null) {
-              set.everyWeeks = null;
-              set.recurringQty = null;
-              set.recurringFrom = null;
-            } else {
-              const { everyWeeks, qty } = rec as { everyWeeks: 1 | 2 | 4; qty: number };
-              if (!validRecurringQty(qty, product.unit)) {
-                return {
-                  status: 400 as const,
-                  body: {
-                    code: 'INVALID_BODY',
-                    issues: [{ code: 'badQty', path: 'recurring.qty' }],
-                  },
-                };
-              }
-              set.everyWeeks = everyWeeks;
-              set.recurringQty = qty;
-              set.recurringFrom =
-                row?.everyWeeks === everyWeeks && row.recurringFrom !== null
-                  ? row.recurringFrom
-                  : weekStart(today());
-            }
-          }
-          let saved: ProductRow | undefined;
-          if (row) {
-            [saved] = await tx.shared.update('household_product', set, (t, o) =>
-              o.eq(t.id, row.id),
-            );
+    const out = await retryOnUnique(() =>
+      c.var.sdb.transaction(async (tx) => {
+        const rows = await loadRows(tx);
+        const index = indexOf(rows);
+        const product = index.products.get(key);
+        if (!product) return { status: 404 as const, body: { code: 'PRODUCT_NOT_FOUND' } };
+        if ('aisle' in body && product.source !== 'custom') {
+          return { status: 400 as const, body: { code: 'PRODUCT_NOT_CUSTOM' } };
+        }
+        const row = rows.find((x) => x.itemKey === key && x.archivedAt === null);
+        const set: Partial<
+          Pick<ProductRow, 'aisle' | 'everyWeeks' | 'recurringQty' | 'recurringFrom'>
+        > = {};
+        if ('aisle' in body) set.aisle = body.aisle as string;
+        if (hasRec) {
+          if (rec === null) {
+            set.everyWeeks = null;
+            set.recurringQty = null;
+            set.recurringFrom = null;
           } else {
-            [saved] = await tx.shared.insert('household_product', { itemKey: key, ...set });
+            const { everyWeeks, qty } = rec as { everyWeeks: 1 | 2 | 4; qty: number };
+            if (!validRecurringQty(qty, product.unit)) {
+              return {
+                status: 400 as const,
+                body: {
+                  code: 'INVALID_BODY',
+                  issues: [{ code: 'badQty', path: 'recurring.qty' }],
+                },
+              };
+            }
+            set.everyWeeks = everyWeeks;
+            set.recurringQty = qty;
+            set.recurringFrom =
+              row?.everyWeeks === everyWeeks && row.recurringFrom !== null
+                ? row.recurringFrom
+                : weekStart(today());
           }
-          if (!saved) throw new Error('write_failed');
-          return { status: 200 as const, body: publicRow(saved) };
-        });
-        return c.json(out.body, out.status);
-      } catch (err) {
-        if (attempt === 0 && isUniqueViolation(err)) continue;
-        throw err;
-      }
-    }
-    return c.json({ code: 'INTERNAL' }, 500);
+        }
+        let saved: ProductRow | undefined;
+        if (row) {
+          [saved] = await tx.shared.update('household_product', set, (t, o) => o.eq(t.id, row.id));
+        } else {
+          [saved] = await tx.shared.insert('household_product', { itemKey: key, ...set });
+        }
+        if (!saved) throw new Error('write_failed');
+        return { status: 200 as const, body: publicRow(saved) };
+      }),
+    );
+    return c.json(out.body, out.status);
   });
 
   app.delete('/:key', async (c) => {
@@ -253,5 +221,3 @@ export function productRoutes({ requireScope, today }: ProductsDeps) {
 
   return app;
 }
-
-const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);

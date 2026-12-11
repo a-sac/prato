@@ -10,6 +10,7 @@ import {
   type IsoDate,
   type ProductIndex,
 } from '@prato/domain';
+import { retryOnUnique } from '../db/errors.ts';
 import type { PROD_REGISTRY, Row, ScopedDb } from '../db/scoped.ts';
 import { buildIndex } from './reference.ts';
 
@@ -58,31 +59,33 @@ export async function recordBought(
 ): Promise<number> {
   const wanted = [...new Set(keys)];
   if (wanted.length === 0) return 0;
-  return db.transaction(async (tx) => {
-    const rows = await loadRows(tx);
-    const index = indexOf(rows);
-    let changed = 0;
-    for (const key of wanted) {
-      if (!index.products.has(key)) continue;
-      const row = rows.find((r) => r.itemKey === key);
-      const before = { freq: row?.freq ?? 0, lastWeek: row?.lastWeek ?? null };
-      const after = bumpUsage(before, today);
-      if (after === before) continue;
-      if (row) {
-        await tx.shared.update(
-          'household_product',
-          { freq: after.freq, lastWeek: after.lastWeek },
-          (t, o) => o.eq(t.id, row.id),
-        );
-      } else {
-        await tx.shared.insert('household_product', {
-          itemKey: key,
-          freq: after.freq,
-          lastWeek: after.lastWeek,
-        });
+  return retryOnUnique(() =>
+    db.transaction(async (tx) => {
+      const rows = await loadRows(tx);
+      const index = indexOf(rows);
+      let changed = 0;
+      for (const key of wanted) {
+        if (!index.products.has(key)) continue;
+        const row = rows.find((r) => r.itemKey === key);
+        const before = { freq: row?.freq ?? 0, lastWeek: row?.lastWeek ?? null };
+        const after = bumpUsage(before, today);
+        if (after === before) continue;
+        if (row) {
+          await tx.shared.update(
+            'household_product',
+            { freq: after.freq, lastWeek: after.lastWeek },
+            (t, o) => o.eq(t.id, row.id),
+          );
+        } else {
+          await tx.shared.insert('household_product', {
+            itemKey: key,
+            freq: after.freq,
+            lastWeek: after.lastWeek,
+          });
+        }
+        changed += 1;
       }
-      changed += 1;
-    }
-    return changed;
-  });
+      return changed;
+    }),
+  );
 }

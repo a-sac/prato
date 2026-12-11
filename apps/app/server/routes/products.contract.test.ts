@@ -5,6 +5,8 @@
  */
 import { PRODUCT_BOUNDS } from '@prato/domain';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { MAX_BODY_BYTES } from './products.ts';
+import { retryOnUnique } from '../db/errors.ts';
 import { scopedDb } from '../db/scoped.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { scopeForPerson } from '../db/test/scope.ts';
@@ -316,5 +318,82 @@ describe('recordBought', () => {
     await del(a(), 'name:bolo sintetico');
     const sdb = await sdbOf(hh.ids.personA);
     expect(await recordBought(sdb, ['name:bolo sintetico'], '2026-12-02')).toBe(0);
+  });
+});
+
+describe('recordBought races', () => {
+  it('two parallel calls on a key with no row both succeed and count once each', async () => {
+    const s1 = scopedDb(t.db, await scopeForPerson(t.db, hh.ids.personA));
+    const s2 = scopedDb(t.db, await scopeForPerson(t.db, hh.ids.personB));
+    const res = await Promise.all([
+      recordBought(s1, [MILK], '2026-12-02'),
+      recordBought(s2, [MILK], '2026-12-02'),
+    ]);
+    expect(res[0] + res[1]).toBeGreaterThanOrEqual(1);
+    const rows = await list(a());
+    expect(rows.filter((r) => r.key === MILK)).toHaveLength(1);
+  });
+
+  it('retryOnUnique retries once on a unique violation and rethrows anything else', async () => {
+    let calls = 0;
+    const unique = Object.assign(new Error('dup'), { code: '23505' });
+    expect(
+      await retryOnUnique(() => {
+        calls += 1;
+        return calls === 1 ? Promise.reject(unique) : Promise.resolve('ok');
+      }),
+    ).toBe('ok');
+    expect(calls).toBe(2);
+    calls = 0;
+    await expect(
+      retryOnUnique(() => {
+        calls += 1;
+        return Promise.reject(unique);
+      }),
+    ).rejects.toBe(unique);
+    expect(calls).toBe(2);
+    await expect(retryOnUnique(() => Promise.reject(new Error('x')))).rejects.toThrow('x');
+  });
+});
+
+describe('sessions, size and member writes', () => {
+  it('requires a session for POST, PATCH and DELETE', async () => {
+    const opts = { body: { name: 'x' } };
+    expect((await api(hh.h.app, 'POST', '/api/products', opts)).status).toBe(401);
+    expect(
+      (await api(hh.h.app, 'PATCH', `/api/products/${MILK}`, { body: { recurring: null } })).status,
+    ).toBe(401);
+    expect((await api(hh.h.app, 'DELETE', `/api/products/${MILK}`)).status).toBe(401);
+  });
+
+  it('answers 413 PAYLOAD_TOO_LARGE for an oversized body', async () => {
+    const big = { name: 'x'.repeat(MAX_BODY_BYTES + 1) };
+    const res = await api(a().app, 'POST', '/api/products', { cookie: a().cookie, body: big });
+    expect(res.status).toBe(413);
+    expect((await json<{ code: string }>(res)).code).toBe('PAYLOAD_TOO_LARGE');
+    const p = await patch(a(), MILK, { recurring: null, pad: 'x'.repeat(MAX_BODY_BYTES) });
+    expect(p.status).toBe(413);
+  });
+
+  it('member B creates, patches and deletes; member A reads the result', async () => {
+    expect((await post(b(), 'Bolo sintético')).status).toBe(201);
+    expect((await patch(b(), 'name:bolo sintetico', { aisle: 'bakery' })).status).toBe(200);
+    expect((await patch(b(), MILK, { recurring: { everyWeeks: 1, qty: 1000 } })).status).toBe(200);
+    const rows = await list(a());
+    expect(rows.map((r) => r.key)).toEqual([MILK, 'name:bolo sintetico']);
+    expect(rows[1]?.custom).toMatchObject({ aisle: 'bakery' });
+    expect((await del(b(), 'name:bolo sintetico')).status).toBe(204);
+    expect((await list(a())).map((r) => r.key)).toEqual([MILK]);
+  });
+
+  it('decodes encoded characters in the key before lookup', async () => {
+    // `food:x` with an encoded colon still resolves; an encoded slash or percent is just unknown.
+    expect((await patch(a(), 'food:a/b', { recurring: null })).status).toBe(404);
+    expect((await patch(a(), 'name:100%', { recurring: null })).status).toBe(404);
+    const encodedColon = await api(a().app, 'PATCH', `/api/products/food%3Aleite-meio-gordo`, {
+      cookie: a().cookie,
+      body: { recurring: { everyWeeks: 1, qty: 1000 } },
+    });
+    expect(encodedColon.status).toBe(200);
   });
 });
