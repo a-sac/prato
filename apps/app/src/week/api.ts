@@ -188,7 +188,7 @@ export function parseWeekBody(body: unknown): WeekView | null {
 /**
  * TEMPORARY (033b): until the endpoint exists, a 404 without a documented error code reads as
  * "no week yet". Remove this flag and the `/api/weeks/:start` e2e allowlist entry in fixtures.ts
- * when 033b lands (tracked in the 033b backlog row).
+ * in 033c1, with the Semana e2e (tracked in the 033c1 backlog row).
  */
 const ENDPOINT_NOT_DEPLOYED_READS_EMPTY = Boolean(1);
 
