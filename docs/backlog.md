@@ -125,7 +125,10 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 ## M4 — Shopping
 | id | title | deps | critical | status | notes |
 |---|---|---|---|---|---|
-| 040 | Domain: grocery aggregation (units, conversions, pack rounding), aisles, staples exclusion | 030 | no | todo | property tests; buy in real pack sizes (600 g needed → 1 × 1 kg pack), leftover goes to pantry (045) — ADR-022 |
+| 040 | Domain: grocery aggregation (units, conversions, pack rounding), aisles, staples exclusion | 030 | no | specced | property tests; buy in real pack sizes (600 g needed → 1 × 1 kg pack), leftover goes to pantry (045) — ADR-022 · split into 040a–040c, spec docs/specs/040-grocery-aggregation.md (ADR-086 proposed) |
+| 040a | Grocery core (pure): `AISLES`, item keys, buy-unit conversion (density, gramsEach, buyAs yield), `choosePacks`/`buyRound`, `aggregateDemand` with q.b. → toCheck and `onHand` (staples/pantry) | 030 | no | specced | designed in 040 spec · property tests incl. brute-force pack oracle |
+| 040b | `weekDemand`: approved week (030 cells, 031 servings, 030b personal meals) → anonymous demand; past days, leftover roots, `uses` only from shared cells; privacy property tests | 040a | no | specced | designed in 040 spec |
+| 040c | Reference content `content/foods/grocery.json` (aisle, buy unit, gramsEach, typical PT packs, cooked→raw `buyAs`) + `validateGroceryContent`/`groceryFoods` + completeness test | 040a | no | specced | designed in 040 spec · estimates sourced in NOTICE.md |
 | 041 | Product catalog incl. non-food, quick-add with autocomplete, recurring items | 040 | no | todo | · quick-add catalog incl. household items, sorted by how often the household buys each (ADR-041) |
 | 042 | Compras screen: by aisle, origin badges, live check-off (polling), offline queue | 041 | no | todo | ADR-007 · multi-select "já temos em casa" and delete; very fast add (ADR-041) |
 | 043 | `shopping` MCP tool (get, add, regenerate, estimate stub) + prompt "lista de compras" | 042 | no | todo | |
