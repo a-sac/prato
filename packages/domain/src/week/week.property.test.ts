@@ -26,6 +26,16 @@ const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const todayArb = fc.integer({ min: -3, max: 10 });
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
+/** A stored cell as a test may mutate it before reloading. */
+interface MutableCell {
+  key: string;
+  kind: string;
+  eaters: string[];
+  recipeId: string | null;
+  leftoverOf: string | null;
+  cooksFor: string[];
+  unfilled?: unknown;
+}
 const toJson = (x: unknown): Json => JSON.parse(JSON.stringify(x)) as Json;
 
 /** Every object node of a JSON value, with its path. */
@@ -202,6 +212,81 @@ describe('week module properties (033a)', () => {
         }
         expect(view.mine.meals.every((m) => m.key.endsWith(`:${b}`))).toBe(true);
         expect(view.mine.servings.every((s) => s.memberId === b)).toBe(true);
+      }),
+      OPTS,
+    );
+  });
+
+  it("W5b: B's view never links a cell to one of A's hidden single-eater cells", () => {
+    const linkArb = fc.array(fc.tuple(fc.nat(), fc.nat(), fc.boolean()), { maxLength: 6 });
+    fc.assert(
+      fc.property(weekCaseArb, sharingArb, linkArb, (c, sharingA, links) => {
+        if (c.memberIds.length < 2) return;
+        const [a, b] = c.memberIds as [string, string];
+        const doc = clone(c.household) as unknown as { meals: MutableCell[] };
+        const n = doc.meals.length;
+        if (n < 2) return;
+        for (const [i, j, asLeftover] of links) {
+          const from = doc.meals[i % n];
+          const to = doc.meals[j % n];
+          if (!from || !to || from.key === to.key) continue;
+          if (asLeftover) {
+            from.leftoverOf = to.key;
+            from.recipeId = to.recipeId;
+            if ('unfilled' in to) from.unfilled = to.unfilled;
+            else delete from.unfilled;
+          } else if (!from.cooksFor.includes(to.key)) {
+            from.cooksFor = [...from.cooksFor, to.key];
+          }
+        }
+        const loaded = loadWeekDoc(doc, c.memberIds);
+        if (!loaded.ok) return;
+        const hiddenA = new Set(
+          sharingA.personalMeals
+            ? []
+            : loaded.value.meals
+                .filter((m) => m.kind !== 'shared' && m.eaters[0] === a)
+                .map((m) => m.key),
+        );
+        const members = [
+          { id: a, displayName: 'A', sharing: sharingA },
+          { id: b, displayName: 'B', sharing: DEFAULT_SHARING },
+        ];
+        const view = weekViewFor(b, loaded.value, c.persons[b] ?? null, members);
+        for (const v of view.meals) {
+          if (v.leftoverOf) expect(hiddenA.has(v.leftoverOf)).toBe(false);
+          for (const k of v.cooksFor ?? []) expect(hiddenA.has(k)).toBe(false);
+        }
+      }),
+      OPTS,
+    );
+  });
+
+  it("W5c: a shared leftover of A's hidden lunch box does not reveal it to B", () => {
+    fc.assert(
+      fc.property(weekCaseArb, (c) => {
+        if (c.memberIds.length < 2) return;
+        const [a, b] = c.memberIds as [string, string];
+        const doc = clone(c.household) as unknown as { meals: MutableCell[] };
+        const src = doc.meals.find((m) => m.kind !== 'shared' && m.eaters[0] === a);
+        const dst = doc.meals.find((m) => m.kind === 'shared');
+        if (!src || !dst || src.recipeId === null) return;
+        Object.assign(dst, { leftoverOf: src.key, recipeId: src.recipeId, cooksFor: [src.key] });
+        delete dst.unfilled;
+        const loaded = loadWeekDoc(doc, c.memberIds);
+        expect(loaded.ok).toBe(true);
+        if (!loaded.ok) return;
+        const members = [
+          { id: a, displayName: 'A', sharing: { ...DEFAULT_SHARING, personalMeals: false } },
+          { id: b, displayName: 'B', sharing: DEFAULT_SHARING },
+        ];
+        const view = weekViewFor(b, loaded.value, c.persons[b] ?? null, members);
+        const shared = view.meals.find((m) => m.key === dst.key);
+        expect(shared?.leftoverOf).toBeNull();
+        expect(shared?.cooksFor).toEqual([]);
+        // A sees their own links unchanged.
+        const own = weekViewFor(a, loaded.value, c.persons[a] ?? null, members);
+        expect(own.meals.find((m) => m.key === dst.key)?.leftoverOf).toBe(src.key);
       }),
       OPTS,
     );

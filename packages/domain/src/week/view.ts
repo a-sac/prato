@@ -54,11 +54,25 @@ export function weekViewFor(
   const memberIds = members.map((m) => m.id);
   const byId = new Map(members.map((m) => [m.id, m]));
   const status = weekStatus(doc, memberIds);
-  const meals = doc.meals.map((m): WeekMealView => {
+  const visibleOf = (m: WeekDoc['meals'][number]) => {
     const subject = m.kind === 'shared' ? viewer : (m.eaters[0] ?? '');
     const sharing = byId.get(subject)?.sharing;
-    const visible = sharing ? visibleFacets(viewer, subject, sharing) : [];
-    return projectForViewer(m, plannedMealFacetMap(m.kind), visible) as WeekMealView;
+    return sharing ? visibleFacets(viewer, subject, sharing) : [];
+  };
+  // Cells whose dish the viewer may not see: a link to one (leftover of, cooked for) would reveal
+  // that dish through the linking cell's recipe, so such links are cut from every projected cell.
+  const hidden = new Set(
+    doc.meals.filter((m) => !visibleOf(m).includes('mealName')).map((m) => m.key),
+  );
+  const meals = doc.meals.map((m): WeekMealView => {
+    const v = projectForViewer(m, plannedMealFacetMap(m.kind), visibleOf(m)) as WeekMealView;
+    return {
+      ...v,
+      ...(v.leftoverOf !== undefined && v.leftoverOf !== null && hidden.has(v.leftoverOf)
+        ? { leftoverOf: null }
+        : {}),
+      ...(v.cooksFor === undefined ? {} : { cooksFor: v.cooksFor.filter((k) => !hidden.has(k)) }),
+    };
   });
   const mine = (ownPerson?.meals ?? []).map((m): PersonalMealView => ({
     key: m.key,
