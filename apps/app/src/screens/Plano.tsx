@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@tanstack/react-router';
+import { ChevronRight } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { diffPlanRules, validatePlanRules } from '@prato/domain';
 import { meKey } from '@/auth/session';
@@ -14,10 +15,35 @@ import type { PlanNotice, SectionProps } from '@/plan/ActivateSection';
 import { PlanLoadError } from '@/plan/api';
 import type { PlanVersionView } from '@/plan/api';
 import { countEstimates, formatDay, formatInstant, sourceLabel } from '@/plan/format';
+import { takePlanFlash } from '@/plan/flash';
 import { PlanDiffView } from '@/plan/PlanDiffView';
 import { planQuery } from '@/plan/query';
 import { BackToEu } from '@/shell/BackToEu';
 import { Screen } from '@/shell/Screen';
+
+function EditLinks({ title }: { title: string }) {
+  const linkClass =
+    'flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold';
+  return (
+    <section aria-label={title} className="flex flex-col gap-2">
+      <h2 className="text-xl">{title}</h2>
+      <ul className="flex flex-col gap-2">
+        <li>
+          <Link to="/eu/plano/editar/metas" className={linkClass}>
+            <span className="flex-1">{t('screens.plan.edit.daily')}</span>
+            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+          </Link>
+        </li>
+        <li>
+          <Link to="/eu/plano/editar/geral" className={linkClass}>
+            <span className="flex-1">{t('screens.plan.edit.general')}</span>
+            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+          </Link>
+        </li>
+      </ul>
+    </section>
+  );
+}
 
 function ActiveView({ active }: { active: PlanVersionView }) {
   const diff = useMemo(() => diffPlanRules(null, active.content), [active]);
@@ -27,6 +53,7 @@ function ActiveView({ active }: { active: PlanVersionView }) {
       <h2 className="text-xl">{t('screens.plan.activeTitle')}</h2>
       {since ? <p>{t('screens.plan.inForce', { date: since })}</p> : null}
       <PlanDiffView diff={diff} base={null} next={active.content} badges={false} />
+      <EditLinks title={t('screens.plan.edit.planTitle')} />
     </section>
   );
 }
@@ -81,6 +108,7 @@ function DraftView({
         {active ? t('screens.plan.diff.titleChange') : t('screens.plan.diff.titleFirst')}
       </h2>
       <PlanDiffView diff={diff} base={base} next={draft.content} badges />
+      <EditLinks title={t('screens.plan.edit.draftTitle')} />
       <ActivateSection {...actions} draft={draft} active={active} problems={problems} />
       <DiscardSection {...actions} draft={draft} active={active} />
     </div>
@@ -98,7 +126,8 @@ export function Plano() {
   const { plan } = router.options.context;
   const query = useQuery(planQuery(plan));
   const online = useOnline();
-  const [notice, setNotice] = useState<PlanNotice | null>(null);
+  // The editor hands over its "saved" notice when it returns here.
+  const [notice, setNotice] = useState<PlanNotice | null>(() => takePlanFlash());
   const noticeRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // The activate and discard buttons leave with the draft: focus moves to what happened.
@@ -142,12 +171,20 @@ export function Plano() {
           title={t('screens.plan.empty.title')}
           body={t('screens.plan.empty.body')}
           action={
-            <Link
-              to="/eu/claude"
-              className="inline-flex min-h-11 items-center font-semibold text-primary underline"
-            >
-              {t('screens.plan.empty.connect')}
-            </Link>
+            <div className="flex flex-col items-start">
+              <Link
+                to="/eu/claude"
+                className="inline-flex min-h-11 items-center font-semibold text-primary underline"
+              >
+                {t('screens.plan.empty.connect')}
+              </Link>
+              <Link
+                to="/eu/plano/editar/metas"
+                className="inline-flex min-h-11 items-center font-semibold text-primary underline"
+              >
+                {t('screens.plan.edit.writeByHand')}
+              </Link>
+            </div>
           }
         />
       );
