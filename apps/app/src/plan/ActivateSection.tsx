@@ -75,8 +75,17 @@ export function ActivateSection({
     }
     setDateError(undefined);
     setPending(true);
+    try {
+      await submit();
+    } finally {
+      // Only now: the draft view stays mounted until the refetch ends, so a tap earlier would
+      // send a second activation for a draft that is already active.
+      setPending(false);
+    }
+  }
+
+  async function submit() {
     const r = await plan.activate({ version: draft.version, rev: draft.rev, effectiveFrom: date });
-    setPending(false);
     if (r.ok) {
       await reload();
       announce({

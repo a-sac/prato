@@ -8,6 +8,7 @@ import { markSignedOut } from '@/auth/continuation';
 import { meKey } from '@/auth/session';
 import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
+import { parsePlanState } from '@/plan/api';
 import type { PlanActionFailure } from '@/plan/api';
 import { createAppRouter } from '@/router';
 import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
@@ -113,6 +114,30 @@ describe('activate (AC17)', () => {
     await user.click(pending);
     expect(plan.activate).toHaveBeenCalledTimes(1);
     settle();
+  });
+
+  it('stays disabled while the refetch after a successful activation is in flight', async () => {
+    const user = userEvent.setup();
+    const plan = fakePlan({ draft: DRAFT });
+    await setup(plan);
+    let release: () => void = () => undefined;
+    plan.get.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => {
+            resolve(parsePlanState(structuredClone(plan.state)));
+          };
+        }),
+    );
+    await user.click(button());
+    await waitFor(() => {
+      expect(plan.get).toHaveBeenCalledTimes(2);
+    });
+    const during = screen.getByRole('button', { name: t('screens.plan.activate.pending') });
+    expect(during).toHaveAttribute('aria-disabled', 'true');
+    await user.click(during);
+    expect(plan.activate).toHaveBeenCalledTimes(1);
+    release();
   });
 });
 
