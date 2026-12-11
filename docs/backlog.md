@@ -56,7 +56,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 023 | Plan review screen: diff vs active version, activate, structured editor per slot/rule | 022b | yes | specced | notes may hold LF (ADR-027): render via `toDigestLine` or as a separate block, never raw in a digest line |
 | 023a | Domain: `diffPlanRules`, `applyPlanEdit` (one-part `PlanEdit`), draft projections, `EMPTY_PLAN`; edited targets keep or change their source label | 020a, 022a | yes | done | designed in docs/specs/023-plan-review.md (ADR-075) |
 | 023b | API `/api/me/plan` (GET; POST draft/edits, draft/activate, draft/discard) with `rev` guard, contained activation module, privacy contract tests (partner gets identical 404/empty) | 023a, 022b | yes | done | designed in docs/specs/023-plan-review.md (ADR-075) |
-| 023c | Plan review screen (read-only): Eu row, states, diff vs active, estimate badges, warnings, notes as a separate block (ADR-027) | 023b | no | specced | designed in docs/specs/023-plan-review.md (ADR-075) |
+| 023c | Plan review screen (read-only): Eu row, states, diff vs active, estimate badges, warnings, notes as a separate block (ADR-027) | 023b | no | done | designed in docs/specs/023-plan-review.md (ADR-075) |
 | 023d | Activate (date, outcomes) and discard (024 copy) + e2e | 023c | no | specced | designed in docs/specs/023-plan-review.md (ADR-075) |
 | 023e | Plan editor foundation: edit flow, pt-PT issue/warning messages, daily targets, tolerance, notes | 023c | no | specced | designed in docs/specs/023-plan-review.md (ADR-075) |
 | 023f | Plan editor: slots | 023e | no | specced | designed in docs/specs/023-plan-review.md (ADR-075) |

@@ -19,6 +19,8 @@ import { createRecipesApi } from '@/recipes/api';
 import type { RecipesApi } from '@/recipes/api';
 import { createWeekApi } from '@/week/api';
 import type { WeekApi } from '@/week/api';
+import { createPlanApi } from '@/plan/api';
+import type { PlanApi } from '@/plan/api';
 import { createHouseholdApi } from '@/household/api';
 import { createPortionApi } from '@/me/portion';
 import type { PortionApi } from '@/me/portion';
@@ -39,6 +41,7 @@ import { NotFound } from '@/screens/NotFound';
 import { ReceitaEditar } from '@/screens/ReceitaEditar';
 import { ReceitaNova } from '@/screens/ReceitaNova';
 import { Rotina } from '@/screens/Rotina';
+import { Plano } from '@/screens/Plano';
 import { Receita } from '@/screens/Receita';
 import { Receitas } from '@/screens/Receitas';
 import { Semana } from '@/screens/Semana';
@@ -56,6 +59,7 @@ export interface RouterContext {
   recipes: RecipesApi;
   week: WeekApi;
   context: ContextApi;
+  plan: PlanApi;
 }
 
 export const CRIAR_CASA = '/casa/nova';
@@ -227,6 +231,8 @@ const routeTree = rootRoute.addChildren([
     tab('/eu/claude', LigarClaude),
     // Rotina da casa (029c): the shared household context; the Eu tab stays current.
     tab('/eu/rotina', Rotina),
+    // Plano alimentar (023c): the person's own plan, read-only review; the Eu tab stays current.
+    tab('/eu/plano', Plano),
     // Receitas da casa (026b): reached from Semana and Eu, so no tab is current.
     tab('/receitas', Receitas),
     tab('/receitas/nova', ReceitaNova),
@@ -258,6 +264,7 @@ export function createAppRouter({
   recipes = createRecipesApi(),
   week = createWeekApi(),
   context = createContextApi(),
+  plan = createPlanApi(),
 }: {
   history?: RouterHistory;
   queryClient: QueryClient;
@@ -268,11 +275,12 @@ export function createAppRouter({
   recipes?: RecipesApi;
   week?: WeekApi;
   context?: ContextApi;
+  plan?: PlanApi;
 }) {
   return createRouter({
     routeTree,
     ...(history ? { history } : {}),
-    context: { queryClient, auth, household, portion, claude, recipes, week, context },
+    context: { queryClient, auth, household, portion, claude, recipes, week, context, plan },
     ...routerDefaults,
   });
 }
