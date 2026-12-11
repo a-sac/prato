@@ -47,3 +47,4 @@ export {
   type Recurring,
 } from './recurring';
 export { NO_USAGE, USAGE_DECAY, bumpUsage, usageScore, type ProductUsage } from './usage';
+export { validateProductContent, type ProductIssueCode } from './product-content';
