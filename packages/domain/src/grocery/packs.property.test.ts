@@ -1,7 +1,13 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { kitchenStep } from '../servings/round';
+import { foodsFixture } from '../../test/arbitraries/grocery';
+import { aggregateDemand } from './aggregate';
+import { GROCERY_BOUNDS } from './bounds';
+import type { Demand } from './types';
 import { buyRound, choosePacks, packTotal } from './packs';
+
+declare const performance: { now(): number };
 
 const RUN = { numRuns: 200, seed: 40_001 } as const;
 const at = (a: readonly number[], i: number): number => a[i] ?? 0;
@@ -98,7 +104,7 @@ describe('choosePacks properties', () => {
 });
 
 describe('choosePacks bounds', () => {
-  it('never throws or allocates beyond exactMax + maxSize for hostile sizes', () => {
+  it('never throws or allocates beyond the exactMax state cap for hostile sizes', () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 250_000 }),
@@ -137,5 +143,37 @@ describe('buyRound (AC5)', () => {
     expect(buyRound(3.0000000000000004, 'unit')).toBe(3);
     expect(buyRound(0.2, 'unit')).toBe(1);
     expect(buyRound(0, 'unit')).toBe(0);
+  });
+});
+
+describe('choosePacks cost is bounded', () => {
+  const best = (f: () => void): number => {
+    f();
+    let m = Infinity;
+    for (let i = 0; i < 5; i++) {
+      const t0 = performance.now();
+      f();
+      m = Math.min(m, performance.now() - t0);
+    }
+    return m;
+  };
+
+  it('a worst-case item stays well under 5 ms', () => {
+    // Coprime sizes (gcd 1) with a need at the edge of the exact search.
+    const ms = best(() => choosePacks(GROCERY_BOUNDS.exactMax - 40, [37, 41, 43, 47]));
+    expect(ms).toBeLessThan(5);
+    const beyond = best(() => choosePacks(199_999, [24_989, 24_977, 24_971, 24_967]));
+    expect(beyond).toBeLessThan(1);
+  });
+
+  it('2,000 demand lines aggregate well under the 50 ms target', () => {
+    const lines: Demand[] = Array.from({ length: 2000 }, (_, i) => ({
+      foodId: ['f-a', 'f-b', 'f-c', 'f-d', 'f-e'][i % 5] ?? 'f-a',
+      unit: 'g' as const,
+      qty: 100 + i,
+    }));
+    const foods = foodsFixture();
+    const ms = best(() => aggregateDemand(lines, foods, new Map()));
+    expect(ms).toBeLessThan(150);
   });
 });

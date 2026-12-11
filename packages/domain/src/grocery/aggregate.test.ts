@@ -300,8 +300,10 @@ describe('pack tie-break, exactMax boundary and names (AC4, AC8)', () => {
   });
 
   it('solves exactly at exactMax and falls back to the largest pack above it', () => {
-    expect(packTotal(choosePacks(GROCERY_BOUNDS.exactMax, [3, 7]))).toBe(200_000);
-    expect(choosePacks(GROCERY_BOUNDS.exactMax + 1, [3, 7])).toEqual([{ size: 7, count: 28_572 }]);
+    expect(packTotal(choosePacks(GROCERY_BOUNDS.exactMax - 6, [3, 7]))).toBe(
+      GROCERY_BOUNDS.exactMax - 6,
+    );
+    expect(choosePacks(GROCERY_BOUNDS.exactMax - 5, [3, 7])).toEqual([{ size: 7, count: 571 }]);
   });
 
   it('falls back to the food id as the name', () => {
@@ -324,21 +326,32 @@ describe('pack tie-break, exactMax boundary and names (AC4, AC8)', () => {
 });
 
 describe('failure paths stay separate (review fixes)', () => {
-  it('a failed buyAs conversion never merges cooked grams into the raw item', () => {
+  it('a failed buyAs conversion sends the item to toCheck, never to both', () => {
     const noRaw = new Map(foods);
     noRaw.delete('f-raw');
     const l = aggregateDemand(
       [
         { foodId: 'f-cooked', unit: 'g', qty: 500 },
-        { foodId: 'f-raw', unit: 'g', qty: 100 },
+        { foodId: 'f-cooked', unit: 'g', qty: null },
       ],
       noRaw,
       none,
     );
-    expect(l.lines.map((x) => `${x.item}/${x.unit}/${String(x.need)}`).sort()).toEqual([
-      'food:f-cooked/g/500',
-      'food:f-raw/g/100',
-    ]);
+    expect(l.lines).toEqual([]);
+    expect(l.toCheck.map((x) => x.item)).toEqual(['food:f-raw']);
+  });
+
+  it('an item is never in lines and toCheck, even with unconvertible buyAs demands', () => {
+    const noRaw = new Map(foods);
+    noRaw.delete('f-raw');
+    fc.assert(
+      fc.property(demandsArb, fc.boolean(), (d, missing) => {
+        const l = aggregateDemand(d, missing ? noRaw : foods, none);
+        const inLines = new Set(l.lines.map((x) => x.item));
+        for (const t of l.toCheck) expect(inLines.has(t.item)).toBe(false);
+      }),
+      RUN,
+    );
   });
 
   it('on-hand applies to a line in its own unit when the buy-unit line cannot convert', () => {

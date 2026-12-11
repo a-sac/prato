@@ -57,6 +57,8 @@ export interface Converted {
   readonly unit: IngredientUnit;
   readonly qty: number;
   readonly converted: boolean;
+  /** A `buyAs` conversion that could not be done: the item needs a manual check. */
+  readonly failed?: boolean;
 }
 
 /** AC3: an amount in the item's buy unit. `qty` must be finite and > 0. */
@@ -71,8 +73,9 @@ export function toBuyUnit(
   if (!food) return own;
   const demandEach = ok(d.gramsEach) ? d.gramsEach : food.gramsEach;
   if (food.buyAs) {
-    // Failed buyAs conversion: keep the cooked amount out of the raw target's bucket.
-    const own: Converted = { item: `food:${d.foodId}`, unit: d.unit, qty: d.qty, converted: false };
+    // Failed buyAs conversion: same item key as the success path, but the cooked amount is
+    // never counted as raw; the aggregate sends the item to the check list.
+    const own: Converted = { item, unit: d.unit, qty: d.qty, converted: false, failed: true };
     const target = foods.get(food.buyAs.foodId);
     if (!target) return own;
     const cooked = convertAmount(d.qty, d.unit, 'g', food.densityGPerMl, demandEach);

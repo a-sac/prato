@@ -62,6 +62,7 @@ export function aggregateDemand(
     if (d.name !== undefined && d.name.trim() !== '') acc.names.push(d.name.trim());
     if (d.use !== undefined) acc.uses.add(d.use);
     if (!c) continue; // q.b. or invalid: fail-visible, handled below
+    if (c.failed) continue; // buyAs conversion failed: never counted, the item is checked by hand
     quantified.add(item);
     const list = acc.amounts.get(c.unit) ?? [];
     list.push(c.qty);
