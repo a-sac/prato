@@ -39,3 +39,13 @@ export {
   type DigestIssue,
   type IssueCap,
 } from './mcp-digest';
+export {
+  BRIEF_SEARCH_BYTES,
+  FULL_SEARCH_PAGE,
+  isSearchTag,
+  recipeBrief,
+  searchPage,
+  searchRecipes,
+  utf8Bytes,
+  type RecipeRowLike,
+} from './mcp-search';
