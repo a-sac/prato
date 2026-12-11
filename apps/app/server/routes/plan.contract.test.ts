@@ -396,6 +396,35 @@ describe('Privacy (023b)', () => {
     for (const id of Object.values(hh.ids)) expect(lines).not.toContain(id);
   });
 
+  it('AC9: a corrupt history is 500 internal and logs the code only', async () => {
+    const spies = (['error', 'info', 'log', 'warn'] as const).map((m) =>
+      vi.spyOn(console, m).mockImplementation(() => undefined),
+    );
+    await seedPlans();
+    const marked: PlanRulesContent = { ...SYNTHETIC_PLAN, notes: '§ nota marcada' };
+    await saveDraftFor(await sdbOf('a'), clock, { content: marked, source: 'pdf' });
+    // The schema forbids two active rows; drop the guard to forge one (the superseded v1).
+    await t.query(`drop index plan_rules_version_one_active_key`);
+    await t.query(
+      `update plan_rules_version set status = 'active'
+        where person_id = '${hh.ids.personA}' and status = 'superseded'`,
+    );
+    const { draft } = await get('a');
+    const ref = refOf(draft) ?? RANDOM;
+    const before = await rowsOf('a');
+    for (const [path, body] of [
+      ['/draft/activate', ref],
+      ['/draft/edits', { expect: ref, edit: general('§ outra') }],
+    ] as const) {
+      for (const s of spies) s.mockClear();
+      const r = await call('a', 'POST', path, body);
+      expect([r.status, r.json]).toEqual([500, { error: 'internal' }]);
+      const lines = spies.flatMap((s) => s.mock.calls.map((args) => args.map(String).join(' ')));
+      expect(lines).toEqual(['plan: corruptHistory']);
+    }
+    expect(await rowsOf('a')).toEqual(before);
+  });
+
   it('unauthenticated is 401', async () => {
     expect((await api(hh.h.app, 'GET', '/api/me/plan')).status).toBe(401);
     expect(
