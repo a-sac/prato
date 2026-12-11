@@ -63,6 +63,8 @@ import {
   recipe,
   supplement,
   supplementLog,
+  weekPlan,
+  weekPlanPerson,
 } from './schema.ts';
 import {
   PEER_CATEGORY,
@@ -152,8 +154,9 @@ export const PROD_REGISTRY = {
     plan_rules_version: planRulesVersion,
     supplement,
     supplement_log: supplementLog,
+    week_plan_person: weekPlanPerson,
   },
-  shared: { recipe, household_context: householdContext },
+  shared: { recipe, household_context: householdContext, week_plan: weekPlan },
   peer: PEER_CATEGORY,
 } as const satisfies {
   person: TablesNamed<PersonTableName>;

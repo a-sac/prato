@@ -28,6 +28,8 @@ export const TABLE_SCOPE = {
   plan_rules_version: 'person',
   supplement: 'person',
   supplement_log: 'person',
+  week_plan: 'household',
+  week_plan_person: 'person',
   deploy_target: 'system',
   auth_user: 'system',
   auth_session: 'user',
@@ -132,6 +134,9 @@ export const PEER_CATEGORY = {
   // them for the other member yet, so they stay private (fail closed) until a spec adds a peer view.
   supplement: 'self',
   supplement_log: 'self',
+  // 033 (ADR-067): personal meals, private servings and `ruleShort` of one member's week. The other
+  // member never reads them (Semana shows only their projected 030 cells, from `week_plan`).
+  week_plan_person: 'self',
 } as const satisfies { readonly [N in PersonTableName]: PeerSpec<SchemaTable<N>> };
 
 /** Household-shared tables: `sdb.shared` filters and forces `household_id` (012). */

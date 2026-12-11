@@ -53,6 +53,8 @@ describe('TABLE_SCOPE registry', () => {
       plan_rules_version: 'person',
       supplement: 'person',
       supplement_log: 'person',
+      week_plan: 'household',
+      week_plan_person: 'person',
       deploy_target: 'system',
       auth_user: 'system',
       auth_session: 'user',
@@ -183,8 +185,9 @@ describe('scoped table lists (012 AC6)', () => {
       | 'plan_rules_version'
       | 'supplement'
       | 'supplement_log'
+      | 'week_plan_person'
     >();
-    expectTypeOf<SharedTableName>().toEqualTypeOf<'recipe' | 'household_context'>();
+    expectTypeOf<SharedTableName>().toEqualTypeOf<'recipe' | 'household_context' | 'week_plan'>();
     expectTypeOf<ScopedTableName>().toEqualTypeOf<PersonTableName | SharedTableName>();
     expectTypeOf(TABLE_SCOPE.household).toEqualTypeOf<'root'>();
   });
