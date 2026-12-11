@@ -1,9 +1,11 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { FOODS, validRecipeArb } from '../../test/arbitraries/recipes';
+import { CATALOG, FOODS, validRecipeArb } from '../../test/arbitraries/recipes';
+import { recipeContains } from './allergens';
 import { EQUIPMENT } from '../context/types';
 import { SENSITIVITIES } from '../sensitivities';
 import { fromRecipeInput, RECIPE_INPUT_SHAPE, toRecipeInput } from './input';
+import { prepareRecipeInput } from './prepare';
 import {
   INGREDIENT_UNITS,
   RECIPE_EFFORTS,
@@ -115,7 +117,7 @@ describe('fromRecipeInput (AC1)', () => {
     fc.assert(
       fc.property(validRecipeArb, (raw) => {
         const r = unlinked(raw);
-        const back = fromRecipeInput(toRecipeInput(r));
+        const back = fromRecipeInput(toRecipeInput(r, FOODS));
         expect(back).toEqual({ ok: true, value: renamed(r) });
         if (back.ok) {
           expect(validateRecipe(back.value, FOODS).ok).toBe(validateRecipe(r, FOODS).ok);
@@ -128,7 +130,7 @@ describe('fromRecipeInput (AC1)', () => {
   it('toRecipeInput drops v, key and foodId', () => {
     fc.assert(
       fc.property(validRecipeArb, (r) => {
-        const out = toRecipeInput(r);
+        const out = toRecipeInput(r, FOODS);
         expect('v' in out).toBe(false);
         for (const ing of out.ingredients) {
           expect('key' in ing).toBe(false);
@@ -139,6 +141,71 @@ describe('fromRecipeInput (AC1)', () => {
     );
   });
 
+  it("toRecipeInput -> add never drops a linked food's allergens (names linking or not)", () => {
+    const names = [...CATALOG.map((c) => c.name), 'Bebida da casa'];
+    fc.assert(
+      fc.property(validRecipeArb, fc.array(fc.nat()), (raw, picks) => {
+        // Some linked ingredients get a catalog name (relinks), others a name with no hit.
+        const r: RecipeContent = {
+          ...raw,
+          ingredients: raw.ingredients.map((ing, k) =>
+            ing.foodId === undefined || picks[k] === undefined
+              ? ing
+              : { ...ing, name: names[picks[k] % names.length] ?? ing.name },
+          ),
+        };
+        const before = recipeContains(r, FOODS) ?? [];
+        const back = fromRecipeInput(toRecipeInput(r, FOODS));
+        expect(back.ok).toBe(true);
+        if (!back.ok) return;
+        const prepared = prepareRecipeInput(back.value, CATALOG, FOODS) as RecipeContent;
+        const v = validateRecipe(prepared, FOODS);
+        expect(v.ok).toBe(true);
+        const after = recipeContains(prepared, FOODS) ?? [];
+        for (const s of before) expect(after).toContain(s);
+      }),
+      cfg,
+    );
+  });
+
+  it("toRecipeInput carries the food's allergens, or omits contains when the food is unknown", () => {
+    const r: RecipeContent = {
+      v: 1,
+      name: 'Prato sintético',
+      servings: 2,
+      meals: ['dinner'],
+      totalMinutes: 30,
+      activeMinutes: 10,
+      effort: 'easy',
+      equipment: [],
+      protein: 'eggs',
+      tags: [],
+      ingredients: [
+        {
+          key: 'a',
+          name: 'Bebida da casa',
+          foodId: 'f-milk',
+          contains: ['sesame'],
+          qty: 100,
+          unit: 'ml',
+        },
+        { key: 'b', name: 'Coisa', foodId: 'f-gone', contains: [], qty: 1, unit: 'g' },
+      ],
+      steps: ['Misturar.'],
+    };
+    const out = toRecipeInput(r, FOODS);
+    expect(out.ingredients[0]?.contains).toEqual(
+      SENSITIVITIES.filter((s) => ['milk', 'sesame', 'lactose'].includes(s)),
+    );
+    expect(out.ingredients[1] && 'contains' in out.ingredients[1]).toBe(false);
+    const back = fromRecipeInput(out);
+    expect(back.ok).toBe(true);
+    if (back.ok) {
+      const v = validateRecipe(prepareRecipeInput(back.value, CATALOG, FOODS), FOODS);
+      expect(v.errors).toContainEqual({ code: 'missingContains', path: 'ingredients[1].contains' });
+    }
+  });
+
   it('I2: an injected v, key or foodId gives exactly one unknownKey at that path', () => {
     fc.assert(
       fc.property(
@@ -147,7 +214,10 @@ describe('fromRecipeInput (AC1)', () => {
         fc.nat(),
         fc.jsonValue(),
         (raw, what, at, val) => {
-          const input = toRecipeInput(unlinked(raw)) as unknown as Record<string, unknown> & {
+          const input = toRecipeInput(unlinked(raw), FOODS) as unknown as Record<
+            string,
+            unknown
+          > & {
             ingredients: Record<string, unknown>[];
           };
           let path = 'v';
@@ -172,7 +242,7 @@ describe('fromRecipeInput (AC1)', () => {
       fc.property(
         fc.oneof(
           fc.jsonValue(),
-          validRecipeArb.map((r) => toRecipeInput(r) as unknown),
+          validRecipeArb.map((r) => toRecipeInput(r, FOODS) as unknown),
           fc.record({ ingredients: fc.array(fc.jsonValue()) }),
         ),
         (input) => {

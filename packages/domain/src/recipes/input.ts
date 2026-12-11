@@ -14,6 +14,7 @@ import {
   RECIPE_TAGS,
   type Ingredient,
   type RecipeContent,
+  type RecipeFoods,
 } from './types';
 
 /** One ingredient as Claude sends it. */
@@ -74,14 +75,28 @@ export function fromRecipeInput(input: unknown): RecipeInputResult {
   };
 }
 
-/** The inverse of `fromRecipeInput` for a stored recipe: no `v`, ingredient `key` or `foodId`. */
-export function toRecipeInput(content: RecipeContent): RecipeInput {
+/**
+ * The inverse of `fromRecipeInput` for a stored recipe: no `v`, ingredient `key` or `foodId`.
+ * Dropping `foodId` must never drop that food's allergens (035a review note), so a linked
+ * ingredient's `contains` becomes the `SENSITIVITIES`-ordered union of the food's and its own.
+ * When the food is not in `foods`, `contains` is omitted so re-adding fails closed
+ * (`missingContains`) unless the name links again. Re-adding can only add allergens.
+ */
+export function toRecipeInput(content: RecipeContent, foods: RecipeFoods): RecipeInput {
   const out: Record<string, unknown> = { ...content };
   delete out.v;
   out.ingredients = content.ingredients.map((ing) => {
     const i: Record<string, unknown> = { ...ing };
     delete i.key;
     delete i.foodId;
+    if (ing.foodId !== undefined) {
+      const food = foods.get(ing.foodId);
+      if (food === undefined) delete i.contains;
+      else {
+        const all = new Set<string>([...food.contains, ...(ing.contains ?? [])]);
+        i.contains = SENSITIVITIES.filter((s) => all.has(s));
+      }
+    }
     return i;
   });
   return out as unknown as RecipeInput;
