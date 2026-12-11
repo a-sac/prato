@@ -820,6 +820,7 @@ Short records of decisions already made. Agents: don't relitigate; supersede wit
 - **Model input**: `RecipeContent` without `v`, `key` or `foodId`. The server sets the keys, links foods by name and derives allergens; `contains` only adds.
 - **Batches**: up to 8 recipes per call (body cap and brief budget), each in its own transaction, with per-item results; `isError` is set only when nothing was added. At most 16 issues per response, or 8 when it carries `shape`. Stored with `origin: 'claude'`.
 - **Search**: the brief is bounded by UTF-8 bytes (≤ 610 ⇒ ≤ 800 tokens). Responses escape `<` and `>` as JSON escapes.
+- **Source links**: the app always shows the https host next to a recipe's source label (`label (host)`), for every recipe, including ones typed in the app, so a model-written label cannot hide where the link goes (stored cross-member phishing). Added in 035a2.
 - **Alternatives**:
   - recipe ids in responses (costly, not speakable);
   - accepting a `foodId` from Claude (a model could mislink an allergen-bearing food);
