@@ -27,7 +27,7 @@ interface Acc {
 const finitePositive = (n: unknown): n is number =>
   typeof n === 'number' && Number.isFinite(n) && n > 0;
 
-const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+export const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The list order of check lines: aisle, normalised name, item key. */
 export const compareRefs = (a: CheckLine, b: CheckLine): number =>

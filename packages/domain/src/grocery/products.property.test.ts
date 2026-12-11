@@ -66,6 +66,7 @@ const usageArb = fc.record({
   freq: fc.double({ min: 0, max: 50, noNaN: true }),
   lastWeek: isoDate.map(weekStart),
 });
+const weeklyU = { freq: 3, lastWeek: MONDAY } satisfies ProductUsage;
 const textArb = fc.stringMatching(/^[a-z]{1,10}( [a-z]{1,8})?$/);
 
 describe('productIndex', () => {
@@ -78,7 +79,6 @@ describe('productIndex', () => {
       'food:ovos',
       'name:detergente da loica',
       'name:leite de limpeza',
-      'name:leite meio gordo',
     ]);
     expect(idx.products.get('food:ovos')?.unit).toBe('unit');
     expect(idx.products.get('food:arroz-cru')?.packs).toEqual([500, 1000]);
@@ -92,21 +92,79 @@ describe('productIndex', () => {
     }
   });
 
-  it('food beats reference beats custom, and the household row keeps usage and recurring', () => {
+  it('food beats reference beats custom, and the shadowed row usage and recurring carry over', () => {
     const usage = { freq: 3, lastWeek: MONDAY };
+    const recurring: Recurring = { everyWeeks: 1, qty: 2000, from: MONDAY };
     const idx = build([
       row('name:leite meio gordo', {
         usage,
+        recurring,
         custom: { name: 'Leite meio gordo', aisle: 'bakery' },
+      }),
+      row('name:detergente da loica', {
+        custom: { name: 'Detergente da loica', aisle: 'bakery' },
+        usage,
       }),
       row('name:meu produto', { custom: { name: 'Meu produto', aisle: 'bakery' }, usage }),
       row('name:arquivado', { custom: { name: 'Arquivado', aisle: 'bakery' }, archived: true }),
     ]);
-    expect(idx.products.get('name:leite meio gordo')?.source).toBe('reference');
-    expect(idx.products.get('name:leite meio gordo')?.aisle).toBe('other');
-    expect(idx.usage.get('name:leite meio gordo')).toEqual(usage);
+    expect(idx.products.has('name:leite meio gordo')).toBe(false);
+    expect(idx.products.get('food:leite')?.source).toBe('food');
+    expect(idx.usage.get('food:leite')).toEqual(usage);
+    expect(idx.recurring.get('food:leite')).toEqual(recurring);
+    expect(resolveProduct(idx, 'Leite meio gordo')).toEqual({
+      existing: idx.products.get('food:leite'),
+    });
+    expect(idx.products.get('name:detergente da loica')?.source).toBe('reference');
+    expect(idx.products.get('name:detergente da loica')?.aisle).toBe('household');
+    expect(idx.usage.get('name:detergente da loica')).toEqual(usage);
     expect(idx.products.get('name:meu produto')?.source).toBe('custom');
     expect(idx.products.has('name:arquivado')).toBe(false);
+  });
+
+  it('a food-named reference merges into the food, even by alias', () => {
+    const idx = productIndex({
+      catalog,
+      foods,
+      reference: [{ name: 'Leite', aisle: 'other' }],
+      household: [row('name:leite', { usage: { freq: 2, lastWeek: MONDAY } })],
+    });
+    expect(idx.products.has('name:leite')).toBe(false);
+    expect(idx.usage.get('food:leite')).toEqual({ freq: 2, lastWeek: MONDAY });
+  });
+
+  it('skips a custom row whose key differs from its name', () => {
+    fc.assert(
+      fc.property(textArb, textArb, (a, b) => {
+        fc.pre(normaliseName(a) !== normaliseName(b) && normaliseName(a) !== '');
+        const idx = build([
+          row(`name:${normaliseName(a)}`, { custom: { name: b, aisle: 'other' }, usage: weeklyU }),
+        ]);
+        expect(idx.products.has(`name:${normaliseName(a)}`)).toBe(
+          [...build().products.keys()].includes(`name:${normaliseName(a)}`),
+        );
+        expect(idx.products.has(`name:${normaliseName(b)}`)).toBe(
+          [...build().products.keys()].includes(`name:${normaliseName(b)}`),
+        );
+      }),
+      RUN,
+    );
+  });
+
+  it('every custom product key equals the key of its name', () => {
+    fc.assert(
+      fc.property(fc.array(fc.tuple(textArb, textArb), { maxLength: 6 }), (pairs) => {
+        const idx = build(
+          pairs.map(([k, n]) =>
+            row(`name:${normaliseName(k)}`, { custom: { name: n, aisle: 'other' } }),
+          ),
+        );
+        for (const p of idx.products.values()) {
+          if (p.source !== 'food') expect(p.key).toBe(`name:${normaliseName(p.name)}`);
+        }
+      }),
+      RUN,
+    );
   });
 });
 
@@ -217,9 +275,37 @@ describe('suggestProducts', () => {
   });
 
   it('orders by tier when usage is equal: exact, name prefix, word prefix', () => {
+    const idx = build([
+      row('name:le', { custom: { name: 'Le', aisle: 'other' } }),
+      row('name:pao de leite', { custom: { name: 'Pão de leite', aisle: 'bakery' } }),
+    ]);
+    expect(suggestProducts(idx, 'le', TODAY).map((p) => p.key)).toEqual([
+      'name:le',
+      'name:leite de limpeza',
+      'food:leite',
+      'food:lentilhas',
+      'name:pao de leite',
+    ]);
     const keys = suggestProducts(build(), 'loica', TODAY).map((p) => p.key);
     expect(keys).toEqual(['name:detergente da loica']);
     expect(suggestProducts(build(), 'arroz', TODAY).map((p) => p.key)).toEqual(['food:arroz-cru']);
+  });
+
+  it('an exact name or alias match is first, whatever the usage of the others', () => {
+    const base = build();
+    const texts = [...base.products.values()].flatMap((p) => [p.name, ...p.aliases]);
+    fc.assert(
+      fc.property(fc.constantFrom(...texts), usageArb, (text, u) => {
+        const q = normaliseName(text);
+        const idx = build(
+          [...base.products.keys()].map((k) => row(k, { usage: { ...u, freq: u.freq + 20 } })),
+        );
+        const exact = idx.candidates.filter((c) => c.texts.includes(q)).map((c) => c.key);
+        const [first] = suggestProducts(idx, text, TODAY);
+        expect(exact).toContain(first?.key);
+      }),
+      RUN,
+    );
   });
 
   it('is deterministic, bounded, and never returns excluded keys', () => {
@@ -322,13 +408,37 @@ describe('recurring', () => {
   });
 
   it('lands on the product key through aggregateDemand, without q.b.', () => {
-    const list = aggregateDemand(recurringDemand(idx, MONDAY), foods);
-    expect(list.toCheck).toEqual([]);
-    expect(list.lines.map((l) => l.item).sort()).toEqual([
-      'food:leite',
-      'food:ovos',
-      'name:leite de limpeza',
-    ]);
+    const base = build();
+    const keys = [...base.products.keys()];
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.record({
+            key: fc.constantFrom(...keys),
+            every: fc.constantFrom(1, 2, 4 as const),
+            big: fc.integer({ min: 1, max: 50 }),
+            mass: fc.constantFrom(500, 1000, 2000),
+          }),
+          { maxLength: 8 },
+        ),
+        (rows) => {
+          const idx2 = build(
+            rows.map((r) =>
+              row(r.key, {
+                recurring: rec(r.every, base.products.get(r.key)?.unit === 'unit' ? r.big : r.mass),
+              }),
+            ),
+          );
+          const due = [...idx2.recurring.keys()];
+          const demand = recurringDemand(idx2, MONDAY);
+          expect(demand.map((d) => itemKeyOf(d, foods)).sort()).toEqual(due.sort());
+          const list = aggregateDemand(demand, foods);
+          expect(list.toCheck).toEqual([]);
+          expect(list.lines.map((l) => l.item).sort()).toEqual(due);
+        },
+      ),
+      RUN,
+    );
   });
 });
 

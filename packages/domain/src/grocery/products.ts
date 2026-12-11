@@ -2,12 +2,12 @@ import type { IsoDate } from '../dates';
 import type { CatalogEntry } from '../foods/types';
 import { buildNameIndex, uniqueHit } from '../foods/mapping';
 import { normaliseName } from '../foods/normalise';
-import { SUGGEST_MIN_CHARS } from '../foods/suggest';
+import { matchTier, SUGGEST_MIN_CHARS } from '../foods/suggest';
 import type { IngredientUnit } from '../recipes/types';
-import { compareLines, compareRefs } from './aggregate';
+import { cmp, compareLines, compareRefs } from './aggregate';
 import { AISLES, type Aisle } from './aisles';
 import { PRODUCT_BOUNDS } from './bounds';
-import { buyUnitOf } from './convert';
+import { buyUnitOf, nameItemKey } from './convert';
 import { validRecurringQty, RECURRING_EVERY, type Recurring } from './recurring';
 import type { CheckLine, GroceryFoods, ItemKey, ShoppingLine, ShoppingList } from './types';
 import { NO_USAGE, usageScore, type ProductUsage } from './usage';
@@ -61,7 +61,7 @@ export interface ProductIndexInput {
   readonly household: readonly HouseholdProduct[];
 }
 
-export const nameKey = (name: string): ItemKey => `name:${normaliseName(name)}`;
+export const nameKey = nameItemKey;
 
 const validName = (s: string): boolean =>
   s.length >= 1 && s.length <= PRODUCT_BOUNDS.nameMax && normaliseName(s) !== '';
@@ -97,22 +97,59 @@ export function productIndex(input: ProductIndexInput): ProductIndex {
       source: 'food',
     });
   }
+  // Food beats reference beats custom: a product whose name or alias equals an owner's text merges into it.
+  const owners = (): Map<string, Set<ItemKey>> => new Map();
+  const claim = (map: Map<string, Set<ItemKey>>, key: ItemKey, texts: readonly string[]): void => {
+    for (const t of texts.map(normaliseName)) {
+      const set = map.get(t) ?? new Set<ItemKey>();
+      set.add(key);
+      map.set(t, set);
+    }
+  };
+  const lookup = (
+    map: Map<string, Set<ItemKey>>,
+    texts: readonly string[],
+  ): ItemKey | undefined => {
+    const hits = new Set<ItemKey>();
+    for (const t of texts.map(normaliseName)) for (const k of map.get(t) ?? []) hits.add(k);
+    const [only] = hits.size === 1 ? [...hits] : [];
+    return only;
+  };
+  const foodOwners = owners();
+  for (const p of products.values())
+    claim(foodOwners, p.key, [p.name, ...p.aliases, ...(extras.get(p.key) ?? [])]);
+  const refOwners = owners();
+  const redirect = new Map<ItemKey, ItemKey>();
+
   for (const r of input.reference) {
     if (!validName(r.name) || !isAisle(r.aisle)) continue;
     const key = nameKey(r.name);
     if (products.has(key)) continue;
+    const aliases = r.aliases ?? [];
+    const target = lookup(foodOwners, [r.name, ...aliases]);
+    if (target) {
+      redirect.set(key, target);
+      continue;
+    }
     products.set(key, {
       key,
       name: r.name,
-      aliases: r.aliases ?? [],
+      aliases,
       aisle: r.aisle,
       unit: 'unit',
       source: 'reference',
     });
+    claim(refOwners, key, [r.name, ...aliases]);
   }
   for (const h of input.household) {
-    if (h.archived === true || !h.custom || !h.key.startsWith('name:')) continue;
-    if (products.has(h.key) || !validName(h.custom.name) || !isAisle(h.custom.aisle)) continue;
+    if (h.archived === true || !h.custom || !validName(h.custom.name)) continue;
+    if (h.key !== nameKey(h.custom.name) || products.has(h.key) || !isAisle(h.custom.aisle))
+      continue;
+    const target = lookup(foodOwners, [h.custom.name]) ?? lookup(refOwners, [h.custom.name]);
+    if (target) {
+      redirect.set(h.key, target);
+      continue;
+    }
     products.set(h.key, {
       key: h.key,
       name: h.custom.name,
@@ -123,13 +160,28 @@ export function productIndex(input: ProductIndexInput): ProductIndex {
     });
   }
 
+  const targetOf = (key: ItemKey): ItemKey | undefined => {
+    if (products.has(key)) return key;
+    const r = redirect.get(key);
+    if (r) return r;
+    if (!key.startsWith('name:')) return undefined;
+    const text = key.slice(5);
+    return lookup(foodOwners, [text]) ?? lookup(refOwners, [text]);
+  };
   const usage = new Map<ItemKey, ProductUsage>();
   const recurring = new Map<ItemKey, Recurring>();
-  for (const h of input.household) {
-    const p = products.get(h.key);
-    if (!p || h.archived === true) continue;
-    if (Number.isFinite(h.usage.freq) && h.usage.freq > 0) usage.set(h.key, h.usage);
-    if (h.recurring && validRecurring(h.recurring, p.unit)) recurring.set(h.key, h.recurring);
+  // Direct rows first, then rows that merged into another key fill what is still empty.
+  const rows = input.household.filter((h) => h.archived !== true);
+  for (const direct of [true, false]) {
+    for (const h of rows) {
+      const key = targetOf(h.key);
+      const p = key === undefined ? undefined : products.get(key);
+      if (!key || !p || (key === h.key) !== direct) continue;
+      if (!usage.has(key) && Number.isFinite(h.usage.freq) && h.usage.freq > 0)
+        usage.set(key, h.usage);
+      if (!recurring.has(key) && h.recurring && validRecurring(h.recurring, p.unit))
+        recurring.set(key, h.recurring);
+    }
   }
 
   const sorted = [...products.values()].sort((a, b) =>
@@ -161,16 +213,12 @@ interface Ranked {
   readonly tier: number;
 }
 
-const wordStart = (text: string, q: string): boolean => ` ${text}`.includes(` ${q}`);
-const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 function matches(index: ProductIndex, q: string, exclude: ReadonlySet<ItemKey>): Ranked[] {
   const out: Ranked[] = [];
   for (const c of index.candidates) {
     if (exclude.has(c.key)) continue;
-    if (c.texts.includes(q)) out.push({ c, tier: 0 });
-    else if (c.norm.startsWith(q)) out.push({ c, tier: 1 });
-    else if (c.texts.some((x) => wordStart(x, q))) out.push({ c, tier: 2 });
+    const tier = matchTier(c.norm, c.texts, q);
+    if (tier !== undefined) out.push({ c, tier });
   }
   return out;
 }

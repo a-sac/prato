@@ -56,7 +56,18 @@ export function foodSuggestIndex(
   return { names, candidates, byId };
 }
 
-const wordStart = (text: string, q: string): boolean => ` ${text}`.includes(` ${q}`);
+export const wordStart = (text: string, q: string): boolean => ` ${text}`.includes(` ${q}`);
+
+/** Match tier of a normalised query: 0 exact (name or alias), 1 name prefix, 2 word prefix; else undefined. */
+export function matchTier(
+  norm: string,
+  texts: readonly string[],
+  q: string,
+): 0 | 1 | 2 | undefined {
+  if (texts.includes(q)) return 0;
+  if (norm.startsWith(q)) return 1;
+  return texts.some((x) => wordStart(x, q)) ? 2 : undefined;
+}
 
 /** Up to `limit` suggestions: exact, then name prefix, then other word prefix (name or alias). */
 export function suggestFoods(
