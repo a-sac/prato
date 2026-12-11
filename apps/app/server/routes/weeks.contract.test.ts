@@ -5,6 +5,7 @@
  */
 import { loadPersonWeekDoc, loadWeekDoc, type PersonWeekDoc, type WeekDoc } from '@prato/domain';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseWeekBody } from '../../src/week/api.ts';
 import {
   markStrings,
   SYNTHETIC_PLAN,
@@ -22,6 +23,16 @@ const THIS = '2026-03-02';
 const NEXT = '2026-03-09';
 const MARK = '§';
 
+// AC4: lets one test force the write gate to fail without touching the real planner.
+const gate = vi.hoisted(() => ({ fail: false }));
+vi.mock('@prato/domain', async (importOriginal) => {
+  const m = await importOriginal<typeof import('@prato/domain')>();
+  return {
+    ...m,
+    isWeekValid: (r: Parameters<typeof m.isWeekValid>[0]) => !gate.fail && m.isWeekValid(r),
+  };
+});
+
 let t: TestDb;
 let hh: Household;
 let seed = 12345;
@@ -32,6 +43,7 @@ beforeEach(async () => {
   hh = await seedLinkedHouseholds(t.db, { app: { clock: () => NOW, newSeed: () => seed } });
 });
 afterEach(async () => {
+  gate.fail = false;
   vi.restoreAllMocks();
   await t.close();
 });
@@ -366,6 +378,34 @@ describe('AC4 CAS and the gate', () => {
     const [row] = await t.query<{ doc: unknown }>(`select doc from week_plan`);
     expect(row?.doc).toEqual({ v: 2, secret: 'Pessoa B' });
   });
+
+  it('a generated week that fails the gate is a 500 logged without ids, and writes no row', async () => {
+    await seedRecipes();
+    gate.fail = true;
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const res = await generate(a(), null);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'internal' });
+    expect(err.mock.calls.map((x) => x.map(String))).toEqual([['week_generate_invalid']]);
+    expect(await rows()).toEqual({ plans: [], persons: [] });
+  });
+
+  it('regenerate recovers a stored person doc that fails to load (any member)', async () => {
+    await seedRecipes();
+    await generated();
+    await t.query(
+      `update week_plan_person set doc = '{"v": 2, "secret": "Pessoa B"}'
+       where person_id = '${hh.ids.personB}'`,
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect((await get(b())).status).toBe(500);
+    const res = await generate(a(), 1);
+    expect(res.status).toBe(201);
+    expect((await week(res)).rev).toBe(2);
+    const pb = await storedPerson(hh.ids.personB);
+    expect(pb.meals.every((m) => m.key.endsWith(`:${hh.ids.personB}`))).toBe(true);
+    expect((await get(b())).status).toBe(200);
+  });
 });
 
 describe('AC7 approval', () => {
@@ -434,13 +474,27 @@ describe('AC3 plans and AC6 privacy', () => {
 
   it('an active plan for A is used for A only; plan text never reaches the stored household doc or B', async () => {
     await seedRecipes();
+    // No-plan baseline with the same seed.
+    await generated();
+    const baseline = (await storedDoc()).servings.filter((x) => x.memberId === hh.ids.personA);
+    const baselineA = await storedPerson(hh.ids.personA);
+    const baselineB = await storedPerson(hh.ids.personB);
+    expect(baselineA.servings).toEqual([]);
     const sdbA = scopedDb(t.db, await scopeForPerson(t.db, hh.ids.personA));
     await seedActivePlan(sdbA, markStrings(SYNTHETIC_PLAN, MARK, false), '2026-02-01');
-    const constraints = await sdbA.weekPlanning.constraints(THIS);
+    const constraints = await sdbA.weekPlanning.constraints();
     expect(constraints.eaters.map((e) => e.rules === null)).toEqual([false, true]);
     expect(() => JSON.stringify(constraints)).toThrow();
-    const res = await generate(a(), null);
+    const res = await generate(a(), 1);
     expect(res.status).toBe(201);
+    // A's plan reaches A's own person doc and A's household servings.
+    const pa = await storedPerson(hh.ids.personA);
+    expect(pa.servings.length).toBeGreaterThan(0);
+    const slots = (d: PersonWeekDoc) => [...new Set(d.meals.map((m) => m.slot))].sort();
+    expect(slots(pa)).not.toEqual(slots(baselineA)); // plan slots, not the no-plan defaults
+    // This plan names no catalog food, so A's household servings carry no component (031).
+    const withPlan = (await storedDoc()).servings.filter((x) => x.memberId === hh.ids.personA);
+    expect(withPlan).toEqual(baseline);
     const [row] = await t.query<{ doc: unknown }>(`select doc from week_plan`);
     expect(JSON.stringify(row?.doc)).not.toContain(MARK);
     const bText = await (await get(b())).text();
@@ -450,6 +504,67 @@ describe('AC3 plans and AC6 privacy', () => {
     const pb = await storedPerson(hh.ids.personB);
     expect(pb.servings).toEqual([]);
     expect(pb.ruleShort).toEqual([]);
+    expect(pb).toEqual(baselineB);
+  });
+
+  it("A's plan adds catalog components to A's household servings only; a non-catalog foodId never appears", async () => {
+    await seedRecipes();
+    const OUTSIDE = 'fora-do-catalogo-x';
+    const plan = {
+      ...SYNTHETIC_PLAN,
+      // Each group: a non-catalog id first, then a catalog food (the usable one).
+      groups: SYNTHETIC_PLAN.groups.map((g) => ({
+        ...g,
+        equivalents: [
+          { food: 'Fora', grams: 100, foodId: OUTSIDE },
+          g.id === 'cereais'
+            ? { food: 'Arroz', grams: 110, foodId: 'arroz-cozido' }
+            : { food: 'Frango', grams: 120, foodId: 'peito-de-frango-grelhado' },
+        ],
+      })),
+    };
+    const sdbA = scopedDb(t.db, await scopeForPerson(t.db, hh.ids.personA));
+    await seedActivePlan(sdbA, plan, '2026-02-01');
+    await generated();
+    const doc = await storedDoc();
+    expect(doc.servings.length).toBeGreaterThan(0);
+    for (const x of doc.servings) {
+      expect(x.components.map((k) => k.foodId)).not.toContain(OUTSIDE);
+      if (x.memberId === hh.ids.personB) expect(x.components).toEqual([]);
+    }
+    const aFoods = doc.servings
+      .filter((x) => x.memberId === hh.ids.personA)
+      .flatMap((x) => x.components.map((k) => k.foodId));
+    expect(aFoods).toContain('peito-de-frango-grelhado');
+    expect(JSON.stringify(doc)).not.toContain(OUTSIDE);
+  });
+
+  it("the previous stored week's shared dishes are recent input and change the draft (AC3)", async () => {
+    await seedRecipes();
+    seed = 4242;
+    const alone = await generated(a(), NEXT);
+    const aloneDoc = await storedDoc(NEXT);
+    await generated(a(), THIS);
+    const res = await generate(a(), alone.rev, NEXT);
+    expect(res.status).toBe(201);
+    const withRecent = await storedDoc(NEXT);
+    expect(withRecent.seed).toBe(aloneDoc.seed);
+    expect(withRecent.meals).not.toEqual(aloneDoc.meals);
+  });
+
+  it("the 033c client's strict parser accepts every real response body", async () => {
+    await seedRecipes();
+    expect(parseWeekBody(await (await get(a())).json())).toBeNull();
+    const gen = await generate(a(), null);
+    expect(gen.status).toBe(201);
+    const fromGenerate = parseWeekBody(await gen.json());
+    expect(fromGenerate).toMatchObject({ start: THIS, rev: 1, status: 'proposta' });
+    const fromGetB = parseWeekBody(await (await get(b())).json());
+    expect(fromGetB?.members.find((m) => m.isSelf)?.id).toBe(hh.ids.personB);
+    const fromApprove = parseWeekBody(await (await approve(a(), 1)).json());
+    expect(fromApprove?.members.map((m) => m.approved)).toEqual([true, false]);
+    expect(fromGenerate?.meals.length).toBeGreaterThan(0);
+    expect(fromGenerate?.mine.meals.length).toBeGreaterThan(0);
   });
 
   it("B's individual cells reach A projected: no dish, and no recipe name, when B shares no meal names", async () => {

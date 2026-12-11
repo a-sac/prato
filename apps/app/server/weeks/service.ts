@@ -260,7 +260,7 @@ export async function generate(
 
   const household = (await readHouseholdContext(sdb, today)).context;
   const days = withoutPastDays(resolveWeek({ household, memberIds, start }).days, today);
-  const constraints = await sdb.weekPlanning.constraints(start);
+  const constraints = await sdb.weekPlanning.constraints();
   const input: PlannerInput = {
     start,
     days,
@@ -295,6 +295,12 @@ export async function generate(
   const servings = servingsFor(input, draft, constraints.prefs);
   const { household: doc, persons } = splitDraft(draft, input.days, servings);
   if (!isWeekValid(checkAll(...forCheck(doc, persons), input))) throw new WeekGenerateInvalid();
+  // Never store a doc the next GET would reject.
+  if (
+    !loadWeekDoc(doc, memberIds).ok ||
+    Object.entries(persons).some(([id, p]) => !loadPersonWeekDoc(p, id, start).ok)
+  )
+    throw new WeekGenerateInvalid();
 
   const saved = await sdb.weekPlanning.saveGenerated(start, rev, doc, persons);
   if (!saved.ok) return fail('WEEK_STALE');
