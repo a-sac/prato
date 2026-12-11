@@ -37,7 +37,11 @@ const RECIPES = new Map<string, RecipeContent>([
     ] as Ingredient[]),
   ],
   ['r-2', recipe(1, [{ key: 'i1', name: 'Oil', qty: 30, unit: 'ml', foodId: 'f-b' }])],
-]);
+  ['r-shared', recipe(2, [{ key: 'i1', name: 'Rice', qty: 200, unit: 'g', foodId: 'f-a' }])],
+  ['r-indiv', recipe(2, [{ key: 'i1', name: 'Rice', qty: 200, unit: 'g', foodId: 'f-a' }])],
+  ['r-box', recipe(2, [{ key: 'i1', name: 'Rice', qty: 200, unit: 'g', foodId: 'f-a' }])],
+  ['r-personal', recipe(1, [{ key: 'i1', name: 'Oil', qty: 30, unit: 'ml', foodId: 'f-b' }])],
+] as [string, RecipeContent][]);
 
 const sv = (mealKey: string, memberId: string, scale: number, comps = false): HouseholdServing => ({
   mealKey,
@@ -113,6 +117,30 @@ describe('weekDemand examples (AC9)', () => {
     const root2 = plannedMeal({ key: 'a', date: '2027-01-04' });
     const left2 = plannedMeal({ key: 'b', date: '2027-01-05', leftoverOf: 'a' });
     expect(sumOf(weekDemand(base({ meals: [root2, left2] })).demand, 'f-a', 'g')).toBe(400);
+  });
+
+  it('a leftover with a null recipeId resolves through its chain, or is counted missing', () => {
+    const root = plannedMeal({ key: 'a', date: '2027-01-04' });
+    const mid = plannedMeal({ key: 'b', date: '2027-01-05', recipeId: null, leftoverOf: 'a' });
+    const tip = plannedMeal({ key: 'c', date: '2027-01-06', recipeId: null, leftoverOf: 'b' });
+    const ok = weekDemand(base({ meals: [root, mid, tip] }));
+    expect(sumOf(ok.demand, 'f-a', 'g')).toBe(600);
+    expect(ok.demand.filter((d) => d.use !== undefined).every((d) => d.use === 'r-1')).toBe(true);
+    expect(ok.missingRecipes).toBe(0);
+
+    // root before from: the whole chain is dropped, even with null recipe ids
+    const old = plannedMeal({ key: 'a', date: '2027-01-03' });
+    expect(weekDemand(base({ meals: [old, mid, tip] }))).toEqual({ demand: [], missingRecipes: 0 });
+
+    // loop, broken link and a root without a recipe: nothing to buy, but counted
+    const l1 = plannedMeal({ key: 'x', recipeId: null, leftoverOf: 'y' });
+    const l2 = plannedMeal({ key: 'y', recipeId: null, leftoverOf: 'x' });
+    const brk = plannedMeal({ key: 'z', recipeId: null, leftoverOf: 'nope' });
+    const noRoot = plannedMeal({ key: 'r0', recipeId: null });
+    const tail = plannedMeal({ key: 't', recipeId: null, leftoverOf: 'r0' });
+    const bad = weekDemand(base({ meals: [l1, l2, brk, noRoot, tail] }));
+    expect(bad.demand).toEqual([]);
+    expect(bad.missingRecipes).toBe(4);
   });
 
   it('a looping or broken chain uses the own date', () => {
@@ -259,5 +287,186 @@ describe('weekDemand properties', () => {
     const b = weekDemand(base({ personalMeals: personal('§m-b') }));
     expect(b).toEqual(a);
     expect(JSON.stringify(b)).not.toContain('§');
+  });
+});
+
+describe('weekDemand conservation and privacy properties', () => {
+  const dateArb = fc.constantFrom<IsoDate[]>(
+    '2027-01-03',
+    '2027-01-04',
+    '2027-01-05',
+    '2027-01-06',
+  );
+  const KIND_RECIPE: Record<CellKind, string> = {
+    shared: 'r-shared',
+    individual: 'r-indiv',
+    lunchbox: 'r-box',
+  };
+  const scaleArb = fc.integer({ min: 2, max: 6 }).map((n) => n / 2);
+  const chainArb = fc.record({
+    date: dateArb,
+    kind: fc.constantFrom<CellKind[]>('shared', 'individual', 'lunchbox'),
+    missing: fc.boolean(),
+    scale: scaleArb,
+    leftovers: fc.array(
+      fc.record({
+        date: dateArb,
+        parent: fc.nat(10),
+        nullRecipe: fc.boolean(),
+        scale: scaleArb,
+      }),
+      { maxLength: 3 },
+    ),
+  });
+  const personalArb = fc.array(
+    fc.record({
+      date: dateArb,
+      recipe: fc.boolean(),
+      scale: scaleArb,
+      grams: fc.option(fc.integer({ min: 1, max: 500 }), { nil: undefined }),
+      withFood: fc.boolean(),
+    }),
+    { maxLength: 4 },
+  );
+  interface PersonalRow {
+    date: IsoDate;
+    recipe: boolean;
+    scale: number;
+    grams: number | undefined;
+    withFood: boolean;
+  }
+  type Chain = typeof chainArb extends fc.Arbitrary<infer T> ? T : never;
+
+  interface Built {
+    input: WeekDemandInput;
+    expectedRice: number;
+    expectedOil: number;
+    expectedGrams: number;
+    expectedMissing: number;
+  }
+
+  function build(chains: Chain[], personal: PersonalRow[], from: IsoDate, mark: string): Built {
+    const meals: PlannedMeal[] = [];
+    const servings: HouseholdServing[] = [];
+    let expectedRice = 0;
+    let expectedMissing = 0;
+    chains.forEach((c, ci) => {
+      const recipeId = c.missing ? 'r-missing' : KIND_RECIPE[c.kind];
+      const members: PlannedMeal[] = [];
+      const cells: { m: PlannedMeal; scale: number }[] = [];
+      const root = plannedMeal({
+        key: `${mark}c${String(ci)}:0`,
+        date: c.date,
+        kind: c.kind,
+        recipeId,
+        eaters: [`${mark}m-a`],
+        cook: `${mark}m-a`,
+        cooksFor: [`${mark}g`],
+      });
+      members.push(root);
+      cells.push({ m: root, scale: c.scale });
+      c.leftovers.forEach((l, li) => {
+        const parent = members[l.parent % members.length] ?? root;
+        const m = plannedMeal({
+          key: `${mark}c${String(ci)}:${String(li + 1)}`,
+          date: l.date,
+          kind: c.kind,
+          recipeId: l.nullRecipe ? null : recipeId,
+          leftoverOf: parent.key,
+          eaters: [`${mark}m-b`],
+        });
+        members.push(m);
+        cells.push({ m, scale: l.scale });
+      });
+      for (const { m, scale } of cells) {
+        meals.push(m);
+        servings.push({ mealKey: m.key, memberId: `${mark}m-a`, scale, components: [] });
+        if (c.date < from) continue;
+        if (c.missing) expectedMissing += 1;
+        else expectedRice += (200 * scale) / 2;
+      }
+    });
+    const personalMeals: PersonalMeal[] = [];
+    let expectedOil = 0;
+    let expectedGrams = 0;
+    personal.forEach((p, i) => {
+      const key = `${p.date}:snack:${mark}m-a${String(i)}`;
+      personalMeals.push(
+        pm({
+          key,
+          date: p.date,
+          recipeId: p.recipe ? 'r-personal' : null,
+          scale: p.scale,
+          items:
+            p.grams === undefined
+              ? []
+              : [
+                  {
+                    groupId: `${mark}grp`,
+                    equivalent: 0,
+                    foodId: p.withFood ? 'f-e' : null,
+                    portions: 1,
+                    grams: p.grams,
+                  },
+                ],
+        }),
+      );
+      if (p.date < from) return;
+      if (p.recipe) expectedOil += 30 * p.scale;
+      if (p.grams !== undefined && p.withFood) expectedGrams += p.grams;
+    });
+    return {
+      input: base({ from, meals, servings, personalMeals }),
+      expectedRice,
+      expectedOil,
+      expectedGrams,
+      expectedMissing,
+    };
+  }
+  const scenario = fc.tuple(
+    fc.array(chainArb, { maxLength: 4 }),
+    personalArb,
+    fc.constantFrom<IsoDate[]>('2027-01-03', '2027-01-04', '2027-01-05'),
+  );
+
+  it('demand per food and unit equals the independent sum over counted meals', () => {
+    fc.assert(
+      fc.property(scenario, ([chains, personal, from]) => {
+        const b = build(chains, personal, from, '');
+        const r = weekDemand(b.input);
+        expect(sumOf(r.demand, 'f-a', 'g')).toBeCloseTo(b.expectedRice, 6);
+        expect(sumOf(r.demand, 'f-b', 'ml')).toBeCloseTo(b.expectedOil, 6);
+        expect(sumOf(r.demand, 'f-e', 'g')).toBeCloseTo(b.expectedGrams, 6);
+        expect(r.missingRecipes).toBe(b.expectedMissing);
+      }),
+      RUN,
+    );
+  });
+
+  it('a chain whose root is before from contributes nothing, whatever its leftovers', () => {
+    fc.assert(
+      fc.property(fc.array(chainArb, { maxLength: 4 }), (chains) => {
+        const old = chains.map((c) => ({ ...c, date: '2027-01-03' }));
+        const r = weekDemand(build(old, [], '2027-01-04', '').input);
+        expect(r).toEqual({ demand: [], missingRecipes: 0 });
+      }),
+      RUN,
+    );
+  });
+
+  it('markers in keys, eaters, groups and members never leak; use comes only from shared cells', () => {
+    fc.assert(
+      fc.property(scenario, ([chains, personal, from]) => {
+        const plain = weekDemand(build(chains, personal, from, '').input);
+        const marked = weekDemand(build(chains, personal, from, '§').input);
+        expect(JSON.stringify(marked)).not.toContain('§');
+        expect(marked).toEqual(plain);
+        for (const d of marked.demand) {
+          if (d.use !== undefined) expect(d.use).toBe('r-shared');
+          if (d.foodId === 'f-b' || d.foodId === 'f-e') expect(d.use).toBeUndefined();
+        }
+      }),
+      RUN,
+    );
   });
 });

@@ -19,7 +19,7 @@ export interface WeekDemandInput {
 export interface WeekDemand {
   /** Anonymous: no member, meal key, date, slot, scale or kind. */
   readonly demand: readonly Demand[];
-  /** Counted meals whose recipe is not in `recipes`. */
+  /** Counted meals whose recipe is not in `recipes`, or whose leftover chain resolves to none. */
   readonly missingRecipes: number;
 }
 
@@ -89,8 +89,12 @@ export function weekDemand(input: WeekDemandInput): WeekDemand {
   for (const meal of input.meals) {
     if (meal.unfilled !== undefined) continue;
     const id = rootRecipeId(meal, byKey);
-    if (id === null) continue;
     if (rootDate(meal, byKey) < input.from) continue;
+    if (id === null) {
+      // A leftover whose chain loops, breaks or has no recipe cannot be bought: surface it.
+      if (meal.leftoverOf !== null) missingRecipes += 1;
+      continue;
+    }
     const recipe = input.recipes.get(id);
     if (!recipe) {
       missingRecipes += 1;
