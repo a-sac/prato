@@ -1038,6 +1038,23 @@ export const ptPT = {
         eventBusy: 'Evento que se repete: {nome} ({refeicao}, até {n} min).',
         eventBusyNone: 'Evento que se repete: {nome} ({refeicao}, sem tempo para cozinhar).',
       },
+      sick: {
+        title: 'Só para ti',
+        private: 'Só tu vês isto.',
+        heading: 'Doente',
+        hint: 'Marca os dias em que estás doente. Fica guardado só para ti.',
+        empty: 'Sem dias marcados.',
+        from: 'De',
+        to: 'Até',
+        share:
+          'Marcar também que fico em casa e não cozinho (a outra pessoa vê só isso, sem o motivo)',
+        submit: 'Guardar',
+        partial:
+          'Ficou guardado só para ti, mas não foi possível marcar em «Fora do habitual». Tenta lá outra vez.',
+        removed: 'Removido. O que ficou marcado em «Fora do habitual» fica como está.',
+        loadError: 'Não foi possível mostrar os teus dias marcados.',
+        retry: 'Tentar outra vez',
+      },
       pattern: {
         title: 'Presenças habituais',
         hint: 'Como costuma ser uma semana normal. Marmita é almoço levado de casa.',

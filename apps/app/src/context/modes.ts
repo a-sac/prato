@@ -1,6 +1,13 @@
 /** Pure helpers for "Férias e ausências" (spec 029f). No React, no clock. */
 import { applyHouseholdOps } from '@prato/domain';
-import type { HouseholdContext, HouseholdMode, HouseholdOp, IsoDate } from '@prato/domain';
+import type {
+  ContextIssueCode,
+  HouseholdContext,
+  HouseholdMode,
+  HouseholdOp,
+  Issue,
+  IsoDate,
+} from '@prato/domain';
 import type { MessageKey } from '@/i18n';
 import { t } from '@/i18n';
 import { ISSUE_MESSAGE } from './errors';
@@ -73,9 +80,13 @@ export function modeFormErrors(context: HouseholdContext, op: HouseholdOp): Mode
     memberIds: Object.keys(context.pattern),
     newId: () => 'trial',
   });
-  if (trial.ok) return {};
+  return trial.ok ? {} : rangeFormErrors(trial.issues ?? []);
+}
+
+/** Maps a trial's issues to the "from"/"to" fields or the section (029f AC5, 029g). */
+export function rangeFormErrors(issues: readonly Issue<ContextIssueCode>[]): ModeFormErrors {
   const out: ModeFormErrors = {};
-  for (const issue of trial.issues ?? []) {
+  for (const issue of issues) {
     const field = issue.path.split('.').pop();
     const key =
       issue.code === 'badDate' ? 'screens.routine.away.dateMissing' : ISSUE_MESSAGE[issue.code];

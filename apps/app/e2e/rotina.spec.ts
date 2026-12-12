@@ -28,6 +28,16 @@ async function savedIn(page: Page, section: string, act: () => Promise<void>) {
   ).toBeVisible();
 }
 
+/** Page text and title outside the viewer's own "Só para ti" (whose heading is "Doente"). */
+async function textOutsideOwn(page: Page): Promise<string> {
+  const own = page.getByRole('region', { name: r.sick.title });
+  await expect(own).toBeVisible();
+  const ownText = await own.innerText();
+  const all = await page.locator('body').innerText();
+  expect(all).toContain(ownText);
+  return all.replace(ownText, '') + (await page.title());
+}
+
 test.describe('Rotina da casa', () => {
   test.skip(({ viewport }) => (viewport?.width ?? 0) > 400, 'mobile-360 only');
 
@@ -369,7 +379,11 @@ test.describe('Rotina da casa', () => {
       expect(await weekRegion.innerText()).toBe(regionBefore);
       const page = (await b.locator('body').innerText()) + (await b.title());
       expect(page).not.toContain(MARKER);
-      expect(page).not.toContain('Doente');
+      // "Doente" only as the heading of B's own "Só para ti", which lists nothing of A's.
+      expect(await textOutsideOwn(b)).not.toContain(r.sick.heading);
+      await expect(
+        b.getByRole('region', { name: r.sick.title }).getByText(r.sick.empty, { exact: true }),
+      ).toBeVisible();
       const bodies = await Promise.all(reads);
       expect(bodies.length).toBeGreaterThan(0);
       for (const body of bodies) expect(body).not.toContain(MARKER);
@@ -384,6 +398,185 @@ test.describe('Rotina da casa', () => {
         headers,
         data: { ops: [{ op: 'removePrivateMode', id: MARKER }] },
       });
+      await ctxA.close();
+      await ctxB.close();
+    }
+  });
+
+  test('A marks Doente days: unticked B sees nothing; ticked B sees only home and no time', async ({
+    browser,
+    baseURL,
+  }, testInfo) => {
+    // Shared household document: one engine only (as the "Fora do habitual" journey).
+    test.skip(testInfo.project.name !== 'mobile-360', 'shared state: chromium mobile-360 only');
+    const ctxA = await browser.newContext({ storageState: STATE.a });
+    const ctxB = await browser.newContext({ storageState: STATE.b });
+    const headers = { origin: baseURL ?? '' };
+    interface ModeBody {
+      context: { modes: { id: string; kind: string; from: string; to: string }[] };
+    }
+    const iso = (base: string, days: number) =>
+      new Date(Date.parse(`${base}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+    const long = (date: string) =>
+      new Intl.DateTimeFormat('pt-PT', { timeZone: 'UTC', day: 'numeric', month: 'long' }).format(
+        new Date(`${date}T00:00:00Z`),
+      );
+    let from = '';
+    let to = '';
+    let selfId = '';
+    try {
+      // Next Thursday and Friday: the server's week start (a Monday) + 10 and + 11 days.
+      const res = await ctxA.request.get('/api/household/context');
+      expect(res.status()).toBe(200);
+      const hc = (await res.json()) as {
+        week: { days: { date: string }[]; own: { viewerId: string } | null };
+      };
+      const monday = hc.week.days[0]?.date ?? '';
+      expect(monday).not.toBe('');
+      selfId = hc.week.own?.viewerId ?? '';
+      expect(selfId).not.toBe('');
+      [from, to] = [iso(monday, 10), iso(monday, 11)];
+
+      const a = await ctxA.newPage();
+      await a.goto('/eu/rotina');
+      const mine = a.getByRole('region', { name: r.sick.title });
+      await expect(mine.getByText(r.sick.private, { exact: true })).toBeVisible();
+      await expect(mine.getByRole('heading', { level: 3, name: r.sick.heading })).toBeVisible();
+      const box = mine.getByRole('checkbox', { name: r.sick.share, exact: true });
+      const save = async (share: boolean) => {
+        await mine.getByLabel(r.sick.from, { exact: true }).fill(from);
+        await mine.getByLabel(r.sick.to, { exact: true }).fill(to);
+        await expect(box).toBeChecked();
+        if (!share) await box.uncheck();
+        const done = a.waitForResponse(
+          (x) => x.url().endsWith('/api/me/context/ops') && x.request().method() === 'POST',
+        );
+        await mine.getByRole('button', { name: r.sick.submit, exact: true }).click();
+        expect((await done).ok()).toBe(true);
+      };
+      const ownId = async () => {
+        const me = await ctxA.request.get('/api/me/context');
+        expect(me.status()).toBe(200);
+        const body = (await me.json()) as ModeBody;
+        const found = body.context.modes.find(
+          (m) => m.kind === 'sick' && m.from === from && m.to === to,
+        );
+        expect(found).toBeDefined();
+        return found?.id ?? '';
+      };
+      const bReads: Promise<string>[] = [];
+      const b = await ctxB.newPage();
+      b.on('response', (x) => {
+        if (x.url().includes('/api/')) bReads.push(x.text().catch(() => ''));
+      });
+      const bHousehold = async () => {
+        const x = await ctxB.request.get('/api/household/context');
+        expect(x.status()).toBe(200);
+        return x.text();
+      };
+
+      // 1. Unticked: the shared document B reads is byte-identical.
+      const before = await bHousehold();
+      await save(false);
+      await expect(mine.getByText(r.status.saved, { exact: true })).toBeVisible();
+      const id1 = await ownId();
+      expect(await bHousehold()).toBe(before);
+      await b.goto('/eu/rotina');
+      await expect(
+        b.getByRole('region', { name: r.sick.title }).getByText(r.sick.empty, { exact: true }),
+      ).toBeVisible();
+      expect(await textOutsideOwn(b)).not.toContain(r.sick.heading);
+      expect(await b.locator('body').innerHTML()).not.toContain(id1);
+      // Removing keeps shared entries; the notice says so.
+      // The period shows the year on both ends when either is outside this year (as 029f's test);
+      // the Week group names never do, so they keep the year-less `long()`.
+      const year = String(new Date().getUTCFullYear());
+      const withYear = from.slice(0, 4) !== year || to.slice(0, 4) !== year;
+      const dated = (d: string) => (withYear ? `${long(d)} de ${d.slice(0, 4)}` : long(d));
+      const period = r.away.period.replace('{de}', dated(from)).replace('{ate}', dated(to));
+      await mine
+        .getByRole('button', { name: r.removeName.replace('{entrada}', period), exact: true })
+        .click();
+      await expect(mine.getByText(r.sick.removed, { exact: true })).toBeVisible();
+      await expect(mine.getByRole('button', { name: r.undo, exact: true })).toBeFocused();
+
+      // 2. Ticked (the default): B sees A at home, with no time to cook, and never the reason.
+      const shared = a.waitForResponse(
+        (x) =>
+          x.url().endsWith('/api/household/context/ops') &&
+          x.request().method() === 'POST' &&
+          x.ok(),
+      );
+      await save(true);
+      await shared;
+      await expect(mine.getByText(r.status.saved, { exact: true })).toBeVisible();
+      const id2 = await ownId();
+      await b.reload();
+      const week = b.getByRole('region', { name: r.week.title });
+      await week.getByRole('button', { name: r.week.next, exact: true }).click();
+      const lunch = r.week.group
+        .replace('{refeicao}', r.meal.lunch)
+        .replace('{dia}', 'quinta')
+        .replace('{data}', long(from))
+        .replace('{nome}', USER_A.name);
+      await expect(
+        week
+          .getByRole('group', { name: lunch, exact: true })
+          .getByRole('radio', { name: r.attendance.home, exact: true }),
+      ).toBeChecked();
+      const busy = week.getByRole('switch', {
+        name: `${r.week.busy}${r.week.busyName
+          .replace('{dia}', 'quinta')
+          .replace('{data}', long(from))
+          .replace('{nome}', USER_A.name)}`,
+        exact: true,
+      });
+      await expect(busy).toBeChecked();
+      await expect(busy).toHaveAccessibleDescription(r.week.busyNone);
+      expect(await textOutsideOwn(b)).not.toContain(r.sick.heading);
+      await expect(
+        b.getByRole('region', { name: r.sick.title }).getByText(r.sick.empty, { exact: true }),
+      ).toBeVisible();
+      const bodies = await Promise.all(bReads);
+      expect(bodies.length).toBeGreaterThan(0);
+      for (const text of bodies) {
+        expect(text).not.toContain(id1);
+        expect(text).not.toContain(id2);
+      }
+      const page = (await b.locator('body').innerHTML()) + (await b.title());
+      expect(page).not.toContain(id1);
+      expect(page).not.toContain(id2);
+    } finally {
+      // Leave both documents as found: drop A's periods and the shared entries for those dates.
+      const me = await ctxA.request.get('/api/me/context');
+      if (me.ok() && from !== '') {
+        const body = (await me.json()) as ModeBody;
+        const ops = body.context.modes
+          .filter((m) => m.kind === 'sick' && m.from === from && m.to === to)
+          .map((m) => ({ op: 'removePrivateMode', id: m.id }));
+        if (ops.length > 0) {
+          await ctxA.request.post('/api/me/context/ops', { headers, data: { ops } });
+        }
+      }
+      if (selfId !== '' && from !== '') {
+        await ctxA.request.post('/api/household/context/ops', {
+          headers,
+          data: {
+            ops: [
+              {
+                op: 'setAttendance',
+                memberId: selfId,
+                from,
+                to,
+                meals: ['lunch', 'dinner'],
+                value: null,
+              },
+              { op: 'setBusy', memberId: selfId, date: from, minutes: null },
+              { op: 'setBusy', memberId: selfId, date: to, minutes: null },
+            ],
+          },
+        });
+      }
       await ctxA.close();
       await ctxB.close();
     }
