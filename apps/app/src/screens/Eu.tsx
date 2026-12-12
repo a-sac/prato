@@ -36,7 +36,9 @@ export function Eu() {
             className="flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold"
           >
             <House aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
-            <span className="flex-1">{t('screens.household.home.title')}</span>
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              {t('screens.household.home.title')}
+            </span>
             <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
           </Link>
         </li>
@@ -46,7 +48,9 @@ export function Eu() {
             className="flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold"
           >
             <CalendarClock aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
-            <span className="flex-1">{t('screens.routine.row')}</span>
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              {t('screens.routine.row')}
+            </span>
             <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
           </Link>
         </li>
@@ -56,7 +60,9 @@ export function Eu() {
             className="flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold"
           >
             <ChefHat aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
-            <span className="flex-1">{t('screens.recipes.row')}</span>
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              {t('screens.recipes.row')}
+            </span>
             <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
           </Link>
         </li>
@@ -66,7 +72,9 @@ export function Eu() {
             className="flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold"
           >
             <Plug aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
-            <span className="flex-1">{t('screens.claude.row')}</span>
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              {t('screens.claude.row')}
+            </span>
             <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
           </Link>
         </li>
@@ -76,7 +84,7 @@ export function Eu() {
             className="flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold"
           >
             <ClipboardList aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
-            <span className="flex-1">{t('screens.plan.row')}</span>
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{t('screens.plan.row')}</span>
             <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
           </Link>
         </li>
@@ -86,7 +94,9 @@ export function Eu() {
             className="flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold"
           >
             <Pill aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
-            <span className="flex-1">{t('screens.supplements.row')}</span>
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              {t('screens.supplements.row')}
+            </span>
             <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
           </Link>
         </li>

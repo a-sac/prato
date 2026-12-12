@@ -55,7 +55,7 @@ function ItemLinks({
         ))}
         <li>
           <Link to={addTo} className={linkClass}>
-            <span className="flex-1">{addLabel}</span>
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{addLabel}</span>
             <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
           </Link>
         </li>
@@ -71,13 +71,17 @@ function EditLinks({ title, content }: { title: string; content: PlanRulesConten
       <ul className="flex flex-col gap-2">
         <li>
           <Link to="/eu/plano/editar/metas" className={linkClass}>
-            <span className="flex-1">{t('screens.plan.edit.daily')}</span>
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              {t('screens.plan.edit.daily')}
+            </span>
             <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
           </Link>
         </li>
         <li>
           <Link to="/eu/plano/editar/geral" className={linkClass}>
-            <span className="flex-1">{t('screens.plan.edit.general')}</span>
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              {t('screens.plan.edit.general')}
+            </span>
             <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
           </Link>
         </li>
