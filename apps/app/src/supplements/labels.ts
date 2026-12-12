@@ -10,7 +10,7 @@ export const weekdayShort = (day: number): string =>
 
 /** "2 cápsulas", "1 cápsula", "500 mg". */
 export function doseLabel(dose: Dose): string {
-  const many = dose.amount !== 1;
+  const many = dose.amount > 1;
   const unit = t(`screens.supplements.${many ? 'unitsMany' : 'units'}.${dose.unit}` as MessageKey);
   return `${number.format(dose.amount)} ${unit}`;
 }

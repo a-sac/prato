@@ -2,7 +2,7 @@ import { SLOT_ORDER, TIMING_ORDER, localIsoDate } from '@prato/domain';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { Plus } from 'lucide-react';
-import { Suspense, lazy, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
 import { Button } from '@/components/form';
 import { Notice } from '@/components/notice';
@@ -64,8 +64,18 @@ export function Suplementos() {
   const [mode, setMode] = useState<Mode>(null);
   const [saving, setSaving] = useState(false);
   const [issues, setIssues] = useState<readonly ApiIssue[]>([]);
-  const [notice, setNotice] = useState<'saved' | 'failed' | 'offline' | null>(null);
+  const [notice, setNotice] = useState<'saved' | 'failed' | null>(null);
   const [rowFailed, setRowFailed] = useState(false);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+
+  // Closing the form unmounts the focused Save/Cancel button: put focus back on "Adicionar".
+  useEffect(() => {
+    if (mode === null && restoreFocus.current) {
+      restoreFocus.current = false;
+      addRef.current?.focus();
+    }
+  }, [mode]);
 
   async function refresh() {
     await Promise.all([
@@ -75,9 +85,7 @@ export function Suplementos() {
   }
 
   function guard(): boolean {
-    if (online) return true;
-    setNotice('offline');
-    return false;
+    return online;
   }
 
   async function run(action: () => Promise<{ ok: boolean }>): Promise<boolean> {
@@ -110,6 +118,7 @@ export function Suplementos() {
     }
     setSaving(false);
     if (res.ok) {
+      restoreFocus.current = true;
       setMode(null);
       setNotice('saved');
       await refresh();
@@ -134,6 +143,7 @@ export function Suplementos() {
     setRowFailed(false);
     const ok = await run(() => api.remove(item.id));
     if (!ok) setRowFailed(true);
+    else addRef.current?.focus();
   }
 
   if (query.isError && !query.data) {
@@ -242,9 +252,7 @@ export function Suplementos() {
       <Screen title={t('screens.supplements.title')}>
         <p className="mt-3">{t('screens.supplements.intro')}</p>
         <div role="status">{notice === 'saved' ? t('screens.supplements.form.saved') : null}</div>
-        <Notice tone="warning">
-          {notice === 'offline' || !online ? t('screens.supplements.errors.offline') : null}
-        </Notice>
+        <Notice tone="warning">{!online ? t('screens.supplements.errors.offline') : null}</Notice>
         <Notice tone="danger">{rowFailed ? t('screens.supplements.errors.failed') : null}</Notice>
         {!items ? (
           <DelayedLoadingState />
@@ -260,12 +268,14 @@ export function Suplementos() {
                   void submit(v);
                 }}
                 onCancel={() => {
+                  restoreFocus.current = true;
                   setMode(null);
                   setIssues([]);
                 }}
               />
             ) : (
               <Button
+                ref={addRef}
                 onClick={() => {
                   setIssues([]);
                   setNotice(null);

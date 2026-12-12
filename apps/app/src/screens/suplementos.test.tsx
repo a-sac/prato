@@ -205,6 +205,85 @@ describe('Eu → Suplementos', () => {
     });
   });
 
+  it('edits a stopped item and keeps its stoppedOn', async () => {
+    const api = fakeSupplements([fakeItem('c', 'Suplemento C', 'self', {}, '2026-11-20')]);
+    await setup(api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByText(s('sections.stopped')));
+    await user.click(
+      screen.getByRole('button', {
+        name: t('screens.supplements.editNamed', { name: 'Suplemento C' }),
+      }),
+    );
+    const name = screen.getByLabelText(s('form.name'));
+    await user.clear(name);
+    await user.type(name, 'Suplemento D');
+    await user.click(screen.getByRole('button', { name: s('form.save') }));
+    await waitFor(() => {
+      expect(api.update).toHaveBeenCalledWith(
+        'c',
+        expect.objectContaining({ name: 'Suplemento D' }),
+        'self',
+        '2026-11-20',
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: s('add') })).toHaveFocus();
+    });
+  });
+
+  it('maps a duplicateName server issue to the name field with focus', async () => {
+    const api = fakeSupplements();
+    api.create.mockResolvedValueOnce({
+      ok: false,
+      error: { status: 400 },
+      issues: [{ code: 'duplicateName', path: 'name' }],
+    });
+    await setup(api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: s('add') }));
+    await user.type(screen.getByLabelText(s('form.name')), 'Suplemento Z');
+    await user.click(screen.getByRole('button', { name: s('form.save') }));
+    expect(await screen.findByText(s('errors.nameTaken'))).toBeInTheDocument();
+    expect(screen.getByLabelText(s('form.name'))).toHaveFocus();
+  });
+
+  it('shows the tooMany server issue as a form-level notice', async () => {
+    const api = fakeSupplements();
+    api.create.mockResolvedValueOnce({
+      ok: false,
+      error: { status: 400 },
+      issues: [{ code: 'tooMany', path: '' }],
+    });
+    await setup(api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: s('add') }));
+    await user.type(screen.getByLabelText(s('form.name')), 'Suplemento Z');
+    await user.click(screen.getByRole('button', { name: s('form.save') }));
+    expect(await screen.findByText(s('errors.tooMany'))).toBeInTheDocument();
+  });
+
+  it('clears the offline warning when the connection returns', async () => {
+    await setup(fakeSupplements([A()]));
+    await screen.findByText('Suplemento A');
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole('button', {
+        name: t('screens.supplements.stopNamed', { name: 'Suplemento A' }),
+      }),
+    );
+    expect(screen.getAllByText(s('errors.offline')).length).toBeGreaterThan(0);
+    act(() => {
+      onlineManager.setOnline(true);
+    });
+    await waitFor(() => {
+      expect(screen.queryByText(s('errors.offline'))).toBeNull();
+    });
+  });
+
   it('blocks writes offline with the notice', async () => {
     const api = await setup(fakeSupplements([A()]));
     await screen.findByText('Suplemento A');
