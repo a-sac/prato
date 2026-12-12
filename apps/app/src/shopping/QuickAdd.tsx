@@ -59,6 +59,7 @@ export function QuickAdd({
   // The plain field is swapped for the combobox when the index loads: hand the focus over.
   const box = useRef<HTMLDivElement>(null);
   const plainFocused = useRef(false);
+  const inFlight = useRef(false);
   useEffect(() => {
     if (!plainFocused.current) return;
     const combo = box.current?.querySelector<HTMLInputElement>('input[role="combobox"]');
@@ -104,6 +105,7 @@ export function QuickAdd({
   };
 
   async function create(name: string) {
+    if (inFlight.current) return;
     if (name.length > NAME_MAX) {
       setError(q('tooLong'));
       return;
@@ -116,9 +118,12 @@ export function QuickAdd({
       setError(q('needsConnection'));
       return;
     }
+    inFlight.current = true;
     setBusy(true);
     setError('');
-    const res = await api.create(name);
+    const res = await api.create(name).finally(() => {
+      inFlight.current = false;
+    });
     setBusy(false);
     if (res.ok) {
       void client.invalidateQueries({ queryKey: productsKey });

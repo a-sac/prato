@@ -89,6 +89,40 @@ describe('QuickAdd', () => {
     expect(onAdd.mock.calls[0]?.[0]).toMatchObject({ key: 'name:zorbax tubo' });
   });
 
+  it('a second tap on the create option while the POST is pending sends nothing more', async () => {
+    const user = userEvent.setup();
+    let resolve: (v: Awaited<ReturnType<ProductsApi['create']>>) => void = () => undefined;
+    const create = vi.fn(
+      () =>
+        new Promise<Awaited<ReturnType<ProductsApi['create']>>>((r) => {
+          resolve = r;
+        }),
+    );
+    const { onAdd } = setup([], { create });
+    const input = await field();
+    await user.type(input, 'Zorbax Tubo');
+    const option = await screen.findByRole('option', { name: /Adicionar «Zorbax Tubo»/ });
+    await user.click(option);
+    await user.keyboard('{Enter}');
+    expect(create).toHaveBeenCalledTimes(1);
+    resolve({
+      ok: true,
+      created: true,
+      product: {
+        key: 'name:zorbax tubo',
+        name: 'Zorbax Tubo',
+        aliases: [],
+        aisle: 'other',
+        unit: 'unit',
+        source: 'custom',
+      },
+    });
+    await waitFor(() => {
+      expect(onAdd).toHaveBeenCalledTimes(1);
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it('shows an error and keeps the text when the POST fails', async () => {
     const user = userEvent.setup();
     const { onAdd } = setup([], {
