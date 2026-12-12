@@ -198,7 +198,13 @@ async function contextText(kind: 'max' | 'worst' | 'markup'): Promise<string> {
   }
 }
 
-export async function listToolDefinitions(): Promise<ToolDefinition[]> {
+let toolDefinitions: Promise<ToolDefinition[]> | undefined;
+/** Cached: every connection counts against the per-user rate limit (60/min). */
+export function listToolDefinitions(): Promise<ToolDefinition[]> {
+  return (toolDefinitions ??= fetchToolDefinitions());
+}
+
+async function fetchToolDefinitions(): Promise<ToolDefinition[]> {
   const c = await client();
   try {
     const { tools } = await c.listTools();
@@ -209,6 +215,16 @@ export async function listToolDefinitions(): Promise<ToolDefinition[]> {
       inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties } },
       ...(tool.annotations ? { annotations: { ...tool.annotations } } : {}),
     }));
+  } finally {
+    await c.close();
+  }
+}
+
+export async function listPromptNames(): Promise<string[]> {
+  const c = await client();
+  try {
+    const { prompts } = await c.listPrompts();
+    return prompts.map((p) => p.name);
   } finally {
     await c.close();
   }
@@ -330,7 +346,7 @@ function logWorstTexts(): Promise<BriefSample[]> {
         });
         const text = res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
         if (!text.includes('unknownSupplement')) throw new Error('log worst fixture not applied');
-        samples.push({ label: `log.supplement.unknown.worst-${who}`, text });
+        samples.push({ label: `log.supplement.unknown.worst-case-${who}`, text });
       } finally {
         await c.close();
       }
@@ -462,7 +478,13 @@ export async function fullSamples(): Promise<BriefSample[]> {
   }
 }
 
-export async function briefSamples(): Promise<BriefSample[]> {
+let briefs: Promise<BriefSample[]> | undefined;
+/** Cached: each sample set costs many connections against the per-user rate limit (60/min). */
+export function briefSamples(): Promise<BriefSample[]> {
+  return (briefs ??= buildBriefSamples());
+}
+
+async function buildBriefSamples(): Promise<BriefSample[]> {
   const text = await contextText('max');
   if (!text.includes(NAME) || !text.includes(HOUSEHOLD)) throw new Error('fixture not applied');
   const worst = await contextText('worst');
