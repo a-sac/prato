@@ -10,6 +10,7 @@ import { seedHouseholds, type SeededHouseholds } from './test/fixtures.ts';
 import { createTestDb, type TestDb } from './test/pglite.ts';
 import { scopeForPerson } from './test/scope.ts';
 import { scopedDb } from './scoped.ts';
+import { snapshotOf } from './shopping.ts';
 
 const NOW = Date.parse('2026-12-02T10:00:00Z');
 const DAY = 86_400_000;
@@ -288,5 +289,63 @@ describe('schema', () => {
          values ('${ids.h1}', 'arroz', 'X', 'other', 'g')`,
       ),
     ).rejects.toThrow();
+  });
+});
+
+describe('shopping snapshot and locking', () => {
+  it('serialises concurrent batches of one household to the sequential result', async () => {
+    await seedList(ids.h1, 100);
+    const a = await sdbOf(ids.personA);
+    const keys = ['food:lock-a', 'food:lock-b', 'food:lock-c', 'food:lock-d'];
+    const batch = (n: number): ListOp[] => [
+      { op: 'add', id: ID(300 + n), key: keys[n] ?? 'food:leite', at: NOW },
+      { op: 'check', id: ID(300 + n), value: true, at: NOW },
+    ];
+    const rs = await Promise.all(
+      [0, 1, 2, 3].map((n) => a.shopping.apply(batch(n), { now: NOW, product })),
+    );
+    expect(rs.map((r) => r.applied)).toEqual([2, 2, 2, 2]);
+    expect(rs.flatMap((r) => r.newlyChecked).sort()).toEqual([...keys].sort());
+    const read = await a.shopping.read();
+    const mine = read.items.filter((i) => [300, 301, 302, 303].some((n) => i.id === ID(n)));
+    expect(mine.filter((i) => i.checked)).toHaveLength(4);
+    await t.query(`delete from shopping_item where household_id = '${ids.h1}' and list_id is null`);
+  });
+
+  it('leaves out an item whose list is not in the snapshot instead of showing it as manual', async () => {
+    await seedList(ids.h1, 100);
+    const a = await sdbOf(ids.personA);
+    const [rows] = await Promise.all([
+      t.query<{ id: string }>(`select id from shopping_list where household_id = '${ids.h1}'`),
+    ]);
+    const item = (await t.query(`select * from shopping_item where id = '${ID(100)}'`))[0];
+    expect(rows.length).toBeGreaterThan(0);
+    expect(item).toBeDefined();
+    const row = {
+      id: ID(100),
+      householdId: ids.h1,
+      listId: ID(999),
+      itemKey: 'food:item-0',
+      name: 'Item 0',
+      aisle: 'dryGoods',
+      unit: 'g',
+      qty: 100,
+      packs: [],
+      cooked: false,
+      toCheck: false,
+      uses: [],
+      fromMeal: true,
+      fromRecurring: false,
+      checked: false,
+      checkedAt: null,
+      atHome: false,
+      atHomeAt: null,
+      removed: false,
+      removedAt: null,
+    } as unknown as Parameters<typeof snapshotOf>[1][number];
+    expect(snapshotOf([], [row]).items).toEqual([]);
+    expect(
+      (await a.shopping.read()).items.every((i) => i.start !== null || !i.origins.includes('meal')),
+    ).toBe(true);
   });
 });
