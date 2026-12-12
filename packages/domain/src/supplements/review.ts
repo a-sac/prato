@@ -55,6 +55,8 @@ export interface ReviewCategory {
   readonly name: string;
   readonly aliases: readonly string[];
   readonly unless?: readonly string[];
+  /** Aliases that ignore `unless` (e.g. non-caffeine stimulants in a "caffeine free" product). */
+  readonly always?: readonly string[];
   readonly doseAbove?: readonly ReviewThreshold[];
   readonly sources: readonly string[];
   readonly rationale: string;
@@ -208,7 +210,11 @@ export function validateReviewContent(
         err('badShape', p);
         return;
       }
-      keysOk(c, ['id', 'name', 'aliases', 'unless', 'doseAbove', 'sources', 'rationale'], p);
+      keysOk(
+        c,
+        ['id', 'name', 'aliases', 'unless', 'always', 'doseAbove', 'sources', 'rationale'],
+        p,
+      );
       const id = get(c, 'id');
       if (typeof id !== 'string') err('badShape', `${p}.id`);
       else if (!(REVIEW_CATEGORY_IDS as readonly string[]).includes(id))
@@ -218,6 +224,7 @@ export function validateReviewContent(
       text(get(c, 'name'), `${p}.name`, LIM.name);
       phrases(get(c, 'aliases'), `${p}.aliases`, LIM.aliases, 1);
       if (get(c, 'unless') !== undefined) phrases(get(c, 'unless'), `${p}.unless`, LIM.unless, 1);
+      if (get(c, 'always') !== undefined) phrases(get(c, 'always'), `${p}.always`, LIM.aliases, 1);
       citations(get(c, 'sources'), `${p}.sources`);
       text(get(c, 'rationale'), `${p}.rationale`, LIM.rationale);
       const d = get(c, 'doseAbove');
@@ -297,6 +304,7 @@ interface PreparedCategory {
   readonly id: ReviewCategoryId;
   readonly aliases: readonly string[];
   readonly unless: readonly string[];
+  readonly always: readonly string[];
   /** Thresholds in mcg and IU; null when the category has none of that kind. */
   readonly gate: { readonly mcg: number | null; readonly iu: number | null } | null;
 }
@@ -334,6 +342,7 @@ export function prepareReview(content: ReviewContent): PreparedReview {
       id: c.id,
       aliases: keys(c.aliases),
       unless: keys(c.unless),
+      always: keys(c.always),
       gate: gate(c),
     })),
     ingredients: content.ingredients.map((g) => ({
@@ -376,7 +385,11 @@ export function reviewCategories(
   const padded = ` ${supplementKey(supplement.spec.name)} `;
   const hit = new Set<ReviewCategoryId>();
   for (const c of prepared.categories)
-    if (entryMatches(padded, c) && doseOk(c.gate, supplement.spec.dose)) hit.add(c.id);
+    if (
+      (c.always.some((a) => phraseIn(padded, a)) || entryMatches(padded, c)) &&
+      doseOk(c.gate, supplement.spec.dose)
+    )
+      hit.add(c.id);
   return REVIEW_CATEGORY_IDS.filter((id) => hit.has(id));
 }
 

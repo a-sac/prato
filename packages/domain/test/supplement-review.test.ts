@@ -145,6 +145,8 @@ describe('validateReviewContent', () => {
     ],
     ['badShape@categories[0].sources[0]', (d: Doc) => set(d, 'categories[0].sources', [3])],
     ['badShape@categories[0].unless', (d: Doc) => set(d, 'categories[0].unless', 'x')],
+    ['badShape@categories[0].always', (d: Doc) => set(d, 'categories[0].always', 'x')],
+    ['unknownKey@categories[0]', (d: Doc) => set(d, 'categories[0].extra', 1)],
     ['badShape@ingredients[0].unless', (d: Doc) => set(d, 'ingredients[0].unless', 'x')],
     ['badShape@ingredients[0].contains', (d: Doc) => set(d, 'ingredients[0].contains', 'x')],
     ['badShape@ingredients[0].contains[0]', (d: Doc) => set(d, 'ingredients[0].contains', [3])],
@@ -208,6 +210,10 @@ describe('name matching', () => {
   it('unless phrases remove a match', () => {
     expect(cats('Pré-treino sem cafeína')).toEqual([]);
     expect(cats('Cafeína')).toEqual(['stimulant']);
+  });
+  it('always aliases ignore unless; other aliases keep it', () => {
+    expect(cats('Sinefrina sem cafeína')).toEqual(['stimulant']);
+    expect(cats('Pré-treino sem cafeína')).toEqual([]);
   });
   it('M1: invariant under case/punctuation noise', () => {
     fc.assert(
@@ -393,6 +399,27 @@ describe('committed content behaviour', () => {
     expect(reviewCategories(item('Pré-treino sem cafeína'), prepared)).toEqual([]);
     expect(reviewCategories(item('Hipericão'), prepared)).toEqual(['herbalInteraction']);
     expect(sensitivityConflicts(item('Ómega 3 de algas').spec, prepared, sens('fish'))).toEqual([]);
+    expect(reviewCategories(item('Sinefrina'), prepared)).toEqual([]);
     expect(sensitivityConflicts(item('Krill').spec, prepared, sens('crustaceans'))).toHaveLength(1);
+  });
+  it('plural and common names reach the same allergen as the singular', () => {
+    const table: [string, Sensitivity][] = [
+      ['Proteína com nozes', 'nuts'],
+      ['Mix de amêndoas', 'nuts'],
+      ['Mix de avelãs', 'nuts'],
+      ['Snack de cajus', 'nuts'],
+      ['Complexo com ovos', 'eggs'],
+      ['Ostras em pó', 'molluscs'],
+      ['Extrato de amendoins', 'peanuts'],
+      ['Farinha de tremoços', 'lupin'],
+      ['Sementes de sésamo', 'sesame'],
+      ['Mexilhões de lábios verdes', 'molluscs'],
+    ];
+    for (const [name, s] of table)
+      expect(sensitivityConflicts(item(name).spec, prepared, sens(s)), name).toHaveLength(1);
+  });
+  it('plural weight-loss names are flagged', () => {
+    for (const n of ['Fat burners', 'Queimadores de gordura', 'Termogénicos', 'Pré-treinos'])
+      expect(reviewCategories(item(n), prepared), n).toHaveLength(1);
   });
 });

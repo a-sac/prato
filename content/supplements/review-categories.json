@@ -159,36 +159,27 @@
     {
       "id": "stimulant",
       "name": "Estimulantes e pré-treinos",
-      "aliases": [
-        "cafeina",
-        "caffeine",
-        "pre-treino",
-        "pre-workout",
-        "guarana",
-        "sinefrina",
-        "laranja amarga",
-        "ioimbina",
-        "yohimbine"
-      ],
+      "aliases": ["cafeina", "caffeine", "pre-treino", "pre-treinos", "pre-workout", "guarana"],
       "unless": ["sem cafeina", "sem estimulantes", "stim free", "caffeine free", "descafeinado"],
       "sources": ["efsaCaffeine"],
-      "rationale": "Caffeine and other stimulants have general intake caveats."
+      "rationale": "Caffeine (including from guarana) has general intake caveats (EFSA opinion on caffeine)."
     },
     {
       "id": "weightLoss",
       "name": "Queimadores de gordura e produtos para emagrecer",
       "aliases": [
         "queimador de gordura",
+        "queimadores de gordura",
         "fat burner",
+        "fat burners",
         "termogenico",
+        "termogenicos",
         "emagrecer",
         "emagrecimento",
-        "extrato de cha verde",
-        "garcinia",
-        "quitosano"
+        "extrato de cha verde"
       ],
       "sources": ["efsaCatechins", "dgavSupplements"],
-      "rationale": "Weight-loss products and green tea extracts have safety caveats."
+      "rationale": "Green tea catechin extracts have an EFSA safety opinion; weight-loss products are generally reviewed by a professional."
     },
     {
       "id": "hormonal",
@@ -198,15 +189,13 @@
         "prohormone",
         "testosterona",
         "booster de testosterona",
-        "tribulus",
         "dhea",
         "sarm",
         "sarms",
-        "ostarine",
-        "melatonina"
+        "ostarine"
       ],
       "sources": ["wadaList", "dgavSupplements"],
-      "rationale": "Hormonal and prohormone products are prohibited in sport and generally need professional review."
+      "rationale": "Hormonal and prohormone products generally need professional review; testosterone, DHEA and SARMs are named on the WADA Prohibited List."
     },
     {
       "id": "herbalInteraction",
@@ -216,12 +205,8 @@
         "erva de sao joao",
         "hypericum",
         "st john s wort",
-        "ginkgo",
-        "ginseng",
         "levedura de arroz vermelho",
-        "red yeast rice",
-        "alcacuz",
-        "ashwagandha"
+        "red yeast rice"
       ],
       "sources": ["emaHyperici", "efsaMonacolins"],
       "rationale": "Some herbal products interact with medicines."
@@ -256,7 +241,7 @@
     },
     {
       "id": "molluscs",
-      "aliases": ["mexilhao de labios verdes", "ostra"],
+      "aliases": ["mexilhao de labios verdes", "mexilhoes de labios verdes", "ostra", "ostras"],
       "contains": ["molluscs"],
       "sources": ["eurFic"]
     },
@@ -282,7 +267,7 @@
     },
     {
       "id": "eggs",
-      "aliases": ["membrana de ovo", "ovo"],
+      "aliases": ["membrana de ovo", "membrana de ovos", "ovo", "ovos"],
       "contains": ["eggs"],
       "sources": ["eurFic"]
     },
@@ -300,25 +285,25 @@
     },
     {
       "id": "peanuts",
-      "aliases": ["amendoim"],
+      "aliases": ["amendoim", "amendoins"],
       "contains": ["peanuts"],
       "sources": ["eurFic"]
     },
     {
       "id": "nuts",
-      "aliases": ["amendoa", "avela", "caju", "noz"],
+      "aliases": ["amendoa", "amendoas", "avela", "avelas", "caju", "cajus", "noz", "nozes"],
       "contains": ["nuts"],
       "sources": ["eurFic"]
     },
     {
       "id": "sesame",
-      "aliases": ["sesamo"],
+      "aliases": ["sesamo", "sesamos"],
       "contains": ["sesame"],
       "sources": ["eurFic"]
     },
     {
       "id": "celery",
-      "aliases": ["aipo"],
+      "aliases": ["aipo", "aipos"],
       "contains": ["celery"],
       "sources": ["eurFic"]
     },
@@ -330,7 +315,7 @@
     },
     {
       "id": "lupin",
-      "aliases": ["tremoco"],
+      "aliases": ["tremoco", "tremocos"],
       "contains": ["lupin"],
       "sources": ["eurFic"]
     }
