@@ -7,3 +7,13 @@ export { dropPastPersonal, forCheck, splitDraft, withoutPastDays } from './split
 export { afterEdit, setApproval, weekStatus } from './approval';
 export { attendanceOf, contextDrift, plannedMealFacetMap, weekViewFor } from './view';
 export { defaultEater, recentFrom } from './input';
+export {
+  applySwap,
+  SWAP_LIMITS,
+  swapGate,
+  swapOptions,
+  swapTarget,
+  type SwapResult,
+  type SwapTarget,
+} from './swap';
+export { PLAN_FITS, planFitsOf, type PlanFit } from './fits';

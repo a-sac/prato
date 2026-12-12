@@ -1,7 +1,8 @@
 import { addDays, localIsoDate, weekStart } from '@prato/domain';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@tanstack/react-router';
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { meKey } from '@/auth/session';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
 import { Button } from '@/components/form';
@@ -15,8 +16,9 @@ import { cn } from '@/lib/utils';
 import { recipeListQuery } from '@/recipes/query';
 import { Screen } from '@/shell/Screen';
 import { WeekLoadError } from '@/week/api';
-import type { WeekError, WeekResult, WeekView } from '@/week/api';
+import type { SwapOption, WeekError, WeekResult, WeekView } from '@/week/api';
 import { DayCard } from '@/week/DayCard';
+import type { PickOutcome, SwapRequest } from '@/week/SwapSheet';
 import { ProposalBanner } from '@/week/ProposalBanner';
 import { weekKey, weekQuery } from '@/week/query';
 
@@ -24,6 +26,7 @@ import { weekKey, weekQuery } from '@/week/query';
 const AlertDialog = lazy(() =>
   import('@/components/alert-dialog').then((m) => ({ default: m.AlertDialog })),
 );
+const SwapSheet = lazy(() => import('@/week/SwapSheet').then((m) => ({ default: m.SwapSheet })));
 
 const primaryLinkClass =
   'flex min-h-11 w-full items-center justify-center rounded-input bg-primary px-4 font-semibold text-on-primary';
@@ -42,6 +45,38 @@ export function weekStarts(nowMs: number): { this: string; next: string } {
 }
 
 type Which = 'this' | 'next';
+type Busy = 'generate' | 'approve' | 'undo';
+
+const BUSY: Record<Busy, MessageKey> = {
+  generate: 'screens.week.generating',
+  approve: 'screens.week.approving',
+  undo: 'screens.week.undoing',
+};
+
+/** Refusals that are not failures: shown as a warning, and the week is read again. */
+const WARNINGS: Partial<Record<string, MessageKey>> = {
+  WEEK_STALE: 'screens.week.stale',
+  NOT_AN_OPTION: 'screens.week.swap.notAnOption',
+  OTHERS_CELL: 'screens.week.swap.othersCell',
+};
+
+/**
+ * Swap feedback, shown under the meal it is about (DR-30): in progress, swapped (with the recipe
+ * to restore when the server says "Desfazer" will be accepted) or an error.
+ */
+type SwapNote =
+  | { key: string; kind: 'busy' }
+  | { key: string; kind: 'swapped'; previous: string | null }
+  | { key: string; kind: 'error'; message: MessageKey; tone: 'warning' | 'danger' };
+
+/** After "Desfazer" goes away, focus returns to the meal's own "Trocar" button. */
+function focusSwapButton(key: string) {
+  for (const el of document.querySelectorAll<HTMLElement>('[data-swap-key]'))
+    if (el.dataset.swapKey === key) {
+      el.focus();
+      return;
+    }
+}
 
 const isCode = (error: WeekError, code: string) => typeof error === 'object' && error.code === code;
 
@@ -55,13 +90,16 @@ export function Semana() {
   const queryClient = useQueryClient();
   const online = useOnline();
   const [which, setWhich] = useState<Which>('this');
-  const [busy, setBusy] = useState<null | 'generate' | 'approve' | 'undo'>(null);
+  const [busy, setBusy] = useState<null | Busy>(null);
   const [message, setMessage] = useState<MessageKey | null>(null);
+  const [swapping, setSwapping] = useState<SwapRequest | null>(null);
+  const [note, setNote] = useState<SwapNote | null>(null);
   const [noRecipes, setNoRecipes] = useState(false);
   const nowMs = useNowMs();
   const today = localIsoDate(nowMs, 'Europe/Lisbon');
   const start = weekStarts(nowMs)[which];
   const query = useQuery(weekQuery(api, start));
+  const loadOptions = useCallback((key: string) => api.options(start, key), [api, start]);
   const week: WeekView | null | undefined = query.data;
   const recipeList = useQuery({
     ...recipeListQuery(recipes),
@@ -74,29 +112,122 @@ export function Semana() {
     if (status === 401) void queryClient.invalidateQueries({ queryKey: meKey });
   }, [status, queryClient]);
 
-  async function run(kind: 'generate' | 'approve' | 'undo', action: () => Promise<WeekResult>) {
+  async function store(res: Extract<WeekResult, { ok: true }>) {
+    // A poll still in flight would land after this and overwrite it with an older revision.
+    await queryClient.cancelQueries({ queryKey: [...weekKey, start] });
+    if (res.week) queryClient.setQueryData([...weekKey, start], res.week);
+    else await queryClient.invalidateQueries({ queryKey: [...weekKey, start] });
+  }
+
+  async function run(
+    kind: Busy,
+    action: () => Promise<WeekResult>,
+    offline: MessageKey = 'screens.week.needsConnection',
+  ): Promise<boolean> {
     if (!online) {
-      setMessage('screens.week.needsConnection');
-      return;
+      setMessage(offline);
+      return false;
     }
     setBusy(kind);
     setMessage(null);
+    setNote(null);
     const res = await action();
     setBusy(null);
     if (res.ok) {
-      // A poll still in flight would land after this and overwrite it with an older revision.
-      await queryClient.cancelQueries({ queryKey: [...weekKey, start] });
-      if (res.week) queryClient.setQueryData([...weekKey, start], res.week);
-      else await queryClient.invalidateQueries({ queryKey: [...weekKey, start] });
-      return;
+      await store(res);
+      return true;
     }
     if (isCode(res.error, 'NO_RECIPES')) {
       setNoRecipes(true);
-      return;
+      return false;
     }
-    const stale = isCode(res.error, 'WEEK_STALE');
-    setMessage(stale ? 'screens.week.stale' : 'screens.week.failed');
-    if (stale) await queryClient.invalidateQueries({ queryKey: [...weekKey, start] });
+    const code = typeof res.error === 'object' ? res.error.code : undefined;
+    const warning = code ? WARNINGS[code] : undefined;
+    setMessage(warning ?? 'screens.week.failed');
+    if (warning || code === 'MEAL_NOT_FOUND')
+      await queryClient.invalidateQueries({ queryKey: [...weekKey, start] });
+    return false;
+  }
+
+  /**
+   * One swap write. The server's answer says whether "Desfazer" will be accepted (`undo`), so no
+   * second options read is needed. Refusals read the week again.
+   */
+  async function swapTo(key: string, recipeId: string): Promise<PickOutcome & { undo?: boolean }> {
+    const rev = queryClient.getQueryData<WeekView | null>([...weekKey, start])?.rev;
+    if (!online || rev === undefined)
+      return { ok: false, message: 'screens.week.swap.needsConnection', tone: 'danger' };
+    setMessage(null);
+    const res = await api.swap(start, key, recipeId, rev);
+    if (res.ok) {
+      await store(res);
+      return { ok: true, undo: res.undo === true };
+    }
+    const code = typeof res.error === 'object' ? res.error.code : undefined;
+    const warning = code ? WARNINGS[code] : undefined;
+    if (warning || code === 'MEAL_NOT_FOUND')
+      await queryClient.invalidateQueries({ queryKey: [...weekKey, start] });
+    return warning
+      ? { ok: false, message: warning, tone: 'warning' }
+      : { ok: false, message: 'screens.week.failed', tone: 'danger' };
+  }
+
+  /** A pick in the sheet: the sheet stays open on a refusal and shows it there. */
+  const pick = async (option: SwapOption): Promise<PickOutcome> => {
+    if (!swapping || !week) return { ok: false, message: 'screens.week.failed', tone: 'danger' };
+    const key = swapping.key;
+    const previous =
+      week.meals.find((m) => m.key === key)?.recipeId ??
+      week.mine.meals.find((m) => m.key === key)?.recipeId ??
+      null;
+    setNote({ key, kind: 'busy' });
+    const outcome = await swapTo(key, option.id);
+    setNote(
+      outcome.ok
+        ? { key, kind: 'swapped', previous: outcome.undo ? previous : null }
+        : (last) => (last?.key === key && last.kind === 'busy' ? null : last),
+    );
+    return outcome;
+  };
+
+  const undo = async (key: string, previous: string) => {
+    setNote({ key, kind: 'busy' });
+    const outcome = await swapTo(key, previous);
+    // Restored: the meal shows its previous dish again and the note goes away (as before the swap).
+    setNote(
+      outcome.ok ? null : { key, kind: 'error', message: outcome.message, tone: outcome.tone },
+    );
+    // "Desfazer" is gone: keep focus on this meal.
+    focusSwapButton(key);
+  };
+
+  function noteFor(n: SwapNote): ReactNode {
+    return (
+      <div className="flex flex-col gap-1">
+        <div role="status" aria-live="polite">
+          {n.kind === 'busy' ? (
+            <p className="text-sm">{t('screens.week.swap.swapping')}</p>
+          ) : n.kind === 'swapped' ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-input border border-line bg-surface-2 px-3 py-1">
+              <p>{t('screens.week.swap.swapped')}</p>
+              {n.previous !== null ? (
+                <Button
+                  className={nativeNeutralButtonClass}
+                  onClick={() => {
+                    if (n.previous !== null) void undo(n.key, n.previous);
+                  }}
+                >
+                  {t('screens.week.swap.undo')}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+        <Notice tone={n.kind === 'error' ? n.tone : 'danger'}>
+          {n.kind === 'error' ? t(n.message) : null}
+        </Notice>
+      </div>
+    );
   }
 
   const generate = () => {
@@ -132,6 +263,7 @@ export function Semana() {
                 setWhich(w);
                 setMessage(null);
                 setNoRecipes(false);
+                setNote(null);
               }}
               className={cn(
                 'min-h-11 min-w-11 rounded-input border px-3 font-semibold',
@@ -156,23 +288,15 @@ export function Semana() {
       </p>
 
       <div role="status" aria-live="polite" className="mt-2 flex flex-col gap-2">
-        {busy ? (
-          <p>
-            {t(
-              busy === 'generate'
-                ? 'screens.week.generating'
-                : busy === 'approve'
-                  ? 'screens.week.approving'
-                  : 'screens.week.undoing',
-            )}
-          </p>
-        ) : null}
+        {busy ? <p>{t(BUSY[busy])}</p> : null}
         {week ? <ProposalBanner week={week} /> : null}
       </div>
       <Notice tone="danger">
-        {message && message !== 'screens.week.stale' ? t(message) : null}
+        {message && !Object.values(WARNINGS).includes(message) ? t(message) : null}
       </Notice>
-      <Notice tone="warning">{message === 'screens.week.stale' ? t(message) : null}</Notice>
+      <Notice tone="warning">
+        {message && Object.values(WARNINGS).includes(message) ? t(message) : null}
+      </Notice>
 
       {week === undefined || (week === null && recipeList.isPending && !noRecipes) ? (
         <DelayedLoadingState />
@@ -220,7 +344,25 @@ export function Semana() {
                   week.mine.meals.some((m) => m.date === d),
               )
               .map((d) => (
-                <DayCard key={d} week={week} date={d} />
+                <DayCard
+                  key={d}
+                  week={week}
+                  date={d}
+                  feedback={note ? { key: note.key, node: noteFor(note) } : null}
+                  onSwap={(r) => {
+                    if (!online) {
+                      setNote({
+                        key: r.key,
+                        kind: 'error',
+                        message: 'screens.week.swap.needsConnection',
+                        tone: 'danger',
+                      });
+                      return;
+                    }
+                    setNote(null);
+                    setSwapping(r);
+                  }}
+                />
               ))}
           </div>
           <div className={cn(actionBar, 'flex flex-col gap-2')}>
@@ -244,6 +386,19 @@ export function Semana() {
                 {t('screens.week.approve')}
               </Button>
             )}
+            {swapping ? (
+              <Suspense fallback={null}>
+                <SwapSheet
+                  key={swapping.key}
+                  request={swapping}
+                  load={loadOptions}
+                  onPick={pick}
+                  onClose={() => {
+                    setSwapping(null);
+                  }}
+                />
+              </Suspense>
+            ) : null}
             <Suspense fallback={null}>
               <AlertDialog
                 triggerLabel={t('screens.week.regenerate')}

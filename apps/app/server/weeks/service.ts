@@ -7,28 +7,33 @@
  */
 import {
   addDays,
+  applySwap,
   checkAll,
-  componentAvoid,
   contextDrift,
-  type EaterProfile,
   forCheck,
   generateWeek,
+  type HouseholdContext,
   type HouseholdServing,
+  householdServingsFor,
   type IsoDate,
   isIsoDate,
   isWeekValid,
   loadPersonWeekDoc,
   loadWeekDoc,
   type PersonId,
+  type PlanFit,
+  planFitsOf,
   type PlannerInput,
+  type PlanRulesContent,
   type RecipeContent,
   recentFrom,
   recipePool,
   resolveWeek,
-  servingsForMeal,
   setApproval,
   splitDraft,
   dropPastPersonal,
+  swapOptions,
+  validatePlanRules,
   weekStart,
   type WeekDoc,
   weekViewFor,
@@ -36,7 +41,7 @@ import {
 } from '@prato/domain';
 import { readHouseholdContext } from '../context/store.ts';
 import type { Member, ScopedDb } from '../db/scoped.ts';
-import { StoredWeekInvalid } from '../db/weeks.ts';
+import { StoredWeekInvalid, type SwapWrite } from '../db/weeks.ts';
 import type { FoodReference } from '../foods/catalog.ts';
 
 export { StoredWeekInvalid };
@@ -47,8 +52,11 @@ const MAX_NEW = 2;
 export const WEEK_ERRORS = [
   'WEEK_OUT_OF_RANGE',
   'WEEK_NOT_FOUND',
+  'MEAL_NOT_FOUND',
   'WEEK_STALE',
   'NO_RECIPES',
+  'NOT_AN_OPTION',
+  'OTHERS_CELL',
 ] as const;
 export type WeekError = (typeof WEEK_ERRORS)[number];
 
@@ -58,6 +66,14 @@ export interface WeekDeps {
   /** Seed source for generation (stored with the week). */
   newSeed: () => number;
   reference: () => FoodReference;
+}
+
+/** A swap whose accepted recipe cannot be served or stored: a server bug, 500. */
+export class WeekSwapInvalid extends Error {
+  override readonly name = 'WeekSwapInvalid';
+  constructor() {
+    super('week_swap_invalid');
+  }
 }
 
 /** A generated week that fails `checkAll`, or a planner/servings refusal: a server bug, 500. */
@@ -78,11 +94,21 @@ export interface WeekBody {
   relaxed: boolean;
   recipes: Record<string, { name: string; totalMinutes: number }>;
   meals: unknown[];
-  mine: { meals: unknown[]; servings: readonly HouseholdServing[] };
+  mine: {
+    meals: unknown[];
+    servings: readonly HouseholdServing[];
+    /** The viewer's own plan fit per meal key (033d badges); empty without a plan. */
+    fits: Record<string, PlanFit>;
+  };
 }
 
 export type WeekOutcome =
-  | { readonly ok: true; readonly week: WeekBody | null }
+  | {
+      readonly ok: true;
+      readonly week: WeekBody | null;
+      /** Swap only (033d): whether "Desfazer" (a re-swap to the previous recipe) will be accepted. */
+      readonly undo?: boolean;
+    }
   | { readonly ok: false; readonly code: WeekError };
 
 const fail = (code: WeekError): WeekOutcome => ({ ok: false, code });
@@ -115,11 +141,21 @@ async function readStored(
   return { id: row.id, rev: row.rev, doc: loaded.value };
 }
 
+/** The caller's own active plan rules, or `null` (none, or one that no longer validates). */
+async function ownRules(sdb: ScopedDb): Promise<PlanRulesContent | null> {
+  const [row] = await sdb.own.select('plan_rules_version', {
+    where: (c, o) => o.eq(c.status, 'active'),
+    limit: 1,
+  });
+  return row && validatePlanRules(row.content).ok ? (row.content as PlanRulesContent) : null;
+}
+
 async function viewOf(
   sdb: ScopedDb,
   stored: StoredWeek,
   members: readonly Member[],
   today: IsoDate,
+  deps: WeekDeps,
 ): Promise<WeekBody> {
   const self = sdb.scope.personId;
   const { start } = stored.doc;
@@ -163,6 +199,22 @@ async function viewOf(
     if (typeof c.name === 'string' && typeof c.totalMinutes === 'number')
       recipes[r.id] = { name: c.name, totalMinutes: c.totalMinutes };
   }
+  // Own badges (033d): computed from the viewer's own docs and plan only, and only when they hold
+  // diet data (a no-plan viewer costs no extra read).
+  let fits: Record<string, PlanFit> = {};
+  if (own && (own.servings.length > 0 || own.meals.some((m) => m.fit !== null))) {
+    const { catalog, foods } = deps.reference();
+    const pool = poolOf(rows, deps);
+    fits = planFitsOf(
+      self,
+      stored.doc,
+      own,
+      await ownRules(sdb),
+      pool.recipes,
+      Object.fromEntries(catalog.map((c) => [c.id, c.category])),
+      Object.fromEntries([...foods].map(([id, f]) => [id, f.contains])),
+    );
+  }
   return {
     start,
     rev: stored.rev,
@@ -173,7 +225,7 @@ async function viewOf(
     relaxed: view.relaxed,
     recipes,
     meals: [...view.meals],
-    mine: { meals: [...view.mine.meals], servings: view.mine.servings },
+    mine: { meals: [...view.mine.meals], servings: view.mine.servings, fits },
   };
 }
 
@@ -204,7 +256,7 @@ export async function readWeek(sdb: ScopedDb, start: string, deps: WeekDeps) {
   );
   return {
     ok: true,
-    week: stored ? await viewOf(sdb, stored, members, today) : null,
+    week: stored ? await viewOf(sdb, stored, members, today, deps) : null,
   } satisfies WeekOutcome;
 }
 
@@ -220,34 +272,77 @@ async function recentOf(sdb: ScopedDb, start: IsoDate, memberIds: readonly Perso
   return recentFrom(docs, start);
 }
 
-/** Household servings of every filled cell (031): plan profiles for eaters with rules. */
+/** Household servings of every filled cell (031), sized by the domain's `householdServingsFor`. */
 function servingsFor(
   input: PlannerInput,
   draft: Extract<ReturnType<typeof generateWeek>, { ok: true }>['value'],
   prefs: Readonly<Record<PersonId, { readonly scale: number }>>,
 ): HouseholdServing[] {
   const byId = new Map(input.recipes.map((r) => [r.id, r]));
-  const eaters = new Map(input.eaters.map((e) => [e.memberId, e]));
   return draft.meals.flatMap((m) => {
     if (m.recipeId === null) return [];
-    const profiles = m.eaters.map((memberId): EaterProfile => {
-      const e = eaters.get(memberId);
-      const serving = draft.personal[memberId]?.servings.find((s) => s.key === m.key);
-      if (e?.rules && serving)
-        return {
-          kind: 'plan',
-          memberId,
-          rules: e.rules,
-          dayType: 'rest',
-          avoid: componentAvoid(e.rules, e, input.containsOfFood),
-          serving,
-        };
-      return { kind: 'noPlan', memberId, pref: { scale: prefs[memberId]?.scale ?? 1 } };
-    });
-    const r = servingsForMeal(m, byId.get(m.recipeId) ?? null, profiles, input.categoryOfFood);
+    const r = householdServingsFor(
+      m,
+      byId.get(m.recipeId) ?? null,
+      (id) => draft.personal[id]?.servings.find((s) => s.key === m.key),
+      prefs,
+      input,
+    );
     if (!r.ok) throw new WeekGenerateInvalid();
-    return r.value.map((s) => s.household);
+    return r.value;
   });
+}
+
+/** The planner's recipe pool from household recipe rows (no bank until 028). */
+function poolOf(
+  rows: readonly { id: string; content: unknown; bankId: string | null }[],
+  deps: WeekDeps,
+) {
+  return recipePool(
+    { household: rows.map((r) => ({ id: r.id, content: r.content, bankId: r.bankId })), bank: [] },
+    deps.reference().foods,
+  );
+}
+
+/**
+ * The one `PlannerInput` both generation and the swap gate judge (033b/033d): household recipes
+ * (unarchived only unless `includeArchived`), the global catalog and allergen map, every member's
+ * constraints, the household context and the week's recent dishes. `days` picks the days from the
+ * household context; `seed` is the generation seed.
+ */
+async function plannerInputOf(
+  sdb: ScopedDb,
+  start: IsoDate,
+  days: (household: HouseholdContext) => PlannerInput['days'],
+  seed: number,
+  deps: WeekDeps,
+  opts: { includeArchived: boolean; memberIds: readonly PersonId[] },
+) {
+  const today = deps.today();
+  const { catalog, foods } = deps.reference();
+  const rows = await sdb.shared.select(
+    'recipe',
+    opts.includeArchived ? {} : { where: (t, o) => o.isNull(t.archivedAt) },
+  );
+  const pool = poolOf(rows, deps);
+  const household = (await readHouseholdContext(sdb, today)).context;
+  const constraints = await sdb.weekPlanning.constraints();
+  const input: PlannerInput = {
+    start,
+    days: days(household),
+    household: { equipment: household.equipment, rhythm: household.rhythm },
+    eaters: constraints.eaters,
+    recipes: pool.recipes,
+    // The global 021 catalog and 026 allergen map, never a plan (031 contract).
+    categoryOfFood: Object.fromEntries(catalog.map((c) => [c.id, c.category])),
+    containsOfFood: Object.fromEntries([...foods].map(([id, f]) => [id, f.contains])),
+    seed,
+    novelty: { maxNew: MAX_NEW },
+    recent: await recentOf(sdb, start, opts.memberIds),
+    affinity: {},
+    fixed: [],
+  };
+  return { input, rows, prefs: constraints.prefs };
 }
 
 export async function generate(
@@ -272,32 +367,15 @@ export async function generate(
     expected = current.rev;
   if ((current?.rev ?? null) !== expected) return fail('WEEK_STALE');
 
-  const { catalog, foods } = deps.reference();
-  const rows = await sdb.shared.select('recipe', { where: (t, o) => o.isNull(t.archivedAt) });
-  const pool = recipePool(
-    { household: rows.map((r) => ({ id: r.id, content: r.content, bankId: r.bankId })), bank: [] },
-    foods,
-  );
-  if (pool.recipes.length === 0) return fail('NO_RECIPES');
-
-  const household = (await readHouseholdContext(sdb, today)).context;
-  const days = withoutPastDays(resolveWeek({ household, memberIds, start }).days, today);
-  const constraints = await sdb.weekPlanning.constraints();
-  const input: PlannerInput = {
+  const { input, prefs } = await plannerInputOf(
+    sdb,
     start,
-    days,
-    household: { equipment: household.equipment, rhythm: household.rhythm },
-    eaters: constraints.eaters,
-    recipes: pool.recipes,
-    // The global 021 catalog and 026 allergen map, never a plan (031 contract).
-    categoryOfFood: Object.fromEntries(catalog.map((c) => [c.id, c.category])),
-    containsOfFood: Object.fromEntries([...foods].map(([id, f]) => [id, f.contains])),
-    seed: deps.newSeed(),
-    novelty: { maxNew: MAX_NEW },
-    recent: await recentOf(sdb, start, memberIds),
-    affinity: {},
-    fixed: [],
-  };
+    (household) => withoutPastDays(resolveWeek({ household, memberIds, start }).days, today),
+    deps.newSeed(),
+    deps,
+    { includeArchived: false, memberIds },
+  );
+  if (input.recipes.length === 0) return fail('NO_RECIPES');
   const generated = generateWeek(input);
   if (!generated.ok) throw new WeekGenerateInvalid();
   const noPlan = new Set(input.eaters.filter((e) => e.rules === null).map((e) => e.memberId));
@@ -306,7 +384,7 @@ export async function generate(
     ...generated.value,
     personal: Object.fromEntries(
       Object.entries(generated.value.personal).map(([id, p]) => {
-        const scale = constraints.prefs[id]?.scale;
+        const scale = prefs[id]?.scale;
         const meals = dropPastPersonal(p.meals, today).map((m) =>
           noPlan.has(id) && scale !== undefined && m.recipeId !== null ? { ...m, scale } : m,
         );
@@ -314,7 +392,7 @@ export async function generate(
       }),
     ),
   };
-  const servings = servingsFor(input, draft, constraints.prefs);
+  const servings = servingsFor(input, draft, prefs);
   const { household: doc, persons } = splitDraft(draft, input.days, servings);
   if (!isWeekValid(checkAll(...forCheck(doc, persons), input))) throw new WeekGenerateInvalid();
   // Never store a doc the next GET would reject.
@@ -346,10 +424,153 @@ export async function approve(
   const doc = setApproval(stored.doc, memberIds, sdb.scope.personId, approved, today);
   // The view (incl. the caller's own person doc) is built before the write, so a doc that fails to
   // load is a 500 with nothing written, never a stored approval answered as a failure.
-  const week = await viewOf(sdb, { id: stored.id, rev: rev + 1, doc }, members, today);
+  const week = await viewOf(sdb, { id: stored.id, rev: rev + 1, doc }, members, today, deps);
   const written = await sdb.shared.update('week_plan', { doc, rev: rev + 1 }, (t, o) =>
     o.and(o.eq(t.id, stored.id), o.eq(t.rev, rev)),
   );
   if (written.length === 0) return fail('WEEK_STALE');
   return { ok: true, week };
+}
+
+/** Whatever a swap reads (033d): the stored week, every member's person docs, the gate input. */
+const refuse = (code: WeekError) => ({ ok: false as const, code });
+
+async function swapContext(sdb: ScopedDb, start: string, deps: WeekDeps) {
+  const today = deps.today();
+  if (!inRange(start, today)) return refuse('WEEK_OUT_OF_RANGE');
+  const members = await sdb.members();
+  const memberIds = members.map((m) => m.id);
+  const stored = await readStored(sdb, start, memberIds);
+  if (!stored) return refuse('WEEK_NOT_FOUND');
+  const persons = await sdb.weekPlanning.storedPersons(start);
+  // The days and seed the week was planned from, so the gate judges the stored cells as generated.
+  // Archived recipes stay known to the gate (other cells may still name them) but are not offered.
+  const { input, rows, prefs } = await plannerInputOf(
+    sdb,
+    start,
+    () => stored.doc.days,
+    stored.doc.seed,
+    deps,
+    { includeArchived: true, memberIds },
+  );
+  const active = new Set(rows.filter((r) => r.archivedAt === null).map((r) => r.id));
+  return {
+    ok: true as const,
+    today,
+    members,
+    memberIds,
+    stored,
+    persons,
+    prefs,
+    input,
+    offered: (id: string) => active.has(id),
+    names: new Map(
+      rows.flatMap((r) => {
+        const c = r.content as Partial<RecipeContent>;
+        return typeof c.name === 'string' && typeof c.totalMinutes === 'number'
+          ? [[r.id, { name: c.name, totalMinutes: c.totalMinutes }] as const]
+          : [];
+      }),
+    ),
+  };
+}
+
+export interface SwapOption {
+  id: string;
+  name: string;
+  totalMinutes: number;
+}
+
+export type OptionsOutcome =
+  | { readonly ok: true; readonly options: SwapOption[] }
+  | { readonly ok: false; readonly code: WeekError };
+
+/** `GET /api/weeks/:start/meals/:key/options` (spec 033d AC9): the caller's swap options. */
+export async function options(
+  sdb: ScopedDb,
+  start: string,
+  key: string,
+  deps: WeekDeps,
+): Promise<OptionsOutcome> {
+  const ctx = await swapContext(sdb, start, deps);
+  if (!ctx.ok) return ctx;
+  const ids = swapOptions(
+    ctx.input,
+    ctx.stored.doc,
+    ctx.persons.docs,
+    key,
+    sdb.scope.personId,
+    undefined,
+    ctx.offered,
+  );
+  if (ids === null) return { ok: false, code: 'MEAL_NOT_FOUND' };
+  return {
+    ok: true,
+    options: ids.flatMap((id) => {
+      const n = ctx.names.get(id);
+      return n ? [{ id, ...n }] : [];
+    }),
+  };
+}
+
+const SWAP_ERROR: Record<'notFound' | 'notAnOption' | 'othersCell', WeekError> = {
+  notFound: 'MEAL_NOT_FOUND',
+  notAnOption: 'NOT_AN_OPTION',
+  othersCell: 'OTHERS_CELL',
+};
+
+/**
+ * `PATCH /api/weeks/:start/meals/:key { recipeId, rev }` (spec 033d AC9): only a currently listed
+ * option, else `NOT_AN_OPTION`, then re-gated; another member's single-eater cells and personal meals are
+ * `MEAL_NOT_FOUND`, like an unknown key. An own personal meal writes only the caller's row.
+ */
+export async function swap(
+  sdb: ScopedDb,
+  start: string,
+  key: string,
+  recipeId: string,
+  rev: number,
+  deps: WeekDeps,
+): Promise<WeekOutcome> {
+  const ctx = await swapContext(sdb, start, deps);
+  if (!ctx.ok) return ctx;
+  if (ctx.stored.rev !== rev) return fail('WEEK_STALE');
+  const self = sdb.scope.personId;
+  const r = applySwap(
+    ctx.input,
+    ctx.stored.doc,
+    ctx.persons.docs,
+    ctx.memberIds,
+    key,
+    self,
+    recipeId,
+    ctx.prefs,
+    ctx.offered,
+  );
+  if (!r.ok) {
+    if (r.error === 'invalid') throw new WeekSwapInvalid();
+    return fail(SWAP_ERROR[r.error]);
+  }
+  // Never store a doc the next GET would reject.
+  if (
+    !loadWeekDoc(r.household, ctx.memberIds).ok ||
+    Object.entries(r.persons).some(([id, p]) => !loadPersonWeekDoc(p, id, ctx.stored.doc.start).ok)
+  )
+    throw new WeekSwapInvalid();
+  const own = r.persons[self];
+  if (r.kind === 'personal' && !own) throw new WeekSwapInvalid();
+  const write: SwapWrite =
+    r.kind === 'personal' && own
+      ? { kind: 'own', person: own }
+      : { kind: 'cell', household: r.household, persons: r.persons };
+  const saved = await sdb.weekPlanning.saveCell(ctx.stored.doc.start, rev, write, ctx.persons.revs);
+  if (!saved.ok) return fail('WEEK_STALE');
+  const week = await viewOf(
+    sdb,
+    { id: ctx.stored.id, rev: saved.rev, doc: r.household },
+    ctx.members,
+    ctx.today,
+    deps,
+  );
+  return { ok: true, week, undo: r.undo };
 }
