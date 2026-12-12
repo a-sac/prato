@@ -93,6 +93,25 @@ export function toListItem(r: ItemRow, start: IsoDate | null): ListItem {
   };
 }
 
+type ListRowDb = typeof shoppingList.$inferSelect;
+
+/**
+ * The snapshot of already-read rows. An item whose list is not among `lists` (one generated after
+ * the lists were read) is left out: showing it as a manual item would be wrong.
+ */
+export function snapshotOf(
+  lists: readonly ListRowDb[],
+  rows: readonly ItemRow[],
+): ShoppingSnapshot {
+  const startOf = new Map(lists.map((l) => [l.id, l.start]));
+  return {
+    lists: lists.map((l) => ({ start: l.start, rev: l.rev, generatedAt: l.generatedAt })),
+    items: rows
+      .filter((r) => r.listId === null || startOf.has(r.listId))
+      .map((r) => toListItem(r, r.listId === null ? null : (startOf.get(r.listId) ?? null))),
+  };
+}
+
 export function shoppingOps(db: Db, scope: Scope): ShoppingStore {
   const hid = scope.householdId;
 
@@ -103,30 +122,27 @@ export function shoppingOps(db: Db, scope: Scope): ShoppingStore {
       .where(eq(shoppingList.householdId, hid))
       .orderBy(shoppingList.start);
     const rows = await tx.select().from(shoppingItem).where(eq(shoppingItem.householdId, hid));
-    const startOf = new Map(lists.map((l) => [l.id, l.start]));
-    return {
-      lists: lists.map((l) => ({
-        start: l.start,
-        rev: l.rev,
-        generatedAt: l.generatedAt,
-      })),
-      items: rows.map((r) =>
-        toListItem(r, r.listId === null ? null : (startOf.get(r.listId) ?? null)),
-      ),
-    };
+    return snapshotOf(lists, rows);
   }
 
   return Object.freeze({
-    read: () => readIn(db),
+    // One consistent snapshot of lists and items, so a concurrent generation is seen whole or not.
+    read: () =>
+      db.transaction((tx) => readIn(tx), {
+        isolationLevel: 'repeatable read',
+        accessMode: 'read only',
+      }),
 
     async apply(ops, opts) {
       return db.transaction(async (tx) => {
-        // Serialises every writer of this household's list (ops, and 042c's generation).
+        // Serialises every writer of this household's list (ops, and 042c's generation). NO KEY
+        // UPDATE, not UPDATE: FK checks on unrelated inserts take FOR KEY SHARE, which only the
+        // latter would block.
         await tx
           .select({ id: household.id })
           .from(household)
           .where(eq(household.id, hid))
-          .for('update');
+          .for('no key update');
 
         // Purge first, so expired rows neither count to the caps nor linger: manual items removed
         // or checked more than `purgeDays` ago, and lists older than last week (items cascade).
