@@ -109,8 +109,18 @@ test.describe('semana', () => {
       // The shared meals, an attendance chip and A's own breakfast.
       await expect(pa.getByText(new RegExp(`Prato ${suffix}`)).first()).toBeVisible();
       await expect(pa.getByText(/: (Casa|Fora|Marmita)$/).first()).toBeVisible();
-      await expect(pa.getByRole('heading', { name: w.yours }).first()).toBeVisible();
-      await expect(pa.getByText(breakfastName).first()).toBeVisible();
+      // Spec 033 AC1/AC3: without a plan a person gets breakfast + afternoon snack; with an active plan
+      // the personal slots are the plan's own. plano.spec may have activated an (empty) plan for A on
+      // this shared server, and then there is rightly no own-meals section.
+      const planBody = (await (await a.request.get('/api/me/plan')).json()) as {
+        active: unknown;
+      };
+      if (planBody.active === null) {
+        await expect(pa.getByRole('heading', { name: w.yours }).first()).toBeVisible();
+        await expect(pa.getByText(breakfastName).first()).toBeVisible();
+      } else {
+        await expect(pa.getByRole('heading', { name: w.yours })).toHaveCount(0);
+      }
       await expectNoAxeViolations(pa);
       await pa.emulateMedia({ colorScheme: 'dark' });
       await expectNoAxeViolations(pa);
