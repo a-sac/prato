@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { countTokens } from 'gpt-tokenizer/encoding/cl100k_base';
-import { RECIPE_INPUT_SHAPE } from '@prato/domain';
-import { briefSamples, fullSamples, listToolDefinitions } from './budget-sources.ts';
+import { RECIPE_INPUT_SHAPE, USAGE_BYTES_PER_TOKEN } from '@prato/domain';
+import { PROMPT_NAMES, TOOL_ACTIONS, TOOL_NAMES } from '../server.ts';
+import {
+  briefSamples,
+  fullSamples,
+  listPromptNames,
+  listToolDefinitions,
+} from './budget-sources.ts';
 import {
   BRIEF_BUDGET,
   TOOL_DEFS_BUDGET,
@@ -85,6 +91,41 @@ describe('MCP token budget (CLAUDE.md rule 3)', () => {
 
   it('every tool and action has a brief sample', async () => {
     expect(missingBriefSamples(await listToolDefinitions(), await briefSamples())).toEqual([]);
+  });
+
+  describe('registry drift (015a AC1)', () => {
+    it('TOOL_ACTIONS equals the live tools/list, action enums included', async () => {
+      const defs = await listToolDefinitions();
+      expect(defs.map((d) => d.name).sort()).toEqual(Object.keys(TOOL_ACTIONS).sort());
+      expect([...TOOL_NAMES].sort()).toEqual(Object.keys(TOOL_ACTIONS).sort());
+      for (const d of defs) {
+        const action = d.inputSchema.properties?.action as { enum?: unknown } | undefined;
+        const live = Array.isArray(action?.enum) ? action.enum.map(String) : [];
+        expect([...live].sort(), d.name).toEqual([...(TOOL_ACTIONS[d.name] ?? [])].sort());
+      }
+    });
+    it('PROMPT_NAMES equals the live prompts/list', async () => {
+      expect([...(await listPromptNames())].sort()).toEqual([...PROMPT_NAMES].sort());
+    });
+  });
+
+  describe('usage calibration (015a AC3)', () => {
+    const bytesEstimate = (text: string) =>
+      Math.ceil(new TextEncoder().encode(text).length / USAGE_BYTES_PER_TOKEN);
+    const within = (text: string, label: string) => {
+      const ratio = bytesEstimate(text) / estimateTokens(text);
+      expect(ratio, label).toBeGreaterThanOrEqual(0.8);
+      expect(ratio, label).toBeLessThanOrEqual(1.5);
+    };
+    it('fixes the constant', () => {
+      expect(USAGE_BYTES_PER_TOKEN).toBe(2.5);
+    });
+    it('the byte estimate tracks the CI estimate on brief samples and the definitions', async () => {
+      for (const s of await briefSamples()) {
+        if (!s.label.includes('worst-case')) within(s.text, s.label);
+      }
+      within(JSON.stringify(await listToolDefinitions()), 'tool definitions');
+    });
   });
 
   describe('self-tests', () => {
