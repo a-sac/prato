@@ -85,7 +85,6 @@ export function lwwWins(
 }
 
 const KEY_RE = /^(food|name):./;
-const isOpen = (i: ListItem): boolean => i.start === null && !i.removed;
 
 /** Defensive shape check: the ops may come straight from a request body. */
 function sane(op: ListOp): boolean {
@@ -124,7 +123,11 @@ export function applyListOps(
     .sort((a, b) => a.at - b.at || cmp(a.id, b.id) || cmp(a.key, b.key));
   for (const a of adds) {
     if (state.has(a.id)) continue;
-    const open = [...state.values()].filter(isOpen);
+    // Expired cart items are hidden from the user, so they must not block adds or count to the cap.
+    const today = localIsoDate(opts.now, LISBON);
+    const open = [...state.values()].filter(
+      (i) => i.start === null && !i.removed && !cartExpired(i, today),
+    );
     if (open.length >= LIST_BOUNDS.manualMax || open.some((i) => i.key === a.key)) continue;
     const p = opts.product(a.key);
     if (!p) continue;

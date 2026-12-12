@@ -196,6 +196,19 @@ describe('applyListOps', () => {
     expect(applyListOps([], [add('c', 'bad')], opts).applied).toBe(0);
   });
 
+  it('an expired cart item (checked 4 days ago) does not block a same-key add', () => {
+    const first = applyListOps([], [{ op: 'add', id: 'a', key: 'name:champo', at: NOW - 3 }], opts);
+    const DAY = 86_400_000;
+    const old = first.items.map((i) => ({ ...i, checked: true, checkedAt: NOW - 4 * DAY }));
+    const r = applyListOps(old, [{ op: 'add', id: 'b', key: 'name:champo', at: NOW - 1 }], opts);
+    expect(r.applied).toBe(1);
+    expect(r.items.some((i) => i.id === 'b')).toBe(true);
+    const fresh = old.map((i) => ({ ...i, checkedAt: NOW - DAY }));
+    expect(
+      applyListOps(fresh, [{ op: 'add', id: 'b', key: 'name:champo', at: NOW - 1 }], opts).applied,
+    ).toBe(0);
+  });
+
   it('a removed manual item frees its key; the manual cap holds', () => {
     const first = applyListOps([], [{ op: 'add', id: 'a', key: 'name:champo', at: NOW - 3 }], opts);
     const removed = applyListOps(
