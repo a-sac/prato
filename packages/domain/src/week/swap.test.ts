@@ -15,6 +15,7 @@ import {
   weekCaseArb,
 } from '../../test/arbitraries/week';
 import { addDays } from '../dates';
+import type { PlanRulesContent } from '../plan-rules/types';
 import { cellKey } from '../planner/cells';
 import { checkAll, isWeekValid } from '../planner';
 import { personalKey } from '../planner/personal';
@@ -449,15 +450,22 @@ describe("swap gate compares the other member's totals, not flagged cells (033d,
     );
   });
 
-  it("twin runs: A's result is the same whatever B's private details, beyond one opaque refusal", () => {
+  it("twin runs: A's result, undo aside, is the same whatever B's private details, and undo reveals nothing beyond the options list", () => {
     const [first, second, third] = plain;
     if (!first || !second || !third) throw new Error('need three plain shared cells');
     const stored = withMilk([first.key, second.key]);
+    // `undo` is masked: it may differ with B's cap exactly as the post-swap options list does
+    // (ADR-067), which is asserted separately below. Everything else must be identical.
+    const masked = (r: ReturnType<typeof applySwap>) =>
+      JSON.stringify(r.ok ? { ...r, undo: null } : r);
+    const targets = [first.key, third.key];
     const baseline = Object.fromEntries(
-      dinners.map((id) => [
-        id,
-        JSON.stringify(applySwap(inp, stored, persons, MEMBER_IDS, third.key, A, id, {})),
-      ]),
+      targets.flatMap((key) =>
+        dinners.map((id) => [
+          `${key}|${id}`,
+          masked(applySwap(inp, stored, persons, MEMBER_IDS, key, A, id, {})),
+        ]),
+      ),
     );
     const refusals = new Set([
       JSON.stringify({ ok: false, error: 'othersCell' }),
@@ -480,17 +488,241 @@ describe("swap gate compares the other member's totals, not flagged cells (033d,
               },
             ],
           };
-          for (const id of dinners) {
-            const out = JSON.stringify(
-              applySwap(later, stored, persons, MEMBER_IDS, third.key, A, id, {}),
-            );
-            // Either exactly what A gets with no private data from B at all, or an opaque refusal.
-            if (out !== baseline[id]) expect(refusals.has(out)).toBe(true);
+          for (const key of targets) {
+            const previous = meal(stored, key).recipeId;
+            for (const id of dinners) {
+              const r = applySwap(later, stored, persons, MEMBER_IDS, key, A, id, {});
+              const out = masked(r);
+              // Either exactly what A gets with no private data from B at all, or an opaque refusal.
+              if (out !== baseline[`${key}|${id}`]) expect(refusals.has(out)).toBe(true);
+              // Undo promises only a previous dish the post-swap options list already shows.
+              if (r.ok && r.undo) {
+                const after = swapOptions(
+                  later,
+                  r.household,
+                  { ...persons, ...r.persons },
+                  key,
+                  A,
+                  100,
+                );
+                expect(previous !== null && (after ?? []).includes(previous)).toBe(true);
+              }
+            }
           }
         },
       ),
       { numRuns: RUNS, seed: 33_007 },
     );
+  });
+});
+
+describe("swap gate: another member's ruleMax totals never grow (033d, ADR-067)", () => {
+  // B has a real plan: tag max per day and per week, a group max, a smallOk cap. The oracle below
+  // recomputes B's totals from the stored docs alone (never from `checkAll`).
+  const TAGS = [[], ['pasta'], ['fried'], ['pasta', 'fried']] as const;
+  const dish = TAGS.flatMap((tags, i) => [
+    recipe(`d-${String(i)}`, { tags: ['packable', ...tags] }),
+    recipe(`dm-${String(i)}`, { tags: ['packable', ...tags], contains: ['milk'] }),
+  ]);
+  const personal = [
+    ...TAGS.map((tags, i) =>
+      recipe(`pb-${String(i)}`, {
+        meals: [],
+        tags: ['breakfast', ...tags],
+        totalMinutes: 5,
+        ingredients: [],
+      }),
+    ),
+  ];
+  const inp = plannerInput({ recipes: [...MORE, ...dish, ...personal] });
+  const { household, persons } = build(inp);
+  const byId = new Map(inp.recipes.map((r) => [r.id, r]));
+  const dinners = inp.recipes.filter((r) => r.meals.length > 0).map((r) => r.id);
+  const shared = household.meals.filter((m) => m.kind === 'shared');
+  const B_PERSONAL = persons[B]?.meals ?? [];
+
+  interface Limits {
+    dayPasta: number;
+    weekFried: number;
+    weekCereal: number;
+    cap: number;
+  }
+  const planFor = (l: Limits): PlanRulesContent => ({
+    ...PLAN,
+    slots: [
+      ...PLAN.slots,
+      {
+        kind: 'breakfast',
+        dayTypes: ['rest'],
+        exchanges: [{ groupId: 'cereais', portions: 1 }],
+      },
+    ],
+    rules: [
+      {
+        kind: 'count',
+        id: 'r-day',
+        subject: { type: 'tag', id: 'pasta' },
+        per: 'day',
+        max: l.dayPasta,
+        text: 'x',
+      },
+      {
+        kind: 'count',
+        id: 'r-week',
+        subject: { type: 'tag', id: 'fried' },
+        per: 'week',
+        max: l.weekFried,
+        text: 'x',
+      },
+      {
+        kind: 'count',
+        id: 'r-group',
+        subject: { type: 'group', id: 'cereais' },
+        per: 'week',
+        max: l.weekCereal,
+        text: 'x',
+      },
+    ],
+  });
+  const withB = (l: Limits) => ({
+    ...inp,
+    eaters: [
+      defaultEater(A, null),
+      {
+        ...defaultEater(B, planFor(l)),
+        sensitivities: [{ id: 'milk' as const, level: 'smallOk' as const }],
+        smallOkWeeklyCap: l.cap,
+      },
+    ],
+  });
+
+  // B's overage per limit: total minus max, floored at zero, from the stored docs only.
+  const overages = (
+    doc: WeekDoc,
+    mine: readonly { date: string; recipeId: string | null; items: readonly unknown[] }[],
+    l: Limits,
+  ) => {
+    const total = new Map<string, number>();
+    const add = (k: string, n: number) => total.set(k, (total.get(k) ?? 0) + n);
+    for (const m of doc.meals) {
+      const r = m.recipeId === null ? undefined : byId.get(m.recipeId);
+      if (!r || !m.eaters.includes(B)) continue;
+      if (r.tags.includes('pasta')) add(`day:${m.date}`, 1);
+      if (r.tags.includes('fried')) add('fried', 1);
+      if (m.meal === 'lunch') add('cereal', 2);
+      if (r.contains.includes('milk')) add('milk', 1);
+    }
+    let personalCereal = false;
+    for (const m of mine) {
+      const r = m.recipeId === null ? undefined : byId.get(m.recipeId);
+      if (!r) continue;
+      if (r.tags.includes('pasta')) add(`day:${m.date}`, 1);
+      if (r.tags.includes('fried')) add('fried', 1);
+      if (m.items.length > 0) {
+        add('cereal', 1);
+        personalCereal = true;
+      }
+    }
+    const out = new Map<string, number>();
+    for (const [k, n] of total) {
+      const max = k.startsWith('day:')
+        ? l.dayPasta
+        : k === 'fried'
+          ? l.weekFried
+          : k === 'cereal'
+            ? l.weekCereal
+            : l.cap;
+      // A group `max` is reported only on a personal meal that pushes past it (shared dishes are
+      // tallied as the baseline), so it counts as an overage only when one contributes.
+      out.set(k, k === 'cereal' && !personalCereal ? 0 : Math.max(0, n - max));
+    }
+    return out;
+  };
+
+  it("property: an accepted swap never raises any of B's over-limit totals (fail closed)", () => {
+    let accepted = 0;
+    let refusedForGrowth = 0;
+    fc.assert(
+      fc.property(
+        fc.record({
+          dayPasta: fc.integer({ min: 0, max: 2 }),
+          weekFried: fc.integer({ min: 0, max: 3 }),
+          weekCereal: fc.integer({ min: 0, max: 12 }),
+          cap: fc.integer({ min: 0, max: 3 }),
+        }),
+        // Per shared cell: a dish index, or -1 for an emptied cell.
+        fc.array(fc.integer({ min: -1, max: dish.length - 1 }), {
+          minLength: shared.length,
+          maxLength: shared.length,
+        }),
+        fc.array(fc.integer({ min: -1, max: TAGS.length - 1 }), {
+          minLength: B_PERSONAL.length,
+          maxLength: B_PERSONAL.length,
+        }),
+        fc.nat(),
+        (limits, picks, mine, t) => {
+          const target = shared[t % shared.length];
+          if (!target) return;
+          const meals = household.meals.map((m) => {
+            const i = shared.findIndex((x) => x.key === m.key);
+            const pick = i < 0 ? undefined : picks[i];
+            return {
+              ...m,
+              leftoverOf: null,
+              cooksFor: [m.key],
+              recipeId:
+                pick === undefined ? m.recipeId : pick < 0 ? null : (dish[pick]?.id ?? null),
+            };
+          });
+          const stored: WeekDoc = { ...household, meals };
+          const bMeals = B_PERSONAL.map((m, i) => {
+            const pick = m.slot === 'breakfast' ? (mine[i] ?? -1) : -1;
+            return {
+              ...m,
+              recipeId: pick < 0 ? null : `pb-${String(pick)}`,
+              scale: 1,
+              gaps: [],
+              items:
+                pick < 0
+                  ? []
+                  : [
+                      {
+                        groupId: 'cereais',
+                        equivalent: 0,
+                        foodId: 'f-rice',
+                        portions: 1,
+                        grams: 100,
+                      },
+                    ],
+            };
+          });
+          const stash = { ...persons, [B]: { ...persons[B], meals: bMeals } } as Readonly<
+            Record<string, PersonWeekDoc>
+          >;
+          const later = withB(limits);
+          const before = overages(stored, bMeals, limits);
+          for (const id of dinners) {
+            const r = applySwap(later, stored, stash, MEMBER_IDS, target.key, A, id, {});
+            const after = overages(
+              {
+                ...stored,
+                meals: stored.meals.map((m) => (m.key === target.key ? { ...m, recipeId: id } : m)),
+              },
+              bMeals,
+              limits,
+            );
+            const grew = [...after].some(([k, n]) => n > (before.get(k) ?? 0));
+            if (r.ok) {
+              accepted += 1;
+              expect({ id, grew }).toEqual({ id, grew: false });
+            } else if (grew) refusedForGrowth += 1;
+          }
+        },
+      ),
+      { numRuns: RUNS, seed: 33_008 },
+    );
+    expect(accepted).toBeGreaterThan(0);
+    expect(refusedForGrowth).toBeGreaterThan(0);
   });
 });
 

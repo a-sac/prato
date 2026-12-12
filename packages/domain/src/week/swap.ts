@@ -313,7 +313,8 @@ function worseFor(
   const prior = new Set((before ?? []).map(violationId));
   const perDay = (ruleId: string) => {
     const rule = (p?.eater.rules?.rules ?? []).find((r) => r.kind === 'count' && r.id === ruleId);
-    return rule?.kind !== 'count' || rule.per !== 'week';
+    // Only a known per-day rule is judged by day; anything else fails closed (any day).
+    return rule?.kind === 'count' && rule.per === 'day';
   };
   // Same period as the swapped cell: any day for the cap and weekly rules, else the cell's date
   // (an unknown key or rule counts as the same period: fail closed).

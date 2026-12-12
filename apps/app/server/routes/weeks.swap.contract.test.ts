@@ -18,7 +18,9 @@ import { api, seedLinkedHouseholds, type Household } from '../http/test/api.ts';
  * The swap write recomputes the options and re-gates in one request, so `OTHERS_CELL` is only
  * reachable when the other member's private data changes between the two. `race.on` replays that
  * race in the domain: the listing step runs as if the other member had no plan yet, then the real
- * gate judges the swapped week with their plan. Off, `applySwap` is the real one.
+ * gate judges the swapped week with their plan. Off, `applySwap` is the real one. The replay
+ * proves only the route's 409 mapping and its opaque body; the gate's judgment itself is covered by
+ * the domain tests (`swap.test.ts`).
  */
 const race = vi.hoisted(() => ({ on: false }));
 vi.mock('@prato/domain', async (importOriginal) => {
