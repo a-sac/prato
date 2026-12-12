@@ -1,0 +1,312 @@
+import { SLOT_ORDER, TIMING_ORDER, localIsoDate } from '@prato/domain';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from '@tanstack/react-router';
+import { Plus } from 'lucide-react';
+import { Suspense, lazy, useState } from 'react';
+import { nativeNeutralButtonClass } from '@/components/button-classes';
+import { Button } from '@/components/form';
+import { Notice } from '@/components/notice';
+import { DelayedLoadingState, EmptyState, ErrorState } from '@/components/states';
+import { t } from '@/i18n';
+import { useNowMs } from '@/lib/use-now';
+import { useOnline } from '@/lib/use-online';
+import { BackToEu } from '@/shell/BackToEu';
+import { Screen } from '@/shell/Screen';
+import { supplementsKey, supplementsTodayKey } from '@/supplements/api';
+import type { ApiIssue, SaveResult, SupplementItem } from '@/supplements/api';
+import { doseLabel, frequencyLabel, timingLabel } from '@/supplements/labels';
+import { SourceBadge } from '@/supplements/SourceBadge';
+import { SupplementForm } from '@/supplements/SupplementForm';
+import type { FormValue } from '@/supplements/SupplementForm';
+
+// React Aria stays out of the entry chunk (ADR-063); the PWA still precaches the chunk.
+const AlertDialog = lazy(() =>
+  import('@/components/alert-dialog').then((m) => ({ default: m.AlertDialog })),
+);
+
+const order = (i: SupplementItem): [number, number] => [
+  TIMING_ORDER.indexOf(i.spec.timing.at),
+  i.spec.timing.slot ? SLOT_ORDER.indexOf(i.spec.timing.slot) : -1,
+];
+/** `TIMING_ORDER`, then meal order; the server's order (by name) breaks ties (stable sort). */
+function byTiming(items: readonly SupplementItem[]): SupplementItem[] {
+  return [...items].sort((a, b) => {
+    const [at1, s1] = order(a);
+    const [at2, s2] = order(b);
+    return at1 - at2 || s1 - s2;
+  });
+}
+
+const dateFormat = new Intl.DateTimeFormat('pt-PT', {
+  timeZone: 'Europe/Lisbon',
+  dateStyle: 'long',
+});
+const longDate = (iso: string) => dateFormat.format(Date.parse(`${iso}T12:00:00Z`));
+
+type Mode = { kind: 'new' } | { kind: 'edit'; id: string } | null;
+
+/**
+ * Eu → Suplementos (spec 025g): the caller's own list. Records only: no recommendation, dose
+ * judgement or score. Items not from the dietitian sit in "Fora do plano da nutricionista" with a
+ * neutral note; stopped ones are collapsed. Only `/api/me/supplements*` is read, so nothing about
+ * another member can appear here.
+ */
+export function Suplementos() {
+  const queryClient = useQueryClient();
+  const { supplements: api } = useRouter().options.context;
+  const online = useOnline();
+  const nowMs = useNowMs();
+  const query = useQuery({ queryKey: supplementsKey, queryFn: () => api.list() });
+  const [mode, setMode] = useState<Mode>(null);
+  const [saving, setSaving] = useState(false);
+  const [issues, setIssues] = useState<readonly ApiIssue[]>([]);
+  const [notice, setNotice] = useState<'saved' | 'failed' | 'offline' | null>(null);
+  const [rowFailed, setRowFailed] = useState(false);
+
+  async function refresh() {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: supplementsKey }),
+      queryClient.invalidateQueries({ queryKey: supplementsTodayKey }),
+    ]);
+  }
+
+  function guard(): boolean {
+    if (online) return true;
+    setNotice('offline');
+    return false;
+  }
+
+  async function run(action: () => Promise<{ ok: boolean }>): Promise<boolean> {
+    const ok = await action().then(
+      (r) => r.ok,
+      () => false,
+    );
+    await refresh();
+    return ok;
+  }
+
+  async function submit(value: FormValue) {
+    if (!guard() || saving) return;
+    setSaving(true);
+    setIssues([]);
+    setNotice(null);
+    let res: SaveResult;
+    try {
+      res =
+        mode?.kind === 'edit'
+          ? await api.update(
+              mode.id,
+              value.spec,
+              value.source,
+              query.data?.find((i) => i.id === mode.id)?.stoppedOn ?? null,
+            )
+          : await api.create(value.spec, value.source);
+    } catch {
+      res = { ok: false, error: 'network', issues: [] };
+    }
+    setSaving(false);
+    if (res.ok) {
+      setMode(null);
+      setNotice('saved');
+      await refresh();
+    } else if (res.issues.length > 0) {
+      setIssues(res.issues);
+    } else {
+      setIssues([{ code: 'other', path: '' }]);
+    }
+  }
+
+  async function changeStop(item: SupplementItem, stoppedOn: string | null) {
+    if (!guard()) return;
+    setNotice(null);
+    setRowFailed(false);
+    const ok = await run(() => api.update(item.id, item.spec, item.source, stoppedOn));
+    if (!ok) setRowFailed(true);
+  }
+
+  async function remove(item: SupplementItem) {
+    if (!guard()) return;
+    setNotice(null);
+    setRowFailed(false);
+    const ok = await run(() => api.remove(item.id));
+    if (!ok) setRowFailed(true);
+  }
+
+  if (query.isError && !query.data) {
+    return (
+      <>
+        <BackToEu />
+        <Screen title={t('screens.supplements.title')}>
+          <ErrorState
+            onRetry={() => {
+              void query.refetch();
+            }}
+          />
+        </Screen>
+      </>
+    );
+  }
+
+  const items = query.data;
+  const active = byTiming(items?.filter((i) => i.stoppedOn === null) ?? []);
+  const inPlan = active.filter((i) => i.source === 'dietitian');
+  const outside = active.filter((i) => i.source !== 'dietitian');
+  const stopped = items?.filter((i) => i.stoppedOn !== null) ?? [];
+  const today = localIsoDate(nowMs, 'Europe/Lisbon');
+
+  const itemRow = (i: SupplementItem) => {
+    const name = i.spec.name;
+    const stoppedItem = i.stoppedOn !== null;
+    return (
+      <li
+        key={i.id}
+        className="flex flex-col gap-2 rounded-input border border-line bg-surface p-3"
+      >
+        <div className="min-w-0">
+          <p className="font-semibold [overflow-wrap:anywhere]">{name}</p>
+          <p className="text-sm text-ink-muted">
+            {[
+              i.spec.dose ? doseLabel(i.spec.dose) : null,
+              timingLabel(i.spec.timing),
+              frequencyLabel(i.spec.frequency),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+          {i.spec.notes ? <p className="text-sm [overflow-wrap:anywhere]">{i.spec.notes}</p> : null}
+          {stoppedItem && i.stoppedOn ? (
+            <p className="text-sm text-ink-muted">
+              {t('screens.supplements.stoppedOn', { date: longDate(i.stoppedOn) })}
+            </p>
+          ) : null}
+          <SourceBadge source={i.source} />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            aria-label={t('screens.supplements.editNamed', { name })}
+            className={nativeNeutralButtonClass}
+            onClick={() => {
+              setIssues([]);
+              setNotice(null);
+              setMode({ kind: 'edit', id: i.id });
+            }}
+          >
+            {t('screens.supplements.edit')}
+          </Button>
+          <Button
+            aria-label={t(
+              stoppedItem ? 'screens.supplements.resumeNamed' : 'screens.supplements.stopNamed',
+              { name },
+            )}
+            className={nativeNeutralButtonClass}
+            onClick={() => {
+              void changeStop(i, stoppedItem ? null : today);
+            }}
+          >
+            {t(stoppedItem ? 'screens.supplements.resume' : 'screens.supplements.stop')}
+          </Button>
+          <Suspense
+            fallback={
+              <Button aria-disabled="true" className={nativeNeutralButtonClass}>
+                {t('screens.supplements.delete')}
+              </Button>
+            }
+          >
+            <AlertDialog
+              triggerLabel={t('screens.supplements.delete')}
+              triggerClassName="px-4"
+              title={t('screens.supplements.deleteDialog.title')}
+              description={t('screens.supplements.deleteDialog.body')}
+              cancelLabel={t('screens.supplements.deleteDialog.keep')}
+              actionLabel={t('screens.supplements.deleteDialog.confirm')}
+              onAction={() => {
+                void remove(i);
+              }}
+            />
+          </Suspense>
+        </div>
+      </li>
+    );
+  };
+
+  const editing = mode?.kind === 'edit' ? items?.find((i) => i.id === mode.id) : undefined;
+
+  return (
+    <>
+      <BackToEu />
+      <Screen title={t('screens.supplements.title')}>
+        <p className="mt-3">{t('screens.supplements.intro')}</p>
+        <div role="status">{notice === 'saved' ? t('screens.supplements.form.saved') : null}</div>
+        <Notice tone="warning">
+          {notice === 'offline' || !online ? t('screens.supplements.errors.offline') : null}
+        </Notice>
+        <Notice tone="danger">{rowFailed ? t('screens.supplements.errors.failed') : null}</Notice>
+        {!items ? (
+          <DelayedLoadingState />
+        ) : (
+          <div className="mt-4 flex flex-col gap-6">
+            {mode ? (
+              <SupplementForm
+                key={mode.kind === 'edit' ? mode.id : 'new'}
+                item={editing ?? null}
+                saving={saving}
+                serverIssues={issues}
+                onSubmit={(v) => {
+                  void submit(v);
+                }}
+                onCancel={() => {
+                  setMode(null);
+                  setIssues([]);
+                }}
+              />
+            ) : (
+              <Button
+                onClick={() => {
+                  setIssues([]);
+                  setNotice(null);
+                  setMode({ kind: 'new' });
+                }}
+                className="self-start gap-2"
+              >
+                <Plus aria-hidden="true" className="size-5" />
+                {t('screens.supplements.add')}
+              </Button>
+            )}
+            {items.length === 0 ? (
+              <EmptyState
+                title={t('screens.supplements.emptyTitle')}
+                body={t('screens.supplements.emptyBody')}
+              />
+            ) : null}
+            {inPlan.length > 0 ? (
+              <section aria-labelledby="supl-plano" className="flex flex-col gap-3">
+                <h2 id="supl-plano" className="text-xl">
+                  {t('screens.supplements.sections.plan')}
+                </h2>
+                <ul className="flex flex-col gap-2">{inPlan.map(itemRow)}</ul>
+              </section>
+            ) : null}
+            {outside.length > 0 ? (
+              <section aria-labelledby="supl-fora" className="flex flex-col gap-3">
+                <h2 id="supl-fora" className="text-xl">
+                  {t('screens.supplements.sections.outside')}
+                </h2>
+                <p>{t('screens.supplements.outsideNote')}</p>
+                <p className="text-sm text-ink-muted">{t('screens.supplements.notInPlan')}</p>
+                <ul className="flex flex-col gap-2">{outside.map(itemRow)}</ul>
+              </section>
+            ) : null}
+            {stopped.length > 0 ? (
+              <details className="flex flex-col gap-3">
+                <summary className="min-h-11 cursor-pointer py-2 text-xl font-semibold">
+                  {t('screens.supplements.sections.stopped')}
+                </summary>
+                <ul className="mt-2 flex flex-col gap-2">{stopped.map(itemRow)}</ul>
+              </details>
+            ) : null}
+          </div>
+        )}
+      </Screen>
+    </>
+  );
+}

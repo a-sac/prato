@@ -1,0 +1,79 @@
+import { ptPT } from '../src/i18n/pt-PT.ts';
+import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures.ts';
+
+// Eu → Suplementos and the Hoje card (spec 025g). A adds an item, ticks it on Hoje, reloads and
+// clears it, then deletes it; B (second context) never sees A's item. Synthetic names only.
+test.skip(EXTERNAL, 'needs the stored synthetic sessions and writes state');
+
+const s = ptPT.screens.supplements;
+const NAME = 'Suplemento E2E';
+
+test.describe('A', () => {
+  test.use({ storageState: STATE.a });
+
+  test('add, tomei on Hoje, reload, clear, delete; B sees nothing', async ({
+    page,
+    errors,
+    browser,
+  }) => {
+    await page.goto('/eu/suplementos');
+    await expect(page.getByRole('heading', { level: 1, name: s.title })).toBeVisible();
+    await page.getByRole('button', { name: s.add }).click();
+    await page.getByLabel(s.form.name).fill(NAME);
+    await page.getByRole('button', { name: s.form.save }).click();
+    const outside = page.getByRole('region', { name: s.sections.outside });
+    await expect(outside.getByText(NAME)).toBeVisible();
+    await expectNoAxeViolations(page);
+
+    await page.goto('/hoje');
+    const card = page.getByRole('region', { name: s.today.title });
+    const taken = card.getByRole('button', { name: s.today.takenFor.replace('{name}', NAME) });
+    expect((await taken.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await taken.click();
+    await expect(taken).toHaveAttribute('aria-pressed', 'true');
+    await expectNoAxeViolations(page);
+
+    await page.reload();
+    const again = page
+      .getByRole('region', { name: s.today.title })
+      .getByRole('button', { name: s.today.takenFor.replace('{name}', NAME) });
+    await expect(again).toHaveAttribute('aria-pressed', 'true');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      page.viewportSize()?.width ?? 0,
+    );
+
+    // B: no card, no list entry, and A's id answers 404 on B's log route.
+    const list = await page.request.get('/api/me/supplements');
+    const id = ((await list.json()) as { items: { id: string; name: string }[] }).items.find(
+      (i) => i.name === NAME,
+    )?.id;
+    expect(id).toBeTruthy();
+    const ctxB = await browser.newContext({ storageState: STATE.b });
+    try {
+      const b = await ctxB.newPage();
+      await b.goto('/hoje');
+      await expect(b.getByRole('region', { name: s.today.title })).toHaveCount(0);
+      await b.goto('/eu/suplementos');
+      await expect(b.getByText(NAME)).toHaveCount(0);
+      const res = await ctxB.request.put(`/api/me/supplements/${id ?? ''}/log/2026-01-01`, {
+        data: { status: 'taken' },
+      });
+      expect(res.status()).toBe(404);
+    } finally {
+      await ctxB.close();
+    }
+
+    await again.click();
+    await expect(again).toHaveAttribute('aria-pressed', 'false');
+
+    await page.goto('/eu/suplementos');
+    await page
+      .getByRole('listitem')
+      .filter({ hasText: NAME })
+      .getByRole('button', { name: s.delete })
+      .click();
+    await page.getByRole('button', { name: s.deleteDialog.confirm }).click();
+    await expect(page.getByText(NAME)).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+});
