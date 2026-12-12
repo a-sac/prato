@@ -141,8 +141,15 @@ export function Semana() {
       'swap',
       () => api.swap(start, key, recipeId, rev),
       'screens.week.swap.needsConnection',
-    ).then((ok) => {
-      if (ok && !undo) setLastSwap({ key, previous });
+    ).then(async (ok) => {
+      if (!ok || undo) return;
+      setLastSwap({ key, previous: null });
+      if (previous === null) return;
+      // The server takes only a listed option (AC9): offer "Desfazer" only while the previous dish
+      // still is one.
+      const listed = await api.options(start, key);
+      if (listed.ok && listed.options.some((o) => o.id === previous))
+        setLastSwap((last) => (last?.key === key ? { key, previous } : last));
     });
   }
 

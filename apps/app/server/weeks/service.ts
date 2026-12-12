@@ -9,12 +9,12 @@ import {
   addDays,
   applySwap,
   checkAll,
-  componentAvoid,
   contextDrift,
-  type EaterProfile,
   forCheck,
   generateWeek,
+  type HouseholdContext,
   type HouseholdServing,
+  householdServingsFor,
   type IsoDate,
   isIsoDate,
   isWeekValid,
@@ -29,7 +29,6 @@ import {
   recentFrom,
   recipePool,
   resolveWeek,
-  servingsForMeal,
   setApproval,
   splitDraft,
   dropPastPersonal,
@@ -200,13 +199,7 @@ async function viewOf(
   let fits: Record<string, PlanFit> = {};
   if (own && (own.servings.length > 0 || own.meals.some((m) => m.fit !== null))) {
     const { catalog, foods } = deps.reference();
-    const pool = recipePool(
-      {
-        household: rows.map((r) => ({ id: r.id, content: r.content, bankId: r.bankId })),
-        bank: [],
-      },
-      foods,
-    );
+    const pool = poolOf(rows, deps);
     fits = planFitsOf(
       self,
       stored.doc,
@@ -274,34 +267,77 @@ async function recentOf(sdb: ScopedDb, start: IsoDate, memberIds: readonly Perso
   return recentFrom(docs, start);
 }
 
-/** Household servings of every filled cell (031): plan profiles for eaters with rules. */
+/** Household servings of every filled cell (031), sized by the domain's `householdServingsFor`. */
 function servingsFor(
   input: PlannerInput,
   draft: Extract<ReturnType<typeof generateWeek>, { ok: true }>['value'],
   prefs: Readonly<Record<PersonId, { readonly scale: number }>>,
 ): HouseholdServing[] {
   const byId = new Map(input.recipes.map((r) => [r.id, r]));
-  const eaters = new Map(input.eaters.map((e) => [e.memberId, e]));
   return draft.meals.flatMap((m) => {
     if (m.recipeId === null) return [];
-    const profiles = m.eaters.map((memberId): EaterProfile => {
-      const e = eaters.get(memberId);
-      const serving = draft.personal[memberId]?.servings.find((s) => s.key === m.key);
-      if (e?.rules && serving)
-        return {
-          kind: 'plan',
-          memberId,
-          rules: e.rules,
-          dayType: 'rest',
-          avoid: componentAvoid(e.rules, e, input.containsOfFood),
-          serving,
-        };
-      return { kind: 'noPlan', memberId, pref: { scale: prefs[memberId]?.scale ?? 1 } };
-    });
-    const r = servingsForMeal(m, byId.get(m.recipeId) ?? null, profiles, input.categoryOfFood);
+    const r = householdServingsFor(
+      m,
+      byId.get(m.recipeId) ?? null,
+      (id) => draft.personal[id]?.servings.find((s) => s.key === m.key),
+      prefs,
+      input,
+    );
     if (!r.ok) throw new WeekGenerateInvalid();
-    return r.value.map((s) => s.household);
+    return r.value;
   });
+}
+
+/** The planner's recipe pool from household recipe rows (no bank until 028). */
+function poolOf(
+  rows: readonly { id: string; content: unknown; bankId: string | null }[],
+  deps: WeekDeps,
+) {
+  return recipePool(
+    { household: rows.map((r) => ({ id: r.id, content: r.content, bankId: r.bankId })), bank: [] },
+    deps.reference().foods,
+  );
+}
+
+/**
+ * The one `PlannerInput` both generation and the swap gate judge (033b/033d): household recipes
+ * (unarchived only unless `includeArchived`), the global catalog and allergen map, every member's
+ * constraints, the household context and the week's recent dishes. `days` picks the days from the
+ * household context; `seed` is the generation seed.
+ */
+async function plannerInputOf(
+  sdb: ScopedDb,
+  start: IsoDate,
+  days: (household: HouseholdContext) => PlannerInput['days'],
+  seed: number,
+  deps: WeekDeps,
+  opts: { includeArchived: boolean; memberIds: readonly PersonId[] },
+) {
+  const today = deps.today();
+  const { catalog, foods } = deps.reference();
+  const rows = await sdb.shared.select(
+    'recipe',
+    opts.includeArchived ? {} : { where: (t, o) => o.isNull(t.archivedAt) },
+  );
+  const pool = poolOf(rows, deps);
+  const household = (await readHouseholdContext(sdb, today)).context;
+  const constraints = await sdb.weekPlanning.constraints();
+  const input: PlannerInput = {
+    start,
+    days: days(household),
+    household: { equipment: household.equipment, rhythm: household.rhythm },
+    eaters: constraints.eaters,
+    recipes: pool.recipes,
+    // The global 021 catalog and 026 allergen map, never a plan (031 contract).
+    categoryOfFood: Object.fromEntries(catalog.map((c) => [c.id, c.category])),
+    containsOfFood: Object.fromEntries([...foods].map(([id, f]) => [id, f.contains])),
+    seed,
+    novelty: { maxNew: MAX_NEW },
+    recent: await recentOf(sdb, start, opts.memberIds),
+    affinity: {},
+    fixed: [],
+  };
+  return { input, rows, prefs: constraints.prefs };
 }
 
 export async function generate(
@@ -326,32 +362,15 @@ export async function generate(
     expected = current.rev;
   if ((current?.rev ?? null) !== expected) return fail('WEEK_STALE');
 
-  const { catalog, foods } = deps.reference();
-  const rows = await sdb.shared.select('recipe', { where: (t, o) => o.isNull(t.archivedAt) });
-  const pool = recipePool(
-    { household: rows.map((r) => ({ id: r.id, content: r.content, bankId: r.bankId })), bank: [] },
-    foods,
-  );
-  if (pool.recipes.length === 0) return fail('NO_RECIPES');
-
-  const household = (await readHouseholdContext(sdb, today)).context;
-  const days = withoutPastDays(resolveWeek({ household, memberIds, start }).days, today);
-  const constraints = await sdb.weekPlanning.constraints();
-  const input: PlannerInput = {
+  const { input, prefs } = await plannerInputOf(
+    sdb,
     start,
-    days,
-    household: { equipment: household.equipment, rhythm: household.rhythm },
-    eaters: constraints.eaters,
-    recipes: pool.recipes,
-    // The global 021 catalog and 026 allergen map, never a plan (031 contract).
-    categoryOfFood: Object.fromEntries(catalog.map((c) => [c.id, c.category])),
-    containsOfFood: Object.fromEntries([...foods].map(([id, f]) => [id, f.contains])),
-    seed: deps.newSeed(),
-    novelty: { maxNew: MAX_NEW },
-    recent: await recentOf(sdb, start, memberIds),
-    affinity: {},
-    fixed: [],
-  };
+    (household) => withoutPastDays(resolveWeek({ household, memberIds, start }).days, today),
+    deps.newSeed(),
+    deps,
+    { includeArchived: false, memberIds },
+  );
+  if (input.recipes.length === 0) return fail('NO_RECIPES');
   const generated = generateWeek(input);
   if (!generated.ok) throw new WeekGenerateInvalid();
   const noPlan = new Set(input.eaters.filter((e) => e.rules === null).map((e) => e.memberId));
@@ -360,7 +379,7 @@ export async function generate(
     ...generated.value,
     personal: Object.fromEntries(
       Object.entries(generated.value.personal).map(([id, p]) => {
-        const scale = constraints.prefs[id]?.scale;
+        const scale = prefs[id]?.scale;
         const meals = dropPastPersonal(p.meals, today).map((m) =>
           noPlan.has(id) && scale !== undefined && m.recipeId !== null ? { ...m, scale } : m,
         );
@@ -368,7 +387,7 @@ export async function generate(
       }),
     ),
   };
-  const servings = servingsFor(input, draft, constraints.prefs);
+  const servings = servingsFor(input, draft, prefs);
   const { household: doc, persons } = splitDraft(draft, input.days, servings);
   if (!isWeekValid(checkAll(...forCheck(doc, persons), input))) throw new WeekGenerateInvalid();
   // Never store a doc the next GET would reject.
@@ -419,31 +438,17 @@ async function swapContext(sdb: ScopedDb, start: string, deps: WeekDeps) {
   const stored = await readStored(sdb, start, memberIds);
   if (!stored) return refuse('WEEK_NOT_FOUND');
   const persons = await sdb.weekPlanning.storedPersons(start);
-  const constraints = await sdb.weekPlanning.constraints();
-  const { catalog, foods } = deps.reference();
+  // The days and seed the week was planned from, so the gate judges the stored cells as generated.
   // Archived recipes stay known to the gate (other cells may still name them) but are not offered.
-  const rows = await sdb.shared.select('recipe', {});
-  const pool = recipePool(
-    { household: rows.map((r) => ({ id: r.id, content: r.content, bankId: r.bankId })), bank: [] },
-    foods,
+  const { input, rows, prefs } = await plannerInputOf(
+    sdb,
+    start,
+    () => stored.doc.days,
+    stored.doc.seed,
+    deps,
+    { includeArchived: true, memberIds },
   );
   const active = new Set(rows.filter((r) => r.archivedAt === null).map((r) => r.id));
-  const household = (await readHouseholdContext(sdb, today)).context;
-  const input: PlannerInput = {
-    start,
-    // The days the week was planned from, so the gate judges the stored cells as generated.
-    days: stored.doc.days,
-    household: { equipment: household.equipment, rhythm: household.rhythm },
-    eaters: constraints.eaters,
-    recipes: pool.recipes,
-    categoryOfFood: Object.fromEntries(catalog.map((c) => [c.id, c.category])),
-    containsOfFood: Object.fromEntries([...foods].map(([id, f]) => [id, f.contains])),
-    seed: stored.doc.seed,
-    novelty: { maxNew: MAX_NEW },
-    recent: await recentOf(sdb, start, memberIds),
-    affinity: {},
-    fixed: [],
-  };
   return {
     ok: true as const,
     today,
@@ -451,7 +456,7 @@ async function swapContext(sdb: ScopedDb, start: string, deps: WeekDeps) {
     memberIds,
     stored,
     persons,
-    prefs: constraints.prefs,
+    prefs,
     input,
     offered: (id: string) => active.has(id),
     names: new Map(
@@ -510,8 +515,8 @@ const SWAP_ERROR: Record<'notFound' | 'notAnOption' | 'othersCell', WeekError> =
 };
 
 /**
- * `PATCH /api/weeks/:start/meals/:key { recipeId, rev }` (spec 033d AC9): only a candidate the
- * options would consider, gated on `checkAll`; another member's single-eater cells and personal meals are
+ * `PATCH /api/weeks/:start/meals/:key { recipeId, rev }` (spec 033d AC9): only a currently listed
+ * option, else `NOT_AN_OPTION`, then re-gated; another member's single-eater cells and personal meals are
  * `MEAL_NOT_FOUND`, like an unknown key. An own personal meal writes only the caller's row.
  */
 export async function swap(

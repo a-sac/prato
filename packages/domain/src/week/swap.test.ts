@@ -251,32 +251,27 @@ describe('applySwap (033d)', () => {
   });
 });
 
-describe('applySwap undo and othersCell (033d)', () => {
-  it('accepts a valid candidate beyond the top options, so undo back to a slow dish works', () => {
+describe('applySwap accepts only a listed option (033d AC9)', () => {
+  it('an eligible, valid recipe ranked below the list is NOT_AN_OPTION, like an ineligible one', () => {
     const quick = Array.from({ length: 12 }, (_, i) =>
       recipe(`r-q${String(i).padStart(2, '0')}`, { totalMinutes: 5 }),
     );
     const inp = plannerInput({ recipes: [...MORE, ...quick] });
     const { household, persons } = build(inp);
-    // The original dish is the slowest lunch/dinner recipe: it ranks after every quick one.
-    const original = 'r-002';
-    const start = {
-      ...household,
-      meals: household.meals.map((m) =>
-        m.key === SHARED ? { ...m, recipeId: original, leftoverOf: null } : m,
-      ),
-    };
-    expect(validWith(inp, start, persons, SHARED, original)).toBe(true);
-    const [pick] = swapOptions(inp, start, persons, SHARED, A) ?? [];
-    const swapped = applySwap(inp, start, persons, MEMBER_IDS, SHARED, A, pick ?? '', {});
-    if (!swapped.ok) throw new Error(swapped.error);
-    expect(swapOptions(inp, swapped.household, persons, SHARED, A)).not.toContain(original);
-    const undo = applySwap(inp, swapped.household, persons, MEMBER_IDS, SHARED, A, original, {});
-    if (!undo.ok) throw new Error(undo.error);
-    expect(meal(undo.household, SHARED).recipeId).toBe(original);
+    const listed = swapOptions(inp, household, persons, SHARED, A) ?? [];
+    expect(listed).toHaveLength(SWAP_LIMITS.options);
+    // The slowest lunch/dinner dish ranks after every quick one, yet would pass the gate.
+    const unlisted = 'r-002';
+    expect(meal(household, SHARED).recipeId).not.toBe(unlisted);
+    expect(listed).not.toContain(unlisted);
+    expect(validWith(inp, household, persons, SHARED, unlisted)).toBe(true);
+    const refused = applySwap(inp, household, persons, MEMBER_IDS, SHARED, A, unlisted, {});
+    const ineligible = applySwap(inp, household, persons, MEMBER_IDS, SHARED, A, 'r-bfast', {});
+    expect(refused).toEqual({ ok: false, error: 'notAnOption' });
+    expect(JSON.stringify(refused)).toBe(JSON.stringify(ineligible));
   });
 
-  it("refuses with a neutral othersCell when only the other member's private data blocks", () => {
+  it("an unlisted dish blocked only by the other member's private cap is NOT_AN_OPTION too", () => {
     const capped = {
       ...defaultEater(B, null),
       sensitivities: [{ id: 'milk' as const, level: 'smallOk' as const }],
@@ -291,8 +286,74 @@ describe('applySwap undo and othersCell (033d)', () => {
     expect(swapOptions(inp, household, persons, SHARED, A)).not.toContain('r-milk');
     expect(applySwap(inp, household, persons, MEMBER_IDS, SHARED, A, 'r-milk', {})).toEqual({
       ok: false,
-      error: 'othersCell',
+      error: 'notAnOption',
     });
+  });
+});
+
+describe('swap gate judges what the swap introduces (033d, ADR-042)', () => {
+  const milky = (rs: readonly ReturnType<typeof recipe>[]) =>
+    rs.map((r) => (r.meals.length > 0 ? { ...r, contains: ['milk' as const] } : r));
+  const capped = {
+    ...defaultEater(B, null),
+    sensitivities: [{ id: 'milk' as const, level: 'smallOk' as const }],
+    smallOkWeeklyCap: 0,
+  };
+
+  it("B's later private change never moves A's own-meal options or swaps", () => {
+    const recipes = milky(MORE);
+    const inp = plannerInput({ recipes });
+    const { household, persons } = build(inp);
+    // B's sensitivity arrives after the week was planned: the stored week now breaks B's cap.
+    const later = plannerInput({ recipes }, [defaultEater(A, null), capped]);
+    expect(isWeekValid(checkAll(...forCheck(household, persons), later))).toBe(false);
+    for (const key of [A_BREAKFAST, A_BOX]) {
+      const before = swapOptions(inp, household, persons, key, A);
+      expect(before?.length ?? 0).toBeGreaterThan(0);
+      expect(JSON.stringify(swapOptions(later, household, persons, key, A))).toBe(
+        JSON.stringify(before),
+      );
+      const id = before?.[0] ?? '';
+      expect(JSON.stringify(applySwap(later, household, persons, MEMBER_IDS, key, A, id, {}))).toBe(
+        JSON.stringify(applySwap(inp, household, persons, MEMBER_IDS, key, A, id, {})),
+      );
+    }
+  });
+
+  it('on a shared cell, a broken cap only rules out dishes that add to it', () => {
+    const inp = plannerInput({
+      recipes: [
+        ...MORE,
+        recipe('r-milk', { contains: ['milk'] }),
+        recipe('r-milk2', { contains: ['milk'] }),
+      ],
+    });
+    const { household, persons } = build(inp);
+    // Two plain shared cells (no leftovers either way): one becomes a milk dish B's cap later breaks.
+    const plain = household.meals.filter(
+      (m) =>
+        m.kind === 'shared' &&
+        m.recipeId !== null &&
+        m.leftoverOf === null &&
+        !household.meals.some((x) => x.leftoverOf === m.key),
+    );
+    const [first, second] = plain;
+    if (!first || !second) throw new Error('need two plain shared cells');
+    const stored: WeekDoc = {
+      ...household,
+      meals: household.meals.map((m) =>
+        m.key === first.key ? { ...m, recipeId: 'r-milk', cooksFor: [m.key] } : m,
+      ),
+    };
+    const later = { ...inp, eaters: [defaultEater(A, null), capped] };
+    expect(isWeekValid(checkAll(...forCheck(stored, persons), later))).toBe(false);
+    const options = swapOptions(later, stored, persons, second.key, A) ?? [];
+    expect(options.length).toBeGreaterThan(0);
+    expect(options).not.toContain('r-milk2');
+    expect(options).not.toContain('r-milk');
+    const [pick] = options;
+    const r = applySwap(later, stored, persons, MEMBER_IDS, second.key, A, pick ?? '', {});
+    expect(r.ok).toBe(true);
   });
 });
 

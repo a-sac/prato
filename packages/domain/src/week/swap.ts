@@ -1,7 +1,13 @@
 import type { PersonId } from '../context/types';
 import { isWeekValid } from '../planner/check';
-import { eligible, hardHit, prepareEaters, type PreparedEater } from '../planner/eligible';
-import { cellServing, swapWhy } from '../planner/generate';
+import {
+  eligible,
+  hardHit,
+  prepareEaters,
+  smallOkHit,
+  type PreparedEater,
+} from '../planner/eligible';
+import { cellServing, householdServingsFor, swapWhy } from '../planner/generate';
 import { PERSONAL_LIMITS } from '../planner/bounds';
 import { checkAll, PERSONAL_SLOT_TAG } from '../planner/personal';
 import type {
@@ -10,12 +16,12 @@ import type {
   PlannedMeal,
   PlannerInput,
   PlannerRecipe,
+  Serving,
+  Violation,
   WeekCheck,
 } from '../planner/types';
 import { DEFAULT_PORTION_PREF } from '../servings/bounds';
-import { componentAvoid } from '../servings/components';
-import { servingsForMeal } from '../servings/serve';
-import type { EaterProfile, HouseholdServing, PortionPref } from '../servings/types';
+import type { HouseholdServing, PortionPref } from '../servings/types';
 import { afterEdit } from './approval';
 import { forCheck } from './split';
 import type { EditKind, PersonWeekDoc, WeekDoc } from './types';
@@ -162,10 +168,11 @@ function candidates(
  * Up to `limit` recipe ids `viewer` may put under `key` (spec 033d AC9), or `null` when the key is
  * not theirs to swap (`swapTarget`). A 030 cell offers recipes that pass `eligible` for every eater;
  * an own personal meal offers recipes tagged for its slot. Ranked: not used elsewhere this week,
- * not recent, fewer minutes, id; each one already passes `isWeekValid(checkAll(...))` on the
- * substituted week (at most `SWAP_LIMITS.checks` checks). `offered` narrows the candidates (the
- * server passes unarchived recipes; `input.recipes` also holds the week's archived ones so the
- * gate still knows them). Pure and deterministic.
+ * not recent, fewer minutes, id; each one introduces no violation on the substituted week
+ * (`introduced`: `checkAll` before and after, at most `SWAP_LIMITS.checks` checks), so a violation
+ * the stored week already had from someone's later private change never empties the list.
+ * `offered` narrows the candidates (the server passes unarchived recipes; `input.recipes` also
+ * holds the week's archived ones so the gate still knows them). Pure and deterministic.
  */
 export function swapOptions(
   input: PlannerInput,
@@ -198,14 +205,97 @@ export function swapOptions(
         a.totalMinutes - b.totalMinutes ||
         (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
     );
+  const before = checkAll(...forCheck(doc, persons), input);
   const out: string[] = [];
   for (const r of ranked.slice(0, SWAP_LIMITS.checks)) {
     if (out.length >= limit) break;
-    const next = substituted(input, doc, persons, target, viewer, r, {});
-    if (isWeekValid(checkAll(...forCheck({ meals: next.meals }, next.persons), input)))
+    if (verdict(input, doc, persons, target, viewer, r, {}, prepared, before).gate === 'ok')
       out.push(r.id);
   }
   return out;
+}
+
+const hasOwn = <T>(o: Readonly<Record<string, T>>, k: string): T | undefined =>
+  Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined;
+
+const violationId = (v: Violation) => `${v.code}\u0000${v.key}\u0000${v.ruleId ?? ''}`;
+
+/**
+ * Whether `recipe` counts towards the weekly cap or `max` rule behind `v` for eater `p` (a rule the
+ * swap cannot read, such as a food-group `max`, counts: fail closed).
+ */
+function countsFor(p: PreparedEater, v: Violation, recipe: PlannerRecipe | undefined): boolean {
+  if (!recipe) return false;
+  if (v.code === 'smallOkCap') return smallOkHit(p, recipe);
+  const rule = (p.eater.rules?.rules ?? []).find((r) => r.kind === 'count' && r.id === v.ruleId);
+  return rule?.kind === 'count' && rule.subject.type === 'tag'
+    ? recipe.tags.includes(rule.subject.id)
+    : true;
+}
+
+/**
+ * The violations a swap introduces (spec 033d, ADR-042), so that a stored week already broken by
+ * someone's later private change (a new plan, a sensitivity) neither blocks nor reveals itself on
+ * the viewer's swaps. Counted after the swap: every shared violation and every other member's
+ * violation that is not in `before` (code, key and rule), or that sits on the swapped key, or (on a
+ * cell that member eats) a cap or `max` rule they already break that the new dish adds to; the
+ * viewer's own violations always count (their own data). On an own single-eater cell or own
+ * personal meal no other member's data is judged at all: the swap cannot touch it.
+ */
+function introduced(
+  before: WeekCheck,
+  after: WeekCheck,
+  target: SwapTarget,
+  viewer: PersonId,
+  prepared: readonly PreparedEater[],
+  oldRecipe: PlannerRecipe | undefined,
+  newRecipe: PlannerRecipe,
+): WeekCheck {
+  const key = target.meal.key;
+  const ids = (list: readonly Violation[] | undefined) => new Set((list ?? []).map(violationId));
+  const priorShared = ids(before.shared);
+  const shared = after.shared.filter((v) => v.key === key || !priorShared.has(violationId(v)));
+  const ownTarget = target.kind === 'personal' || target.meal.kind !== 'shared';
+  const personal: Record<PersonId, WeekCheck['personal'][PersonId]> = {};
+  for (const [id, list] of Object.entries(after.personal)) {
+    if (id === viewer) {
+      personal[id] = list;
+      continue;
+    }
+    if (ownTarget) continue;
+    const prior = ids(hasOwn(before.personal, id));
+    const p = prepared.find((e) => e.eater.memberId === id);
+    const eats = target.meal.eaters.includes(id);
+    const fresh = list.filter(
+      (v) =>
+        v.key === key ||
+        !prior.has(violationId(v)) ||
+        ((v.code === 'ruleMax' || v.code === 'smallOkCap') &&
+          eats &&
+          (!p || (countsFor(p, v, newRecipe) && !countsFor(p, v, oldRecipe)))),
+    );
+    if (fresh.length > 0) personal[id] = fresh;
+  }
+  return { shared, personal };
+}
+
+/** `recipe` under `target`: the substituted docs and the gate's answer on what the swap introduces. */
+function verdict(
+  input: PlannerInput,
+  doc: Pick<WeekDoc, 'meals'>,
+  persons: Persons,
+  target: SwapTarget,
+  viewer: PersonId,
+  recipe: PlannerRecipe,
+  prefs: Readonly<Record<PersonId, PortionPref>>,
+  prepared: readonly PreparedEater[],
+  before: WeekCheck,
+) {
+  const next = substituted(input, doc, persons, target, viewer, recipe, prefs);
+  const after = checkAll(...forCheck({ meals: next.meals }, next.persons), input);
+  const old = input.recipes.find((r) => r.id === target.meal.recipeId);
+  const gate = swapGate(introduced(before, after, target, viewer, prepared, old, recipe), viewer);
+  return { next, gate };
 }
 
 /**
@@ -232,12 +322,12 @@ export type SwapResult =
   | { readonly ok: false; readonly error: 'notFound' | 'notAnOption' | 'othersCell' | 'invalid' };
 
 /**
- * `viewer` puts `recipeId` under `key` (spec 033d AC9): any candidate `swapOptions` would consider
- * (eligible, offered, not the current dish) is accepted, not only the displayed top
- * `SWAP_LIMITS.options`, so "Desfazer" back to a dish that ranks lower still works; the substituted
- * week is then gated on the full `checkAll`: another member's personal violations alone are
- * `othersCell`, shared or own ones `notAnOption`. A cell's household servings (and the private
- * `Serving` of each eater with a plan) are recomputed; approvals follow `afterEdit` (AC7).
+ * `viewer` puts `recipeId` under `key` (spec 033d AC9): only an id in the current
+ * `swapOptions(...)` list is accepted; anything else, including an eligible recipe ranked below the
+ * list, is `notAnOption`, so the write reveals nothing beyond the list. The substituted week is then
+ * re-gated on what the swap introduces (`checkAll` before and after): another member's violations
+ * alone are `othersCell`, shared or own ones `notAnOption`. A cell's household servings (and the
+ * private `Serving` of each eater with a plan) are recomputed; approvals follow `afterEdit` (AC7).
  * `memberIds` is the household membership, `prefs` each member's usual portion (031b).
  */
 export function applySwap(
@@ -253,13 +343,24 @@ export function applySwap(
 ): SwapResult {
   const target = swapTarget(doc, persons, key, viewer);
   if (!target) return { ok: false, error: 'notFound' };
-  const prepared = prepareEaters(input);
-  const recipe = offered(recipeId)
-    ? candidates(input, prepared, target, viewer).find((r) => r.id === recipeId)
+  const listed = swapOptions(input, doc, persons, key, viewer, SWAP_LIMITS.options, offered);
+  const recipe = listed?.includes(recipeId)
+    ? input.recipes.find((r) => r.id === recipeId)
     : undefined;
   if (!recipe) return { ok: false, error: 'notAnOption' };
-  const next = substituted(input, doc, persons, target, viewer, recipe, prefs);
-  const gate = swapGate(checkAll(...forCheck({ meals: next.meals }, next.persons), input), viewer);
+  const prepared = prepareEaters(input);
+  const before = checkAll(...forCheck(doc, persons), input);
+  const { next, gate } = verdict(
+    input,
+    doc,
+    persons,
+    target,
+    viewer,
+    recipe,
+    prefs,
+    prepared,
+    before,
+  );
   if (gate === 'invalid') return { ok: false, error: 'notAnOption' };
   if (gate !== 'ok') return { ok: false, error: gate };
 
@@ -271,31 +372,23 @@ export function applySwap(
 
   const cell = next.meals.find((m) => m.key === key) ?? target.meal;
   const changed: Record<PersonId, PersonWeekDoc> = {};
-  const profiles: EaterProfile[] = [];
+  const own: Record<PersonId, Serving> = {};
   for (const memberId of cell.eaters) {
     const e = input.eaters.find((x) => x.memberId === memberId);
     const p = prepared.find((x) => x.eater.memberId === memberId);
-    const stored = own(persons, memberId);
+    const stored = hasOwn(persons, memberId);
     if (e?.rules && p && stored) {
       const serving = cellServing(p, recipe, cell);
       const servings = stored.servings.some((s) => s.key === key)
         ? stored.servings.map((s) => (s.key === key ? serving : s))
         : [...stored.servings, serving];
       changed[memberId] = { ...stored, servings };
-      profiles.push({
-        kind: 'plan',
-        memberId,
-        rules: e.rules,
-        dayType: 'rest',
-        avoid: componentAvoid(e.rules, e, input.containsOfFood),
-        serving,
-      });
-    } else
-      profiles.push({ kind: 'noPlan', memberId, pref: prefs[memberId] ?? DEFAULT_PORTION_PREF });
+      own[memberId] = serving;
+    }
   }
-  const served = servingsForMeal(cell, recipe, profiles, input.categoryOfFood);
+  const served = householdServingsFor(cell, recipe, (id) => hasOwn(own, id), prefs, input);
   if (!served.ok) return { ok: false, error: 'invalid' };
-  const fresh = served.value.map((s) => s.household);
+  const fresh = served.value;
   const servings: HouseholdServing[] = next.meals.flatMap((m) =>
     m.key === key ? fresh : doc.servings.filter((s) => s.mealKey === m.key),
   );

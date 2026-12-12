@@ -24,6 +24,10 @@ import {
   type WeekPlanDraft,
 } from './types';
 import { validatePlannerInput, type PlannerIssueCode } from './validate';
+import { DEFAULT_PORTION_PREF } from '../servings/bounds';
+import { componentAvoid } from '../servings/components';
+import { servingsForMeal, type ServingsFailure } from '../servings/serve';
+import type { EaterProfile, HouseholdServing, PortionPref } from '../servings/types';
 
 /** A recipe on a cell, fixed or picked. */
 interface Placed {
@@ -513,6 +517,39 @@ export function cellServing(
 ): Serving {
   const minTags = new Set(tagRules(p, 'min').map((r) => r.subject.id));
   return servingOf(cell.key, recipe, fitFor(p, recipe, cell.date, cell.meal), minTags);
+}
+
+/**
+ * The household servings of one filled cell (031): an eater with plan rules and a private `Serving`
+ * for the cell (`servingOf`) gets a plan profile, anyone else their usual portion (031b, default
+ * `DEFAULT_PORTION_PREF`). The one place generation and a swap (033d) size a cell.
+ */
+export function householdServingsFor(
+  cell: Pick<PlannedMeal, 'key' | 'meal' | 'eaters' | 'recipeId'>,
+  recipe: PlannerRecipe | null,
+  servingOf: (memberId: PersonId) => Serving | undefined,
+  prefs: Readonly<Record<PersonId, PortionPref>>,
+  input: Pick<PlannerInput, 'eaters' | 'categoryOfFood' | 'containsOfFood'>,
+): { readonly ok: true; readonly value: HouseholdServing[] } | ServingsFailure {
+  const profiles = cell.eaters.map((memberId): EaterProfile => {
+    const e = input.eaters.find((x) => x.memberId === memberId);
+    const serving = servingOf(memberId);
+    if (e?.rules && serving)
+      return {
+        kind: 'plan',
+        memberId,
+        rules: e.rules,
+        dayType: 'rest',
+        avoid: componentAvoid(e.rules, e, input.containsOfFood),
+        serving,
+      };
+    const pref = Object.prototype.hasOwnProperty.call(prefs, memberId)
+      ? prefs[memberId]
+      : undefined;
+    return { kind: 'noPlan', memberId, pref: pref ?? DEFAULT_PORTION_PREF };
+  });
+  const served = servingsForMeal(cell, recipe, profiles, input.categoryOfFood);
+  return served.ok ? { ok: true, value: served.value.map((s) => s.household) } : served;
 }
 
 /** 030a's positive shared reasons a lone pick still earns: known or new, quick (033d swap). */

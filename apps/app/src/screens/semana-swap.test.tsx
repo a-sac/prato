@@ -73,7 +73,7 @@ describe('swap (033d AC9)', () => {
     expect(await main().findByRole('link', { name: FAKE_OPTION.name })).toBeVisible();
     expect(screen.queryByRole('dialog')).toBeNull();
 
-    await userEvent.click(main().getByRole('button', { name: t('screens.week.swap.undo') }));
+    await userEvent.click(await main().findByRole('button', { name: t('screens.week.swap.undo') }));
     expect(week.swap).toHaveBeenLastCalledWith(starts.this, `${day0}:lunch:shared:all`, 'r-001', 2);
     await waitFor(() => {
       expect(main().queryByText(t('screens.week.swap.swapped'))).toBeNull();
@@ -116,6 +116,23 @@ describe('swap (033d AC9)', () => {
       expect(main().queryByRole('button', { name: t('screens.week.swap.undo') })).toBeNull();
       cleanup();
     }
+  });
+
+  it('offers no undo once the previous dish is no longer one of the options (AC9)', async () => {
+    const week = fakeWeek(
+      { [starts.this]: weekFor(starts.this) },
+      { options: () => ({ ok: true, options: [FAKE_OPTION] }) },
+    );
+    await setup(week);
+    await userEvent.click(await main().findByRole('button', { name: swapLabel(lunch(), day0) }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: new RegExp(FAKE_OPTION.name) }),
+    );
+    expect(await main().findByText(t('screens.week.swap.swapped'))).toBeVisible();
+    await waitFor(() => {
+      expect(week.options).toHaveBeenCalledTimes(2);
+    });
+    expect(main().queryByRole('button', { name: t('screens.week.swap.undo') })).toBeNull();
   });
 
   it("offers swap on shared and own cells and own personal meals, never on the other member's", async () => {

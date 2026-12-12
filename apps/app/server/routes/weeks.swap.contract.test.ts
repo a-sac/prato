@@ -214,11 +214,11 @@ describe('AC9 options', () => {
 });
 
 describe('AC9 swap write and AC7 approvals', () => {
-  it('undo restores a dish that no longer ranks in the top options', async () => {
-    await seedRecipes();
+  it('an eligible dish outside the listed options: 409 NOT_AN_OPTION, byte-identical to an ineligible one', async () => {
+    const ids = await seedRecipes();
     const w = await generate();
-    const previous = w.meals.find((m) => m.key === dinnerKey)?.recipeId ?? '';
-    // Faster dishes added after the week was planned outrank the original.
+    const current = w.meals.find((m) => m.key === dinnerKey)?.recipeId;
+    // Faster dishes added after the week was planned outrank the original ones.
     for (let i = 0; i < 10; i++) {
       const res = await api(a().app, 'POST', '/api/recipes', {
         cookie: a().cookie,
@@ -228,14 +228,23 @@ describe('AC9 swap write and AC7 approvals', () => {
       });
       expect(res.status).toBe(201);
     }
-    const [pick] = await optionIds(a(), dinnerKey);
-    const res = await patch(a(), dinnerKey, pick ?? '', w.rev);
-    expect(res.status).toBe(200);
-    const after = await view(res);
-    expect(await optionIds(a(), dinnerKey)).not.toContain(previous);
-    const undo = await patch(a(), dinnerKey, previous, after.rev);
-    expect(undo.status).toBe(200);
-    expect((await view(undo)).meals.find((m) => m.key === dinnerKey)?.recipeId).toBe(previous);
+    const listed = await optionIds(a(), dinnerKey);
+    expect(listed).toHaveLength(8);
+    const unlisted = ids.slice(0, 5).find((id) => id !== current && !listed.includes(id));
+    expect(unlisted).toBeDefined();
+    const before = await rows();
+    const answer = async (res: Response) => ({
+      status: res.status,
+      type: res.headers.get('content-type'),
+      cache: res.headers.get('cache-control'),
+      text: await res.text(),
+    });
+    const refused = await answer(await patch(a(), dinnerKey, unlisted ?? '', w.rev));
+    expect(refused.status).toBe(409);
+    expect(JSON.parse(refused.text)).toEqual({ code: 'NOT_AN_OPTION' });
+    // A lunch-only dish can never be a dinner.
+    expect(await answer(await patch(a(), dinnerKey, ids[5] ?? '', w.rev))).toEqual(refused);
+    expect(await rows()).toEqual(before);
   });
 
   it('a shared swap writes the option, bumps rev, clears the other approval, and undoes', async () => {
@@ -370,11 +379,24 @@ describe('AC9/AC6 edit rule and privacy', () => {
     expect(await answers()).toEqual(before);
   });
 
-  it("another member's private plan alone blocks a swap: 409 { code: 'OTHERS_CELL' } only, nothing written", async () => {
+  it("B's private plan arriving after generation never shows on A's own meals; unlisted shared ids are NOT_AN_OPTION only", async () => {
     const ids = await seedRecipes();
+    await lunchboxRoutine();
     const w = await generate();
-    const current = w.meals.find((m) => m.key === dinnerKey)?.recipeId;
-    // B's plan now caps rice dishes at none a week; every dinner candidate breaks only B's plan.
+    const boxA = `${TODAY}:lunch:lunchbox:${hh.ids.personA}`;
+    const breakfastA =
+      (await storedPerson(hh.ids.personA)).meals.find((m) => m.recipeId !== null)?.key ?? '';
+    const own = [boxA, breakfastA];
+    const answers = async () => Promise.all(own.map(async (k) => (await optionsOf(a(), k)).text()));
+    // A new dish after planning; then B's plan allows no rice (the stored week already breaks it)
+    // and no soup.
+    const soup = await api(a().app, 'POST', '/api/recipes', {
+      cookie: a().cookie,
+      body: { content: recipe('Sopa de legumes', { tags: ['soup', 'packable'] }) },
+    });
+    expect(soup.status).toBe(201);
+    const soupId = ((await soup.json()) as { id: string }).id;
+    const before = await answers();
     const sdbB = scopedDb(t.db, await scopeForPerson(t.db, hh.ids.personB));
     await seedActivePlan(
       sdbB,
@@ -382,34 +404,40 @@ describe('AC9/AC6 edit rule and privacy', () => {
         ...SYNTHETIC_PLAN,
         rules: [
           ...SYNTHETIC_PLAN.rules,
-          {
-            kind: 'count',
-            id: 'sem-arroz',
-            subject: { type: 'tag', id: 'rice' },
-            per: 'week',
+          ...(['rice', 'soup'] as const).map((tag) => ({
+            kind: 'count' as const,
+            id: `sem-${tag}`,
+            subject: { type: 'tag' as const, id: tag },
+            per: 'week' as const,
             max: 0,
-            text: 'Sem arroz',
-          },
+            text: 'Sem isto',
+          })),
         ],
       },
       '2026-02-01',
     );
-    expect(await optionIds(a(), dinnerKey)).toEqual([]);
-    const before = await rows();
-    const codes: unknown[] = [];
-    for (const id of ids.slice(0, 5).filter((id) => id !== current)) {
-      const res = await patch(a(), dinnerKey, id, w.rev);
-      expect(res.status).toBe(409);
-      const text = await res.text();
-      codes.push(JSON.parse(text));
+    // A's own lunch box and breakfast: the same options, byte for byte, and A's swaps go through.
+    expect(await answers()).toEqual(before);
+    const [pick] = await optionIds(a(), breakfastA);
+    const res = await patch(a(), breakfastA, pick ?? '', w.rev);
+    expect(res.status).toBe(200);
+    const [box] = await optionIds(a(), boxA);
+    expect((await patch(a(), boxA, box ?? '', w.rev)).status).toBe(200);
+
+    // The shared dinner: the soup would add to B's plan, so it is not listed, and every unlisted
+    // id answers the same NOT_AN_OPTION (never OTHERS_CELL), writing nothing.
+    const w2 = await view(await get(a()));
+    const listed = await optionIds(a(), dinnerKey);
+    expect(listed).not.toContain(soupId);
+    const beforeRows = await rows();
+    for (const id of [...ids, soupId, 'nao-existe'].filter((id) => !listed.includes(id))) {
+      const r = await patch(a(), dinnerKey, id, w2.rev);
+      expect(r.status).toBe(409);
+      const text = await r.text();
+      expect(JSON.parse(text)).toEqual({ code: 'NOT_AN_OPTION' });
       expect(text).not.toContain(hh.ids.personB);
-      expect(text).not.toContain('sem-arroz');
-      expect(text).not.toContain(dinnerKey);
     }
-    expect(codes).toContainEqual({ code: 'OTHERS_CELL' });
-    for (const c of codes)
-      expect([{ code: 'OTHERS_CELL' }, { code: 'NOT_AN_OPTION' }]).toContainEqual(c);
-    expect(await rows()).toEqual(before);
+    expect(await rows()).toEqual(beforeRows);
   });
 
   it("a swap of one's own lunch box clears no approval", async () => {
