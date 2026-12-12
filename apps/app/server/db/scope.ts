@@ -31,6 +31,8 @@ export const TABLE_SCOPE = {
   supplement_log: 'person',
   week_plan: 'household',
   week_plan_person: 'person',
+  body_measurement: 'person',
+  estimate_profile: 'person',
   deploy_target: 'system',
   auth_user: 'system',
   auth_session: 'user',
@@ -138,6 +140,11 @@ export const PEER_CATEGORY = {
   // 033 (ADR-067): personal meals, private servings and `ruleShort` of one member's week. The other
   // member never reads them (Semana shows only their projected 030 cells, from `week_plan`).
   week_plan_person: 'self',
+  // 025b1: measurements are `measurements` data and the profile mixes `measurements` (sex, birth
+  // year, height), `training` and `goals` (ADR-033), but no route reads them for the other member
+  // yet, so both stay private (fail closed) until 025b2 adds a peer view with its facet map.
+  body_measurement: 'self',
+  estimate_profile: 'self',
 } as const satisfies { readonly [N in PersonTableName]: PeerSpec<SchemaTable<N>> };
 
 /** Household-shared tables: `sdb.shared` filters and forces `household_id` (012). */

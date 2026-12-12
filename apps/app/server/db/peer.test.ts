@@ -228,7 +228,7 @@ describe('PEER_CATEGORY registry', () => {
     expect(PROD_REGISTRY.peer).toBe(PEER_CATEGORY);
   });
 
-  it('keeps nutrition_profile, person_context, plan_rules_version, supplements and weeks self', () => {
+  it('keeps nutrition_profile, person_context, plan_rules_version, supplements, weeks and measurements self', () => {
     expect(PEER_CATEGORY.nutrition_profile).toBe('self');
     expect(PEER_CATEGORY.person_context).toBe('self');
     expect(PEER_CATEGORY.plan_rules_version).toBe('self');
@@ -237,6 +237,9 @@ describe('PEER_CATEGORY registry', () => {
     expect(PEER_CATEGORY.supplement_log).toBe('self');
     // 033 (ADR-067): the other member's personal meals and private servings are never read.
     expect(PEER_CATEGORY.week_plan_person).toBe('self');
+    // 025b1: measurements and the estimate profile stay private until 025b2 adds a peer view.
+    expect(PEER_CATEGORY.body_measurement).toBe('self');
+    expect(PEER_CATEGORY.estimate_profile).toBe('self');
   });
 
   it('production peer reads of every current person table return { shared: false }', async () => {
