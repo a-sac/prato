@@ -9,7 +9,7 @@ function AppMain({ children, nav = false }: { children: ReactNode; nav?: boolean
     <main
       id="conteudo"
       tabIndex={-1}
-      className={`mx-auto max-w-xl p-4 focus:outline-none ${nav ? 'pb-[calc(4.5rem+env(safe-area-inset-bottom))]' : ''}`}
+      className={`mx-auto max-w-xl p-4 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] focus:outline-none ${nav ? 'pb-[calc(var(--prato-nav-offset)+0.5rem)]' : ''}`}
     >
       {children}
     </main>

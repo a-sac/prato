@@ -152,11 +152,27 @@ describe('shell', () => {
     expect(await screen.findByText(t('states.offline'))).toBeInTheDocument();
     expect(screen.getByRole('status')).toBe(region);
     expect(region).toHaveTextContent(t('states.offline'));
+    expect(region).toHaveClass('sticky', 'top-0', 'z-30', 'pt-[env(safe-area-inset-top)]');
+    expect(region.querySelector('[data-offline-banner]')).not.toBeNull();
+    expect(region.querySelector('button, a, [tabindex]')).toBeNull();
     act(() => {
       onlineManager.setOnline(true);
     });
     expect(screen.getByRole('status')).toBe(region);
     expect(region).toBeEmptyDOMElement();
+    expect(document.querySelector('[data-offline-banner]')).toBeNull();
+  });
+
+  it('AC4/AC5 main and nav use the nav offset and side insets', async () => {
+    await setup('/hoje');
+    const main = screen.getByRole('main');
+    expect(main.className).toContain('pb-[calc(var(--prato-nav-offset)+0.5rem)]');
+    expect(main.className).toContain('pl-[max(1rem,env(safe-area-inset-left))]');
+    expect(main.className).toContain('pr-[max(1rem,env(safe-area-inset-right))]');
+    const nav = screen.getByRole('navigation', { name: t('nav.label') });
+    expect(nav.className).toContain('pl-[env(safe-area-inset-left)]');
+    expect(nav.className).toContain('pr-[env(safe-area-inset-right)]');
+    expect(nav.querySelector('.prato-nav-label')).not.toBeNull();
   });
 
   it('Screen remount without a new navigation does not steal focus', () => {
@@ -322,7 +338,7 @@ describe('shell', () => {
     await setup('/hoje');
     expect(screen.getByRole('navigation')).toHaveClass('pb-[env(safe-area-inset-bottom)]');
     expect(document.getElementById('conteudo')).toHaveClass(
-      'pb-[calc(4.5rem+env(safe-area-inset-bottom))]',
+      'pb-[calc(var(--prato-nav-offset)+0.5rem)]',
     );
   });
 });

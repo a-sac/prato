@@ -5,6 +5,8 @@
 :root {
   /* BottomNav height; UpdateBanner sits above it */
   --prato-nav-h: 4rem;
+  /* Everything that sits above the nav reads this, never a literal height (DR-7). */
+  --prato-nav-offset: calc(var(--prato-nav-h) + env(safe-area-inset-bottom));
 }
 
 @theme inline {
@@ -32,19 +34,19 @@
   --radius-input: 12px;
   --radius-chip: 999px;
 
-  --text-xs: 12px;
+  --text-xs: 0.75rem;
   --text-xs--line-height: 1.45;
-  --text-sm: 14px;
+  --text-sm: 0.875rem;
   --text-sm--line-height: 1.45;
-  --text-base: 16px;
+  --text-base: 1rem;
   --text-base--line-height: 1.45;
-  --text-lg: 18px;
+  --text-lg: 1.125rem;
   --text-lg--line-height: 1.45;
-  --text-xl: 22px;
+  --text-xl: 1.375rem;
   --text-xl--line-height: 1.15;
-  --text-2xl: 28px;
+  --text-2xl: 1.75rem;
   --text-2xl--line-height: 1.15;
-  --text-3xl: 34px;
+  --text-3xl: 2.125rem;
   --text-3xl--line-height: 1.15;
 
   --font-display: 'Fraunces Variable', Georgia, serif;
@@ -86,10 +88,25 @@
 @layer base {
   html {
     font-family: var(--font-sans);
-    font-size: 16px;
     line-height: 1.45;
     background: var(--prato-bg);
     color: var(--prato-ink);
+  }
+
+  /* iOS (touch WebKit only): follow Dynamic Type in the installed PWA. */
+  @supports (font: -apple-system-body) and (-webkit-touch-callout: none) {
+    html {
+      font: -apple-system-body;
+      font-family: var(--font-sans);
+      line-height: 1.45;
+    }
+  }
+
+  /* No iOS focus zoom, also at smaller Dynamic Type sizes. */
+  input,
+  select,
+  textarea {
+    font-size: max(1rem, 16px);
   }
 
   h1,
@@ -121,5 +138,16 @@
 
 /* DR-43: a focused field is never left under the bottom nav or a sticky action. */
 html {
-  scroll-padding-bottom: calc(var(--prato-nav-h) + env(safe-area-inset-bottom) + 4rem);
+  scroll-padding-bottom: calc(var(--prato-nav-offset) + 4rem);
+}
+
+/* DR-43: while the offline banner is rendered, a focused field is not left under it. */
+html:has([data-offline-banner]) {
+  scroll-padding-top: calc(env(safe-area-inset-top) + 5rem);
+}
+
+@layer components {
+  .prato-nav-label {
+    font-size: min(0.875rem, 5.5vw);
+  }
 }

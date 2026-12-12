@@ -34,11 +34,18 @@ for (const re of [
   /<meta name="apple-mobile-web-app-title" content="[^"%]+"/,
   /<meta name="apple-mobile-web-app-status-bar-style" content="default"/,
   /<meta name="color-scheme" content="light dark"/,
+  /<meta name="text-scale" content="scale"/,
+  /<meta name="viewport" content="[^"]*viewport-fit=cover/,
   /<meta name="theme-color" media="\(prefers-color-scheme: light\)" content="#[0-9a-f]{6}"/,
   /<meta name="theme-color" media="\(prefers-color-scheme: dark\)" content="#[0-9a-f]{6}"/,
 ]) {
   need(re.test(html), `index.html is missing ${String(re)}`);
 }
+
+need(
+  !/<meta name="viewport"[^>]*(maximum-scale|user-scalable)/.test(html),
+  'viewport meta blocks zoom',
+);
 
 const manifest = JSON.parse(readFileSync(`${staticDir}manifest.webmanifest`, 'utf8')) as {
   lang: string;

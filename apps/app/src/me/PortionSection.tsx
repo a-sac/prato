@@ -5,7 +5,7 @@ import { useRouter } from '@tanstack/react-router';
 import { useEffect, useId, useRef, useState } from 'react';
 import { SelectField } from '@/components/form';
 import { Notice, NoticeBox } from '@/components/notice';
-import { LoadingState } from '@/components/states';
+import { DelayedLoadingState } from '@/components/states';
 import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
 import { PORTION_LABEL, portionKey } from './portion.ts';
@@ -136,7 +136,7 @@ export function PortionSection() {
       </NoticeBox>
     );
   } else if (!query.data) {
-    body = <LoadingState />;
+    body = <DelayedLoadingState />;
   } else {
     const shown = inFlight ?? query.data.scale;
     body = (

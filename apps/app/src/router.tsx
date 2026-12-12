@@ -11,7 +11,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { AuthApi, Me } from '@/auth/api';
 import { HOME, afterAuth, entrarRedirect } from '@/auth/continuation';
 import { meQuery } from '@/auth/session';
-import { LoadingState, RouteError } from '@/components/states';
+import { DelayedLoadingState, LoadingState, RouteError } from '@/components/states';
 import { createClaudeApi } from '@/claude/api';
 import type { ClaudeApi } from '@/claude/api';
 import { createContextApi } from '@/context/api';
@@ -66,7 +66,7 @@ const RecorrentesLazy = lazy(() =>
 );
 function RecorrentesRoute() {
   return (
-    <Suspense fallback={<LoadingState />}>
+    <Suspense fallback={<DelayedLoadingState />}>
       <RecorrentesLazy />
     </Suspense>
   );
@@ -276,7 +276,7 @@ const routeTree = rootRoute.addChildren([
 export const routerDefaults = {
   defaultPendingComponent: LoadingState,
   defaultErrorComponent: RouteError,
-  defaultPendingMs: 1000,
+  defaultPendingMs: 300,
   defaultPendingMinMs: 300,
   defaultPreload: 'intent',
   defaultPreloadStaleTime: 0,

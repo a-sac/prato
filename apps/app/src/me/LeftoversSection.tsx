@@ -4,7 +4,7 @@ import { useRouter } from '@tanstack/react-router';
 import { useEffect, useId, useRef, useState } from 'react';
 import { SwitchField } from '@/components/form';
 import { Notice, NoticeBox } from '@/components/notice';
-import { LoadingState } from '@/components/states';
+import { DelayedLoadingState } from '@/components/states';
 import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
 import { leftoversKey } from './leftovers.ts';
@@ -135,7 +135,7 @@ export function LeftoversSection() {
       </NoticeBox>
     );
   } else if (!query.data) {
-    body = <LoadingState />;
+    body = <DelayedLoadingState />;
   } else {
     const shown = inFlight ?? query.data.eatsLeftovers;
     body = (
