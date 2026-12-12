@@ -60,7 +60,10 @@ export function recipeBankRoutes({ requireScope, reference = foodReference }: Re
     const ref = reference();
     const entry = recipeBank(ref).get(c.req.param('id'));
     if (!entry) return c.json({ code: 'BANK_RECIPE_NOT_FOUND' }, 404);
-    const mine = await added(c.var.sdb);
+    const [copy] = await c.var.sdb.shared.select('recipe', {
+      where: (t, o) => o.and(o.eq(t.bankId, entry.id), o.isNull(t.archivedAt)),
+      limit: 1,
+    });
     return c.json({
       recipe: {
         id: entry.id,
@@ -69,7 +72,7 @@ export function recipeBankRoutes({ requireScope, reference = foodReference }: Re
           contains: recipeContains(entry.content, ref.foods) ?? [...SENSITIVITIES],
           coverage: matchIngredients(entry.content, ref.catalog, ref.foods).coverage,
         },
-        addedId: mine.get(entry.id) ?? null,
+        addedId: copy?.id ?? null,
       },
     });
   });
