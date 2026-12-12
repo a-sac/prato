@@ -74,11 +74,17 @@ describe('projectPlanFitForPeer (ADR-099, two-person privacy)', () => {
   });
 
   it('property: no sharing combination lets a slot signal, slot or extra field through', () => {
+    // Energy/protein signals also carry extra fields (as a future or hostile input might): none may pass.
     const signal: fc.Arbitrary<PlanFitSignal> = fc.oneof(
-      fc.record({
-        kind: fc.constantFrom('energyBelowEstimate' as const, 'proteinBelowEstimate' as const),
-        since: fc.integer({ min: 0, max: 200 }).map(at),
-      }),
+      fc
+        .record({
+          kind: fc.constantFrom('energyBelowEstimate' as const, 'proteinBelowEstimate' as const),
+          since: fc.integer({ min: 0, max: 200 }).map(at),
+          slot: fc.constantFrom(...SLOT_ORDER),
+          gapPct: fc.integer({ min: 1, max: 40 }),
+          estProteinG: fc.integer({ min: 60, max: 200 }),
+        })
+        .map((r) => r as unknown as PlanFitSignal),
       fc.record({
         kind: fc.constant('slotOftenSkipped' as const),
         since: fc.integer({ min: 0, max: 200 }).map(at),
@@ -101,7 +107,7 @@ describe('projectPlanFitForPeer (ADR-099, two-person privacy)', () => {
         fc.integer({ min: 1, max: 99 }),
         sharing,
         (kinds, planVersion, prefs) => {
-          const status: PlanFitStatus = { kinds, planVersion };
+          const status = { kinds, planVersion, summary: 'extra' } as unknown as PlanFitStatus;
           const forB = projectPlanFitForPeer(status, visibleFacets(B, A, prefs));
           if (!prefs.goals) {
             expect(forB).toBeNull();
@@ -112,6 +118,7 @@ describe('projectPlanFitForPeer (ADR-099, two-person privacy)', () => {
               .filter((k) => k.kind !== 'slotOftenSkipped')
               .map((k) => ({ kind: k.kind, since: k.since })),
           });
+          expect(Object.keys(forB ?? {})).toEqual(['kinds']);
           for (const k of forB?.kinds ?? [])
             expect(Object.keys(k).sort()).toEqual(['kind', 'since']);
           const noSlots = {

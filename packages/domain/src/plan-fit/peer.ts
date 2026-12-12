@@ -15,7 +15,7 @@ const isPeerKind = (k: unknown): k is PeerPlanFitKind =>
   (PEER_PLAN_FIT_KINDS as readonly unknown[]).includes(k);
 
 /**
- * The plan-fit status as another household member may see it (ADR-034: status counts as `goals`;
+ * The plan-fit status as another household member may see it (ADR-033: status counts as `goals`;
  * ADR-099). `null` unless `visible` (from `visibleFacets(viewer, subject, sharing)`) holds
  * `goals`. Even then it carries only the raised energy/protein kinds with `since`: never
  * `slotOftenSkipped` or a slot (derived from the person's meal logs, which `goals` does not cover,

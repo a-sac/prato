@@ -157,7 +157,10 @@ function replayWeeks(
     if (version !== null && p.version !== version) states = new Map();
     version = p.version;
     // A week with a plan change inside it never counts: its meals were logged against two plans.
-    if (!p.counted) continue;
+    if (!p.counted) {
+      states = new Map();
+      continue;
+    }
     for (const slot of p.slots) {
       const c = classifyWeek(byKey.get(`${w}|${slot}`));
       const cls = c === 'high' ? 'up' : c === 'low' ? 'down' : c;

@@ -80,6 +80,8 @@ function sourceOf(
   if (a === b) return a;
   if (a === null) return b;
   if (b === null) return a;
+  // A partial derived target on either side is the more telling fact: say so, not `mixed`.
+  if (a === 'derivedPartial' || b === 'derivedPartial') return 'derivedPartial';
   return 'mixed';
 }
 

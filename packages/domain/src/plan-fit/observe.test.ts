@@ -114,7 +114,7 @@ describe('observe (AC1)', () => {
     const half = at({ rest: { kcal: true, proteinG: true }, training: { kcal: false } });
     expect(half.plan.rest).toEqual({ kcal: 1600, proteinG: 100 });
     expect(half.plan.training).toEqual({ kcal: null, proteinG: null });
-    expect(half.plan.sources).toEqual({ kcal: 'mixed', proteinG: 'mixed' });
+    expect(half.plan.sources).toEqual({ kcal: 'derivedPartial', proteinG: 'derivedPartial' });
     expect(energyGap(half)).toBeNull();
     const full = at({
       rest: { kcal: true, proteinG: true },
