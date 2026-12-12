@@ -386,7 +386,7 @@ function draftOf(
         return [p.eater.memberId, { servings: [], ruleShort: [], meals: own.meals }];
       const minTags = new Set(tagRules(p, 'min').map((r) => r.subject.id));
       const servings: Serving[] = mine.map((x) =>
-        servingOf(x, fitFor(p, x.recipe, x.cell.date, x.cell.meal), minTags),
+        servingOf(x.cell.key, x.recipe, fitFor(p, x.recipe, x.cell.date, x.cell.meal), minTags),
       );
       return [p.eater.memberId, { servings, ruleShort: own.ruleShort, meals: own.meals }];
     }),
@@ -488,12 +488,37 @@ function sharedWhy(
 }
 
 /** The 031 seam for one eater on one meal: private, never shown to the other member. */
-function servingOf(x: Placed, fit: Fit | null, minTags: ReadonlySet<string>): Serving {
-  const progress: DietWhy[] = x.recipe.tags.some((t) => minTags.has(t)) ? ['ruleProgress'] : [];
-  if (!fit?.ok)
-    return { key: x.cell.key, scale: 1, gaps: [], fit: 'noSlot', why: ['noSlot', ...progress] };
+function servingOf(
+  key: string,
+  recipe: PlannerRecipe,
+  fit: Fit | null,
+  minTags: ReadonlySet<string>,
+): Serving {
+  const progress: DietWhy[] = recipe.tags.some((t) => minTags.has(t)) ? ['ruleProgress'] : [];
+  if (!fit?.ok) return { key, scale: 1, gaps: [], fit: 'noSlot', why: ['noSlot', ...progress] };
   const kind = fit.unverified ? 'unverified' : fit.gaps.length > 0 ? 'gaps' : 'within';
   const why: DietWhy =
     kind === 'unverified' ? 'unverified' : kind === 'gaps' ? 'components' : 'fitsSlot';
-  return { key: x.cell.key, scale: fit.scale, gaps: fit.gaps, fit: kind, why: [why, ...progress] };
+  return { key, scale: fit.scale, gaps: fit.gaps, fit: kind, why: [why, ...progress] };
+}
+
+/**
+ * One eater's private `Serving` for `recipe` on a cell, as `generateWeek` computes it (033d swap).
+ * `p` must be the eater's entry of one `prepareEaters` call for the same input.
+ */
+export function cellServing(
+  p: PreparedEater,
+  recipe: PlannerRecipe,
+  cell: Pick<MealCell, 'key' | 'date' | 'meal'>,
+): Serving {
+  const minTags = new Set(tagRules(p, 'min').map((r) => r.subject.id));
+  return servingOf(cell.key, recipe, fitFor(p, recipe, cell.date, cell.meal), minTags);
+}
+
+/** 030a's positive shared reasons a lone pick still earns: known or new, quick (033d swap). */
+export function swapWhy(recipe: PlannerRecipe): SharedWhy[] {
+  return [
+    recipe.known ? 'known' : 'new',
+    ...(recipe.totalMinutes <= QUICK_MAX_MINUTES ? (['quick'] as const) : []),
+  ];
 }

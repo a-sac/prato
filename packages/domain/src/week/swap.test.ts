@@ -1,0 +1,275 @@
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { recipe } from '../../test/arbitraries/planner';
+import { RUNS } from '../../test/arbitraries/servings';
+import {
+  A,
+  B,
+  draftOf,
+  MEMBER_IDS,
+  PLAN,
+  plannerInput,
+  RECIPES,
+  servingsOf,
+  START,
+  weekCaseArb,
+} from '../../test/arbitraries/week';
+import { addDays } from '../dates';
+import { cellKey } from '../planner/cells';
+import { checkAll, isWeekValid } from '../planner';
+import { personalKey } from '../planner/personal';
+import type { PlannerInput, WeekCheck } from '../planner/types';
+import {
+  applySwap,
+  defaultEater,
+  forCheck,
+  loadPersonWeekDoc,
+  loadWeekDoc,
+  setApproval,
+  splitDraft,
+  SWAP_LIMITS,
+  swapGate,
+  swapOptions,
+  swapTarget,
+  type PersonWeekDoc,
+  type WeekDoc,
+} from '.';
+
+const MORE = [
+  ...RECIPES,
+  recipe('r-004', { totalMinutes: 20 }),
+  recipe('r-005', { totalMinutes: 10, protein: 'legumes' }),
+  recipe('r-bfast2', { meals: [], tags: ['breakfast'], totalMinutes: 10, servings: 1 }),
+  recipe('r-bfast3', { meals: [], tags: ['breakfast'], totalMinutes: 40, servings: 1 }),
+];
+
+function build(inp: PlannerInput = plannerInput({ recipes: MORE })) {
+  const draft = draftOf(inp);
+  return { inp, ...splitDraft(draft, inp.days, servingsOf(draft, inp)) };
+}
+
+const SHARED = cellKey(addDays(START, 2), 'dinner', 'shared', null);
+const A_BOX = cellKey(START, 'lunch', 'lunchbox', A);
+const B_ALONE = cellKey(START, 'lunch', 'individual', B);
+const A_BREAKFAST = personalKey(addDays(START, 2), 'breakfast', A);
+
+const meal = (doc: WeekDoc, key: string) => {
+  const m = doc.meals.find((x) => x.key === key);
+  if (!m) throw new Error(`no meal ${key}`);
+  return m;
+};
+
+const validWith = (
+  inp: PlannerInput,
+  doc: WeekDoc,
+  persons: Readonly<Record<string, PersonWeekDoc>>,
+  key: string,
+  id: string,
+) => {
+  const meals = doc.meals.map((m) =>
+    m.key === key ? { ...m, recipeId: id, leftoverOf: null } : m,
+  );
+  const ps = Object.fromEntries(
+    Object.entries(persons).map(([pid, p]) => [
+      pid,
+      {
+        ...p,
+        meals: p.meals.map((m) => (m.key === key ? { ...m, recipeId: id, items: [] } : m)),
+      },
+    ]),
+  );
+  return isWeekValid(checkAll(...forCheck({ meals }, ps), inp));
+};
+
+describe('swapTarget / swapOptions (033d)', () => {
+  it('AC9: a shared cell offers eligible recipes other than the current one, each valid', () => {
+    const { inp, household, persons } = build();
+    const current = meal(household, SHARED).recipeId;
+    const options = swapOptions(inp, household, persons, SHARED, A);
+    expect(options).not.toBeNull();
+    expect(options?.length).toBeGreaterThan(0);
+    expect(options?.length).toBeLessThanOrEqual(SWAP_LIMITS.options);
+    expect(options).not.toContain(current);
+    // Breakfast and snack recipes are not lunches or dinners.
+    expect(options).not.toContain('r-bfast');
+    for (const id of options ?? [])
+      expect(validWith(inp, household, persons, SHARED, id)).toBe(true);
+    expect(swapOptions(inp, household, persons, SHARED, B)).toEqual(options);
+  });
+
+  it('AC9: lunch boxes only offer packable recipes', () => {
+    const { inp, household, persons } = build();
+    const options = swapOptions(inp, household, persons, A_BOX, A) ?? [];
+    const packable = new Set(MORE.filter((r) => r.tags.includes('packable')).map((r) => r.id));
+    expect(options.every((id) => packable.has(id))).toBe(true);
+    expect(options).not.toContain('r-002');
+  });
+
+  it("AC9: the other member's single-eater cells and personal meals are not found, like an unknown key", () => {
+    const { inp, household, persons } = build();
+    expect(swapTarget(household, persons, A_BOX, B)).toBeNull();
+    expect(swapTarget(household, persons, B_ALONE, A)).toBeNull();
+    expect(swapTarget(household, persons, A_BREAKFAST, B)).toBeNull();
+    expect(swapTarget(household, persons, 'nope', B)).toBeNull();
+    expect(swapOptions(inp, household, persons, A_BOX, B)).toBeNull();
+    expect(swapOptions(inp, household, persons, A_BREAKFAST, B)).toBeNull();
+    expect(swapOptions(inp, household, persons, 'nope', B)).toBeNull();
+    expect(swapTarget(household, persons, A_BOX, A)?.kind).toBe('cell');
+    expect(swapTarget(household, persons, A_BREAKFAST, A)?.kind).toBe('personal');
+  });
+
+  it('AC9: an own personal meal offers recipes tagged for its slot, quick enough', () => {
+    const { inp, household, persons } = build();
+    const current = persons[A]?.meals.find((m) => m.key === A_BREAKFAST)?.recipeId;
+    const options = swapOptions(inp, household, persons, A_BREAKFAST, A) ?? [];
+    const breakfast = ['r-bfast', 'r-bfast2'].filter((id) => id !== current);
+    expect(options).toEqual(breakfast);
+    // Over the personal time limit.
+    expect(options).not.toContain('r-bfast3');
+  });
+
+  it('ranks dishes not used elsewhere this week first, then not recent, then fewer minutes', () => {
+    const { inp, household, persons } = build();
+    const used = new Set(
+      household.meals.filter((m) => m.key !== SHARED && m.recipeId !== null).map((m) => m.recipeId),
+    );
+    const options = swapOptions(inp, household, persons, SHARED, A) ?? [];
+    const firstUsed = options.findIndex((id) => used.has(id));
+    if (firstUsed >= 0) expect(options.slice(firstUsed).every((id) => used.has(id))).toBe(true);
+    const recentInp = {
+      ...inp,
+      recent: [{ recipeId: options[0] ?? '', date: addDays(START, -1) }],
+    };
+    const again = swapOptions(recentInp, household, persons, SHARED, A) ?? [];
+    expect(again.indexOf(options[0] ?? '')).toBeGreaterThanOrEqual(
+      options.indexOf(options[0] ?? ''),
+    );
+  });
+});
+
+describe('applySwap (033d)', () => {
+  it('AC9: accepts only a current option', () => {
+    const { inp, household, persons } = build();
+    const current = meal(household, SHARED).recipeId ?? '';
+    expect(applySwap(inp, household, persons, MEMBER_IDS, SHARED, A, current, {})).toEqual({
+      ok: false,
+      error: 'notAnOption',
+    });
+    expect(applySwap(inp, household, persons, MEMBER_IDS, SHARED, A, 'r-bfast', {})).toEqual({
+      ok: false,
+      error: 'notAnOption',
+    });
+    expect(applySwap(inp, household, persons, MEMBER_IDS, A_BOX, B, 'r-003', {})).toEqual({
+      ok: false,
+      error: 'notFound',
+    });
+  });
+
+  it('AC7/AC9: a shared swap replaces the cell and its servings and clears the other approval', () => {
+    const { inp, household, persons } = build();
+    const approved = setApproval(household, MEMBER_IDS, B, true, START);
+    const [id] = swapOptions(inp, approved, persons, SHARED, A) ?? [];
+    const r = applySwap(inp, approved, persons, MEMBER_IDS, SHARED, A, id ?? '', {
+      [B]: { scale: 2 },
+    });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.kind).toBe('shared');
+    expect(meal(r.household, SHARED)).toMatchObject({ recipeId: id, leftoverOf: null });
+    expect(r.household.approvedBy).toEqual([]);
+    expect(r.household.servings.filter((s) => s.mealKey === SHARED)).toEqual([
+      { mealKey: SHARED, memberId: A, scale: 1, components: [] },
+      { mealKey: SHARED, memberId: B, scale: 2, components: [] },
+    ]);
+    // Other cells keep their servings.
+    expect(r.household.servings.filter((s) => s.mealKey !== SHARED)).toEqual(
+      household.servings.filter((s) => s.mealKey !== SHARED),
+    );
+    expect(r.persons).toEqual({});
+    expect(loadWeekDoc(JSON.parse(JSON.stringify(r.household)), MEMBER_IDS).ok).toBe(true);
+    expect(isWeekValid(checkAll(...forCheck(r.household, persons), inp))).toBe(true);
+  });
+
+  it("AC7: a swap of one's own lunch box clears nothing", () => {
+    const { inp, household, persons } = build();
+    const approved = setApproval(household, MEMBER_IDS, B, true, START);
+    const [id] = swapOptions(inp, approved, persons, A_BOX, A) ?? [];
+    const r = applySwap(inp, approved, persons, MEMBER_IDS, A_BOX, A, id ?? '', {});
+    if (!r.ok) throw new Error(r.error);
+    expect(r.kind).toBe('lunchbox');
+    expect(r.household.approvedBy).toEqual([B]);
+  });
+
+  it("AC9: an own personal-meal swap changes only the caller's person doc", () => {
+    const { inp, household, persons } = build();
+    const [id] = swapOptions(inp, household, persons, A_BREAKFAST, A) ?? [];
+    const r = applySwap(inp, household, persons, MEMBER_IDS, A_BREAKFAST, A, id ?? '', {});
+    if (!r.ok) throw new Error(r.error);
+    expect(r.kind).toBe('personal');
+    expect(r.household).toBe(household);
+    expect(Object.keys(r.persons)).toEqual([A]);
+    const next = r.persons[A];
+    expect(next?.meals.find((m) => m.key === A_BREAKFAST)).toMatchObject({
+      recipeId: id,
+      fit: null,
+      items: [],
+    });
+    expect(loadPersonWeekDoc(JSON.parse(JSON.stringify(next)), A, START).ok).toBe(true);
+  });
+
+  it("with a plan, a shared swap recomputes that eater's private serving for the cell", () => {
+    const inp = plannerInput({ recipes: MORE }, [defaultEater(A, PLAN), defaultEater(B, null)]);
+    const { household, persons } = build(inp);
+    // The synthetic recipes are an exact lunch for PLAN.
+    const lunch = cellKey(addDays(START, 2), 'lunch', 'shared', null);
+    const [id] = swapOptions(inp, household, persons, lunch, B) ?? [];
+    expect(id).toBeDefined();
+    const r = applySwap(inp, household, persons, MEMBER_IDS, lunch, B, id ?? '', {});
+    if (!r.ok) throw new Error(r.error);
+    expect(Object.keys(r.persons)).toEqual([A]);
+    const serving = r.persons[A]?.servings.find((s) => s.key === lunch);
+    expect(serving).toBeDefined();
+    expect(r.persons[A]?.meals).toEqual(persons[A]?.meals);
+    expect(loadPersonWeekDoc(JSON.parse(JSON.stringify(r.persons[A])), A, START).ok).toBe(true);
+    // The response for B never carries A's person doc: only the server writes it.
+    expect(JSON.stringify(r.household)).not.toContain('fitsSlot');
+  });
+});
+
+describe('swapGate (033d)', () => {
+  const empty: WeekCheck = { shared: [], personal: {} };
+  it("answers a neutral othersCell when only another member's violations block", () => {
+    expect(swapGate(empty, A)).toBe('ok');
+    expect(swapGate({ shared: [], personal: { [B]: [{ code: 'smallOkCap', key: 'k' }] } }, A)).toBe(
+      'othersCell',
+    );
+    expect(swapGate({ shared: [], personal: { [A]: [{ code: 'excess', key: 'k' }] } }, A)).toBe(
+      'invalid',
+    );
+    expect(swapGate({ shared: [{ code: 'tooLong', key: 'k' }], personal: {} }, A)).toBe('invalid');
+  });
+});
+
+describe('swapOptions properties (033d)', () => {
+  it('every option passes checkAll, never is the current recipe, and is deterministic', () => {
+    fc.assert(
+      fc.property(weekCaseArb, fc.nat(), fc.nat(), (c, i, v) => {
+        const target = c.household.meals[i % Math.max(1, c.household.meals.length)];
+        if (!target) return;
+        const viewer = c.memberIds[v % c.memberIds.length] ?? '';
+        const options = swapOptions(c.inp, c.household, c.persons, target.key, viewer);
+        const allowed = target.kind === 'shared' || target.eaters[0] === viewer;
+        if (!allowed) {
+          expect(options).toBeNull();
+          return;
+        }
+        expect(options).not.toBeNull();
+        expect(options?.length ?? 0).toBeLessThanOrEqual(SWAP_LIMITS.options);
+        expect(options).not.toContain(target.recipeId);
+        for (const id of options ?? [])
+          expect(validWith(c.inp, c.household, c.persons, target.key, id)).toBe(true);
+        expect(swapOptions(c.inp, c.household, c.persons, target.key, viewer)).toEqual(options);
+      }),
+      { numRuns: RUNS, seed: 33_004 },
+    );
+  });
+});
