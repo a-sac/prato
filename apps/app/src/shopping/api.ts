@@ -11,7 +11,17 @@ export interface ProductsApi {
   list(): Promise<HouseholdProduct[]>;
   /** `POST /api/products` with `{ name }`; never throws. */
   create(name: string): Promise<CreateProductResult>;
+  /** `PATCH /api/products/:key` with `{ recurring }` (`null` stops repeating); never throws. */
+  setRecurring(key: string, recurring: RecurringInput | null): Promise<SetRecurringResult>;
 }
+
+export interface RecurringInput {
+  everyWeeks: Recurring['everyWeeks'];
+  qty: number;
+}
+
+export type SetRecurringResult =
+  { ok: true; row: HouseholdProduct } | { ok: false; error: ProductsError };
 
 export type ProductsError = 'network' | { status: number; code?: string | undefined };
 
@@ -44,7 +54,7 @@ function oneOf<T extends string | number>(values: readonly T[], v: unknown): T {
   return (values as readonly unknown[]).includes(v) ? (v as T) : fail();
 }
 
-function parseRow(v: unknown): HouseholdProduct {
+export function parseRow(v: unknown): HouseholdProduct {
   if (!isRecord(v) || !isRecord(v.usage)) return fail();
   const key = str(v.key);
   if (!/^(food|name):./.test(key)) fail();
@@ -134,6 +144,34 @@ export function createProductsApi(
         try {
           if (!isRecord(body) || typeof body.created !== 'boolean') return fail();
           return { ok: true, product: parseProduct(body.product), created: body.created };
+        } catch {
+          return { ok: false, error: { status: res.status } };
+        }
+      }
+      const code = isRecord(body) && typeof body.code === 'string' ? body.code : undefined;
+      return { ok: false, error: { status: res.status, code } };
+    },
+    async setRecurring(key, recurring) {
+      let res: Response;
+      try {
+        res = await fetchImpl(`/api/products/${encodeURIComponent(key)}`, {
+          method: 'PATCH',
+          credentials: 'same-origin',
+          headers: { accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify({ recurring }),
+        });
+      } catch {
+        return { ok: false, error: 'network' };
+      }
+      let body: unknown;
+      try {
+        body = await res.json();
+      } catch {
+        body = undefined;
+      }
+      if (res.status === 200) {
+        try {
+          return { ok: true, row: parseRow(body) };
         } catch {
           return { ok: false, error: { status: res.status } };
         }

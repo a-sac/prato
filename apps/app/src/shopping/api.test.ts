@@ -52,4 +52,41 @@ describe('products api', () => {
       error: { status: 409, code: 'PRODUCT_LIMIT' },
     });
   });
+
+  it('setRecurring PATCHes the encoded key with exactly { recurring }', async () => {
+    const row = {
+      key: 'name:cafe moido',
+      custom: { name: 'Café moído', aisle: 'dryGoods' },
+      usage: { freq: 0, lastWeek: null },
+      recurring: { everyWeeks: 2, qty: 3, from: '2026-12-07' },
+    };
+    const fetchImpl = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() =>
+      json(200, row),
+    );
+    const api = createProductsApi(fetchImpl);
+    const res = await api.setRecurring('name:cafe moido', { everyWeeks: 2, qty: 3 });
+    expect(res).toMatchObject({ ok: true, row: { recurring: { everyWeeks: 2 } } });
+    const [url, init] = fetchImpl.mock.calls[0] ?? [];
+    expect(url).toBe('/api/products/name%3Acafe%20moido');
+    expect(init?.method).toBe('PATCH');
+    expect(JSON.parse(init?.body as string)).toEqual({ recurring: { everyWeeks: 2, qty: 3 } });
+  });
+
+  it('setRecurring maps errors to a status and never throws', async () => {
+    expect(
+      await createProductsApi(() => json(404, { code: 'PRODUCT_NOT_FOUND' })).setRecurring(
+        'food:x',
+        null,
+      ),
+    ).toEqual({ ok: false, error: { status: 404, code: 'PRODUCT_NOT_FOUND' } });
+    expect(
+      await createProductsApi(() => Promise.reject(new Error('x'))).setRecurring('food:x', null),
+    ).toEqual({ ok: false, error: 'network' });
+    expect(
+      await createProductsApi(() => json(200, { nope: 1 })).setRecurring('food:x', null),
+    ).toEqual({
+      ok: false,
+      error: { status: 200 },
+    });
+  });
 });

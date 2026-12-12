@@ -41,7 +41,10 @@ export {
 } from './products';
 export {
   RECURRING_EVERY,
+  defaultRecurringQty,
+  nextRecurringWeek,
   recurringDemand,
+  stepRecurringQty,
   recurringDue,
   validRecurringQty,
   type Recurring,

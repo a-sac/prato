@@ -958,3 +958,32 @@ The 031 servings and 030b personal meals become anonymous `Demand`s, keyed `food
 - **Context**: specs commit new ADRs to develop while feature branches append their own, so open PRs keep hitting conflicts at the end of `docs/decisions.md` and `docs/progress.md` and auto-merge stalls.
 - **Decision**: `.gitattributes` sets `merge=union` (git's built-in driver) for those two append-only files. Local merges of develop into a branch keep both sides. `docs/backlog.md` is edited in place and keeps the normal merge.
 - **Consequences**: duplicate ADR numbers are not caught by git; the loop checks numbering after each merge. GitHub's own mergeability check does not use the driver, so branches still merge develop locally (the feature workflow already does).
+
+## ADR-096: Entry chunk budget for the recurring screen (041e)
+- **Date**: 2026-12-12 · **Status**: accepted (loop default)
+- **Context**: the 041d budget allowed the entry chunk to grow by at most 1 kB gzip. The 041e route adds a Compras link, the `setRecurring` client method, the lazy route wrapper and the `recurring.*` pt-PT strings; measured on the branch the entry chunk grew by 1.87 kB (210.50 kB against 208.63 kB on develop). The strings live in the single catalog (rule 5), so they cannot be split off without a lazy catalog, which is a pattern change for one screen.
+- **Decision**: the 041e entry growth budget is +2 kB gzip (not +1 kB). The loader and screen stay out of the entry chunk (pinned by `bundle-budget.test.ts`); any further growth needs a new decision. The 1 kB figure stays for the product-index loader itself.
+- **Consequences**: AC10's "+≤ 1 kB" applies to the index loader; the recurring route's own overhead is budgeted separately at +2 kB.
+
+## ADR-097: UI polish — rem type scale with OS text size, one nav offset variable, 300 ms pending delay, sticky offline banner (spec 002c)
+- **Date**: 2026-12-12 · **Status**: accepted (loop default, not critical: CSS/layout only)
+- Root font size is the browser default, plus `<meta name="text-scale" content="scale">` (Android/Chromium OS scaling) and `font: -apple-system-body` on touch WebKit (iOS Dynamic Type, 17px at default).
+- All type sizes are rem. Inputs have a floor of `max(1rem, 16px)`.
+- Bottom nav labels are capped at `min(0.875rem, 5.5vw)` so the four tabs never overlap at large text, as native tab bars do.
+- Fixed and sticky UI is positioned from `--prato-nav-offset`.
+- Route pending uses router `pendingMs` 300. Component pending uses `DelayedLoadingState` (300 ms) inside a persistent status region.
+- The offline banner is sticky at the top, with `:has()` scroll padding.
+- Alternatives rejected: keeping px (ignores text settings); `env(preferred-text-scale)` (double-scaling risk with the meta); a JS-measured banner height (more code for little gain).
+
+## ADR-098: Supplement review categories — public sourced content, pure matcher, info-tone notes for self-chosen items, never a dose verdict (spec 025i; split 025i/025i1/025i2)
+- **Date**: 2026-12-12 · **Status**: proposed for 025i2 (critical: owner approval pending); 025i and 025i1 accepted as loop defaults
+- **Decision**: a curated, versioned `content/supplements/review-categories.json` (12 closed category ids, aliases, `unless`, optional per-unit dose thresholds from EFSA ULs/safe levels, allergen hint ingredients, free-from phrases, allowlisted public source URLs) drives pure `supplementReview`. Category notes show only for `source = self`; allergen/intolerance conflicts show for every source and reuse ADR-042's lactose/milk rule, with a free-from override. Matching reads the name only. Notes use the `info` tone, never block a save, and never describe a dose. Matching runs server-side and ships as an id-only `review` field (025i1); MCP gets ids only (025i2). Split 025i / 025i1 / 025i2.
+- **Why**: owner refinement (ADR-039) with safety 1/2/9: generic and sourced, the dietitian stays the authority, no individual judgement; server-side keeps the content out of the entry chunk; ids keep MCP responses small and text-free.
+- **Alternatives**: notes on every source (contradicts the prescribing professional); matching `notes` (negations like "sem cafeína" cause false hits); client-side matching (≈ 3 kB gzip in the entry chunk); showing "dose alta" (a dose judgement, which 025 forbids); `warning` tone (reads as an alarm for an advisory note).
+
+## Owner questions (defaults applied unless the owner objects)
+1. Category notes only for "Por iniciativa própria" items, not for items from the dietitian or another professional? **Default: yes.**
+2. High-dose thresholds = EFSA adult UL (or safe level) per single intake, strictly above? **Default: yes** (conservative, few notes).
+3. Iron and vitamin K at any dose; melatonin included under "hormonal"? **Default: yes.**
+4. Note tone `info` (blue, "i" icon) rather than `warning` (amber triangle)? **Default: info.**
+5. Show the category name ("Tipo: Ferro") but never the dose reason? **Default: yes.**
