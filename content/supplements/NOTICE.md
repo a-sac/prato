@@ -2,17 +2,60 @@
 
 `review-categories.json` is Prato's own curation, MIT-licensed like the rest of the repository. It is a general list of supplement types that professionals commonly review, and of ingredients that may contain a listed allergen. It is not an assessment of anyone's case, and it never advises starting, stopping or dosing anything.
 
-Aliases are written in accent-folded form (matching is accent, case and punctuation insensitive). Thresholds are per intake and come from the sources below; a value that cannot be confirmed in its source is not included.
+Aliases are written in accent-folded form (matching is accent, case and punctuation insensitive). Thresholds are adult values per intake, compared strictly above. A value that could not be confirmed in its source is not included.
 
-| Source id       | Publisher | Used for                                                  |
-| --------------- | --------- | --------------------------------------------------------- |
-| efsaUl          | EFSA      | Upper intake levels for vitamins and minerals (2024)      |
-| efsaCaffeine    | EFSA      | Caffeine safety opinion (2015)                            |
-| efsaCatechins   | EFSA      | Green tea catechins (2018)                                |
-| efsaMonacolins  | EFSA      | Monacolins in red yeast rice (2018)                       |
-| emaHyperici     | EMA       | Hypericum herbal monograph                                |
-| wadaList        | WADA      | Prohibited List (hormonal products)                       |
-| dgavSupplements | DGAV      | Food supplements rules                                    |
-| eurFic          | EUR-Lex   | Regulation (EU) 1169/2011 Annex II allergens              |
+## Sources
 
-Last reviewed: 2026-12-12. The safety review of this list is a merge gate. No data from `data/` is used.
+All checked on 2026-12-12. "Read via" names where the text was read when the canonical URL redirects to a page that refuses automated readers (EFSA Journal pages redirect to Wiley Online Library; the same open-access text is on Europe PMC).
+
+| Source id      | URL                                                                                                   | Document                                                                                                                       | Read via                                                       |
+| -------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| efsaUl         | https://www.efsa.europa.eu/sites/default/files/2024-05/ul-summary-report.pdf                          | EFSA, Overview on Tolerable Upper Intake Levels as derived by the SCF and the EFSA NDA Panel, Version 11 (August 2025)          | the PDF itself                                                 |
+| efsaVitA       | https://www.efsa.europa.eu/en/efsajournal/pub/8814                                                    | EFSA NDA Panel, Scientific opinion on the tolerable upper intake level for preformed vitamin A and β-carotene, EFSA Journal 2024 | Europe PMC PMC11154838 (full text)                             |
+| efsaVitE       | https://www.efsa.europa.eu/en/efsajournal/pub/8953                                                    | EFSA NDA Panel, Scientific opinion on the tolerable upper intake level for vitamin E, EFSA Journal 2024                          | Europe PMC PMC11294871 (full text)                             |
+| efsaVitK       | https://www.efsa.europa.eu/en/efsajournal/pub/4780                                                    | EFSA NDA Panel, Dietary reference values for vitamin K, EFSA Journal 2017                                                       | Europe PMC PMC7010012 (full text)                              |
+| efsaCaffeine   | https://www.efsa.europa.eu/sites/default/files/corporate_publications/files/efsaexplainscaffeine150527.pdf | EFSA, Caffeine: EFSA explains risk assessment (2015), summary of the Scientific Opinion on the safety of caffeine           | the PDF itself                                                 |
+| efsaCatechins  | https://www.efsa.europa.eu/en/efsajournal/pub/5239                                                    | EFSA ANS Panel, Scientific opinion on the safety of green tea catechins, EFSA Journal 2018                                     | Europe PMC abstract; EFSA news 18 April 2018 (efsa.europa.eu/en/press/news/180418) |
+| efsaMonacolins | https://www.efsa.europa.eu/en/efsajournal/pub/5368                                                    | EFSA ANS Panel, Scientific opinion on the safety of monacolins in red yeast rice, EFSA Journal 2018                            | Europe PMC abstract (2025 NDA follow-up, pub/9276, reiterates) |
+| emaHyperici    | https://www.ema.europa.eu/en/medicines/herbal/hyperici-herba-0                                        | EMA, Hyperici herba; EU herbal monograph on Hypericum perforatum L., herba, EMA/HMPC/7695/2021 Final Rev. 1 (23 November 2022) | the page and the monograph PDF linked from it                  |
+| wadaList       | https://www.wada-ama.org/en/prohibited-list                                                           | WADA, Prohibited List (2026, in force; 2027 list published November 2026)                                                     | **not opened**: the site serves a bot challenge to automated readers; see "Open items" |
+| eurFic         | https://eur-lex.europa.eu/eli/reg/2011/1169/oj                                                        | Regulation (EU) No 1169/2011 on the provision of food information to consumers, Annex II                                       | **not opened**: the site serves a bot challenge to automated readers; see "Open items" |
+
+## Values as stated in the sources
+
+| Entry             | Value in content                 | As stated                                                                                                                                                                       | Source                  |
+| ----------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| iron              | any dose (no threshold)          | No UL ("No adequate data to derive a UL"); safe level of intake 40 mg/day for adults (Table 2)                                                                                 | efsaUl                  |
+| vitaminA          | > 3000 mcg                       | UL 3000 µg RE/day for adults; applies to preformed vitamin A (retinol and retinyl esters); 2024 opinion "proposes to retain" 3000 µg RE/day                                     | efsaUl, efsaVitA        |
+| vitaminA          | > 10000 IU                       | 1 IU = 0.3 µg retinol (efsaVitA Table 5: 1 mg retinol = 3330 IU = 1000 RE); 3000 / 0.3 = 10000                                                                                  | efsaVitA                |
+| vitaminD          | > 100 mcg                        | UL 100 µg VDE/day for adults                                                                                                                                                    | efsaUl                  |
+| vitaminD          | > 4000 IU                        | footnote: 1 µg VDE = 1 µg cholecalciferol = 1 µg ergocalciferol = 40 IU; 100 × 40 = 4000                                                                                        | efsaUl                  |
+| vitaminE          | > 300 mg                         | UL 300 mg/day for adults (SCF 2003); the 2024 opinion retains it and states it applies to all stereoisomeric forms of α-tocopherol                                             | efsaUl, efsaVitE        |
+| vitaminE          | > 329 IU                         | efsaVitE Table 3: 1 IU = 0.67 mg RRR-α-tocopherol (natural); 1 IU = 1 mg all-rac-α-tocopheryl acetate = 0.91 mg free α-tocopherol (synthetic). See "IU thresholds" below      | efsaVitE                |
+| vitaminK          | any dose (no threshold)          | No UL ("No adequate data to derive a UL"); warfarin blocks vitamin K epoxide reductase in the vitamin K cycle, which underlies its anticoagulant activity                        | efsaUl, efsaVitK        |
+| zinc              | > 25 mg                          | UL 25 mg/day for adults                                                                                                                                                         | efsaUl                  |
+| selenium          | > 255 mcg                        | UL 255 µg/day for adults                                                                                                                                                        | efsaUl                  |
+| magnesium         | > 250 mg                         | UL 250 mg/day; applies to readily dissociable Mg salts and compounds like MgO in food supplements, water or added to foods, not Mg naturally present in food                   | efsaUl                  |
+| stimulant         | any dose                         | single doses up to 200 mg and up to 400 mg/day raise no safety concerns for healthy adults except pregnant women (200 mg/day); guarana named as a caffeine source; caffeine with p-synephrine in supplements marketed for weight loss and sports performance | efsaCaffeine |
+| weightLoss        | any dose                         | green tea extract supplements at ≥ 800 mg EGCG/day are associated with raised serum transaminases; no safe dose identified; caffeine with p-synephrine in weight-loss supplements | efsaCatechins, efsaCaffeine |
+| hormonal          | any dose                         | Prohibited List S1 (anabolic agents): testosterone and prasterone (DHEA) under S1.1; SARMs including enobosarm (ostarine) under S1.2 — **not confirmed by opening the source** | wadaList                |
+| herbalInteraction | any dose                         | Hypericum: induces CYP3A4, CYP2B6, CYP2C9, CYP2C19 and P-glycoprotein; concomitant use with coumarin-type anticoagulants and several other medicines is contraindicated; Portuguese name "hipericão". Red yeast rice: monacolin K in lactone form is identical to lovastatin; no intake without health concern could be identified | emaHyperici, efsaMonacolins |
+| ingredients       | 14 allergen groups               | Annex II groups: cereals containing gluten (wheat, rye, barley, oats, spelt, khorasan), crustaceans, eggs, fish, peanuts, soybeans, milk (including lactose), nuts (almonds, hazelnuts, walnuts, cashews, pecan, Brazil nuts, pistachios, macadamia), celery, mustard, sesame, sulphur dioxide and sulphites, lupin, molluscs — **not confirmed by opening the source** | eurFic |
+
+## IU thresholds
+
+A label in IU often does not say which chemical form it uses, and the note should show whenever the dose *could* exceed the upper level. So each IU threshold is the lowest IU value at which some form reaches the UL, rounded down to a whole IU.
+
+- Vitamin D: one conversion (40 IU per µg) → 4000 IU.
+- Vitamin A: IU is defined against retinol (0.3 µg per IU) → 10000 IU. EFSA's Table 5 gives the same value within rounding for retinyl acetate and palmitate.
+- Vitamin E: EFSA's 2024 UL applies to **all stereoisomeric forms** of α-tocopherol, so the synthetic (all-rac) form counts at its full mass, 0.91 mg per IU, more than the natural form's 0.67 mg per IU. The lower IU value is therefore the synthetic one: 300 / 0.91 = 329.7 → 329 IU (natural form at the UL would be 447 IU). The earlier value (447 IU) assumed the natural form and missed synthetic doses between 330 and 447 IU. The 0.45 mg per IU factor sometimes quoted for synthetic vitamin E counts only the 2R stereoisomers; it does not apply to a UL set for all stereoisomers. The reasoning is tested in `packages/domain/test/supplement-review.test.ts`.
+
+## Coverage cut to the sourced minimum
+
+Aliases whose concern could not be traced to an opened source were removed rather than kept on general knowledge: stimulant (synephrine, bitter orange, yohimbine), weightLoss (garcinia, chitosan as a weight-loss term), hormonal (tribulus, melatonin) and herbalInteraction (ginkgo, ginseng, liquorice, ashwagandha). The DGAV food supplements page (checked 2026-12-12, last updated 2026-02-25) describes the notification framework and that supplements are not medicines; it does not support a review note for any category, so it is no longer cited. Aliases are synonyms of a sourced term (for example "erva de São João" for hipericão, plural and English forms) or allergen names within an Annex II group.
+
+## Open items (merge gate)
+
+The WADA and EUR-Lex pages could not be opened by automated readers (both answer with a bot challenge). The hormonal category and the Annex II group list above rest on the identity of these well-known documents and on search-index excerpts of the official WADA 2026 list, not on a reading of the page. A person should open both URLs once in a browser and confirm the rows marked **not confirmed** before the merge.
+
+No data from `data/` is used.

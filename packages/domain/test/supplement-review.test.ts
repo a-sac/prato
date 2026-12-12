@@ -423,3 +423,111 @@ describe('committed content behaviour', () => {
       expect(reviewCategories(item(n), prepared), n).toHaveLength(1);
   });
 });
+
+describe('committed thresholds and IU conversions (sources in content/supplements/NOTICE.md)', () => {
+  const r = validateReviewContent(real);
+  const content = r.ok ? r.value : MINI;
+  const prepared = prepareReview(content);
+  const gate = (id: string, unit: 'mcg' | 'mg' | 'IU') =>
+    content.categories.find((c) => c.id === id)?.doseAbove?.find((t) => t.unit === unit)?.amount;
+  const at = (name: string, amount: number, unit: Dose['unit']) =>
+    reviewCategories(item(name, { dose: { amount, unit } }), prepared);
+
+  it('mass thresholds equal the EFSA adult ULs', () => {
+    expect(gate('vitaminA', 'mcg')).toBe(3000);
+    expect(gate('vitaminD', 'mcg')).toBe(100);
+    expect(gate('vitaminE', 'mg')).toBe(300);
+    expect(gate('zinc', 'mg')).toBe(25);
+    expect(gate('selenium', 'mcg')).toBe(255);
+    expect(gate('magnesium', 'mg')).toBe(250);
+  });
+
+  it('vitamin D: EFSA 1 ug = 40 IU, so 100 ug = 4000 IU', () => {
+    expect(gate('vitaminD', 'IU')).toBe(100 * 40);
+    expect(at('Vitamina D3', 4000, 'IU')).toEqual([]);
+    expect(at('Vitamina D3', 4001, 'IU')).toEqual(['vitaminD']);
+  });
+
+  it('vitamin A: 1 IU = 0.3 ug retinol, so 3000 ug RE = 10000 IU', () => {
+    expect(gate('vitaminA', 'IU')).toBe(Math.round(3000 / 0.3));
+    expect(at('Vitamina A', 10000, 'IU')).toEqual([]);
+    expect(at('Vitamina A', 10001, 'IU')).toEqual(['vitaminA']);
+  });
+
+  it('vitamin E: the IU threshold is the lower one, from the form with most mg per IU', () => {
+    // EFSA 2024 vitamin E opinion, Table 3: mg of free alpha-tocopherol per IU. The UL (300 mg)
+    // applies to all stereoisomeric forms, so synthetic all-rac counts at its full mass.
+    const mgPerIu = { natural: 0.67, synthetic: 0.91 } as const;
+    const iuAtUl = (f: keyof typeof mgPerIu) => 300 / mgPerIu[f];
+    const expected = Math.floor(Math.min(iuAtUl('natural'), iuAtUl('synthetic')));
+    expect(expected).toBe(329);
+    expect(gate('vitaminE', 'IU')).toBe(expected);
+    // At the threshold neither form exceeds the UL; one IU above, the synthetic form does.
+    for (const f of ['natural', 'synthetic'] as const)
+      expect(expected * mgPerIu[f]).toBeLessThanOrEqual(300);
+    expect((expected + 1) * mgPerIu.synthetic).toBeGreaterThan(300);
+    expect(at('Vitamina E', 329, 'IU')).toEqual([]);
+    expect(at('Vitamina E', 330, 'IU')).toEqual(['vitaminE']);
+    expect(at('Vitamina E', 400, 'IU')).toEqual(['vitaminE']);
+  });
+});
+
+describe('committed allergen aliases (EU 1169/2011 Annex II groups)', () => {
+  const r = validateReviewContent(real);
+  const prepared = prepareReview(r.ok ? r.value : MINI);
+  const hits = (name: string, id: Sensitivity) =>
+    sensitivityConflicts(item(name).spec, prepared, sens(id)).length;
+
+  it('every Annex II group is reachable from a pt-PT name', () => {
+    const table: [string, Sensitivity][] = [
+      ['Glúten', 'gluten'],
+      ['Gluten', 'gluten'],
+      ['Gérmen de trigo', 'gluten'],
+      ['Trigo', 'gluten'],
+      ['Centeio', 'gluten'],
+      ['Espelta', 'gluten'],
+      ['Crustáceos', 'crustaceans'],
+      ['Marisco', 'crustaceans'],
+      ['Ovo', 'eggs'],
+      ['Óleo de peixe', 'fish'],
+      ['Oleodepeixe', 'fish'],
+      ['Ómega3', 'fish'],
+      ['Colagénio de peixe', 'fish'],
+      ['Amendoim', 'peanuts'],
+      ['Soja', 'soy'],
+      ['Soya', 'soy'],
+      ['Leite', 'milk'],
+      ['Frutos de casca rija', 'nuts'],
+      ['Pistácio', 'nuts'],
+      ['Aipo', 'celery'],
+      ['Mostarda', 'mustard'],
+      ['Sésamo', 'sesame'],
+      ['Sulfitos', 'sulphites'],
+      ['Metabissulfito de sódio', 'sulphites'],
+      ['Tremoço', 'lupin'],
+      ['Moluscos', 'molluscs'],
+      ['Marisco', 'molluscs'],
+      ['Lactose', 'lactose'],
+    ];
+    for (const [name, s] of table) expect(hits(name, s), name).toBe(1);
+  });
+
+  it('look-alike names do not hit the allergen', () => {
+    const table: [string, Sensitivity][] = [
+      ['Trigo sarraceno', 'gluten'],
+      ['Noz-moscada', 'nuts'],
+      ['Leite de coco', 'milk'],
+      ['Milk thistle', 'milk'],
+      ['Ómega3 de algas', 'fish'],
+      ['Proteína sem glúten', 'gluten'],
+      ['Isento de glúten', 'gluten'],
+    ];
+    for (const [name, s] of table) expect(hits(name, s), name).toBe(0);
+  });
+
+  it('a look-alike exception does not hide a real allergen in the same name', () => {
+    expect(hits('Trigo sarraceno e cevada', 'gluten')).toBe(1);
+    expect(hits('Noz-moscada e amêndoa', 'nuts')).toBe(1);
+    expect(hits('Leite de coco com whey', 'milk')).toBe(1);
+  });
+});
