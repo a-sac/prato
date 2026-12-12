@@ -198,7 +198,7 @@ describe('POST /api/shopping/ops', () => {
     expect((await json(await get(b()))).items).toHaveLength(1);
   });
 
-  it('ignores unknown keys, duplicate open keys and replays; counts them', async () => {
+  it('ignores unknown keys, duplicate open keys, unknown ids and replays; counts all but the replay', async () => {
     const add = { op: 'add', id: ID(1), key: RICE, at: at() };
     await ops(a(), { ops: [add] });
     const body = await json(
@@ -211,7 +211,8 @@ describe('POST /api/shopping/ops', () => {
         ],
       }),
     );
-    expect(body.ignored).toBe(4);
+    // AC2: the replayed add is harmless and not counted; the other three are rejected.
+    expect(body.ignored).toBe(3);
     expect(body.items).toHaveLength(1);
   });
 
