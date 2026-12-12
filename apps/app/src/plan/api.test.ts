@@ -127,3 +127,56 @@ describe('createPlanApi.activate and discard (023d)', () => {
     });
   });
 });
+
+describe('edit', () => {
+  const res = (status: number, json?: unknown) =>
+    new Response(json === undefined ? null : JSON.stringify(json), { status });
+  const input = {
+    expect: null,
+    edit: { kind: 'general', tolerancePct: 0.1, notes: null },
+  } as const;
+
+  it('posts the exact body and returns the parsed draft', async () => {
+    const fetchImpl = vi.fn(() => Promise.resolve(res(200, { draft: syntheticVersion() })));
+    const r = await createPlanApi(fetchImpl).edit(input);
+    expect(r).toMatchObject({ ok: true, draft: { version: 1 } });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      '/api/me/plan/draft/edits',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }),
+    );
+  });
+
+  it('keeps only well-formed issues of a rejected edit', async () => {
+    const issues = [
+      { code: 'outOfBounds', path: 'tolerance.pct', params: { min: 0, max: 0.25, x: 'a' } },
+      { code: 'nope', path: 'x' },
+      { code: 'blank' },
+      'x',
+    ];
+    const api = createPlanApi(() => Promise.resolve(res(400, { code: 'PLAN_INVALID', issues })));
+    await expect(api.edit(input)).resolves.toEqual({
+      ok: false,
+      failure: {
+        kind: 'rejected',
+        issues: [{ code: 'outOfBounds', path: 'tolerance.pct', params: { min: 0, max: 0.25 } }],
+      },
+    });
+  });
+
+  it.each([
+    [409, { code: 'PLAN_DRAFT_CHANGED' }, { kind: 'changed' }],
+    [401, undefined, { kind: 'unauthorized' }],
+    [400, { code: 'PLAN_BAD_INDEX' }, { kind: 'other' }],
+    [500, undefined, { kind: 'other' }],
+  ])('classifies %s', async (status, json, failure) => {
+    const api = createPlanApi(() => Promise.resolve(res(status, json)));
+    await expect(api.edit(input)).resolves.toEqual({ ok: false, failure });
+  });
+
+  it('treats a 200 with a malformed draft, or a network failure, as a failure', async () => {
+    const bad = createPlanApi(() => Promise.resolve(res(200, { draft: { version: 'x' } })));
+    await expect(bad.edit(input)).resolves.toEqual({ ok: false, failure: { kind: 'other' } });
+    const down = createPlanApi(() => Promise.reject(new Error('down')));
+    await expect(down.edit(input)).resolves.toEqual({ ok: false, failure: { kind: 'network' } });
+  });
+});

@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import { applyPlanEdit, EMPTY_PLAN } from '@prato/domain';
 import type { PlanRulesContent, Target } from '@prato/domain';
 import { parsePlanState } from '@/plan/api';
 import type { PlanApi, PlanState, PlanVersionView } from '@/plan/api';
@@ -71,6 +72,26 @@ export function syntheticVersion(over: Partial<PlanVersionView> = {}): PlanVersi
 export function fakePlan(initial: Partial<PlanState> = {}) {
   const state: PlanState = { today: '2026-12-05', active: null, draft: null, ...initial };
   const get = vi.fn<PlanApi['get']>(() => Promise.resolve(parsePlanState(structuredClone(state))));
+  const edit = vi.fn<PlanApi['edit']>(({ expect, edit: e }) => {
+    const draft = state.draft;
+    if ((expect === null) !== (draft === null) || (draft && expect?.rev !== draft.rev))
+      return Promise.resolve({ ok: false, failure: { kind: 'changed' } });
+    const base = draft?.content ?? state.active?.content ?? EMPTY_PLAN;
+    const r = applyPlanEdit(base, e);
+    if (!r.ok)
+      return Promise.resolve({
+        ok: false,
+        failure: { kind: 'rejected', issues: r.issues ? r.issues.map((i) => ({ ...i })) : [] },
+      });
+    const next = syntheticVersion({
+      version: draft?.version ?? (state.active?.version ?? 0) + 1,
+      rev: `2026-12-05T10:00:0${String(edit.mock.calls.length % 10)}.000Z`,
+      source: draft?.source ?? 'manual',
+      content: r.value,
+    });
+    state.draft = next;
+    return Promise.resolve({ ok: true, draft: structuredClone(next) });
+  });
   const activate = vi.fn<PlanApi['activate']>(({ effectiveFrom }) => {
     if (state.draft) {
       state.active = {
@@ -86,5 +107,5 @@ export function fakePlan(initial: Partial<PlanState> = {}) {
     state.draft = null;
     return Promise.resolve({ ok: true });
   });
-  return { get, activate, discard, state } satisfies PlanApi & { state: PlanState };
+  return { get, edit, activate, discard, state } satisfies PlanApi & { state: PlanState };
 }
