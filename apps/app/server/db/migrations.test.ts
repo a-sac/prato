@@ -130,6 +130,23 @@ describe('migrations (AC3)', () => {
     }
   });
 
+  it('0013_household_product is create-only: one household table and its foreign key (041c)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_household_product'));
+    if (!entry) throw new Error('household_product migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    expect(stmts.map((x) => x.split(/\s+/).slice(0, 3).join(' '))).toEqual([
+      'CREATE TABLE "household_product"',
+      'ALTER TABLE "household_product"',
+    ]);
+    expect(file.replace(/ON (DELETE|UPDATE) [a-z ]+/g, '')).not.toMatch(
+      /\b(DROP|RENAME|UPDATE|DELETE)\b/i,
+    );
+  });
+
   it('0012_week_plan is create-only: a household and a person week table (033b)', () => {
     const entry = journal.entries.find((e) => e.tag.endsWith('_week_plan'));
     if (!entry) throw new Error('week_plan migration missing');

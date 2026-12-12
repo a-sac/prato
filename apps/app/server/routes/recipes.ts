@@ -7,9 +7,9 @@
  */
 import { matchIngredients, recipeContains, type RecipeContent, SENSITIVITIES } from '@prato/domain';
 import { Hono, type MiddlewareHandler } from 'hono';
-import { bodyLimit } from 'hono/body-limit';
 import { type FoodReference, foodReference } from '../foods/catalog.ts';
 import { sqlState } from '../http/errors.ts';
+import { jsonBodyLimit, readJsonObject as readBody } from '../http/body.ts';
 import type { ScopeEnv } from '../http/scope.ts';
 import { insertRecipe, prepareRecipe, RECIPE_LIMIT } from '../recipes/store.ts';
 
@@ -26,26 +26,7 @@ export interface RecipesDeps {
   reference?: () => FoodReference;
 }
 
-/** The JSON object body, or null when it is not valid JSON or not an object. */
-async function readBody(req: Request): Promise<Record<string, unknown> | null> {
-  try {
-    const v: unknown = JSON.parse(await req.text());
-    if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
-      return v as Record<string, unknown>;
-    }
-  } catch {
-    // falls through
-  }
-  return null;
-}
-
-const limit = bodyLimit({
-  maxSize: MAX_BODY_BYTES,
-  onError: (c) => {
-    c.header('cache-control', 'no-store');
-    return c.json({ code: 'PAYLOAD_TOO_LARGE' }, 413);
-  },
-});
+const limit = jsonBodyLimit(MAX_BODY_BYTES);
 
 export function recipeRoutes({ requireScope, reference = foodReference }: RecipesDeps) {
   const app = new Hono<ScopeEnv>();
