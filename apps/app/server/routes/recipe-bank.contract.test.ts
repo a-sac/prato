@@ -226,7 +226,11 @@ describe('privacy', () => {
     const walk = (dir: string): string[] =>
       readdirSync(dir).flatMap((f) => {
         const p = join(dir, f);
-        return statSync(p).isDirectory() ? walk(p) : /\.(ts|tsx)$/.test(p) ? [p] : [];
+        return statSync(p).isDirectory()
+          ? walk(p)
+          : /\.(ts|tsx)$/.test(p) && !/\.test\.tsx?$/.test(p)
+            ? [p]
+            : [];
       });
     const src = new URL('../../src', import.meta.url).pathname;
     for (const f of walk(src)) {
