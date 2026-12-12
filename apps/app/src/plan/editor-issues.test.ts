@@ -41,6 +41,9 @@ describe('issueMessage', () => {
     expect(issueMessage({ code: 'unknownGroup', path: 'x' }, { removingGroup: true })).toBe(
       t('screens.plan.issues.unknownGroupRemoving'),
     );
+    expect(
+      issueMessage({ code: 'unknownGroup', path: 'rules[0].subject.id' }, { removingGroup: true }),
+    ).toBe(t('screens.plan.issues.unknownGroupRemovingRule'));
   });
 });
 

@@ -2,7 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { diffPlanRules, validatePlanRules } from '@prato/domain';
+import { diffPlanRules, toDigestLine, validatePlanRules } from '@prato/domain';
+import type { PlanRulesContent } from '@prato/domain';
 import { meKey } from '@/auth/session';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
 import { Button } from '@/components/form';
@@ -21,11 +22,51 @@ import { planQuery } from '@/plan/query';
 import { BackToEu } from '@/shell/BackToEu';
 import { Screen } from '@/shell/Screen';
 
-function EditLinks({ title }: { title: string }) {
-  const linkClass =
-    'flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold';
+const linkClass =
+  'flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold';
+
+function ItemLinks({
+  title,
+  items,
+  addLabel,
+  addTo,
+}: {
+  title: string;
+  items: { key: string; to: string; label: string }[];
+  addLabel: string;
+  addTo: string;
+}) {
   return (
-    <section aria-label={title} className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2">
+      <h3 className="text-lg">{title}</h3>
+      <ul className="flex flex-col gap-2">
+        {items.map((item) => (
+          <li key={item.key}>
+            <Link
+              to={item.to}
+              aria-label={t('screens.plan.edit.itemName', { nome: item.label })}
+              className={linkClass}
+            >
+              <span className="line-clamp-2 flex-1">{item.label}</span>
+              <span className="text-primary underline">{t('screens.plan.edit.item')}</span>
+              <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+            </Link>
+          </li>
+        ))}
+        <li>
+          <Link to={addTo} className={linkClass}>
+            <span className="flex-1">{addLabel}</span>
+            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+          </Link>
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+function EditLinks({ title, content }: { title: string; content: PlanRulesContent }) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-4">
       <h2 className="text-xl">{title}</h2>
       <ul className="flex flex-col gap-2">
         <li>
@@ -41,6 +82,26 @@ function EditLinks({ title }: { title: string }) {
           </Link>
         </li>
       </ul>
+      <ItemLinks
+        title={t('screens.plan.edit.groups')}
+        items={content.groups.map((g, i) => ({
+          key: g.id,
+          to: `/eu/plano/editar/grupo/${String(i)}`,
+          label: g.name,
+        }))}
+        addLabel={t('screens.plan.edit.addGroup')}
+        addTo="/eu/plano/editar/grupo/nova"
+      />
+      <ItemLinks
+        title={t('screens.plan.edit.rules')}
+        items={content.rules.map((r, i) => ({
+          key: r.id,
+          to: `/eu/plano/editar/regra/${String(i)}`,
+          label: toDigestLine(r.text),
+        }))}
+        addLabel={t('screens.plan.edit.addRule')}
+        addTo="/eu/plano/editar/regra/nova"
+      />
     </section>
   );
 }
@@ -53,7 +114,7 @@ function ActiveView({ active }: { active: PlanVersionView }) {
       <h2 className="text-xl">{t('screens.plan.activeTitle')}</h2>
       {since ? <p>{t('screens.plan.inForce', { date: since })}</p> : null}
       <PlanDiffView diff={diff} base={null} next={active.content} badges={false} />
-      <EditLinks title={t('screens.plan.edit.planTitle')} />
+      <EditLinks title={t('screens.plan.edit.planTitle')} content={active.content} />
     </section>
   );
 }
@@ -108,7 +169,7 @@ function DraftView({
         {active ? t('screens.plan.diff.titleChange') : t('screens.plan.diff.titleFirst')}
       </h2>
       <PlanDiffView diff={diff} base={base} next={draft.content} badges />
-      <EditLinks title={t('screens.plan.edit.draftTitle')} />
+      <EditLinks title={t('screens.plan.edit.draftTitle')} content={draft.content} />
       <ActivateSection {...actions} draft={draft} active={active} problems={problems} />
       <DiscardSection {...actions} draft={draft} active={active} />
     </div>
