@@ -76,7 +76,10 @@ test.describe('200% text at 360px', () => {
     test(`AC6/AC7 ${path}`, async ({ page }) => {
       await page.goto(path);
       await expect(page.locator('h1')).toBeVisible();
-      await page.addStyleTag({ content: 'html{font-size:200%}' });
+      // CSSOM write, not an inline <style>: the app's CSP blocks injected style tags.
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '200%';
+      });
       await expectLastFocusableClear(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         await page.evaluate(() => window.innerWidth),
@@ -129,6 +132,9 @@ test.describe('offline banner', () => {
     expect(box.bottom).toBeLessThanOrEqual(box.h);
     // AC11: a focused field is not left under the banner.
     await page.locator('main input, main textarea, main select').first().focus();
+    // WebKit does not reveal a programmatically focused element; scroll it into view as
+    // a user's tap or Tab would. scrollIntoView honours scroll-padding-top (the AC11 rule).
+    await page.evaluate(() => document.activeElement?.scrollIntoView({ block: 'nearest' }));
     const field = await page.evaluate(() => document.activeElement?.getBoundingClientRect().top);
     const bottom = await banner.evaluate((e) => e.getBoundingClientRect().bottom);
     expect(field ?? 0).toBeGreaterThanOrEqual(bottom);
