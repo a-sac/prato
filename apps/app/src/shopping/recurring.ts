@@ -22,6 +22,8 @@ interface Change {
   product?: Product;
 }
 
+const MUTATION_KEY = ['products-recurring'] as const;
+
 export type RecurringResult = { ok: true } | { ok: false; error: ProductsError };
 
 /** Saves one recurring change with an optimistic cache update and a refetch of the server rows on failure. */
@@ -41,11 +43,12 @@ export function useSetRecurring(api: ProductsApi, today: IsoDate) {
     });
   };
   return useMutation<RecurringResult, never, Change>({
+    mutationKey: MUTATION_KEY,
     networkMode: 'always',
     // Saves run one after another so the server applies them in tap order. A failure is not
     // rolled back by hand (an optimistic cache value may never have been saved): the last
     // settled save refetches the server rows, which are the only confirmed state.
-    scope: { id: 'products-recurring' },
+    scope: { id: MUTATION_KEY[0] },
     mutationFn: async ({ key, next }) => {
       const res = await api.setRecurring(key, next);
       return res.ok ? { ok: true } : { ok: false, error: res.error };
@@ -74,7 +77,8 @@ export function useSetRecurring(api: ProductsApi, today: IsoDate) {
       }
     },
     onSettled: () => {
-      if (client.isMutating() <= 1) {
+      // Only this feature's own saves count: an unrelated pending mutation must not skip the refetch.
+      if (client.isMutating({ mutationKey: MUTATION_KEY }) <= 1) {
         void client.invalidateQueries({ queryKey: productsKey });
       }
     },

@@ -12,6 +12,7 @@ import { PatternSection } from '@/context/PatternSection';
 import { householdContextQuery } from '@/context/query';
 import { WeekSection } from '@/context/WeekSection';
 import { RhythmSection } from '@/context/RhythmSection';
+import { SickSection } from '@/context/SickSection';
 import { householdQuery } from '@/household/query';
 import { t } from '@/i18n';
 import { HouseholdLoadError } from '@/household/api';
@@ -20,8 +21,9 @@ import { Screen } from '@/shell/Screen';
 
 /**
  * Eu → Rotina da casa (spec 029c): the household's equipment and usual attendance. Shared
- * logistics only (ADR-016): `GET /api/household/context` (the parser drops `week`) and
- * `GET /api/household` for names. Every change saves at once.
+ * logistics (ADR-016): `GET /api/household/context` (the parser never reads `week.own`) and
+ * `GET /api/household` for names; the caller's private "Só para ti" reads only
+ * `GET /api/me/context` (029g). Every change saves at once.
  */
 export function Rotina() {
   const { context: contextApi, household } = useRouter().options.context;
@@ -58,6 +60,7 @@ export function Rotina() {
           <div className="mt-4 flex flex-col gap-8">
             <p>{t('screens.routine.intro')}</p>
             <WeekSection stored={ctx.data} members={names.data.members} />
+            <SickSection stored={ctx.data} members={names.data.members} />
             <ModesSection stored={ctx.data} />
             <EventsSection stored={ctx.data} members={names.data.members} />
             <EquipmentSection stored={ctx.data} />

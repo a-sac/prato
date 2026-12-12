@@ -45,10 +45,11 @@ export function issueMessage(
         ? null
         : t(`screens.plan.issues.${code}`, { max: formatNumber(params.max) });
     case 'unknownGroup':
+      if (!opts.removingGroup) return t('screens.plan.issues.unknownGroup');
       return t(
-        opts.removingGroup
-          ? 'screens.plan.issues.unknownGroupRemoving'
-          : 'screens.plan.issues.unknownGroup',
+        issue.path.startsWith('rules[')
+          ? 'screens.plan.issues.unknownGroupRemovingRule'
+          : 'screens.plan.issues.unknownGroupRemoving',
       );
     default:
       return t(`screens.plan.issues.${code}`);

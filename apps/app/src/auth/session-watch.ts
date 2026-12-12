@@ -11,9 +11,13 @@ import { clearPendingInvite, sessionTokenStorage } from '../household/invite-tok
 import { entrarRedirect } from './continuation.ts';
 import { meKey, meQuery } from './session.ts';
 
-/** Drops every query except `me`, which already holds the new identity (or `null`). */
+/**
+ * Drops every query except `me`, which already holds the new identity (or `null`), and every
+ * mutation, so no pending write of the previous identity is overlaid on the new one's screens.
+ */
 function clearOtherQueries(queryClient: QueryClient) {
   queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== meKey[0] });
+  queryClient.getMutationCache().clear();
 }
 
 export function useSessionWatch() {
