@@ -973,3 +973,16 @@ The 031 servings and 030b personal meals become anonymous `Demand`s, keyed `food
 - Route pending uses router `pendingMs` 300. Component pending uses `DelayedLoadingState` (300 ms) inside a persistent status region.
 - The offline banner is sticky at the top, with `:has()` scroll padding.
 - Alternatives rejected: keeping px (ignores text settings); `env(preferred-text-scale)` (double-scaling risk with the meta); a JS-measured banner height (more code for little gain).
+
+## ADR-098: Supplement review categories — public sourced content, pure matcher, info-tone notes for self-chosen items, never a dose verdict (spec 025i; split 025i/025i1/025i2)
+- **Date**: 2026-12-12 · **Status**: proposed for 025i2 (critical: owner approval pending); 025i and 025i1 accepted as loop defaults
+- **Decision**: a curated, versioned `content/supplements/review-categories.json` (12 closed category ids, aliases, `unless`, optional per-unit dose thresholds from EFSA ULs/safe levels, allergen hint ingredients, free-from phrases, allowlisted public source URLs) drives pure `supplementReview`. Category notes show only for `source = self`; allergen/intolerance conflicts show for every source and reuse ADR-042's lactose/milk rule, with a free-from override. Matching reads the name only. Notes use the `info` tone, never block a save, and never describe a dose. Matching runs server-side and ships as an id-only `review` field (025i1); MCP gets ids only (025i2). Split 025i / 025i1 / 025i2.
+- **Why**: owner refinement (ADR-039) with safety 1/2/9: generic and sourced, the dietitian stays the authority, no individual judgement; server-side keeps the content out of the entry chunk; ids keep MCP responses small and text-free.
+- **Alternatives**: notes on every source (contradicts the prescribing professional); matching `notes` (negations like "sem cafeína" cause false hits); client-side matching (≈ 3 kB gzip in the entry chunk); showing "dose alta" (a dose judgement, which 025 forbids); `warning` tone (reads as an alarm for an advisory note).
+
+## Owner questions (defaults applied unless the owner objects)
+1. Category notes only for "Por iniciativa própria" items, not for items from the dietitian or another professional? **Default: yes.**
+2. High-dose thresholds = EFSA adult UL (or safe level) per single intake, strictly above? **Default: yes** (conservative, few notes).
+3. Iron and vitamin K at any dose; melatonin included under "hormonal"? **Default: yes.**
+4. Note tone `info` (blue, "i" icon) rather than `warning` (amber triangle)? **Default: info.**
+5. Show the category name ("Tipo: Ferro") but never the dose reason? **Default: yes.**
