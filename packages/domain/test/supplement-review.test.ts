@@ -1,0 +1,343 @@
+import { readFileSync } from 'node:fs';
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { copy, del, push, set, type Doc } from './paths';
+import { fillerArb, MINI, noiseArb } from './arbitraries/supplement-review';
+import { SENSITIVITIES, SENSITIVITY_LEVELS, type Sensitivity } from '../src/sensitivities';
+import * as api from '../src/supplements';
+import {
+  prepareReview,
+  REVIEW_CATEGORY_IDS,
+  reviewCategories,
+  sensitivityConflicts,
+  SOURCE_HOSTS,
+  supplementReview,
+  validateReviewContent,
+} from '../src/supplements/review';
+import type { Dose, Supplement, SupplementSource } from '../src/supplements/types';
+
+const runs = { numRuns: 200, seed: 20261212 };
+const root = new URL('../../../', import.meta.url);
+const real = JSON.parse(
+  readFileSync(new URL('content/supplements/review-categories.json', root), 'utf8'),
+) as unknown;
+const P = prepareReview(MINI);
+
+const item = (name: string, o: { dose?: Dose; source?: SupplementSource } = {}): Supplement => ({
+  id: 'x',
+  source: o.source ?? 'self',
+  stoppedOn: null,
+  spec: {
+    name,
+    ...(o.dose ? { dose: o.dose } : {}),
+    timing: { at: 'anytime' },
+    frequency: { kind: 'daily' },
+  },
+});
+const sens = (...ids: Sensitivity[]) => ids.map((id) => ({ id, level: 'allergy' as const }));
+const doc = (): Doc => copy(MINI) as unknown as Doc;
+const codes = (x: unknown): string[] => {
+  const r = validateReviewContent(x);
+  return r.ok ? [] : (r.issues ?? []).map((i) => `${i.code}@${i.path}`);
+};
+
+describe('content', () => {
+  it('the committed file validates and uses allowlisted https sources', () => {
+    const r = validateReviewContent(real);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.categories.map((c) => c.id).sort()).toEqual([...REVIEW_CATEGORY_IDS].sort());
+    for (const s of r.value.sources) {
+      const u = new URL(s.url);
+      expect(u.protocol).toBe('https:');
+      expect(SOURCE_HOSTS.some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`))).toBe(true);
+    }
+  });
+  it('contains no brand-like or personal text markers', () => {
+    expect(JSON.stringify(real)).not.toMatch(/§|@/);
+  });
+});
+
+describe('validateReviewContent', () => {
+  it('accepts the synthetic mini content', () => {
+    expect(validateReviewContent(MINI).ok).toBe(true);
+  });
+  it.each([
+    ['unknownKey@', (d: Doc) => set(d, 'extra', 1)],
+    ['badShape@version', (d: Doc) => set(d, 'version', 'x')],
+    ['outOfBounds@version', (d: Doc) => set(d, 'version', 0)],
+    ['badText@reviewedOn', (d: Doc) => set(d, 'reviewedOn', 'soon')],
+    ['unknownValue@categories[0].id', (d: Doc) => set(d, 'categories[0].id', 'nope')],
+    ['duplicate@categories[1].id', (d: Doc) => set(d, 'categories[1].id', 'iron')],
+    [
+      'missingCategory@categories',
+      (d: Doc) => set(d, 'categories', (d.categories as unknown[]).slice(1)),
+    ],
+    ['unknownSource@categories[0].sources[0]', (d: Doc) => set(d, 'categories[0].sources', ['zz'])],
+    ['badUrl@sources[0].url', (d: Doc) => set(d, 'sources[0].url', 'http://www.efsa.europa.eu/x')],
+    ['badUrl@sources[0].url', (d: Doc) => set(d, 'sources[0].url', 'https://evil.example/x')],
+    ['badUrl@sources[0].url', (d: Doc) => set(d, 'sources[0].url', 'not a url')],
+    ['blank@categories[0].name', (d: Doc) => set(d, 'categories[0].name', '  ')],
+    [
+      'tooLong@categories[0].aliases[0]',
+      (d: Doc) => set(d, 'categories[0].aliases', ['a'.repeat(41)]),
+    ],
+    ['badText@categories[0].aliases[0]', (d: Doc) => set(d, 'categories[0].aliases', ['a\u0000b'])],
+    ['blank@categories[0].aliases[0]', (d: Doc) => set(d, 'categories[0].aliases', ['-.-'])],
+    [
+      'duplicate@categories[0].aliases[1]',
+      (d: Doc) => set(d, 'categories[0].aliases', ['Ferro', 'ferro']),
+    ],
+    ['outOfBounds@categories[0].aliases', (d: Doc) => set(d, 'categories[0].aliases', [])],
+    [
+      'unknownValue@ingredients[0].contains[0]',
+      (d: Doc) => set(d, 'ingredients[0].contains', ['rock']),
+    ],
+    ['outOfBounds@ingredients[0].contains', (d: Doc) => set(d, 'ingredients[0].contains', [])],
+    [
+      'duplicate@ingredients[0].contains[1]',
+      (d: Doc) => set(d, 'ingredients[0].contains', ['milk', 'milk']),
+    ],
+    ['unknownValue@freeFrom[0].removes[0]', (d: Doc) => set(d, 'freeFrom[0].removes', ['x'])],
+    ['duplicate@ingredients[1].id', (d: Doc) => set(d, 'ingredients[1].id', 'milk')],
+    ['duplicate@sources[1].id', (d: Doc) => push(d, 'sources', { ...(MINI.sources[0] as object) })],
+    [
+      'duplicate@freeFrom[1].phrase',
+      (d: Doc) => push(d, 'freeFrom', { phrase: 'Sem  lactose', removes: ['lactose'] }),
+    ],
+    [
+      'unknownValue@categories[2].doseAbove[0].unit',
+      (d: Doc) => set(d, 'categories[2].doseAbove[0].unit', 'kg'),
+    ],
+    [
+      'outOfBounds@categories[2].doseAbove[0].amount',
+      (d: Doc) => set(d, 'categories[2].doseAbove[0].amount', 0),
+    ],
+    [
+      'outOfBounds@categories[2].doseAbove[0].amount',
+      (d: Doc) => set(d, 'categories[2].doseAbove[0].amount', Infinity),
+    ],
+    [
+      'duplicate@categories[1].doseAbove[1].unit',
+      (d: Doc) => set(d, 'categories[1].doseAbove[1].unit', 'mg'),
+    ],
+    ['badShape@categories[0]', (d: Doc) => set(d, 'categories[0]', 3)],
+    ['badShape@sources', (d: Doc) => set(d, 'sources', {})],
+    ['unknownKey@categories[0]', (d: Doc) => set(d, 'categories[0].tip', 'x')],
+  ] as [string, (d: Doc) => Doc][])('single fault gives %s', (expected, mutate) => {
+    expect(codes(mutate(doc()))).toContain(expected);
+  });
+  it('rejects non-objects without throwing', () => {
+    for (const x of [null, 1, 'x', [], undefined]) expect(codes(x)).toEqual(['badShape@']);
+    del(doc(), 'freeFrom');
+    expect(codes(del(doc(), 'freeFrom'))).toContain('badShape@freeFrom');
+  });
+  it('V1: total, deterministic and non-mutating on arbitrary JSON', () => {
+    fc.assert(
+      fc.property(fc.jsonValue(), (v) => {
+        const a = JSON.stringify(validateReviewContent(v));
+        expect(JSON.stringify(validateReviewContent(v))).toBe(a);
+      }),
+      runs,
+    );
+    const frozen = (o: unknown): unknown => {
+      if (o && typeof o === 'object') Object.values(o).forEach(frozen);
+      return Object.freeze(o);
+    };
+    expect(validateReviewContent(frozen(copy(MINI))).ok).toBe(true);
+  });
+  it('issues never carry the offending text', () => {
+    const r = validateReviewContent(set(doc(), 'categories[0].name', '§secret\u0000'));
+    expect(JSON.stringify(r)).not.toContain('§');
+  });
+});
+
+describe('name matching', () => {
+  const cats = (n: string, dose?: Dose, source?: SupplementSource) =>
+    reviewCategories(item(n, { ...(dose ? { dose } : {}), ...(source ? { source } : {}) }), P);
+  it('matches whole-word phrases, folding accents, case and punctuation', () => {
+    expect(cats('Ferro')).toEqual(['iron']);
+    expect(cats('FERRO, bisglicinato')).toEqual(['iron']);
+    expect(cats('Selénio')).toEqual(['selenium']);
+    expect(cats('Ferroso')).toEqual([]);
+    expect(cats('Magnesio ferro')).toEqual(['iron']);
+  });
+  it('reads only the name, never the notes', () => {
+    const s = {
+      ...item('Suplemento A'),
+      spec: { ...item('x').spec, name: 'Suplemento A', notes: 'ferro' },
+    };
+    expect(reviewCategories(s, P)).toEqual([]);
+  });
+  it('unless phrases remove a match', () => {
+    expect(cats('Pré-treino sem cafeína')).toEqual([]);
+    expect(cats('Cafeína')).toEqual(['stimulant']);
+  });
+  it('M1: invariant under case/punctuation noise', () => {
+    fc.assert(
+      fc.property(noiseArb, fillerArb, (f, filler) => {
+        const base = `${filler} vitamina D`.trim();
+        expect(reviewCategories(item(f(base), { dose: { amount: 5000, unit: 'IU' } }), P)).toEqual(
+          reviewCategories(item(base, { dose: { amount: 5000, unit: 'IU' } }), P),
+        );
+      }),
+      runs,
+    );
+  });
+  it('M2: filler words keep a match; an unless phrase removes it', () => {
+    fc.assert(
+      fc.property(fillerArb, fillerArb, (a, b) => {
+        expect(cats(`${a} cafeina ${b}`)).toEqual(['stimulant']);
+        expect(cats(`${a} cafeina ${b} sem cafeina`)).toEqual([]);
+      }),
+      runs,
+    );
+  });
+});
+
+describe('dose gate', () => {
+  const d = (amount: number, unit: Dose['unit']) =>
+    reviewCategories(item('Vitamina D', { dose: { amount, unit } }), P);
+  it('needs a comparable dose strictly above the threshold', () => {
+    expect(reviewCategories(item('Vitamina D'), P)).toEqual([]);
+    expect(d(100, 'mcg')).toEqual([]);
+    expect(d(100.01, 'mcg')).toEqual(['vitaminD']);
+    expect(d(0.1, 'mg')).toEqual([]);
+    expect(d(0.2, 'mg')).toEqual(['vitaminD']);
+    expect(d(4000, 'IU')).toEqual([]);
+    expect(d(4001, 'IU')).toEqual(['vitaminD']);
+    for (const u of ['capsule', 'tablet', 'sachet', 'scoop', 'drop', 'ml'] as const)
+      expect(d(20, u)).toEqual([]);
+  });
+  it('missing threshold of the dose kind never matches', () => {
+    const z = (amount: number, unit: Dose['unit']) =>
+      reviewCategories(item('Zinco', { dose: { amount, unit } }), P);
+    expect(z(90000, 'IU')).toEqual([]);
+    expect(z(26, 'mg')).toEqual(['zinc']);
+    expect(z(0.025, 'g')).toEqual([]);
+    expect(z(0.026, 'g')).toEqual(['zinc']);
+  });
+  it('M4: equal masses in g/mg/mcg agree', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 100000 }), (mg) => {
+        const r = (amount: number, unit: Dose['unit']) =>
+          reviewCategories(item('Zinco', { dose: { amount, unit } }), P).length;
+        expect(r(mg / 1000, 'g')).toBe(r(mg, 'mg'));
+        expect(r(mg * 1000, 'mcg')).toBe(r(mg, 'mg'));
+        expect(r(mg, 'mg')).toBe(mg > 25 ? 1 : 0);
+      }),
+      runs,
+    );
+  });
+});
+
+describe('source gate (M3)', () => {
+  it('only self-chosen items get category notes; conflicts ignore the source', () => {
+    fc.assert(
+      fc.property(fc.constantFrom('dietitian', 'otherProfessional' as const), (src) => {
+        expect(reviewCategories(item('Ferro', { source: src }), P)).toEqual([]);
+        const a = supplementReview(item('Whey', { source: src }), P, sens('milk'));
+        const b = supplementReview(item('Whey', { source: 'self' }), P, sens('milk'));
+        expect(a.categories).toEqual([]);
+        expect(a.conflicts).toEqual(b.conflicts);
+      }),
+      runs,
+    );
+  });
+});
+
+describe('conflicts', () => {
+  const c = (name: string, ...ids: Sensitivity[]) =>
+    sensitivityConflicts(item(name).spec, P, sens(...ids)).map((x) => x.sensitivity);
+  it('lactose and milk table', () => {
+    expect(c('Whey', 'lactose')).toEqual(['lactose']);
+    expect(c('Whey sem lactose', 'lactose')).toEqual([]);
+    expect(c('Whey sem lactose', 'milk')).toEqual(['milk']);
+    expect(c('Lactose', 'milk')).toEqual([]);
+    expect(c('Lactose', 'lactose')).toEqual(['lactose']);
+  });
+  it('allergen hints and exceptions', () => {
+    expect(c('Ómega 3', 'fish')).toEqual(['fish']);
+    expect(c('Ómega 3 de algas', 'fish')).toEqual([]);
+    expect(c('Ómega 3', 'milk')).toEqual([]);
+  });
+  it('keeps the level, canonical order and the strictest duplicate', () => {
+    const r = sensitivityConflicts(item('Whey').spec, P, [
+      { id: 'lactose', level: 'smallOk' },
+      { id: 'milk', level: 'strict' },
+      { id: 'lactose', level: 'allergy' },
+    ]);
+    expect(r).toEqual([
+      { sensitivity: 'milk', level: 'strict' },
+      { sensitivity: 'lactose', level: 'allergy' },
+    ]);
+    expect(sensitivityConflicts(item('Whey').spec, P, [])).toEqual([]);
+  });
+  const sensArb = fc.uniqueArray(fc.constantFrom(...SENSITIVITIES), { maxLength: 6 });
+  const nameArb = fc.constantFrom('Whey', 'Whey sem lactose', 'Omega 3', 'Lactose', 'Suplemento A');
+  it('C1: subset of given, monotone in sensitivities, free-from never adds', () => {
+    fc.assert(
+      fc.property(
+        sensArb,
+        sensArb,
+        nameArb,
+        fc.constantFrom(...SENSITIVITY_LEVELS),
+        (a, extra, name, level) => {
+          const run = (ids: Sensitivity[], n: string) =>
+            sensitivityConflicts(
+              item(n).spec,
+              P,
+              ids.map((id) => ({ id, level })),
+            ).map((x) => x.sensitivity);
+          const base = run(a, name);
+          expect(base.every((s) => a.includes(s))).toBe(true);
+          expect(base).toEqual(SENSITIVITIES.filter((s) => base.includes(s)));
+          const more = run([...a, ...extra], name);
+          expect(base.every((s) => more.includes(s))).toBe(true);
+          const freed = run(a, `${name} sem lactose`);
+          expect(freed.every((s) => base.includes(s))).toBe(true);
+        },
+      ),
+      runs,
+    );
+  });
+  it('P1: a section marker in the name or notes never reaches any output', () => {
+    const s = {
+      ...item('Ferro whey §x'),
+      spec: { ...item('x').spec, name: 'Ferro whey §x', notes: '§y' },
+    };
+    expect(JSON.stringify(supplementReview(s, P, sens('milk', 'lactose')))).not.toContain('§');
+  });
+});
+
+describe('safety', () => {
+  it('exports no recommendation, score or severity name', () => {
+    const banned = /recommend|suggest|advice|score|severity|risk|danger|dose.?limit/i;
+    const names = Object.keys(api).filter((n) => /review|conflict|SOURCE_HOSTS/i.test(n));
+    expect(names.length).toBeGreaterThan(5);
+    expect(names.filter((n) => banned.test(n))).toEqual([]);
+    const out = supplementReview(item('Ferro'), P, sens('milk'));
+    expect(Object.keys(out).filter((k) => banned.test(k))).toEqual([]);
+  });
+});
+
+describe('committed content behaviour', () => {
+  const r = validateReviewContent(real);
+  const prepared = r.ok ? prepareReview(r.value) : prepareReview(MINI);
+  it('gates by name and dose on the real list, in canonical order', () => {
+    const k = (iu: number) =>
+      reviewCategories(
+        item('Vitamina K2 + Vitamina D3', { dose: { amount: iu, unit: 'IU' } }),
+        prepared,
+      );
+    expect(k(5000)).toEqual(['vitaminD', 'vitaminK']);
+    expect(k(10)).toEqual(['vitaminK']);
+  });
+  it('flags example names', () => {
+    expect(reviewCategories(item('Ferro'), prepared)).toEqual(['iron']);
+    expect(reviewCategories(item('Pré-treino sem cafeína'), prepared)).toEqual([]);
+    expect(reviewCategories(item('Hipericão'), prepared)).toEqual(['herbalInteraction']);
+    expect(sensitivityConflicts(item('Ómega 3 de algas').spec, prepared, sens('fish'))).toEqual([]);
+    expect(sensitivityConflicts(item('Krill').spec, prepared, sens('crustaceans'))).toHaveLength(1);
+  });
+});
