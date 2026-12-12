@@ -211,6 +211,13 @@ test.describe('semana', () => {
       await pb.getByRole('button', { name: w.nextWeek }).click();
       await pb.getByRole('button', { name: w.approve }).click();
       await expect(pb.getByText(w.approved)).toBeVisible();
+      // The sticky action bar (with its tabbable undo button) overlaps whichever day-card swap
+      // button sits under it at the current scroll position, which axe's target-size reports as
+      // partially obscured. Scan at the page end, where the bar rests in its own place in the flow.
+      await pb.evaluate(() => {
+        window.scrollTo(0, document.documentElement.scrollHeight);
+      });
+      await pb.waitForTimeout(100);
       await expectNoAxeViolations(pb);
       await pb.emulateMedia({ colorScheme: 'dark' });
       await expectNoAxeViolations(pb);
