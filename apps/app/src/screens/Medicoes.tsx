@@ -62,6 +62,7 @@ export function Medicoes() {
   const [issues, setIssues] = useState<readonly ApiIssue[]>([]);
   const [notice, setNotice] = useState<'saved' | 'deleted' | null>(null);
   const [failed, setFailed] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const addRef = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
   const today = localIsoDate(nowMs, 'Europe/Lisbon');
@@ -85,6 +86,7 @@ export function Medicoes() {
     setSaving(true);
     setIssues([]);
     setNotice(null);
+    setSaveFailed(false);
     const res = await api.save(v.date, v.input).catch(() => null);
     setSaving(false);
     if (res?.ok) {
@@ -95,7 +97,7 @@ export function Medicoes() {
     } else if (res && res.issues.length > 0) {
       setIssues(res.issues);
     } else {
-      setIssues([{ code: 'other', path: '' }]);
+      setSaveFailed(true);
     }
   }
 
@@ -142,6 +144,7 @@ export function Medicoes() {
               : null}
         </div>
         <Notice tone="warning">{!online ? t('screens.body.errors.offline') : null}</Notice>
+        <Notice tone="danger">{saveFailed ? t('screens.body.errors.failed') : null}</Notice>
         <Notice tone="danger">{failed ? t('screens.body.errors.rowFailed') : null}</Notice>
         {!entries ? (
           <DelayedLoadingState />
@@ -161,6 +164,7 @@ export function Medicoes() {
                   restoreFocus.current = true;
                   setMode(null);
                   setIssues([]);
+                  setSaveFailed(false);
                 }}
               />
             ) : (
@@ -168,6 +172,7 @@ export function Medicoes() {
                 ref={addRef}
                 onClick={() => {
                   setIssues([]);
+                  setSaveFailed(false);
                   setNotice(null);
                   setMode({ kind: 'new' });
                 }}
@@ -216,6 +221,7 @@ export function Medicoes() {
                               className={nativeNeutralButtonClass}
                               onClick={() => {
                                 setIssues([]);
+                                setSaveFailed(false);
                                 setNotice(null);
                                 setMode({ kind: 'edit', date: e.date });
                               }}

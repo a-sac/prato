@@ -109,6 +109,7 @@ export function Estimativas() {
           <div className="mt-4 flex flex-col gap-6">
             <EstimateCard
               view={estimate.data}
+              today={today}
               reviewPending={reviewing}
               onReview={(c) => {
                 void review(c);

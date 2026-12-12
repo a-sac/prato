@@ -5,10 +5,13 @@ import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { markSignedOut } from '@/auth/continuation';
+import { meKey } from '@/auth/session';
+import { estimateKey, measurementsKey, profileKey } from '@/body/api';
+import { issueMessage } from '@/body/issues';
 import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
 import { createAppRouter } from '@/router';
-import { fakeAuth } from '@/test/fake-auth';
+import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
 import { fakeBody, fakeProfile } from '@/test/fake-body';
 
 // Spec 025b2: Eu → Medições and Eu → Perfil para estimativas.
@@ -24,10 +27,15 @@ afterEach(() => {
   onlineManager.setOnline(true);
 });
 
-async function setup(api = fakeBody(), path = '/eu/medicoes', title = m('title')) {
+async function setup(
+  api = fakeBody(),
+  path = '/eu/medicoes',
+  title = m('title'),
+  auth = fakeAuth(),
+) {
   const history = createMemoryHistory({ initialEntries: ['/hoje', path] });
   const queryClient = createQueryClient();
-  const router = createAppRouter({ history, queryClient, auth: fakeAuth(), body: api });
+  const router = createAppRouter({ history, queryClient, auth, body: api });
   await router.load();
   render(
     <QueryClientProvider client={queryClient}>
@@ -35,7 +43,7 @@ async function setup(api = fakeBody(), path = '/eu/medicoes', title = m('title')
     </QueryClientProvider>,
   );
   await screen.findByRole('heading', { level: 1, name: title });
-  return api;
+  return Object.assign(api, { queryClient, auth });
 }
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
@@ -226,5 +234,78 @@ describe('Eu → Perfil para estimativas', () => {
       }),
     );
     expect(screen.getByRole('button', { name: e('form.addSession') })).toBeInTheDocument();
+  });
+});
+
+describe('025b2 review fixes', () => {
+  it('a network failure on save says so, not "check this field"', async () => {
+    const api = await setup();
+    api.save.mockRejectedValueOnce(new Error('offline'));
+    const user = userEvent.setup();
+    await screen.findByText(m('emptyTitle'));
+    await user.click(screen.getByRole('button', { name: m('add') }));
+    await user.type(screen.getByLabelText(m('weight')), '80');
+    await user.click(screen.getByRole('button', { name: m('save') }));
+    expect(await screen.findByText(t('screens.body.errors.failed'))).toBeInTheDocument();
+    expect(screen.queryByText(t('screens.body.errors.generic'))).not.toBeInTheDocument();
+  });
+
+  it('badStep and range use a decimal comma', () => {
+    expect(issueMessage({ code: 'badStep', path: 'weightKg', params: { step: 0.1 } })).toBe(
+      t('screens.body.errors.step', { step: '0,1' }),
+    );
+    expect(issueMessage({ code: 'badStep', path: 'weightKg', params: { step: 0.1 } })).toContain(
+      '0,1',
+    );
+    expect(
+      issueMessage({ code: 'outOfBounds', path: 'waistCm', params: { min: 40.5, max: 200 } }),
+    ).toContain('40,5');
+  });
+
+  it('moves focus into the form on open and to the first error on a failed submit', async () => {
+    await setup();
+    const user = userEvent.setup();
+    await screen.findByText(m('emptyTitle'));
+    await user.click(screen.getByRole('button', { name: m('add') }));
+    expect(screen.getByLabelText(m('date'))).toHaveFocus();
+    await user.type(screen.getByLabelText(m('weight')), '10');
+    await user.click(screen.getByRole('button', { name: m('save') }));
+    expect(screen.getByLabelText(m('weight'))).toHaveFocus();
+  });
+
+  it('focuses the weight field when editing', async () => {
+    const entries = [{ date: daysAgo(1), weightKg: 80, bodyFatPct: null, waistCm: null }];
+    await setup(fakeBody({ entries }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Editar/ }));
+    expect(screen.getByLabelText(m('weight'))).toHaveFocus();
+  });
+
+  it('body-fat age counts from today, not from the weighing', async () => {
+    const entries = [
+      { date: daysAgo(20), weightKg: 80, bodyFatPct: null, waistCm: null },
+      { date: daysAgo(30), weightKg: null, bodyFatPct: 20, waistCm: null },
+    ];
+    await setup(fakeBody({ entries, profile: fakeProfile() }), '/eu/estimativas', e('title'));
+    expect(await screen.findByText(/Composição corporal de há 30 dias/)).toBeInTheDocument();
+  });
+
+  it('identity switch drops the previous member body data from the cache', async () => {
+    const entries = [{ date: daysAgo(1), weightKg: 77.7, bodyFatPct: null, waistCm: null }];
+    const api = await setup(fakeBody({ entries, profile: fakeProfile() }));
+    const { queryClient, auth } = api;
+    await screen.findByText(/77,7 kg/);
+    queryClient.setQueryData(profileKey, fakeProfile());
+    queryClient.setQueryData(estimateKey, { status: 'unavailable' });
+    api.list.mockRejectedValue(new Error('offline'));
+    auth.getMe.mockResolvedValue({ ...FAKE_ME, userId: 'u-b', email: 'b@example.com' });
+    await queryClient.invalidateQueries({ queryKey: meKey });
+    await waitFor(() => {
+      expect(queryClient.getQueryData(profileKey)).toBeUndefined();
+    });
+    expect(queryClient.getQueryData(estimateKey)).toBeUndefined();
+    expect(queryClient.getQueryData(measurementsKey)).toBeUndefined();
+    expect(queryClient.getQueryData(meKey)).toMatchObject({ userId: 'u-b' });
+    expect(screen.queryByText(/77,7 kg/)).not.toBeInTheDocument();
   });
 });

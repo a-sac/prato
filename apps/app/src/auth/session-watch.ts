@@ -12,11 +12,15 @@ import { entrarRedirect } from './continuation.ts';
 import { meKey, meQuery } from './session.ts';
 
 /**
- * Drops every query except `me`, which already holds the new identity (or `null`), and every
+ * Drops every query except the exact `me` entry, which already holds the new identity (or `null`), and every
  * mutation, so no pending write of the previous identity is overlaid on the new one's screens.
  */
 function clearOtherQueries(queryClient: QueryClient) {
-  queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== meKey[0] });
+  queryClient.removeQueries({
+    // Only the exact `me` entry survives: per-person keys such as ['me', 'measurements'] share
+    // its first segment and must go with the previous identity.
+    predicate: (q) => !(q.queryKey.length === meKey.length && q.queryKey[0] === meKey[0]),
+  });
   queryClient.getMutationCache().clear();
 }
 

@@ -7,11 +7,11 @@ export function issueMessage(i: ApiIssue): string {
   switch (i.code) {
     case 'outOfBounds':
       return p.min !== undefined && p.max !== undefined
-        ? t('screens.body.errors.range', { min: p.min, max: p.max })
+        ? t('screens.body.errors.range', { min: decimal(p.min), max: decimal(p.max) })
         : t('screens.body.errors.choice');
     case 'badStep':
       return p.step !== undefined
-        ? t('screens.body.errors.step', { step: p.step })
+        ? t('screens.body.errors.step', { step: decimal(p.step) })
         : t('screens.body.errors.number');
     case 'notFinite':
     case 'badShape':

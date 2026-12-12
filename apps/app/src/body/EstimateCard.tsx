@@ -1,4 +1,5 @@
-import type { Target } from '@prato/domain';
+import { daysBetween } from '@prato/domain';
+import type { IsoDate, Target } from '@prato/domain';
 import { Link } from '@tanstack/react-router';
 import { SwitchField } from '@/components/form';
 import { Notice } from '@/components/notice';
@@ -29,10 +30,12 @@ function Day({ title, kcal, protein }: { title: string; kcal: Target; protein: T
  */
 export function EstimateCard({
   view,
+  today,
   reviewPending,
   onReview,
 }: {
   view: EstimateView;
+  today: IsoDate;
   reviewPending: boolean;
   onReview: (confirmed: boolean) => void;
 }) {
@@ -85,7 +88,7 @@ export function EstimateCard({
               age: Math.floor(view.estimate.basis.ageYears),
             })}
             {view.estimate.basis.bodyFatUsed
-              ? ` ${t('screens.body.estimates.card.bodyFat', { days: view.estimate.basis.bodyFatUsed.ageDays })}`
+              ? ` ${t('screens.body.estimates.card.bodyFat', { days: Math.max(0, daysBetween(view.estimate.basis.bodyFatUsed.date, today)) })}`
               : ''}
           </p>
           <details>

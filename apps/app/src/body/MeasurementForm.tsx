@@ -1,6 +1,6 @@
 import { validateMeasurement } from '@prato/domain';
 import type { IsoDate } from '@prato/domain';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
 import { Button, TextField } from '@/components/form';
 import { t } from '@/i18n';
@@ -39,6 +39,36 @@ export function MeasurementForm({
   const [waist, setWaist] = useState(text(entry?.waistCm));
   const [local, setLocal] = useState<readonly ApiIssue[]>([]);
   const issues = [...local, ...serverIssues];
+  const dateRef = useRef<HTMLInputElement>(null);
+  const weightRef = useRef<HTMLInputElement>(null);
+  const bodyFatRef = useRef<HTMLInputElement>(null);
+  const waistRef = useRef<HTMLInputElement>(null);
+
+  // Opening the form moves focus into it: the date field is disabled when editing.
+  useEffect(() => {
+    (entry ? weightRef : dateRef).current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on open only
+  }, []);
+
+  /** Focus the first field that has an issue (the order of the form), if any. */
+  function focusFirstError(list: readonly ApiIssue[]) {
+    const order = [
+      ['date', dateRef],
+      ['weightKg', weightRef],
+      ['bodyFatPct', bodyFatRef],
+      ['waistCm', waistRef],
+    ] as const;
+    for (const [path, ref] of order) {
+      if (list.some((i) => i.path === path)) {
+        ref.current?.focus();
+        return;
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (serverIssues.length > 0) focusFirstError(serverIssues);
+  }, [serverIssues]);
 
   function submit() {
     const values = {
@@ -53,6 +83,7 @@ export function MeasurementForm({
     const r = validateMeasurement({ date, ...input }, today);
     if (!r.ok) {
       setLocal(r.issues ?? []);
+      focusFirstError(r.issues ?? []);
       return;
     }
     setLocal([]);
@@ -90,6 +121,7 @@ export function MeasurementForm({
         onChange={(e) => {
           setDate(e.target.value);
         }}
+        ref={dateRef}
         error={errorFor(issues, 'date')}
       />
       <TextField
@@ -99,6 +131,7 @@ export function MeasurementForm({
         onChange={(e) => {
           setWeight(e.target.value);
         }}
+        ref={weightRef}
         error={errorFor(issues, 'weightKg')}
       />
       <TextField
@@ -109,6 +142,7 @@ export function MeasurementForm({
         onChange={(e) => {
           setBodyFat(e.target.value);
         }}
+        ref={bodyFatRef}
         error={errorFor(issues, 'bodyFatPct')}
       />
       <TextField
@@ -119,6 +153,7 @@ export function MeasurementForm({
         onChange={(e) => {
           setWaist(e.target.value);
         }}
+        ref={waistRef}
         error={errorFor(issues, 'waistCm')}
       />
       {whole ? (
