@@ -212,7 +212,7 @@ export function productRoutes({ requireScope, today }: ProductsDeps) {
     const key = c.req.param('key');
     const rows = await c.var.sdb.shared.update(
       'household_product',
-      { archivedAt: new Date(), everyWeeks: null, recurringQty: null, recurringFrom: null },
+      { archivedAt: new Date() },
       (t, o) => o.and(o.eq(t.itemKey, key), o.isNotNull(t.name), o.isNull(t.archivedAt)),
     );
     if (rows.length === 0) return notFound(c);

@@ -245,14 +245,14 @@ describe('PATCH /api/products/:key', () => {
 });
 
 describe('DELETE /api/products/:key', () => {
-  it('archives a custom product and clears its schedule', async () => {
+  it('archives a custom product and keeps its schedule for a restore', async () => {
     await post(a(), 'Bolo sintético');
     await patch(a(), 'name:bolo sintetico', { recurring: { everyWeeks: 1, qty: 2 } });
     expect((await del(a(), 'name:bolo sintetico')).status).toBe(204);
     expect(await list(a())).toEqual([]);
     const back = await post(a(), 'Bolo sintético');
     expect(back.status).toBe(201);
-    expect((await list(a()))[0]?.recurring).toBeNull();
+    expect((await list(a()))[0]?.recurring).toMatchObject({ everyWeeks: 1, qty: 2 });
   });
 
   it('answers 404 for foods, reference products, unknown and already archived keys', async () => {
