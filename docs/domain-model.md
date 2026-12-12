@@ -133,7 +133,8 @@ Route and MCP code reach data only through `ScopedDb` (`server/db/scoped.ts`); t
 - **Mute**: `planFitView(status, prefs, today)` and `applyPlanFitAction(prefs, 'snooze' | 'reviewed' | 'enable' | 'disable', { today, status })`; snooze is 28 days, reviewed holds until the version or the kinds change.
 - **Summary**: `planFitSummary` repeats plan values and estimate bounds (no ids, names, foods, free text or logs), with floored percentages, a ≤ 6-week trend, signals and `QuestionCode`s; ≤ 1,400 characters of JSON. It has no weight field, but `estProteinG` gives the body weight back (÷ `method.proteinGPerKg` to within about 1–2 kg, or alone through the public g/kg bands to within about 4 kg), and `estKcal` does so more coarsely, so the summary is measurement-grade data and `self`-only (ADR-099).
 - **Peer projection**: `projectPlanFitForPeer(status, visibleFacets(viewer, subject, sharing))` is `null` without `goals`; with it, only the raised energy and protein kinds (`kind`, `since`). Never `slotOftenSkipped` or a slot (meal-log data, not covered by `goals`), the plan version, `estProteinG`, `estKcal`, `method` or percentages.
-- **Storage doc**: `PlanFitDoc { v: 1, timeline, prefs }`, checked by `validatePlanFitDoc` (ADR-017 codes). Table, API and MCP field are 025d; card and summary screen are 025e.
+- **Storage doc**: `PlanFitDoc { v: 1, timeline, prefs }`, checked by `validatePlanFitDoc` (ADR-017 codes). Card and summary screen are 025e.
+- **Storage and API (025d, ADR-103)**: one `plan_fit` row per person (`person` scope, `self` peer category; `doc` jsonb, `rev` CAS). `recordObservation` keeps one change point per day (a second change the same day replaces it). `GET /api/me/plan-fit` and `POST /api/me/plan-fit/actions` read and write only the caller's row; the MCP `context` digest reads it without writing (`planReviewPending` for brief, `PlanFitDigest` for full).
 
 ## HouseholdContext (shared) and PersonContext (private)
 
