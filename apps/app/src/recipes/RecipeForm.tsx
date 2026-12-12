@@ -40,6 +40,7 @@ import {
 } from './format.ts';
 import { useRestoreRecipe } from './lifecycle.ts';
 import { recipesKey } from './query.ts';
+import { BimbyFields } from './BimbyFields.tsx';
 import { EquipmentTagsFields, NotesSourceFields } from './RecipeDetailsFields.tsx';
 import { StepsField } from './StepsField.tsx';
 import { useFoodIndex } from './use-food-index.ts';
@@ -110,6 +111,13 @@ function fieldOrder(form: FormState, hasFieldset: (r: IngredientRow) => boolean)
       ].map((f) => `ing:${r.key}:${f}`),
     ),
     ...form.steps.map((s) => `step:${s.id}`),
+    ...(form.bimbyOn
+      ? [
+          'bimby.totalMinutes',
+          'bimby.activeMinutes',
+          ...form.bimbySteps.map((s) => `bstep:${s.id}`),
+        ]
+      : []),
     'notes',
     'source.label',
     'source.url',
@@ -303,13 +311,15 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
   }
 
   async function save(snapshot: FormState) {
-    const built = toRecipeContent(snapshot, edit?.recipe.content, fromCatalog);
+    const built = toRecipeContent(snapshot, fromCatalog);
     const maps: IssueMaps = {
       ingredientRow: built.ingredientRow,
       ingredientUnit: built.ingredientUnit,
       stepRow: built.stepRow,
+      bimbyStepRow: built.bimbyStepRow,
       firstIngredient: snapshot.ingredients[0]?.key,
       firstStep: snapshot.steps[0]?.id,
+      firstBimbyStep: snapshot.bimbySteps[0]?.id,
     };
     const local = [
       ...built.issues,
@@ -779,13 +789,26 @@ export function RecipeForm({ edit }: { edit?: RecipeFormEdit } = {}) {
         downLabel={(n) => m('steps.downLabel', { n })}
         addLabel={m('steps.add')}
         removeLabel={m('steps.remove')}
-        onChange={(steps) => {
-          setForm((f) => ({ ...f, steps }));
+        onChange={(update) => {
+          setForm((f) => ({ ...f, steps: update(f.steps) }));
         }}
         onEdit={clear}
         onRemoved={(id) => {
           dropErrors((k) => k === id);
         }}
+        requestFocus={(id) => {
+          focusNext.current = id;
+        }}
+      />
+      <BimbyFields
+        form={form}
+        patch={patch}
+        setSteps={(update) => {
+          setForm((f) => ({ ...f, bimbySteps: update(f.bimbySteps) }));
+        }}
+        errors={errors}
+        clear={clear}
+        dropErrors={dropErrors}
         requestFocus={(id) => {
           focusNext.current = id;
         }}

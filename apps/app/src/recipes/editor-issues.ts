@@ -17,9 +17,12 @@ export interface IssueMaps {
   /** Unit choice of each `ingredientRow` entry: decides where `notConvertible` lands. */
   ingredientUnit: readonly UnitChoice[];
   stepRow: readonly string[];
+  /** Step id of each Bimby step in the document (026g). */
+  bimbyStepRow: readonly string[];
   /** Where the "add at least one" issues land. */
   firstIngredient: string | undefined;
   firstStep: string | undefined;
+  firstBimbyStep: string | undefined;
 }
 
 export interface IssueMessage {
@@ -38,9 +41,12 @@ const ROOT = new Set([
   'notes',
   'source.label',
   'source.url',
+  'bimby.totalMinutes',
+  'bimby.activeMinutes',
 ]);
 const ING = /^ingredients\[(\d+)\]\.(name|qty|unit|contains|foodId|gramsEach)(?:\[\d+\])?$/;
 const STEP = /^steps\[(\d+)\]$/;
+const BSTEP = /^bimby\.steps\[(\d+)\]$/;
 const MEAL_ITEM = /^meals\[\d+\]$/;
 
 export function issueTarget(issue: Issue, maps: IssueMaps): FieldId {
@@ -59,6 +65,12 @@ export function issueTarget(issue: Issue, maps: IssueMaps): FieldId {
     }
     return `ing:${key}:${ing[2] === 'foodId' ? 'name' : (ing[2] ?? '')}`;
   }
+  if (path === 'bimby.steps') return maps.firstBimbyStep ? `bstep:${maps.firstBimbyStep}` : 'form';
+  const bstep = BSTEP.exec(path);
+  if (bstep) {
+    const id = maps.bimbyStepRow[Number(bstep[1])];
+    return id === undefined ? 'form' : `bstep:${id}`;
+  }
   const step = STEP.exec(path);
   if (step) {
     const id = maps.stepRow[Number(step[1])];
@@ -68,7 +80,8 @@ export function issueTarget(issue: Issue, maps: IssueMaps): FieldId {
 }
 
 const fieldOf = (target: FieldId): string => {
-  if (target.startsWith('step:')) return 'step';
+  if (target.startsWith('step:') || target.startsWith('bstep:')) return 'step';
+  if (target.startsWith('bimby.')) return target.slice(6);
   if (target.startsWith('ing:')) return target.split(':')[2] ?? '';
   return target;
 };
@@ -125,13 +138,15 @@ export function issueMessage(issue: Issue, target: FieldId): IssueMessage | null
           : { key: `${ISSUES}qtyRange` as MessageKey, params: max };
       }
       if (issue.path === 'ingredients') return { key: `${ISSUES}addIngredient` as MessageKey };
-      if (issue.path === 'steps') return { key: `${ISSUES}addStep` as MessageKey };
+      if (issue.path === 'steps' || issue.path === 'bimby.steps') {
+        return { key: `${ISSUES}addStep` as MessageKey };
+      }
       return null;
     case 'tooMany':
       if (issue.path === 'ingredients') {
         return { key: `${ISSUES}tooManyIngredients` as MessageKey, params: max };
       }
-      return issue.path === 'steps'
+      return issue.path === 'steps' || issue.path === 'bimby.steps'
         ? { key: `${ISSUES}tooManySteps` as MessageKey, params: max }
         : null;
     case 'badStep':

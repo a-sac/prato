@@ -634,6 +634,17 @@ export const ptPT = {
           alsoMarked: 'Também marcado por vocês: {list}.',
           clearMarked: 'Limpar alergénios marcados',
         },
+        bimby: {
+          switch: 'Tem versão Bimby',
+          switchHint: 'Passos e tempos para fazer a receita na Bimby.',
+          totalMinutes: 'Tempo total na Bimby (min)',
+          activeMinutes: 'Tempo de trabalho na Bimby (min)',
+          step: 'Passo Bimby {n}',
+          add: 'Adicionar passo Bimby',
+          remove: 'Remover passo Bimby',
+          upLabel: 'Subir passo Bimby {n}',
+          downLabel: 'Descer passo Bimby {n}',
+        },
         steps: {
           step: 'Passo {n}',
           add: 'Adicionar passo',

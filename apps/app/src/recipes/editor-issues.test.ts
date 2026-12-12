@@ -11,6 +11,8 @@ const maps: IssueMaps = {
   stepRow: ['s2'],
   firstIngredient: 'i1',
   firstStep: 's1',
+  bimbyStepRow: ['b2'],
+  firstBimbyStep: 'b1',
 };
 
 const PATHS = [
@@ -19,7 +21,8 @@ const PATHS = [
   'ingredients[1].name', 'ingredients[1].qty', 'ingredients[1].unit', 'ingredients[1].key',
   'ingredients[1].contains', 'ingredients[1].contains[0]', 'ingredients[9].name', 'steps',
   'steps[0]', 'steps[4]', 'bimby.steps[0]', 'notes', 'source', 'source.label', 'source.url',
-  'ingredients[0].gramsEach', 'ingredients[1].gramsEach',
+  'ingredients[0].gramsEach', 'ingredients[1].gramsEach', 'bimby', 'bimby.steps',
+  'bimby.steps[1]', 'bimby.totalMinutes', 'bimby.activeMinutes',
 ]; // prettier-ignore
 
 describe('issueTarget', () => {
@@ -32,7 +35,8 @@ describe('issueTarget', () => {
     expect(at('steps[0]')).toBe('step:s2');
     expect(at('meals[1]')).toBe('meals');
     expect(at('ingredients[9].name')).toBe('form');
-    expect(at('bimby.steps[0]')).toBe('form');
+    expect(at('bimby.steps[0]')).toBe('bstep:b2');
+    expect(at('bimby.steps[1]')).toBe('form');
     expect(at('tags[0]')).toBe('form');
   });
 });
@@ -246,5 +250,49 @@ describe('026d: lifecycleFailure', () => {
         }
       }
     }
+  });
+});
+
+describe('026g: Bimby issues', () => {
+  const run = (issue: Issue) => {
+    const target = issueTarget(issue, maps);
+    const m = issueMessage(issue, target);
+    return { target, text: m ? t(m.key, m.params) : null };
+  };
+
+  it('lands bimby steps and times on their fields with the 026c messages', () => {
+    expect(run({ code: 'blank', path: 'bimby.steps[0]' })).toEqual({
+      target: 'bstep:b2',
+      text: 'Preenche este campo.',
+    });
+    expect(run({ code: 'outOfBounds', path: 'bimby.steps', params: { min: 1, max: 40 } })).toEqual({
+      target: 'bstep:b1',
+      text: 'Escreve pelo menos um passo.',
+    });
+    expect(run({ code: 'tooMany', path: 'bimby.steps', params: { max: 40 } }).text).toBe(
+      'Usa no máximo 40 passos.',
+    );
+    expect(
+      run({ code: 'outOfBounds', path: 'bimby.totalMinutes', params: { min: 1, max: 1440 } }),
+    ).toEqual({
+      target: 'bimby.totalMinutes',
+      text: 'Usa um número inteiro entre 1 e 1440.',
+    });
+    expect(run({ code: 'badShape', path: 'bimby.activeMinutes' })).toEqual({
+      target: 'bimby.activeMinutes',
+      text: 'Preenche este campo.',
+    });
+    expect(run({ code: 'activeOverTotal', path: 'bimby.activeMinutes' }).text).toBe(
+      'O tempo de trabalho não pode ser maior do que o tempo total.',
+    );
+    expect(run({ code: 'badShape', path: 'bimby' }).target).toBe('form');
+  });
+
+  it('without steps in the form a bimby.steps issue falls back to the form notice', () => {
+    const t0 = issueTarget(
+      { code: 'outOfBounds', path: 'bimby.steps' },
+      { ...maps, firstBimbyStep: undefined },
+    );
+    expect(t0).toBe('form');
   });
 });
