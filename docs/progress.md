@@ -99,3 +99,4 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-12 | 041e review follow-up: refetch gate scoped to its own mutation key, shared long-date formatter, dark-mode axe on Itens recorrentes | done | PR #133 | 1 | – |
 | 2026-12-12 | 029g Rotina "Doente": private "Só para ti" section on /eu/rotina, own-only person context, two-context e2e privacy journey (critical, owner-approved #80) | done | PR #130 | 3 | – |
 | 2026-12-12 | 023g Plan editor: groups and rules | done | PR #132 | 3 | – |
+| 2026-12-12 | 002c UI polish: rem type scale with OS text size, one nav offset variable, landscape safe-area insets, 300 ms pending delay, sticky offline banner; /eu, Plano, Receita wrap at 200% text | done | PR #136 | 2 | – |
