@@ -5,8 +5,8 @@
  * person can fix in review (`badShape` or `unknownKey` mean the body is not a plan at all). Errors
  * carry a status only: server text is never rendered.
  */
-import { validatePlanRules } from '@prato/domain';
-import type { PlanRulesContent, PlanSource } from '@prato/domain';
+import { PLAN_ISSUE_CODES, validatePlanRules } from '@prato/domain';
+import type { PlanEdit, PlanIssueCode, PlanRulesContent, PlanSource } from '@prato/domain';
 
 export interface PlanVersionView {
   version: number;
@@ -30,6 +30,11 @@ export interface PlanState {
 export interface PlanApi {
   /** `GET /api/me/plan`; throws on a network failure, a non-200 or a malformed body. */
   get(): Promise<PlanState>;
+  /** `POST /api/me/plan/draft/edits` (023e); never throws. */
+  edit(input: {
+    expect: { version: number; rev: string } | null;
+    edit: PlanEdit;
+  }): Promise<PlanEditOutcome>;
   /** `POST /api/me/plan/draft/activate` (023d); never throws. */
   activate(input: {
     version: number;
@@ -49,6 +54,18 @@ export type PlanActionFailure =
   | { kind: 'beforeActive'; activeFrom: string | null };
 
 export type PlanActionResult = { ok: true } | { ok: false; failure: PlanActionFailure };
+
+/** One validation issue as the server reports it: a code, a content path and numeric params. */
+export interface PlanIssueView {
+  code: PlanIssueCode;
+  path: string;
+  params?: Record<string, number>;
+}
+
+export type PlanEditFailure = PlanActionFailure | { kind: 'rejected'; issues: PlanIssueView[] };
+
+export type PlanEditOutcome =
+  { ok: true; draft: PlanVersionView } | { ok: false; failure: PlanEditFailure };
 
 export class PlanParseError extends Error {
   override readonly name = 'PlanParseError';
@@ -75,7 +92,7 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : fail());
 const strOrNull = (v: unknown): string | null => (v === null ? null : str(v));
 const SOURCES: readonly string[] = ['pdf', 'images', 'manual', 'claude'];
 
-function parseVersion(v: unknown): PlanVersionView {
+export function parseVersion(v: unknown): PlanVersionView {
   if (!isRecord(v)) return fail();
   const { version, basedOn, source, content } = v;
   if (typeof version !== 'number' || !Number.isInteger(version)) return fail();
@@ -106,6 +123,29 @@ export function parsePlanState(body: unknown): PlanState {
   };
 }
 
+const MAX_ISSUES = 25;
+
+/** Keeps the well-formed issues of a `PLAN_INVALID` body; anything else is dropped, never shown. */
+export function parseIssues(body: unknown): PlanIssueView[] {
+  if (!isRecord(body) || !Array.isArray(body.issues)) return [];
+  const out: PlanIssueView[] = [];
+  for (const raw of body.issues as unknown[]) {
+    if (out.length >= MAX_ISSUES) break;
+    if (!isRecord(raw)) continue;
+    const { code, path, params } = raw;
+    if (typeof path !== 'string' || !PLAN_ISSUE_CODES.some((c) => c === code)) continue;
+    const issue: PlanIssueView = { code: code as PlanIssueCode, path };
+    if (isRecord(params)) {
+      const nums = Object.entries(params).filter(
+        (e): e is [string, number] => typeof e[1] === 'number' && Number.isFinite(e[1]),
+      );
+      if (nums.length > 0) issue.params = Object.fromEntries(nums);
+    }
+    out.push(issue);
+  }
+  return out;
+}
+
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -129,7 +169,10 @@ function classify(status: number, body: unknown): PlanActionFailure {
 }
 
 export function createPlanApi(fetchImpl: FetchLike = (url, init) => fetch(url, init)): PlanApi {
-  async function post(url: string, data: unknown, okStatus: number): Promise<PlanActionResult> {
+  async function send(
+    url: string,
+    data: unknown,
+  ): Promise<{ status: number; body: unknown } | null> {
     let res: Response;
     try {
       res = await fetchImpl(url, {
@@ -139,7 +182,7 @@ export function createPlanApi(fetchImpl: FetchLike = (url, init) => fetch(url, i
         body: JSON.stringify(data),
       });
     } catch {
-      return { ok: false, failure: { kind: 'network' } };
+      return null;
     }
     let body: unknown;
     try {
@@ -147,8 +190,14 @@ export function createPlanApi(fetchImpl: FetchLike = (url, init) => fetch(url, i
     } catch {
       body = undefined;
     }
-    if (res.status === okStatus) return { ok: true };
-    return { ok: false, failure: classify(res.status, body) };
+    return { status: res.status, body };
+  }
+
+  async function post(url: string, data: unknown, okStatus: number): Promise<PlanActionResult> {
+    const r = await send(url, data);
+    if (!r) return { ok: false, failure: { kind: 'network' } };
+    if (r.status === okStatus) return { ok: true };
+    return { ok: false, failure: classify(r.status, r.body) };
   }
 
   return {
@@ -174,6 +223,21 @@ export function createPlanApi(fetchImpl: FetchLike = (url, init) => fetch(url, i
         return fail();
       }
       return parsePlanState(body);
+    },
+    async edit(input) {
+      const r = await send('/api/me/plan/draft/edits', input);
+      if (!r) return { ok: false, failure: { kind: 'network' } };
+      if (r.status === 200) {
+        try {
+          if (isRecord(r.body)) return { ok: true, draft: parseVersion(r.body.draft) };
+        } catch {
+          // A 200 with a malformed body is not a saved draft the screen can trust.
+        }
+        return { ok: false, failure: { kind: 'other' } };
+      }
+      if (r.status === 400 && isRecord(r.body) && r.body.code === 'PLAN_INVALID')
+        return { ok: false, failure: { kind: 'rejected', issues: parseIssues(r.body) } };
+      return { ok: false, failure: classify(r.status, r.body) };
     },
     activate: (input) => post('/api/me/plan/draft/activate', input, 200),
     discard: (input) => post('/api/me/plan/draft/discard', input, 204),
