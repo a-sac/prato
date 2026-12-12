@@ -357,6 +357,143 @@ describe('swap gate judges what the swap introduces (033d, ADR-042)', () => {
   });
 });
 
+describe("swap gate compares the other member's totals, not flagged cells (033d, ADR-067)", () => {
+  const MILK = ['r-milk', 'r-milk2', 'r-milk3'] as const;
+  const inp = plannerInput({
+    recipes: [...MORE, ...MILK.map((id) => recipe(id, { contains: ['milk'] }))],
+  });
+  const { household, persons } = build(inp);
+  // Plain shared cells (no leftovers either way), so a swap only changes that one dish.
+  const plain = household.meals.filter(
+    (m) =>
+      m.kind === 'shared' &&
+      m.recipeId !== null &&
+      m.leftoverOf === null &&
+      !household.meals.some((x) => x.leftoverOf === m.key),
+  );
+  const dinners = inp.recipes.filter((r) => r.meals.length > 0).map((r) => r.id);
+  const capped = (cap: number) => ({
+    ...inp,
+    eaters: [
+      defaultEater(A, null),
+      {
+        ...defaultEater(B, null),
+        sensitivities: [{ id: 'milk' as const, level: 'smallOk' as const }],
+        smallOkWeeklyCap: cap,
+      },
+    ],
+  });
+  const withMilk = (keys: readonly string[]): WeekDoc => ({
+    ...household,
+    meals: household.meals.map((m) => {
+      const i = keys.indexOf(m.key);
+      return i < 0 ? m : { ...m, recipeId: MILK[i % MILK.length] ?? 'r-milk', cooksFor: [m.key] };
+    }),
+  });
+  // B's overage on the weekly cap: milk dishes B eats beyond it (the test's own oracle).
+  const overage = (doc: WeekDoc, cap: number) =>
+    Math.max(
+      0,
+      doc.meals.filter(
+        (m) => m.eaters.includes(B) && (MILK as readonly (string | null)[]).includes(m.recipeId),
+      ).length - cap,
+    );
+  const swapped = (doc: WeekDoc, key: string, id: string): WeekDoc => ({
+    ...doc,
+    meals: doc.meals.map((m) => (m.key === key ? { ...m, recipeId: id } : m)),
+  });
+
+  it('regression: swapping the earlier of two milk dishes off milk lowers the overage and is allowed', () => {
+    const [first, second] = plain;
+    if (!first || !second) throw new Error('need two plain shared cells');
+    const stored = withMilk([first.key, second.key]);
+    const later = capped(1);
+    // checkWeek flags the second dish; after the swap nothing is over the cap.
+    expect(isWeekValid(checkAll(...forCheck(stored, persons), later))).toBe(false);
+    for (const key of [first.key, second.key]) {
+      const options = swapOptions(later, stored, persons, key, A, 100) ?? [];
+      expect(options).toContain('r-001');
+      // Milk for milk keeps the overage: not worse, so not refused either.
+      expect(options).toContain('r-milk3');
+      const r = applySwap(later, stored, persons, MEMBER_IDS, key, A, 'r-001', {});
+      expect(r.ok).toBe(true);
+    }
+  });
+
+  it('property: a swap that keeps or lowers the overage is offered, one that raises it never is', () => {
+    expect(plain.length).toBeGreaterThanOrEqual(3);
+    expect(dinners.length).toBeLessThan(SWAP_LIMITS.checks);
+    fc.assert(
+      fc.property(
+        fc.subarray(plain.map((m) => m.key)),
+        fc.integer({ min: 0, max: 2 }),
+        fc.nat(),
+        (milky, cap, t) => {
+          const target = plain[t % plain.length];
+          if (!target) return;
+          const stored = withMilk(milky);
+          const later = capped(cap);
+          const options = swapOptions(later, stored, persons, target.key, A, 100) ?? [];
+          const current = meal(stored, target.key).recipeId;
+          const base = overage(stored, cap);
+          for (const id of dinners) {
+            if (id === current) continue;
+            const raised = overage(swapped(stored, target.key, id), cap) > base;
+            expect({ id, offered: options.includes(id) }).toEqual({ id, offered: !raised });
+            const r = applySwap(later, stored, persons, MEMBER_IDS, target.key, A, id, {});
+            expect(r.ok).toBe(!raised);
+          }
+        },
+      ),
+      { numRuns: RUNS, seed: 33_006 },
+    );
+  });
+
+  it("twin runs: A's result is the same whatever B's private details, beyond one opaque refusal", () => {
+    const [first, second, third] = plain;
+    if (!first || !second || !third) throw new Error('need three plain shared cells');
+    const stored = withMilk([first.key, second.key]);
+    const baseline = Object.fromEntries(
+      dinners.map((id) => [
+        id,
+        JSON.stringify(applySwap(inp, stored, persons, MEMBER_IDS, third.key, A, id, {})),
+      ]),
+    );
+    const refusals = new Set([
+      JSON.stringify({ ok: false, error: 'othersCell' }),
+      JSON.stringify({ ok: false, error: 'notAnOption' }),
+    ]);
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 3 }),
+        fc.constantFrom('smallOk' as const, 'strict' as const),
+        fc.subarray(['milk', 'fish', 'gluten'] as const, { minLength: 1 }),
+        (cap, level, ids) => {
+          const later = {
+            ...inp,
+            eaters: [
+              defaultEater(A, null),
+              {
+                ...defaultEater(B, null),
+                sensitivities: ids.map((id) => ({ id, level })),
+                smallOkWeeklyCap: cap,
+              },
+            ],
+          };
+          for (const id of dinners) {
+            const out = JSON.stringify(
+              applySwap(later, stored, persons, MEMBER_IDS, third.key, A, id, {}),
+            );
+            // Either exactly what A gets with no private data from B at all, or an opaque refusal.
+            if (out !== baseline[id]) expect(refusals.has(out)).toBe(true);
+          }
+        },
+      ),
+      { numRuns: RUNS, seed: 33_007 },
+    );
+  });
+});
+
 describe('swapGate (033d)', () => {
   const empty: WeekCheck = { shared: [], personal: {} };
   it("answers a neutral othersCell when only another member's violations block", () => {
@@ -393,6 +530,50 @@ describe('swapOptions properties (033d)', () => {
       }),
       { numRuns: RUNS, seed: 33_004 },
     );
+  });
+});
+
+describe('applySwap undo (033d, DR-30)', () => {
+  it('undo is only offered when re-picking the previous recipe is accepted and restores it', () => {
+    let offered = 0;
+    fc.assert(
+      fc.property(weekCaseArb, fc.nat(), fc.nat(), (c, i, v) => {
+        const target = c.household.meals[i % Math.max(1, c.household.meals.length)];
+        const viewer = c.memberIds[v % c.memberIds.length] ?? '';
+        if (!target || !(target.kind === 'shared' || target.eaters[0] === viewer)) return;
+        const [pick] = swapOptions(c.inp, c.household, c.persons, target.key, viewer) ?? [];
+        if (pick === undefined) return;
+        const r = applySwap(
+          c.inp,
+          c.household,
+          c.persons,
+          c.memberIds,
+          target.key,
+          viewer,
+          pick,
+          {},
+        );
+        if (!r.ok) return;
+        if (target.leftoverOf !== null || target.recipeId === null) expect(r.undo).toBe(false);
+        if (!r.undo || target.recipeId === null) return;
+        offered += 1;
+        const persons = { ...c.persons, ...r.persons };
+        const back = applySwap(
+          c.inp,
+          r.household,
+          persons,
+          c.memberIds,
+          target.key,
+          viewer,
+          target.recipeId,
+          {},
+        );
+        expect(back.ok).toBe(true);
+        if (back.ok) expect(meal(back.household, target.key).recipeId).toBe(target.recipeId);
+      }),
+      { numRuns: RUNS, seed: 33_008 },
+    );
+    expect(offered).toBeGreaterThan(0);
   });
 });
 

@@ -5,7 +5,7 @@
  * meals are the same 404 as an unknown key; own personal swaps write only the caller's row.
  */
 import { loadPersonWeekDoc, loadWeekDoc, type PersonWeekDoc, type WeekDoc } from '@prato/domain';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseOptionsBody, parseWeekBody } from '../../src/week/api.ts';
 import { SYNTHETIC_PLAN } from '../../../../packages/domain/test/arbitraries/plan-rules.ts';
 import { scopedDb } from '../db/scoped.ts';
@@ -13,6 +13,44 @@ import { seedActivePlan } from '../db/test/plan-rules.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { scopeForPerson } from '../db/test/scope.ts';
 import { api, seedLinkedHouseholds, type Household } from '../http/test/api.ts';
+
+/**
+ * The swap write recomputes the options and re-gates in one request, so `OTHERS_CELL` is only
+ * reachable when the other member's private data changes between the two. `race.on` replays that
+ * race in the domain: the listing step runs as if the other member had no plan yet, then the real
+ * gate judges the swapped week with their plan. Off, `applySwap` is the real one.
+ */
+const race = vi.hoisted(() => ({ on: false }));
+vi.mock('@prato/domain', async (importOriginal) => {
+  const d = await importOriginal<typeof import('@prato/domain')>();
+  return {
+    ...d,
+    applySwap: (...args: Parameters<typeof d.applySwap>): ReturnType<typeof d.applySwap> => {
+      if (!race.on) return d.applySwap(...args);
+      const [input, doc, persons, memberIds, key, viewer, recipeId, prefs, offered] = args;
+      const listedBefore = {
+        ...input,
+        eaters: input.eaters.map((e) => (e.memberId === viewer ? e : { ...e, rules: null })),
+      };
+      const r = d.applySwap(
+        listedBefore,
+        doc,
+        persons,
+        memberIds,
+        key,
+        viewer,
+        recipeId,
+        prefs,
+        offered,
+      );
+      if (!r.ok) return r;
+      const after = d.checkAll(...d.forCheck(r.household, { ...persons, ...r.persons }), input);
+      const gate = d.swapGate(after, viewer);
+      if (gate === 'ok') return r;
+      return { ok: false, error: gate === 'othersCell' ? 'othersCell' : 'notAnOption' };
+    },
+  };
+});
 
 // Wednesday 2026-03-04 in Lisbon: this week starts Monday 03-02.
 const NOW = new Date('2026-03-04T10:00:00Z');
@@ -27,6 +65,7 @@ beforeEach(async () => {
   hh = await seedLinkedHouseholds(t.db, { app: { clock: () => NOW, newSeed: () => 12345 } });
 });
 afterEach(async () => {
+  race.on = false;
   await t.close();
 });
 
@@ -258,7 +297,10 @@ describe('AC9 swap write and AC7 approvals', () => {
     expect(res.headers.get('cache-control')).toBe('no-store');
     const text = await res.text();
     expect(parseWeekBody(JSON.parse(text))).not.toBeNull();
-    const after = JSON.parse(text) as { week: View };
+    const after = JSON.parse(text) as { week: View; undo: boolean };
+    expect(Object.keys(after)).toEqual(['week', 'undo']);
+    // The answer says whether "Desfazer" will be accepted: no second options read (033d).
+    expect(after.undo).toBe(true);
     expect(after.week.rev).toBe(w.rev + 2);
     expect(after.week.meals.find((m) => m.key === dinnerKey)?.recipeId).toBe(pick);
     expect(after.week.members.map((m) => m.approved)).toEqual([false, false]);
@@ -438,6 +480,58 @@ describe('AC9/AC6 edit rule and privacy', () => {
       expect(text).not.toContain(hh.ids.personB);
     }
     expect(await rows()).toEqual(beforeRows);
+  });
+
+  it("409 OTHERS_CELL when only B's private plan refuses A's pick: no key, rule or member, nothing written", async () => {
+    await seedRecipes();
+    const w = await generate();
+    // A soup dish arrives; B's plan then allows no soup at all (private rule id and text).
+    const soup = await api(a().app, 'POST', '/api/recipes', {
+      cookie: a().cookie,
+      body: { content: recipe('Sopa de legumes', { tags: ['soup', 'packable'] }) },
+    });
+    expect(soup.status).toBe(201);
+    const soupId = ((await soup.json()) as { id: string }).id;
+    const listed = await optionIds(a(), dinnerKey);
+    expect(listed).toContain(soupId);
+    const sdbB = scopedDb(t.db, await scopeForPerson(t.db, hh.ids.personB));
+    await seedActivePlan(
+      sdbB,
+      {
+        ...SYNTHETIC_PLAN,
+        rules: [
+          ...SYNTHETIC_PLAN.rules,
+          {
+            kind: 'count' as const,
+            id: 'regra-privada-sopa',
+            subject: { type: 'tag' as const, id: 'soup' },
+            per: 'week' as const,
+            max: 0,
+            text: 'Texto privado da B',
+          },
+        ],
+      },
+      '2026-02-01',
+    );
+    // Without the race the soup is simply no longer listed (NOT_AN_OPTION).
+    expect(await optionIds(a(), dinnerKey)).not.toContain(soupId);
+    const before = await rows();
+    race.on = true;
+    const res = await patch(a(), dinnerKey, soupId, w.rev);
+    expect(res.status).toBe(409);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ code: 'OTHERS_CELL' });
+    for (const secret of [
+      hh.ids.personB,
+      'regra-privada-sopa',
+      'Texto privado da B',
+      'soup',
+      dinnerKey,
+      soupId,
+    ])
+      expect(text).not.toContain(secret);
+    expect(await rows()).toEqual(before);
   });
 
   it("a swap of one's own lunch box clears no approval", async () => {

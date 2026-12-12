@@ -87,7 +87,7 @@ async function guarded(c: C, run: () => Promise<Response>): Promise<Response> {
 
 function answer(c: C, r: WeekOutcome, ok: 200 | 201 = 200): Response {
   if (!r.ok) return c.json({ code: r.code }, STATUS[r.code]);
-  return c.json({ week: r.week }, ok);
+  return c.json(r.undo === undefined ? { week: r.week } : { week: r.week, undo: r.undo }, ok);
 }
 
 export function weekRoutes({ requireScope, ...deps }: WeekRouteDeps) {

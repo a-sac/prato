@@ -129,10 +129,9 @@ describe('swap (033d AC9)', () => {
       await screen.findByRole('button', { name: new RegExp(FAKE_OPTION.name) }),
     );
     expect(await main().findByText(t('screens.week.swap.swapped'))).toBeVisible();
-    await waitFor(() => {
-      expect(week.options).toHaveBeenCalledTimes(2);
-    });
     expect(main().queryByRole('button', { name: t('screens.week.swap.undo') })).toBeNull();
+    // Undo availability comes with the swap answer: no second options read.
+    expect(week.options).toHaveBeenCalledTimes(1);
   });
 
   it("offers swap on shared and own cells and own personal meals, never on the other member's", async () => {
@@ -170,23 +169,92 @@ describe('swap (033d AC9)', () => {
     expect(week.swap).not.toHaveBeenCalled();
   });
 
-  it('a refused option shows a warning and reads the week again', async () => {
+  it.each(['NOT_AN_OPTION', 'OTHERS_CELL'] as const)(
+    'a refused pick (%s) keeps the sheet open with the message, fresh options and the week read again',
+    async (code) => {
+      let refuse = true;
+      const week = fakeWeek(
+        { [starts.this]: weekFor(starts.this) },
+        {
+          swap: () => (refuse ? { ok: false, error: { status: 409, code } } : undefined),
+        },
+      );
+      await setup(week);
+      await userEvent.click(await main().findByRole('button', { name: swapLabel(lunch(), day0) }));
+      const sheet = await screen.findByRole('dialog');
+      const calls = week.get.mock.calls.length;
+      await userEvent.click(
+        await within(sheet).findByRole('button', { name: new RegExp(FAKE_OPTION.name) }),
+      );
+      const message =
+        code === 'NOT_AN_OPTION'
+          ? t('screens.week.swap.notAnOption')
+          : t('screens.week.swap.othersCell');
+      const alert = await within(sheet).findByRole('alert');
+      expect(alert).toHaveTextContent(message);
+      // Focus stays in the sheet, on the message (the picked option may be gone).
+      expect(alert).toHaveFocus();
+      expect(screen.getByRole('dialog')).toBe(sheet);
+      await waitFor(() => {
+        expect(week.options).toHaveBeenCalledTimes(2);
+      });
+      await waitFor(() => {
+        expect(week.get.mock.calls.length).toBeGreaterThan(calls);
+      });
+      // "Escolhe outra": another pick from the same sheet goes through and closes it.
+      refuse = false;
+      await userEvent.click(
+        await within(sheet).findByRole('button', { name: new RegExp(FAKE_OPTION.name) }),
+      );
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBeNull();
+      });
+      expect(await main().findByText(t('screens.week.swap.swapped'))).toBeVisible();
+    },
+  );
+
+  it('confirms, offers "Desfazer" and reports errors next to the swapped meal, keyboard only', async () => {
+    let failUndo = false;
     const week = fakeWeek(
       { [starts.this]: weekFor(starts.this) },
-      { swap: () => ({ ok: false, error: { status: 409, code: 'NOT_AN_OPTION' } }) },
+      { swap: () => (failUndo ? { ok: false, error: 'network' } : undefined) },
     );
     await setup(week);
-    await userEvent.click(await main().findByRole('button', { name: swapLabel(lunch(), day0) }));
-    const calls = week.get.mock.calls.length;
-    await userEvent.click(
-      await screen.findByRole('button', { name: new RegExp(FAKE_OPTION.name) }),
-    );
-    expect(await main().findByText(t('screens.week.swap.notAnOption'))).toBeVisible();
+    const trigger = await main().findByRole('button', { name: swapLabel(lunch(), day0) });
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    const option = await screen.findByRole('button', { name: new RegExp(FAKE_OPTION.name) });
+    option.focus();
+    await userEvent.keyboard('{Enter}');
+    const done = await main().findByText(t('screens.week.swap.swapped'));
+    // In the same day card as the meal, in a live region, not at the top of the page.
+    const status = done.closest('[role="status"]');
+    expect(status).toHaveAttribute('aria-live', 'polite');
+    // The meal's own group (Almoço of that day) holds the note.
+    const lunchGroup = trigger.closest('div.flex-col');
+    expect(lunchGroup?.contains(done)).toBe(true);
+    // The next tab stop after the meal's "Trocar" button is its "Desfazer".
     await waitFor(() => {
-      expect(week.get.mock.calls.length).toBeGreaterThan(calls);
+      expect(screen.queryByRole('dialog')).toBeNull();
     });
-    expect(main().queryByRole('button', { name: t('screens.week.swap.undo') })).toBeNull();
-  });
+    const undo = main().getByRole('button', { name: t('screens.week.swap.undo') });
+    trigger.focus();
+    await userEvent.tab();
+    expect(undo).toHaveFocus();
+    failUndo = true;
+    await userEvent.keyboard('{Enter}');
+    const alert = await waitFor(() => {
+      const a = main()
+        .getAllByRole('alert')
+        .find((x) => x.textContent === t('screens.week.failed'));
+      if (!a) throw new Error('no inline alert');
+      return a;
+    });
+    expect(lunchGroup?.contains(alert)).toBe(true);
+    // "Desfazer" is gone: focus is back on the meal's own "Trocar" button.
+    expect(main().getByRole('button', { name: swapLabel(lunch(), day0) })).toHaveFocus();
+    expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
+  }, 15_000); // a full-screen axe pass
 
   it('keyboard only: opens the sheet and picks an option', async () => {
     const week = fakeWeek({ [starts.this]: weekFor(starts.this) });

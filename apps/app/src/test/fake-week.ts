@@ -161,7 +161,12 @@ export function fakeWeek(
     const option = offered(prev, key).find((o) => o.id === recipeId);
     if (!option)
       return Promise.resolve({ ok: false, error: { status: 409, code: 'NOT_AN_OPTION' } });
-    const cell = prev.meals.some((m) => m.key === key);
+    const cell = prev.meals.find((m) => m.key === key);
+    const personal = prev.mine.meals.find((m) => m.key === key);
+    // Like the server: undo only where re-picking restores the meal (not a leftover, not a
+    // personal meal measured against a plan) and the previous dish is still an option.
+    const previous = cell ? cell.recipeId : (personal?.recipeId ?? null);
+    const undo = previous !== null && (cell ? cell.leftoverOf === null : !(key in prev.mine.fits));
     const week: WeekView = {
       ...prev,
       rev: cell ? prev.rev + 1 : prev.rev,
@@ -186,7 +191,12 @@ export function fakeWeek(
       },
     };
     weeks[start] = week;
-    return Promise.resolve({ ok: true, week: structuredClone(week) });
+    const listed = undo && (opts.options?.() ?? { ok: true, options: offered(week, key) });
+    return Promise.resolve({
+      ok: true,
+      week: structuredClone(week),
+      undo: listed !== false && listed.ok && listed.options.some((o) => o.id === previous),
+    });
   });
   return { get, generate, approve, options, swap, weeks } satisfies WeekApi & {
     weeks: typeof weeks;

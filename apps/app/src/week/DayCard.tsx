@@ -1,4 +1,6 @@
 import { Link } from '@tanstack/react-router';
+import { Fragment } from 'react';
+import type { ReactNode } from 'react';
 import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
@@ -65,11 +67,20 @@ function OwnBadges({ week, mealKey }: { week: WeekView; mealKey: string }) {
   );
 }
 
-function SwapButton({ label, onPress }: { label: string; onPress: () => void }) {
+function SwapButton({
+  label,
+  mealKey,
+  onPress,
+}: {
+  label: string;
+  mealKey: string;
+  onPress: () => void;
+}) {
   return (
     <button
       type="button"
       aria-label={label}
+      data-swap-key={mealKey}
       onClick={onPress}
       className={cn(
         'inline-flex min-h-11 min-w-11 items-center justify-center rounded-input px-3 font-semibold',
@@ -127,6 +138,7 @@ function Cell({ week, cell, onSwap }: { week: WeekView; cell: WeekCell; onSwap: 
       {swappable && onSwap ? (
         <SwapButton
           label={swapLabel}
+          mealKey={cell.key}
           onPress={() => {
             onSwap({ key: cell.key, label: swapLabel });
           }}
@@ -140,36 +152,42 @@ function Personal({
   week,
   meal,
   onSwap,
+  feedback,
 }: {
   week: WeekView;
   meal: PersonalSlotMeal;
   onSwap: OnSwap;
+  feedback: ReactNode;
 }) {
   const label = t('screens.week.swap.swapFor', {
     meal: lower(t(`screens.week.slots.${meal.slot}`)),
     day: dayLabel(meal.date),
   });
   return (
-    <li className="flex items-start justify-between gap-2">
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-sm text-ink-muted">{t(`screens.week.slots.${meal.slot}`)}</span>
-        {meal.recipeId !== null ? (
-          <span className="flex flex-wrap items-center gap-2">
-            <RecipeName week={week} id={meal.recipeId} />
-            <OwnBadges week={week} mealKey={meal.key} />
-          </span>
-        ) : meal.unfilled ? (
-          <span className="text-ink-muted">{t('screens.week.noPersonal')}</span>
+    <li className="flex flex-col gap-1">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-sm text-ink-muted">{t(`screens.week.slots.${meal.slot}`)}</span>
+          {meal.recipeId !== null ? (
+            <span className="flex flex-wrap items-center gap-2">
+              <RecipeName week={week} id={meal.recipeId} />
+              <OwnBadges week={week} mealKey={meal.key} />
+            </span>
+          ) : meal.unfilled ? (
+            <span className="text-ink-muted">{t('screens.week.noPersonal')}</span>
+          ) : null}
+        </div>
+        {onSwap ? (
+          <SwapButton
+            label={label}
+            mealKey={meal.key}
+            onPress={() => {
+              onSwap({ key: meal.key, label });
+            }}
+          />
         ) : null}
       </div>
-      {onSwap ? (
-        <SwapButton
-          label={label}
-          onPress={() => {
-            onSwap({ key: meal.key, label });
-          }}
-        />
-      ) : null}
+      {feedback}
     </li>
   );
 }
@@ -179,12 +197,16 @@ export function DayCard({
   week,
   date,
   onSwap,
+  feedback,
 }: {
   week: WeekView;
   date: string;
   /** Opens the swap sheet; absent = no swap buttons. */
   onSwap?: (r: SwapRequest) => void;
+  /** Swap feedback ("Prato trocado.", "Desfazer", errors), shown under the meal it is about. */
+  feedback?: { key: string; node: ReactNode } | null;
 }) {
+  const near = (key: string) => (feedback?.key === key ? feedback.node : null);
   const ids = week.members.map((m) => m.id);
   const personal = week.mine.meals.filter((m) => m.date === date);
   return (
@@ -201,7 +223,10 @@ export function DayCard({
           <div key={meal} className="flex flex-col gap-1.5">
             <h3 className="font-semibold">{t(MEAL_LABEL[meal])}</h3>
             {cells.map((c) => (
-              <Cell key={c.key} week={week} cell={c} onSwap={onSwap} />
+              <Fragment key={c.key}>
+                <Cell week={week} cell={c} onSwap={onSwap} />
+                {near(c.key)}
+              </Fragment>
             ))}
             <AttendanceChips members={week.members} attendance={attendanceOf(cells, ids)} />
           </div>
@@ -212,7 +237,7 @@ export function DayCard({
           <h3 className="font-semibold">{t('screens.week.yours')}</h3>
           <ul className="flex flex-col gap-1.5">
             {personal.map((m) => (
-              <Personal key={m.key} week={week} meal={m} onSwap={onSwap} />
+              <Personal key={m.key} week={week} meal={m} onSwap={onSwap} feedback={near(m.key)} />
             ))}
           </ul>
         </div>

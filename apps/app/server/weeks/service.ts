@@ -103,7 +103,12 @@ export interface WeekBody {
 }
 
 export type WeekOutcome =
-  | { readonly ok: true; readonly week: WeekBody | null }
+  | {
+      readonly ok: true;
+      readonly week: WeekBody | null;
+      /** Swap only (033d): whether "Desfazer" (a re-swap to the previous recipe) will be accepted. */
+      readonly undo?: boolean;
+    }
   | { readonly ok: false; readonly code: WeekError };
 
 const fail = (code: WeekError): WeekOutcome => ({ ok: false, code });
@@ -567,5 +572,5 @@ export async function swap(
     ctx.today,
     deps,
   );
-  return { ok: true, week };
+  return { ok: true, week, undo: r.undo };
 }

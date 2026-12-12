@@ -90,7 +90,14 @@ export interface SwapOption {
 export type OptionsResult = { ok: true; options: SwapOption[] } | { ok: false; error: WeekError };
 
 export type WeekError = 'network' | { status: number; code?: WeekErrorCode | undefined };
-export type WeekResult = { ok: true; week: WeekView | null } | { ok: false; error: WeekError };
+export type WeekResult =
+  | {
+      ok: true;
+      week: WeekView | null;
+      /** Swap only (033d): the server will accept "Desfazer" (re-swap to the previous recipe). */
+      undo?: boolean;
+    }
+  | { ok: false; error: WeekError };
 
 export interface WeekApi {
   /** `GET /api/weeks/:start`; `null` = no week yet. Throws on a network failure, non-200 or malformed body. */
@@ -274,7 +281,10 @@ export function createWeekApi(fetchImpl: FetchLike = (url, init) => fetch(url, i
     }
     if (res.status === 200 || res.status === 201) {
       try {
-        return { ok: true, week: json === undefined ? null : parseWeekBody(json) };
+        const week = json === undefined ? null : parseWeekBody(json);
+        if (method === 'PATCH')
+          return { ok: true, week, undo: isRecord(json) && json.undo === true };
+        return { ok: true, week };
       } catch {
         return { ok: false, error: { status: res.status } };
       }
