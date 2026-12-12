@@ -2,6 +2,34 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.5.0 — 2026-12-12
+
+### Features
+- Semana: generate the first week, see it, approve it, and undo; each person sees their own personal meals and the shared meals (030, 030b, 033a–c, 031)
+- Receitas: recipe list and detail screens, add and edit screens, recipe details (equipment, tags, notes, source, step order, weight per unit), remove with undo and restore (026b–f, 026d)
+- Receitas: food autocomplete in recipe ingredients, with catalog matches marked as "Do catálogo · contém" (026h)
+- Rotina da casa: who cooks, cooking rhythm, this week, holidays and absences, and recurring events (029c–h)
+- Eu: usual portion (Porção habitual, 031b), "Como sobras reaquecidas" preference (032b), and supplements storage (025f)
+- Plano: plan import storage and strict parser (022a), plan rules import prompt and tool (022b), plan review with activate and discard (023a–d), and the plan editor for daily targets and general settings (023e)
+- Claude connector: supplements through the `log` tool and supplement digest (025h); recipes tool with add, search and get, plus the adicionar-receitas prompt (035a1–3)
+- Install-to-home-screen hint (014a) and dropping a revoked connection from the list even if the refresh fails (014b)
+
+### Shopping groundwork (not yet visible in the app)
+- Grocery aggregation domain, week demand totals and grocery reference data: packs, aisles, cooked factors (040a–c)
+- Product catalog domain, reference content and validator (041a–b), and household products API (041c)
+
+### Fixes
+- Grocery lines with unconverted demand are flagged instead of silently totalled (#111)
+- Review follow-ups for recipe autocomplete, rotina da casa and plan review (#90, #93, #119); "Pouco tempo" switch label (#82)
+
+### Docs
+- Specs and ADRs for Semana, Receitas, Rotina da casa, Plano, Compras, Hoje, meal logging, leftovers and the MCP usage split (ADR-067 to ADR-094)
+- Progress and backlog updates for each merged item
+
+### Not yet
+- Hoje, Compras, and meal logging are awaiting approval; Bimby recipe import (026g) and plan review follow-up (023f) are not included
+- INSA food data is not yet included (#88)
+
 ## 0.2.0 — M0 + M1 (part 1) — 2026-12-03
 
 ### Features

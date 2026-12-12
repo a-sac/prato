@@ -107,7 +107,7 @@ export function Receitas() {
               </li>
             ))}
           </ul>
-          <div className="sticky bottom-[calc(var(--prato-nav-h)+env(safe-area-inset-bottom)+0.5rem)] mt-2">
+          <div className="mt-2">
             <Link to="/receitas/nova" className={addLinkClass}>
               {t('screens.recipes.add')}
             </Link>

@@ -49,8 +49,6 @@ const EXPECTED_4XX = [
   /\/api\/recipes\/[^/]+\/restore$/,
   // 026c: the create form shows a 400 (missing allergen choice) and a 409 (name taken) inline.
   /\/api\/recipes$/,
-  // 033c: the week endpoint lands with 033b; until then the 404 reads as the empty state. Remove with the shim in week/api.ts (033c1).
-  /\/api\/weeks\/[^/]+$/,
 ];
 
 export const test = base.extend<{ errors: string[] }>({
