@@ -1,6 +1,13 @@
 export * from './types';
 export { PLAN_FIT_BOUNDS } from './bounds';
-export { observe, energyGap, proteinGap, appendObservation, sameObservation } from './observe';
+export {
+  observe,
+  energyGap,
+  proteinGap,
+  appendObservation,
+  recordObservation,
+  sameObservation,
+} from './observe';
 export {
   evaluatePlanFit,
   classifyGap,
@@ -18,3 +25,9 @@ export {
   type PeerPlanFitKind,
 } from './peer';
 export { validatePlanFitDoc, PLAN_FIT_ISSUE_CODES, type PlanFitIssueCode } from './validate';
+export {
+  planReviewPending,
+  PLAN_REVIEW_MAX_WEEKS,
+  type PlanFitDigest,
+  type PlanReviewPending,
+} from './digest';
