@@ -77,4 +77,19 @@ describe('supplements adapter (025g)', () => {
     expect(await off.remove('x')).toMatchObject({ ok: false, error: 'network' });
     await expect(off.list()).rejects.toBeInstanceOf(SupplementsLoadError);
   });
+
+  it('treats a 2xx save with an unreadable body as saved, not failed', async () => {
+    const spec = {
+      name: 'a',
+      timing: { at: 'anytime' as const },
+      frequency: { kind: 'daily' as const },
+    };
+    for (const body of [{ item: { id: 1 } }, 'nope', null]) {
+      const api = createSupplementsApi(() => res(201, body));
+      expect(await api.create(spec, 'self')).toEqual({ ok: true, item: null });
+      expect(await api.update('x', spec, 'self', null)).toEqual({ ok: true, item: null });
+    }
+    const bad = createSupplementsApi(() => res(500, {}));
+    expect(await bad.create(spec, 'self')).toMatchObject({ ok: false });
+  });
 });

@@ -186,6 +186,50 @@ describe('Eu → Suplementos', () => {
     });
   });
 
+  it('keeps keyboard focus and announces the status after Parar and Retomar', async () => {
+    await setup(fakeSupplements([A()]));
+    const user = userEvent.setup();
+    const stop = await screen.findByRole('button', {
+      name: t('screens.supplements.stopNamed', { name: 'Suplemento A' }),
+    });
+    stop.focus();
+    await user.keyboard('{Enter}');
+    // The row moved into the collapsed "Parados" group: focus lands on its summary.
+    const summary = await screen.findByText(s('sections.stopped'));
+    await waitFor(() => {
+      expect(summary).toHaveFocus();
+    });
+    expect(screen.getByText(s('stoppedStatus'))).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    const resume = await screen.findByRole('button', {
+      name: t('screens.supplements.resumeNamed', { name: 'Suplemento A' }),
+    });
+    resume.focus();
+    await user.keyboard('{Enter}');
+    const stopAgain = await screen.findByRole('button', {
+      name: t('screens.supplements.stopNamed', { name: 'Suplemento A' }),
+    });
+    await waitFor(() => {
+      expect(stopAgain).toHaveFocus();
+    });
+    expect(screen.getByText(s('resumedStatus'))).toBeInTheDocument();
+  });
+
+  it('treats a saved item with an unreadable response as saved and refetches', async () => {
+    const api = fakeSupplements();
+    api.create.mockImplementation(() => Promise.resolve({ ok: true, item: null }));
+    await setup(api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: s('add') }));
+    await user.type(screen.getByLabelText(s('form.name')), 'Suplemento Z');
+    const calls = api.list.mock.calls.length;
+    await user.click(screen.getByRole('button', { name: s('form.save') }));
+    expect(await screen.findByText(s('form.saved'))).toBeInTheDocument();
+    await waitFor(() => {
+      expect(api.list.mock.calls.length).toBeGreaterThan(calls);
+    });
+  });
+
   it('deletes only after the confirmation dialog', async () => {
     const api = await setup(fakeSupplements([A()]));
     const user = userEvent.setup();

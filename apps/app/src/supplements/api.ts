@@ -31,8 +31,9 @@ export interface ApiIssue {
 
 export type Failure = { status: number } | 'network';
 export type ActionResult = { ok: true } | { ok: false; error: Failure; issues: ApiIssue[] };
+/** `item: null`: the write succeeded (2xx) but the body could not be read; refetch the list. */
 export type SaveResult =
-  { ok: true; item: SupplementItem } | { ok: false; error: Failure; issues: ApiIssue[] };
+  { ok: true; item: SupplementItem | null } | { ok: false; error: Failure; issues: ApiIssue[] };
 
 export interface SupplementsApi {
   /** `GET /api/me/supplements`; throws on a network failure, a non-200 or a malformed body. */
@@ -187,12 +188,13 @@ export function createSupplementsApi(
     const res = await send(method, path, body);
     if (res === 'network') return { ok: false, error: 'network', issues: [] };
     if (!res.ok) return { ok: false, ...(await failure(res)) };
+    // A 2xx means the server stored it: an unreadable body is "saved, item unknown", never a failure.
     try {
       const b = await json(res);
       if (!isObj(b)) throw new SupplementsLoadError();
       return { ok: true, item: parseItem(b.item) };
     } catch {
-      return { ok: false, error: { status: res.status }, issues: [] };
+      return { ok: true, item: null };
     }
   }
 
