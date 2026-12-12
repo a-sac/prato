@@ -146,6 +146,27 @@ export const ROW_ARBITRARIES: { [N in ScopedTableName]: ArbitraryFor<N> } = {
     update: fc.nat({ max: 1000 }).map((rev) => ({ rev })),
     maxPerScope: 1,
   },
+  // 042b: one list per household and Monday; the update leaves the unique columns alone.
+  shopping_list: {
+    insert: fc.record({
+      start: fc.constantFrom('2026-03-02'),
+      rev: fc.nat({ max: 1000 }),
+      sourceStamp: fc.constant('stamp'),
+    }),
+    update: fc.nat({ max: 1000 }).map((rev) => ({ rev })),
+    maxPerScope: 1,
+  },
+  // 042b: manual items (no list), so no parent; the flags are registers the update may flip.
+  shopping_item: {
+    insert: fc.record({
+      itemKey: fc.constant('food:arroz-cru'),
+      name: fc.constant('Arroz'),
+      aisle: fc.constant('dryGoods'),
+      unit: fc.constant('g'),
+    }),
+    update: fc.boolean().map((checked) => ({ checked })),
+    maxPerScope: null,
+  },
   household_context: {
     insert: fc.record({
       doc: fc.constantFrom(defaultHouseholdContext([]), defaultHouseholdContext(['m-a', 'm-b'])),

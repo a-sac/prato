@@ -56,6 +56,7 @@ import {
 } from '@prato/domain';
 import { type Clock, inviteOps, type InviteOps } from './invites.ts';
 import { parseHouseholdName } from './onboarding.ts';
+import { type ShoppingStore, shoppingOps } from './shopping.ts';
 import { type WeekPlanning, weekPlanningOps } from './weeks.ts';
 import {
   household,
@@ -66,6 +67,8 @@ import {
   personContext,
   planRulesVersion,
   recipe,
+  shoppingItem,
+  shoppingList,
   supplement,
   supplementLog,
   weekPlan,
@@ -166,6 +169,8 @@ export const PROD_REGISTRY = {
     household_context: householdContext,
     week_plan: weekPlan,
     household_product: householdProduct,
+    shopping_list: shoppingList,
+    shopping_item: shoppingItem,
   },
   peer: PEER_CATEGORY,
 } as const satisfies {
@@ -346,6 +351,8 @@ export interface ScopedDb<R extends Registry = typeof PROD_REGISTRY> {
    * write of a generated week. Server-only; never on `McpScopedDb`.
    */
   readonly weekPlanning: WeekPlanning;
+  /** The household's shopping list (042b): rows of this household only, no person data. */
+  readonly shopping: ShoppingStore;
   /** Runs `fn` with a `ScopedDb` of the same scope on one transaction. */
   transaction<T>(fn: (sdb: ScopedDb<R>) => Promise<T>): Promise<T>;
 }
@@ -827,6 +834,7 @@ export function createScopedDb<R extends Registry>(
     scope,
     invites: inviteOps(db, scope, clock),
     weekPlanning: weekPlanningOps(db, scope),
+    shopping: shoppingOps(db, scope),
     own: access(db, registry.person, 'personId', scope.personId),
     shared: access(db, registry.shared, 'householdId', scope.householdId),
     peer: peerAccess(db, scope, registry.person, registry.peer, clock),

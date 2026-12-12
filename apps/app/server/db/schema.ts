@@ -481,6 +481,101 @@ export const householdProduct = pgTable(
   ],
 );
 
+/**
+ * 042b: the household's shopping list of one week (shared logistics, no person column). `rev` is the
+ * compare-and-swap counter of generation (042c); `source_stamp` is a server-side hash of the week's
+ * sources, never read by a client.
+ */
+export const shoppingList = pgTable(
+  'shopping_list',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    start: date('start', { mode: 'string' }).notNull(),
+    rev: integer('rev').notNull().default(0),
+    sourceStamp: text('source_stamp').notNull().default(''),
+    generatedAt: timestamp('generated_at', { withTimezone: true }).notNull().defaultNow(),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'shopping_list_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    unique('shopping_list_household_start_key').on(t.householdId, t.start),
+    unique('shopping_list_id_household_key').on(t.id, t.householdId),
+    check('shopping_list_rev_check', sql`${t.rev} >= 0`),
+  ],
+);
+
+/**
+ * 042b: one line of the shared list. `list_id` null is a manual item (shown in both weeks). The
+ * `checked`, `at_home` and `removed` flags are last-write-wins registers with the client time (epoch
+ * ms, 0 = never written) of the write that set them (ADR-091). `qty` is the rounded buy, never need.
+ */
+export const shoppingItem = pgTable(
+  'shopping_item',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    listId: uuid('list_id'),
+    itemKey: text('item_key').notNull(),
+    name: text('name').notNull(),
+    aisle: text('aisle').notNull(),
+    unit: text('unit').notNull(),
+    qty: real('qty'),
+    packs: jsonb('packs')
+      .$type<unknown>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    cooked: boolean('cooked').notNull().default(false),
+    toCheck: boolean('to_check').notNull().default(false),
+    fromMeal: boolean('from_meal').notNull().default(false),
+    fromRecurring: boolean('from_recurring').notNull().default(false),
+    uses: text('uses')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    checked: boolean('checked').notNull().default(false),
+    checkedAt: doublePrecision('checked_at').notNull().default(0),
+    atHome: boolean('at_home').notNull().default(false),
+    atHomeAt: doublePrecision('at_home_at').notNull().default(0),
+    removed: boolean('removed').notNull().default(false),
+    removedAt: doublePrecision('removed_at').notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'shopping_item_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'shopping_item_list_fkey',
+      columns: [t.listId, t.householdId],
+      foreignColumns: [shoppingList.id, shoppingList.householdId],
+    }).onDelete('cascade'),
+    check('shopping_item_item_key_check', sql`${t.itemKey} ~ '^(food|name):'`),
+    check('shopping_item_qty_check', sql`${t.qty} > 0`),
+    check(
+      'shopping_item_origin_check',
+      sql`(${t.listId} IS NULL) = (NOT ${t.fromMeal} AND NOT ${t.fromRecurring}) AND (${t.listId} IS NOT NULL OR ${t.qty} IS NULL)`,
+    ),
+    check(
+      'shopping_item_uses_check',
+      sql`cardinality(${t.uses}) <= 50 AND (cardinality(${t.uses}) = 0 OR ${t.fromMeal})`,
+    ),
+    check(
+      'shopping_item_register_check',
+      sql`${t.checkedAt} >= 0 AND ${t.atHomeAt} >= 0 AND ${t.removedAt} >= 0`,
+    ),
+    uniqueIndex('shopping_item_list_key_unit_idx')
+      .on(t.listId, t.itemKey, t.unit)
+      .where(sql`${t.listId} IS NOT NULL`),
+  ],
+);
+
 export const deployTarget = pgTable(
   'deploy_target',
   {

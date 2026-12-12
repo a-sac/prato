@@ -1,0 +1,131 @@
+/**
+ * The household's shopping list as the client reads it (spec 042b AC1). Built from the household's
+ * own rows only (`sdb.shopping`, `sdb.shared`); `qty` is the rounded buy, never the exact need, and
+ * no row names a person. `weekChanged` stays `false` until generation (042c) stamps list sources.
+ */
+import {
+  addDays,
+  AISLES,
+  type Aisle,
+  cartExpired,
+  type IsoDate,
+  type ListItem,
+  loadWeekDoc,
+  type RecipeContent,
+  weekStart,
+  weekStatus,
+} from '@prato/domain';
+import type { ScopedDb } from '../db/scoped.ts';
+
+export interface ShoppingWeek {
+  start: IsoDate;
+  status: 'none' | 'proposta' | 'aprovada';
+  list: { rev: number; generatedAt: string; weekChanged: boolean } | null;
+}
+
+export interface ShoppingItemBody {
+  id: string;
+  start: IsoDate | null;
+  key: string;
+  name: string;
+  aisle: Aisle;
+  unit: string;
+  qty: number | null;
+  packs: { size: number; count: number }[];
+  cooked: boolean;
+  check: boolean;
+  origins: string[];
+  uses: string[];
+  checked: boolean;
+  atHome: boolean;
+}
+
+export interface ShoppingBody {
+  weeks: [ShoppingWeek, ShoppingWeek];
+  items: ShoppingItemBody[];
+  recipes: Record<string, string>;
+}
+
+const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+const order = (a: ListItem, b: ListItem): number =>
+  cmp(a.start ?? '', b.start ?? '') ||
+  AISLES.indexOf(a.aisle) - AISLES.indexOf(b.aisle) ||
+  cmp(a.key, b.key) ||
+  cmp(a.unit, b.unit) ||
+  cmp(a.id, b.id);
+
+function publicItem(i: ListItem): ShoppingItemBody {
+  return {
+    id: i.id,
+    start: i.start,
+    key: i.key,
+    name: i.name,
+    aisle: i.aisle,
+    unit: i.unit,
+    qty: i.qty,
+    packs: i.packs.map((p) => ({ size: p.size, count: p.count })),
+    cooked: i.cooked,
+    check: i.check,
+    origins: [...i.origins],
+    uses: [...i.uses],
+    checked: i.checked,
+    atHome: i.atHome,
+  };
+}
+
+/** Whether a stored week is `proposta` or `aprovada`; one that fails to load reads as `none`. */
+async function statusOf(
+  sdb: ScopedDb,
+  start: IsoDate,
+  memberIds: readonly string[],
+): Promise<ShoppingWeek['status']> {
+  const [row] = await sdb.shared.select('week_plan', {
+    where: (t, o) => o.eq(t.start, start),
+    limit: 1,
+  });
+  if (!row) return 'none';
+  const loaded = loadWeekDoc(row.doc, memberIds);
+  return loaded.ok ? weekStatus(loaded.value, memberIds) : 'none';
+}
+
+export async function readShopping(sdb: ScopedDb, today: IsoDate): Promise<ShoppingBody> {
+  const thisWeek = weekStart(today);
+  const starts = [thisWeek, addDays(thisWeek, 7)] as const;
+  const members = await sdb.members();
+  const memberIds = members.map((m) => m.id);
+  const { lists, items } = await sdb.shopping.read();
+
+  const weeks = (await Promise.all(
+    starts.map(async (start) => {
+      const l = lists.find((x) => x.start === start);
+      return {
+        start,
+        status: await statusOf(sdb, start, memberIds),
+        list: l
+          ? { rev: l.rev, generatedAt: l.generatedAt.toISOString(), weekChanged: false }
+          : null,
+      };
+    }),
+  )) as ShoppingBody['weeks'];
+
+  const shown = items
+    .filter((i) =>
+      i.start === null
+        ? !i.removed && !cartExpired(i, today)
+        : !i.removed && (i.start === starts[0] || i.start === starts[1]),
+    )
+    .sort(order);
+
+  const ids = [...new Set(shown.flatMap((i) => i.uses))];
+  const rows =
+    ids.length === 0
+      ? []
+      : await sdb.shared.select('recipe', { where: (t, o) => o.inArray(t.id, ids) });
+  const recipes: Record<string, string> = {};
+  for (const r of [...rows].sort((a, b) => cmp(a.id, b.id))) {
+    const name = (r.content as Partial<RecipeContent>).name;
+    if (typeof name === 'string') recipes[r.id] = name;
+  }
+  return { weeks, items: shown.map(publicItem), recipes };
+}

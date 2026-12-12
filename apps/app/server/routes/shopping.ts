@@ -1,0 +1,112 @@
+/**
+ * `/api/shopping` (spec 042b, ADR-091): the household's shared list for this and next Lisbon week.
+ * `GET` reads it (ETag, `If-None-Match` answers 304); `POST /ops` applies check-off, "at home",
+ * remove and add ops as last-write-wins registers. The scope comes only from the session (no
+ * household or person id in any request); the household's rows are the only ones visible.
+ * Errors are `{ code }` only.
+ */
+import { type IsoDate, type ListOp, LIST_BOUNDS } from '@prato/domain';
+import { createHash } from 'node:crypto';
+import { Hono, type MiddlewareHandler } from 'hono';
+import type { RateLimitResult } from '../db/mcp-principal.ts';
+import { jsonBodyLimit, readJsonObject } from '../http/body.ts';
+import type { ScopeEnv } from '../http/scope.ts';
+import { indexOf, loadRows, recordBought } from '../products/usage.ts';
+import { readShopping, type ShoppingBody } from '../shopping/view.ts';
+
+export const SHOPPING_BODY_LIMIT = 32 * 1024;
+
+export interface ShoppingRouteDeps {
+  requireScope: MiddlewareHandler<ScopeEnv>;
+  /** The household's "today" (Europe/Lisbon). */
+  today: () => IsoDate;
+  /** Wall clock in epoch ms. */
+  now: () => number;
+  /** The per-person limit of `POST /ops`; `null` when no database is configured. */
+  limit: ((personId: string, nowMs: number) => Promise<RateLimitResult>) | null;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const KEY = /^(food|name):.{1,200}$/s;
+
+const limitBody = jsonBodyLimit(SHOPPING_BODY_LIMIT);
+
+const hasExactly = (o: Record<string, unknown>, keys: readonly string[]): boolean => {
+  const got = Object.keys(o);
+  return got.length === keys.length && keys.every((k) => got.includes(k));
+};
+
+function parseOp(raw: unknown): ListOp | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  if (typeof o.id !== 'string' || !UUID.test(o.id)) return null;
+  if (typeof o.at !== 'number' || !Number.isFinite(o.at) || o.at < 0) return null;
+  if (o.op === 'add') {
+    if (!hasExactly(o, ['op', 'id', 'key', 'at'])) return null;
+    if (typeof o.key !== 'string' || !KEY.test(o.key)) return null;
+    return { op: 'add', id: o.id, key: o.key, at: o.at };
+  }
+  if (o.op === 'check' || o.op === 'atHome' || o.op === 'remove') {
+    if (!hasExactly(o, ['op', 'id', 'value', 'at']) || typeof o.value !== 'boolean') return null;
+    return { op: o.op, id: o.id, value: o.value, at: o.at };
+  }
+  return null;
+}
+
+/** `{ ops }` with 1 to `opsMax` well-formed ops, or null. */
+function parseOps(body: Record<string, unknown> | null): ListOp[] | null {
+  if (!body || !hasExactly(body, ['ops']) || !Array.isArray(body.ops)) return null;
+  const raw: unknown[] = body.ops;
+  if (raw.length < 1 || raw.length > LIST_BOUNDS.opsMax) return null;
+  const ops = raw.map(parseOp);
+  return ops.every((o): o is ListOp => o !== null) ? ops : null;
+}
+
+export function shoppingRoutes({ requireScope, today, now, limit }: ShoppingRouteDeps) {
+  const app = new Hono<ScopeEnv>();
+  app.use('*', async (c, next) => {
+    c.header('cache-control', 'no-store');
+    await next();
+  });
+  app.use('*', requireScope);
+
+  const etagOf = (body: ShoppingBody): string =>
+    `"${createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 32)}"`;
+
+  app.get('/', async (c) => {
+    const body = await readShopping(c.var.sdb, today());
+    const etag = etagOf(body);
+    c.header('etag', etag);
+    const sent = c.req.header('if-none-match');
+    if (sent?.split(',').some((t) => t.trim().replace(/^W\//, '') === etag))
+      return c.body(null, 304);
+    return c.json(body);
+  });
+
+  app.post('/ops', limitBody, async (c) => {
+    const sdb = c.var.sdb;
+    const nowMs = now();
+    if (limit) {
+      const hit = await limit(sdb.scope.personId, nowMs);
+      if (!hit.ok) {
+        c.header('retry-after', String(hit.retryAfterS));
+        return c.json({ code: 'RATE_LIMITED' }, 429);
+      }
+    }
+    const ops = parseOps(await readJsonObject(c.req.raw));
+    if (!ops) return c.json({ code: 'INVALID_BODY' }, 400);
+
+    const index = indexOf(await loadRows(sdb));
+    const result = await sdb.shopping.apply(ops, {
+      now: nowMs,
+      product: (key) => {
+        const p = index.products.get(key);
+        return p ? { name: p.name, aisle: p.aisle, unit: p.unit } : undefined;
+      },
+    });
+    await recordBought(sdb, result.newlyChecked, today());
+    return c.json({ ...(await readShopping(sdb, today())), ignored: result.ignored });
+  });
+
+  return app;
+}
