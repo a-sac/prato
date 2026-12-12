@@ -1,7 +1,10 @@
 import { Link } from '@tanstack/react-router';
 import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
+import { nativeNeutralButtonClass } from '@/components/button-classes';
+import { cn } from '@/lib/utils';
 import type { MealName, PersonalSlotMeal, WeekCell, WeekMember, WeekView } from './api.ts';
+import type { SwapRequest } from './SwapSheet.tsx';
 import { attendanceOf } from './attendance.ts';
 import { AttendanceChips } from './AttendanceChips.tsx';
 
@@ -47,9 +50,46 @@ function Badge({ children }: { children: string }) {
   );
 }
 
-function Cell({ week, cell }: { week: WeekView; cell: WeekCell }) {
+type OnSwap = ((r: SwapRequest) => void) | undefined;
+
+/** Own-only badges (033d): extra plan components on the viewer's serving and their plan fit. */
+function OwnBadges({ week, mealKey }: { week: WeekView; mealKey: string }) {
+  const fit = week.mine.fits[mealKey];
+  return (
+    <>
+      {week.mine.adapted.includes(mealKey) ? (
+        <Badge>{t('screens.week.badges.adapted')}</Badge>
+      ) : null}
+      {fit ? <Badge>{t(`screens.week.badges.${fit}`)}</Badge> : null}
+    </>
+  );
+}
+
+function SwapButton({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onPress}
+      className={cn(
+        'inline-flex min-h-11 min-w-11 items-center justify-center rounded-input px-3 font-semibold',
+        nativeNeutralButtonClass,
+      )}
+    >
+      {t('screens.week.swap.open')}
+    </button>
+  );
+}
+
+const lower = (s: string) => s.toLocaleLowerCase('pt-PT');
+
+function Cell({ week, cell, onSwap }: { week: WeekView; cell: WeekCell; onSwap: OnSwap }) {
   const owner = cell.kind === 'shared' ? undefined : cell.eaters[0];
   const self = week.members.find((m) => m.id === owner)?.isSelf === true;
+  const selfId = week.members.find((m) => m.isSelf)?.id;
+  // ADR-042 edit rule: shared cells and one's own single-eater cells; never a cell with no cook time.
+  const swappable = (cell.kind === 'shared' || self) && cell.unfilled !== 'noCookTime';
+  const eats = selfId !== undefined && cell.eaters.includes(selfId);
   const other = nameOf(week.members, owner);
   let label: string | null = null;
   if (cell.kind === 'individual') {
@@ -59,43 +99,92 @@ function Cell({ week, cell }: { week: WeekView; cell: WeekCell }) {
   }
   // Hidden by the other member's sharing: no recipe, no reason, no unfilled code.
   const hidden = cell.recipeId === null && cell.unfilled === undefined && cell.kind !== 'shared';
+  const swapLabel = t('screens.week.swap.swapFor', {
+    meal: lower(t(MEAL_LABEL[cell.meal])),
+    day: dayLabel(cell.date),
+  });
   return (
-    <div className="flex flex-col gap-0.5">
-      {label ? <span className="text-sm text-ink-muted">{label}</span> : null}
-      {hidden ? (
-        <span>{t('screens.week.hiddenMeal', { name: other })}</span>
-      ) : cell.recipeId !== null ? (
-        <span className="flex flex-wrap items-center gap-2">
-          <RecipeName week={week} id={cell.recipeId} />
-          {cell.why.includes('new') ? <Badge>{t('screens.week.badges.new')}</Badge> : null}
-          {cell.why.includes('quick') ? <Badge>{t('screens.week.badges.quick')}</Badge> : null}
-        </span>
-      ) : (
-        <span className="text-ink-muted">
-          {cell.unfilled === 'noCookTime'
-            ? t('screens.week.noCookTime')
-            : t('screens.week.noSuggestion')}
-        </span>
-      )}
+    <div className="flex items-start justify-between gap-2">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        {label ? <span className="text-sm text-ink-muted">{label}</span> : null}
+        {hidden ? (
+          <span>{t('screens.week.hiddenMeal', { name: other })}</span>
+        ) : cell.recipeId !== null ? (
+          <span className="flex flex-wrap items-center gap-2">
+            <RecipeName week={week} id={cell.recipeId} />
+            {cell.why.includes('new') ? <Badge>{t('screens.week.badges.new')}</Badge> : null}
+            {cell.why.includes('quick') ? <Badge>{t('screens.week.badges.quick')}</Badge> : null}
+            {eats ? <OwnBadges week={week} mealKey={cell.key} /> : null}
+          </span>
+        ) : (
+          <span className="text-ink-muted">
+            {cell.unfilled === 'noCookTime'
+              ? t('screens.week.noCookTime')
+              : t('screens.week.noSuggestion')}
+          </span>
+        )}
+      </div>
+      {swappable && onSwap ? (
+        <SwapButton
+          label={swapLabel}
+          onPress={() => {
+            onSwap({ key: cell.key, label: swapLabel });
+          }}
+        />
+      ) : null}
     </div>
   );
 }
 
-function Personal({ week, meal }: { week: WeekView; meal: PersonalSlotMeal }) {
+function Personal({
+  week,
+  meal,
+  onSwap,
+}: {
+  week: WeekView;
+  meal: PersonalSlotMeal;
+  onSwap: OnSwap;
+}) {
+  const label = t('screens.week.swap.swapFor', {
+    meal: lower(t(`screens.week.slots.${meal.slot}`)),
+    day: dayLabel(meal.date),
+  });
   return (
-    <li className="flex flex-col gap-0.5">
-      <span className="text-sm text-ink-muted">{t(`screens.week.slots.${meal.slot}`)}</span>
-      {meal.recipeId !== null ? (
-        <RecipeName week={week} id={meal.recipeId} />
-      ) : meal.unfilled ? (
-        <span className="text-ink-muted">{t('screens.week.noPersonal')}</span>
+    <li className="flex items-start justify-between gap-2">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-sm text-ink-muted">{t(`screens.week.slots.${meal.slot}`)}</span>
+        {meal.recipeId !== null ? (
+          <span className="flex flex-wrap items-center gap-2">
+            <RecipeName week={week} id={meal.recipeId} />
+            <OwnBadges week={week} mealKey={meal.key} />
+          </span>
+        ) : meal.unfilled ? (
+          <span className="text-ink-muted">{t('screens.week.noPersonal')}</span>
+        ) : null}
+      </div>
+      {onSwap ? (
+        <SwapButton
+          label={label}
+          onPress={() => {
+            onSwap({ key: meal.key, label });
+          }}
+        />
       ) : null}
     </li>
   );
 }
 
 /** One card per day (no 7-column grid at 360px): Almoço and Jantar rows, then the viewer's own meals. */
-export function DayCard({ week, date }: { week: WeekView; date: string }) {
+export function DayCard({
+  week,
+  date,
+  onSwap,
+}: {
+  week: WeekView;
+  date: string;
+  /** Opens the swap sheet; absent = no swap buttons. */
+  onSwap?: (r: SwapRequest) => void;
+}) {
   const ids = week.members.map((m) => m.id);
   const personal = week.mine.meals.filter((m) => m.date === date);
   return (
@@ -112,7 +201,7 @@ export function DayCard({ week, date }: { week: WeekView; date: string }) {
           <div key={meal} className="flex flex-col gap-1.5">
             <h3 className="font-semibold">{t(MEAL_LABEL[meal])}</h3>
             {cells.map((c) => (
-              <Cell key={c.key} week={week} cell={c} />
+              <Cell key={c.key} week={week} cell={c} onSwap={onSwap} />
             ))}
             <AttendanceChips members={week.members} attendance={attendanceOf(cells, ids)} />
           </div>
@@ -123,7 +212,7 @@ export function DayCard({ week, date }: { week: WeekView; date: string }) {
           <h3 className="font-semibold">{t('screens.week.yours')}</h3>
           <ul className="flex flex-col gap-1.5">
             {personal.map((m) => (
-              <Personal key={m.key} week={week} meal={m} />
+              <Personal key={m.key} week={week} meal={m} onSwap={onSwap} />
             ))}
           </ul>
         </div>

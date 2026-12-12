@@ -1,8 +1,9 @@
 import { ptPT } from '../src/i18n/pt-PT.ts';
 import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures.ts';
 
-// Semana (spec 033c/033c1): against the real /api/weeks. A generates next week, both members see
-// the shared meals, A approves ("Falta B aprovar"), B approves, axe at 360px. Synthetic data only.
+// Semana (spec 033c/033c1/033d): against the real /api/weeks. A generates next week, both members
+// see the shared meals, A swaps a shared meal with the keyboard (B sees it) and undoes it, A
+// approves ("Falta B aprovar"), B approves, axe at 360px. Synthetic data only.
 test.skip(EXTERNAL, 'needs the stored synthetic sessions');
 
 const w = ptPT.screens.week;
@@ -22,6 +23,32 @@ function recipe(name: string, meals: string[], tags: string[], totalMinutes = 30
     ingredients: [{ key: 'arroz', name: 'Arroz cozido', qty: 200, unit: 'g' }],
     steps: ['Passo sintético.'],
   };
+}
+
+/** The day label DayCard renders (same Intl options). */
+const dayLabel = (date: string) =>
+  new Intl.DateTimeFormat('pt-PT', {
+    timeZone: 'UTC',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'short',
+  }).format(Date.parse(`${date}T00:00:00Z`));
+
+interface ApiWeek {
+  rev: number;
+  meals: {
+    key: string;
+    date: string;
+    meal: 'lunch' | 'dinner';
+    kind: string;
+    recipeId?: string | null;
+  }[];
+}
+async function apiWeek(
+  ctx: { request: { get: (u: string) => Promise<{ json: () => Promise<unknown> }> } },
+  start: string,
+) {
+  return ((await (await ctx.request.get(`/api/weeks/${start}`)).json()) as { week: ApiWeek }).week;
 }
 
 /** Next Lisbon Monday as YYYY-MM-DD. */
@@ -143,6 +170,36 @@ test.describe('semana', () => {
       await expect(pb.getByText(new RegExp(`Prato ${suffix}`)).first()).toBeVisible();
       await expect(pb.getByText(/: (Casa|Fora|Marmita)$/).first()).toBeVisible();
       // A's personal meals staying hidden from B is covered by the weeks contract tests (033b).
+
+      // 033d: A swaps a shared meal with the keyboard only; B sees it; A undoes it.
+      const before = await apiWeek(a, start);
+      const cell = before.meals.find((m) => m.kind === 'shared' && m.recipeId);
+      expect(cell).toBeDefined();
+      if (!cell) throw new Error('no shared meal');
+      const mealName = (cell.meal === 'lunch' ? w.lunch : w.dinner).toLocaleLowerCase('pt-PT');
+      const swapFor = w.swap.swapFor
+        .replace('{meal}', mealName)
+        .replace('{day}', dayLabel(cell.date));
+      await pa.getByRole('button', { name: swapFor, exact: true }).focus();
+      await pa.keyboard.press('Enter');
+      const sheet = pa.getByRole('dialog', { name: w.swap.title });
+      await expect(sheet).toBeVisible();
+      const option = sheet.getByRole('button', { name: new RegExp(`Prato ${suffix}`) }).first();
+      await expect(option).toBeVisible();
+      await expectNoAxeViolations(pa);
+      await option.focus();
+      await pa.keyboard.press('Enter');
+      await expect(sheet).toBeHidden();
+      await expect(pa.getByText(w.swap.swapped)).toBeVisible();
+      const swapped = (await apiWeek(b, start)).meals.find((m) => m.key === cell.key);
+      expect(swapped?.recipeId).toBeTruthy();
+      expect(swapped?.recipeId).not.toBe(cell.recipeId);
+      await pa.getByRole('button', { name: w.swap.undo }).focus();
+      await pa.keyboard.press('Enter');
+      await expect(pa.getByText(w.swap.swapped)).toBeHidden();
+      await expect
+        .poll(async () => (await apiWeek(b, start)).meals.find((m) => m.key === cell.key)?.recipeId)
+        .toBe(cell.recipeId);
 
       // A approves: waiting for B.
       await pa.getByRole('button', { name: w.approve }).click();
