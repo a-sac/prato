@@ -38,12 +38,15 @@ import {
   type DietCategory,
   type Facet,
   type FacetMap,
+  type LeftoverPref,
   localIsoDate,
+  parseLeftoverPref,
   parsePortionPref,
   parseSharingPatch,
   type PortionPref,
   projectForViewer,
   type SharingPrefs,
+  toLeftoverPref,
   toMeasurementLevel,
   toPortionPref,
   type Trend,
@@ -324,6 +327,10 @@ export interface ScopedDb<R extends Registry = typeof PROD_REGISTRY> {
    * throws before any SQL.
    */
   setPortionPref(pref: PortionPref): Promise<PortionPref>;
+  /** The caller's own "eats reheated leftovers" preference (032b), read through `toLeftoverPref`. */
+  leftoverPref(): Promise<LeftoverPref>;
+  /** Updates only the caller's `eats_leftovers`. Re-validated here; invalid throws before any SQL. */
+  setLeftoverPref(pref: LeftoverPref): Promise<LeftoverPref>;
   /** Renames the scope's household. Owner only, checked here before any SQL. */
   renameHousehold(name: string | null): Promise<RenameHouseholdResult>;
   /** Household invites (012a), owner-gated by `can(role, 'invite')`; never via `shared`. */
@@ -877,6 +884,24 @@ export function createScopedDb<R extends Registry>(
         .returning({ portionScale: person.portionScale });
       if (!row) throw new ScopeViolation('unknown_table', 'person');
       return toPortionPref(row.portionScale);
+    },
+    async leftoverPref() {
+      const [row] = await db
+        .select({ eatsLeftovers: person.eatsLeftovers })
+        .from(person)
+        .where(eq(person.id, scope.personId));
+      return toLeftoverPref(row?.eatsLeftovers);
+    },
+    async setLeftoverPref(pref) {
+      const parsed = parseLeftoverPref(pref);
+      if (!parsed.ok) throw new ScopeViolation('invalid_query', 'person');
+      const [row] = await db
+        .update(person)
+        .set({ eatsLeftovers: parsed.value.eatsLeftovers })
+        .where(eq(person.id, scope.personId))
+        .returning({ eatsLeftovers: person.eatsLeftovers });
+      if (!row) throw new ScopeViolation('unknown_table', 'person');
+      return toLeftoverPref(row.eatsLeftovers);
     },
     async renameHousehold(name) {
       if (!can(scope.role, 'renameHousehold')) return { ok: false, code: 'FORBIDDEN_ROLE' };

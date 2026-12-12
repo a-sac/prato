@@ -10,6 +10,7 @@ import { createQueryClient } from '@/lib/query-client';
 import type { PortionApi, PortionResult } from '@/me/portion';
 import { createAppRouter } from '@/router';
 import { fakeAuth } from '@/test/fake-auth';
+import { fakeLeftovers } from '@/test/fake-leftovers';
 import { fakePortion } from '@/test/fake-portion';
 
 // Spec 031b: Eu → "Porção habitual" (AC5–AC7).
@@ -25,7 +26,13 @@ afterEach(() => {
 
 async function setup(portion: PortionApi = fakePortion(), queryClient = createQueryClient()) {
   const history = createMemoryHistory({ initialEntries: ['/hoje', '/eu'] });
-  const router = createAppRouter({ history, queryClient, auth: fakeAuth(), portion });
+  const router = createAppRouter({
+    history,
+    queryClient,
+    auth: fakeAuth(),
+    portion,
+    leftovers: fakeLeftovers(),
+  });
   await router.load();
   render(
     <QueryClientProvider client={queryClient}>

@@ -82,3 +82,4 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-11 | 041b Product reference (`content/products/reference.json`, 90 generic non-food and pantry items; `validateProductContent` with six issue codes; completeness test) | done | PR #114 | 1 | ADR-090 |
 | 2026-12-11 | 035a3 `recipes` MCP `search` (name or ingredient query, tag incl. derived protein tags, paged brief ≤ 610 bytes) and `get` (by exact name, `detail:"full"` in input form), budget samples, contract/privacy tests | done | PR #118 | 1 | – |
 | 2026-12-11 | 023d review follow-up: discard has its own wording, success only after the refetch succeeds (retry otherwise), date errors focused and announced | done | PR #119 | 1 | – |
+| 2026-12-12 | 032b "Como sobras reaquecidas": `person.eats_leftovers` (add-only migration 0013), `parseLeftoverPref`/`toLeftoverPref`, GET/PATCH `/api/me/leftovers`, Eu "Sobras" switch, contract/privacy/e2e tests | in-review | – | 1 | ADR-094 |

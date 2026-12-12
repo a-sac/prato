@@ -10,6 +10,7 @@ import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
 import { createAppRouter } from '@/router';
 import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
+import { fakeLeftovers } from '@/test/fake-leftovers';
 import { fakePortion } from '@/test/fake-portion';
 
 afterEach(() => {
@@ -24,7 +25,13 @@ const axeOpts = { rules: { 'color-contrast': { enabled: false } } };
 async function setup(auth = fakeAuth(), path = '/eu') {
   const queryClient = createQueryClient();
   const history = createMemoryHistory({ initialEntries: ['/hoje', path] });
-  const router = createAppRouter({ history, queryClient, auth, portion: fakePortion() });
+  const router = createAppRouter({
+    history,
+    queryClient,
+    auth,
+    portion: fakePortion(),
+    leftovers: fakeLeftovers(),
+  });
   await router.load();
   render(
     <QueryClientProvider client={queryClient}>
