@@ -19,6 +19,7 @@ Assumptions: 020's `PlanRulesContent`, `Target`, `DayType`, `SlotKind` and `dail
 
 - [ ] AC1 Observe. `observe({ at, plan: { version, effectiveFrom, content }, estimate, training })` returns an `Observation`.
   - Plan values per day type are the midpoint of `dailyTargetsFor(content, dt).kcal / .proteinG`, but only when that target's `source` is `dietitian` or `derived`. An `estimated` or missing target gives `null`, so an estimate is never compared with itself.
+  - (Amended in review, stricter.) A `derived` target counts only when `plan.derivedComplete[block][macro] === true` (025a `partial: false`; `block` is the stored daily block, so training falls back to rest). Otherwise it is not comparable: `null`, with source `derivedPartial`, because a partial derived target undercounts the plan.
   - `estimate: null | { training, rest: { kcal: [lo, hi], proteinG: [lo, hi] }, method: { energy: 'mifflinStJeor', activityFactor, proteinGPerKg: [lo, hi] } }`.
   - `training: { daysPerWeek (integer 0–7), minutesPerWeek (0–2100), source: 'routine' | 'week' }`.
   - Values are rounded (kcal to 10, protein to 1 g, minutes to 15), so jitter does not create new observations.
@@ -31,6 +32,7 @@ Assumptions: 020's `PlanRulesContent`, `Target`, `DayType`, `SlotKind` and `dail
   - A plan version change or an `unknown` day sets the kind off and resets both runs: a new plan gets its own 21 days, and there is no claim without data.
 - [ ] AC5 Logged hysteresis (051). The input is `logged: { weekStart, slot, logged, skipped }[]` for complete weeks only.
   - A week counts only when `logged ≥ 4`. Otherwise it, or a missing week, is `unknown`: both runs reset and the state stays.
+  - (Amended in review, stricter.) A week counts only when all seven days are under one observed plan version (lazy observations: each holds until the next). A week that starts before the first observation, or with a plan change inside it, is not counted; a change still resets.
   - `slotOftenSkipped` (per slot in the active plan) raises after 3 consecutive counted weeks with `skipped / logged ≥ 0.6` and clears after 2 consecutive weeks below 0.4.
   - Only `skipped` counts; swapped and eaten-out meals do not. A plan version change resets it.
 - [ ] AC6 One direction (safety 3). No signal exists for a plan *above* the estimate, and nothing can nudge toward eating less. For any input where each day type's plan value is ≥ its estimated lower bound, the energy and protein kinds are never raised.
@@ -70,7 +72,7 @@ Assumptions: 020's `PlanRulesContent`, `Target`, `DayType`, `SlotKind` and `dail
 
 ### Decided for 025d (storage, API, MCP field; critical; deps 025c, 022, 013b)
 - **Migration** (create-only): `plan_fit` (`person` scope), with `person_id uuid NOT NULL UNIQUE FK → person ON DELETE CASCADE`, `doc jsonb NOT NULL`, `rev integer NOT NULL DEFAULT 0`, timestamps, and the `CHECK`s from 029b. It is added to `TABLE_SCOPE` and `ROW_ARBITRARIES`. Access is only through `sdb.own`.
-- **Builder**: `server/plan-fit/inputs.ts` builds `observe` input from the caller's active plan version (022), the 025b estimate and training routine (039 week override when present), and `logged` from 051 when present.
+- **Builder**: `server/plan-fit/inputs.ts` builds `observe` input from the caller's active plan version (022), `derivedComplete` from 025a's `partial` flags (omitted means no derived target is compared), the 025b estimate and training routine (039 week override when present), and `logged` from 051 when present.
   - A person with no active plan or no estimate gets `{ visible: false }` and no row.
   - `today` is the Lisbon date (029b `localIsoDate`).
 - **Routes** (session, `requireScope`, `no-store`; POST behind the origin guard):
@@ -89,7 +91,7 @@ Assumptions: 020's `PlanRulesContent`, `Target`, `DayType`, `SlotKind` and `dail
   - A logger spy shows no summary number or date in any log line.
   - B's GET never creates a row.
   - A twin run (029b P2 style) shows B's responses are byte-identical whether or not A's plan fit is raised.
-  - When A shares `goals`, B's projection of A's plan fit holds at most the raised kinds (`kind`, `since`, `slot`): it carries no `estProteinG`, `estKcal`, `method`, plan value or gap/trend percentage, because `estProteinG` alone gives A's weight back through the public g/kg bands (the summary is `self`-only, ADR-099).
+  - When A shares `goals`, B's projection of A's plan fit (`projectPlanFitForPeer`) holds at most the raised energy and protein kinds (`kind`, `since`). It never carries `slotOftenSkipped` or `slot`, with any switches on: those come from A's meal logs, which `goals` does not cover (amended in review, stricter). It also carries no `estProteinG`, `estKcal`, `method`, plan value or gap/trend percentage, because `estProteinG` alone gives A's weight back through the public g/kg bands (the summary is `self`-only, ADR-099).
 
 ### Decided for 025e (card, summary screen, share; not critical; deps 025d, 023)
 - **`PlanFitCard`** is mounted at the top of Eu, and 034 mounts it on Hoje.

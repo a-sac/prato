@@ -5,6 +5,7 @@ import type { Result } from '../result';
 import { PLAN_FIT_BOUNDS as B } from './bounds';
 import {
   ENERGY_METHODS,
+  type DerivedCompleteness,
   type EnergyMethod,
   type Observation,
   type ObserveInput,
@@ -25,23 +26,57 @@ export function roundTo(x: number, step: number): number {
 
 const clamp = (x: number, min: number, max: number): number => Math.min(max, Math.max(min, x));
 
-/** A plan target counts only when it comes from the dietitian or from the plan's own foods. */
-function planValue(t: Target | undefined, m: Macro): number | null {
-  if (!t || (t.source !== 'dietitian' && t.source !== 'derived')) return null;
+/** The stored daily block a day type reads (`training` falls back to `rest`). */
+const blockOf = (content: PlanRulesContent, dt: DayType): DayType =>
+  dt === 'training' && content.daily.training ? 'training' : 'rest';
+
+/**
+ * The source of one day type's target. A `derived` target counts as complete only when the input
+ * says so (fail closed); otherwise it is `derivedPartial`.
+ */
+function daySource(
+  content: PlanRulesContent,
+  dt: DayType,
+  m: Macro,
+  complete: DerivedCompleteness | undefined,
+): PlanFitSource {
+  const s = dailyTargetsFor(content, dt)[m]?.source ?? null;
+  if (s !== 'derived') return s;
+  return complete?.[blockOf(content, dt)]?.[m] === true ? 'derived' : 'derivedPartial';
+}
+
+/**
+ * A plan target counts only when it comes from the dietitian or from the plan's own foods with
+ * every slot and equivalent resolved. A partial derived target undercounts the plan, so it is not
+ * comparable (`null`, unknown), never compared as if complete.
+ */
+function planValue(t: Target | undefined, source: PlanFitSource, m: Macro): number | null {
+  if (!t || (source !== 'dietitian' && source !== 'derived')) return null;
   const mid = (t.min + t.max) / 2;
   if (!Number.isFinite(mid)) return null;
   const v = roundTo(mid, B[m].round);
   return v >= B[m].min && v <= B[m].max ? v : null;
 }
 
-function planDay(content: PlanRulesContent, dt: DayType): PlanDayValues {
+function planDay(
+  content: PlanRulesContent,
+  dt: DayType,
+  complete: DerivedCompleteness | undefined,
+): PlanDayValues {
   const t = dailyTargetsFor(content, dt);
-  return { kcal: planValue(t.kcal, 'kcal'), proteinG: planValue(t.proteinG, 'proteinG') };
+  return {
+    kcal: planValue(t.kcal, daySource(content, dt, 'kcal', complete), 'kcal'),
+    proteinG: planValue(t.proteinG, daySource(content, dt, 'proteinG', complete), 'proteinG'),
+  };
 }
 
-function sourceOf(content: PlanRulesContent, m: Macro): PlanFitSource {
-  const a = dailyTargetsFor(content, 'training')[m]?.source ?? null;
-  const b = dailyTargetsFor(content, 'rest')[m]?.source ?? null;
+function sourceOf(
+  content: PlanRulesContent,
+  m: Macro,
+  complete: DerivedCompleteness | undefined,
+): PlanFitSource {
+  const a = daySource(content, 'training', m, complete);
+  const b = daySource(content, 'rest', m, complete);
   if (a === b) return a;
   if (a === null) return b;
   if (b === null) return a;
@@ -126,17 +161,20 @@ const effectiveFromOf = (v: unknown): IsoDate | null => (isIsoDate(v) && v >= B.
  * outside `PLAN_FIT_BOUNDS` become `null` (unknown), never a claim.
  */
 export function observe(input: ObserveInput): Observation {
-  const { content } = input.plan;
+  const { content, derivedComplete } = input.plan;
   const kinds = new Set(content.slots.map((s) => s.kind));
   return {
     at: input.at,
     plan: {
       version: versionOf(input.plan.version),
       effectiveFrom: effectiveFromOf(input.plan.effectiveFrom),
-      sources: { kcal: sourceOf(content, 'kcal'), proteinG: sourceOf(content, 'proteinG') },
+      sources: {
+        kcal: sourceOf(content, 'kcal', derivedComplete),
+        proteinG: sourceOf(content, 'proteinG', derivedComplete),
+      },
       slots: SLOT_ORDER.filter((k) => kinds.has(k)),
-      training: planDay(content, 'training'),
-      rest: planDay(content, 'rest'),
+      training: planDay(content, 'training', derivedComplete),
+      rest: planDay(content, 'rest', derivedComplete),
     },
     estimate: estimateOf(input.estimate),
     training: trainingOf(input.training),

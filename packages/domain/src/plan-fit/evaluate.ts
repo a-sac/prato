@@ -114,10 +114,34 @@ export function loggedIndex(logged: readonly LoggedWeek[]): Map<string, LoggedWe
   return byKey;
 }
 
+/**
+ * The plan of the week starting `w` (on or after `first.at`): the version in force on its last
+ * day, the slots present all week, and whether it counts. It counts only when all seven days are
+ * under one observed version (lazy observations: each holds until the next one is seen).
+ */
+function weekPlan(
+  obs: readonly Observation[],
+  first: Observation,
+  w: IsoDate,
+): { version: number; slots: readonly SlotKind[]; counted: boolean } {
+  const end = addDays(w, 6);
+  let cur = first;
+  let slots: readonly SlotKind[] = [];
+  let counted = true;
+  for (const o of obs) {
+    if (o.at > end) break;
+    if (o.at > w && o.plan.version !== cur.plan.version) counted = false;
+    if (o.at <= w) slots = o.plan.slots;
+    else slots = slots.filter((k) => o.plan.slots.includes(k));
+    cur = o;
+  }
+  return { version: cur.plan.version, slots, counted };
+}
+
 function replayWeeks(
   obs: readonly Observation[],
   first: Observation,
-  currentVersion: number,
+  current: Observation,
   logged: readonly LoggedWeek[],
   today: IsoDate,
 ): Map<SlotKind, State> {
@@ -125,14 +149,16 @@ function replayWeeks(
   let states = new Map<SlotKind, State>();
   const last = addDays(weekStart(today), -7);
   let version: number | null = null;
-  for (let w = weekStart(first.at); w <= last; w = addDays(w, 7)) {
-    // The plan of a week is the one in force on its last day.
-    const end = addDays(w, 6);
-    let o = first;
-    for (const x of obs) if (x.at <= end) o = x;
-    if (version !== null && o.plan.version !== version) states = new Map();
-    version = o.plan.version;
-    for (const slot of o.plan.slots) {
+  // The first Monday on or after the first observation: a week that starts before any plan was
+  // seen never counts (lazy observations).
+  for (let w = weekStart(addDays(first.at, 6)); w <= last; w = addDays(w, 7)) {
+    const p = weekPlan(obs, first, w);
+    // A plan version change resets every slot (AC5).
+    if (version !== null && p.version !== version) states = new Map();
+    version = p.version;
+    // A week with a plan change inside it never counts: its meals were logged against two plans.
+    if (!p.counted) continue;
+    for (const slot of p.slots) {
       const c = classifyWeek(byKey.get(`${w}|${slot}`));
       const cls = c === 'high' ? 'up' : c === 'low' ? 'down' : c;
       // A missing or thin week keeps the state and resets both runs (AC5).
@@ -144,8 +170,8 @@ function replayWeeks(
       states.set(slot, nextS);
     }
   }
-  // A plan change since the last complete week resets every slot (AC5).
-  if (version !== currentVersion) return new Map();
+  // A plan change since the last counted week resets every slot (AC5).
+  if (version !== current.plan.version) return new Map();
   return states;
 }
 
@@ -172,7 +198,7 @@ export function evaluatePlanFit({ timeline, logged, today }: EvaluateInput): Pla
   const protein = replayDays(obs, today, proteinGap);
   if (protein.raised && protein.since)
     kinds.push({ kind: 'proteinBelowEstimate', since: protein.since });
-  const slots = replayWeeks(obs, first, current.plan.version, logged, today);
+  const slots = replayWeeks(obs, first, current, logged, today);
   for (const slot of SLOT_ORDER) {
     const s = slots.get(slot);
     if (s?.raised && s.since && current.plan.slots.includes(slot))

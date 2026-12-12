@@ -18,8 +18,18 @@ export type EnergyMethod = (typeof ENERGY_METHODS)[number];
 export const TRAINING_SOURCES = ['routine', 'week'] as const;
 export type TrainingSource = (typeof TRAINING_SOURCES)[number];
 
-/** Where a plan value came from; `mixed` when the two day types differ, `null` when absent. */
-export const PLAN_FIT_SOURCES = ['dietitian', 'derived', 'estimated', 'mixed'] as const;
+/**
+ * Where a plan value came from; `mixed` when the two day types differ, `null` when absent.
+ * `derivedPartial`: a derived target not declared complete (some slots or equivalents had no food
+ * data), so it undercounts the plan and is never compared (the plan value is `null`).
+ */
+export const PLAN_FIT_SOURCES = [
+  'dietitian',
+  'derived',
+  'derivedPartial',
+  'estimated',
+  'mixed',
+] as const;
 export type PlanFitSource = (typeof PLAN_FIT_SOURCES)[number] | null;
 
 export interface DayEstimateRanges {
@@ -52,12 +62,23 @@ export interface TrainingLoad {
   readonly source: TrainingSource;
 }
 
+/**
+ * Which `derived` daily targets in `content.daily` cover the whole plan (025a `partial: false`),
+ * keyed by the stored block (`training` falls back to `rest` like `dailyTargetsFor`). Fail closed:
+ * a derived target counts only when its flag is `true`; a partial one undercounts the plan and
+ * would raise a false "below the estimate" signal.
+ */
+export type DerivedCompleteness = Readonly<
+  Partial<Record<DayType, Readonly<Partial<Record<'kcal' | 'proteinG', boolean>>>>>
+>;
+
 export interface ObserveInput {
   readonly at: IsoDate;
   readonly plan: {
     readonly version: number;
     readonly effectiveFrom: IsoDate | null;
     readonly content: PlanRulesContent;
+    readonly derivedComplete?: DerivedCompleteness;
   };
   readonly estimate: PlanFitEstimate | null;
   readonly training: TrainingLoad;
@@ -182,8 +203,9 @@ export type SummarySignal =
  * or an estimate bound from the inputs; there are no ids, names, foods, free text or individual
  * logs. It has no body-weight field, but it is measurement-grade data and `self`-only (ADR-099):
  * `estProteinG` gives the weight back (divided by `method.proteinGPerKg` to within about 1–2 kg, or
- * alone through the public `PROTEIN_G_PER_KG` bands), and `estKcal` more coarsely. A peer projection
- * carries at most the raised kinds, never `estProteinG`, `estKcal`, `method` or percentages.
+ * alone through the public `PROTEIN_G_PER_KG` bands), and `estKcal` more coarsely. The peer
+ * projection (`projectPlanFitForPeer`) carries at most the raised energy/protein kinds, never a
+ * skipped slot, `estProteinG`, `estKcal`, `method` or percentages.
  */
 export interface PlanFitSummary {
   readonly v: 1;

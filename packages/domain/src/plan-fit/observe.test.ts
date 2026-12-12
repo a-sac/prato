@@ -77,6 +77,7 @@ describe('observe (AC1)', () => {
             { kcal: t(2000, 2000, 'estimated') },
             { kcal: t(2100, 2300, 'derived') },
           ),
+          derivedComplete: { training: { kcal: true } },
         },
       }),
     );
@@ -84,6 +85,115 @@ describe('observe (AC1)', () => {
     expect(o.plan.training).toEqual({ kcal: 2200, proteinG: null });
     expect(o.plan.sources).toEqual({ kcal: 'mixed', proteinG: null });
     expect(energyGap(o)).toBeNull();
+  });
+
+  it('never compares a partial derived target: null with a derivedPartial source', () => {
+    const derived = content(
+      { kcal: t(1500, 1700, 'derived'), proteinG: t(90, 110, 'derived') },
+      { kcal: t(1700, 1900, 'derived'), proteinG: t(100, 120, 'derived') },
+    );
+    const at = (derivedComplete?: ObserveInput['plan']['derivedComplete']) =>
+      observe(
+        input({
+          plan: {
+            version: 1,
+            effectiveFrom: null,
+            content: derived,
+            ...(derivedComplete ? { derivedComplete } : {}),
+          },
+        }),
+      );
+    // Not declared complete (fail closed), declared partial, or only one day type complete.
+    for (const o of [at(), at({ rest: { kcal: false, proteinG: false } })]) {
+      expect(o.plan.rest).toEqual({ kcal: null, proteinG: null });
+      expect(o.plan.training).toEqual({ kcal: null, proteinG: null });
+      expect(o.plan.sources).toEqual({ kcal: 'derivedPartial', proteinG: 'derivedPartial' });
+      expect(energyGap(o)).toBeNull();
+      expect(proteinGap(o)).toBeNull();
+    }
+    const half = at({ rest: { kcal: true, proteinG: true }, training: { kcal: false } });
+    expect(half.plan.rest).toEqual({ kcal: 1600, proteinG: 100 });
+    expect(half.plan.training).toEqual({ kcal: null, proteinG: null });
+    expect(half.plan.sources).toEqual({ kcal: 'mixed', proteinG: 'mixed' });
+    expect(energyGap(half)).toBeNull();
+    const full = at({
+      rest: { kcal: true, proteinG: true },
+      training: { kcal: true, proteinG: true },
+    });
+    expect(full.plan.training).toEqual({ kcal: 1800, proteinG: 110 });
+    expect(full.plan.sources).toEqual({ kcal: 'derived', proteinG: 'derived' });
+    expect(energyGap(full)).not.toBeNull();
+  });
+
+  it('a training day without its own block reads the rest block completeness', () => {
+    const restOnly = content({ kcal: t(2000, 2000, 'derived') });
+    const o = observe(
+      input({
+        plan: {
+          version: 1,
+          effectiveFrom: null,
+          content: restOnly,
+          derivedComplete: { rest: { kcal: true }, training: { kcal: false } },
+        },
+      }),
+    );
+    expect(o.plan.training.kcal).toBe(2000);
+    expect(o.plan.sources.kcal).toBe('derived');
+  });
+
+  it('property: a derived target not flagged complete never yields a plan value or a gap', () => {
+    const macroFlags = fc.record(
+      { kcal: fc.boolean(), proteinG: fc.boolean() },
+      { requiredKeys: [] },
+    );
+    const complete = fc.option(
+      fc.record({ rest: macroFlags, training: macroFlags }, { requiredKeys: [] }),
+      { nil: undefined },
+    );
+    const src = fc.constantFrom<Target['source']>('dietitian', 'derived', 'estimated');
+    const tg = fc
+      .tuple(fc.integer({ min: 500, max: 4000 }), fc.integer({ min: 0, max: 400 }), src)
+      .map(([a, w, s]) => t(a, a + w, s));
+    const pg = fc
+      .tuple(fc.integer({ min: 20, max: 300 }), fc.integer({ min: 0, max: 40 }), src)
+      .map(([a, w, s]) => t(a, a + w, s));
+    fc.assert(
+      fc.property(
+        tg,
+        pg,
+        fc.option(fc.tuple(tg, pg), { nil: undefined }),
+        complete,
+        fc.integer({ min: 0, max: 7 }),
+        (rk, rp, tr, derivedComplete, days) => {
+          const c = content({ kcal: rk, proteinG: rp }, tr && { kcal: tr[0], proteinG: tr[1] });
+          const o = observe({
+            at: START,
+            plan: {
+              version: 1,
+              effectiveFrom: null,
+              content: c,
+              ...(derivedComplete ? { derivedComplete } : {}),
+            },
+            estimate: EST,
+            training: { daysPerWeek: days, minutesPerWeek: 0, source: 'routine' },
+          });
+          for (const dt of ['training', 'rest'] as const) {
+            const block = dt === 'training' && c.daily.training ? 'training' : 'rest';
+            for (const m of ['kcal', 'proteinG'] as const) {
+              const tgt = must(c.daily[block])[m];
+              const usable =
+                tgt?.source === 'dietitian' ||
+                (tgt?.source === 'derived' && derivedComplete?.[block]?.[m] === true);
+              if (!usable) expect(o.plan[dt][m]).toBeNull();
+              const weight = dt === 'training' ? days : 7 - days;
+              const g = m === 'kcal' ? energyGap(o) : proteinGap(o);
+              if (!usable && weight > 0) expect(g).toBeNull();
+            }
+          }
+        },
+      ),
+      { numRuns: RUNS },
+    );
   });
 
   it('training days fall back to rest targets', () => {

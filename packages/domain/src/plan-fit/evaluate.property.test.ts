@@ -99,10 +99,15 @@ function reference(
   >();
   let ver: number | null = null;
   for (let w = weekStart(first.at); w <= addDays(weekStart(today), -7); w = addDays(w, 7)) {
-    const o = must(activeOn(tl, addDays(w, 6)));
-    if (ver !== null && ver !== o.plan.version) st.clear();
-    ver = o.plan.version;
-    for (const slot of o.plan.slots) {
+    // Day by day: the week counts only when all 7 days are under one observed version.
+    const days = [0, 1, 2, 3, 4, 5, 6].map((i) => activeOn(tl, addDays(w, i)));
+    const end = days[6] ?? null;
+    if (end && ver !== null && ver !== end.plan.version) st.clear();
+    if (end) ver = end.plan.version;
+    const full = days.every((d) => d !== null && d.plan.version === end?.plan.version);
+    if (!full) continue;
+    const slots = must(end).plan.slots.filter((k) => days.every((d) => d?.plan.slots.includes(k)));
+    for (const slot of slots) {
       const s = st.get(slot) ?? { raised: false, since: null, hi: 0, lo: 0 };
       const c = classifyWeek(entries.get(`${w}|${slot}`));
       if (c === 'unknown' || c === 'band') {
@@ -440,6 +445,29 @@ describe('evaluatePlanFit examples', () => {
       const logged = [week(0, 5, 3), week(1, 5, 4), week(2, 6, 6)];
       expect(evaluatePlanFit({ timeline: v2, logged, today: at(22) }).kinds).toEqual([]);
       expect(evaluatePlanFit({ timeline: v2, logged, today: at(49) }).kinds).toEqual([]);
+    });
+
+    it('counts only weeks fully under one observed plan version (mid-week change)', () => {
+      const plan: { training: [number, number]; rest: [number, number] } = {
+        training: [3000, 200],
+        rest: [3000, 200],
+      };
+      // v2 is first seen on a Thursday: week 2 is partly under v1 and never counts.
+      const v2 = [...tl, obs({ at: at(17), version: 2, plan })];
+      const logged = [0, 1, 2, 3, 4, 5].map((n) => week(n, 5, 5));
+      expect(evaluatePlanFit({ timeline: v2, logged, today: at(35) }).kinds).toEqual([]);
+      expect(evaluatePlanFit({ timeline: v2, logged, today: at(42) }).kinds).toEqual([
+        { kind: 'slotOftenSkipped', since: at(35), slot: 'lunch' },
+      ]);
+    });
+
+    it('a week before the first observation never counts (lazy observations)', () => {
+      const late = [obs({ at: at(3), plan: { training: [3000, 200], rest: [3000, 200] } })];
+      const logged = [0, 1, 2, 3].map((n) => week(n, 5, 5));
+      expect(evaluatePlanFit({ timeline: late, logged, today: at(21) }).kinds).toEqual([]);
+      expect(evaluatePlanFit({ timeline: late, logged, today: at(28) }).kinds).toEqual([
+        { kind: 'slotOftenSkipped', since: at(21), slot: 'lunch' },
+      ]);
     });
   });
 });
