@@ -4,7 +4,8 @@ import type { Page } from '@playwright/test';
 
 test.skip(EXTERNAL, 'needs the stored synthetic session');
 test.use({ storageState: STATE.a });
-test.beforeEach((_fixtures, info) => {
+// eslint-disable-next-line no-empty-pattern -- Playwright requires an object pattern
+test.beforeEach(({}, info) => {
   test.skip(info.project.name === 'desktop', 'phone layout');
 });
 
