@@ -11,7 +11,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 002 | App shell foundation: Vite React + Tailwind v4 design tokens + fonts + shadcn init + i18n pt-PT catalog + Hono `/api/health` on Vercel (Build Output API) | 001 | no | done | deploy preview works; `/api/health`; split from the original 002 (see spec) |
 | 002a | Shell navigation: TanStack Router/Query, bottom nav (Hoje/Semana/Compras/Eu), placeholder screens, loading/empty/error/offline/404 states, skip link, 360px | 002 | no | done | split from 002 |
 | 002b | PWA: vite-plugin-pwa manifest (pt-PT from catalog), icons, service worker (`/api` denylisted), update flow | 002 | no | done | split from 002 |
-| 002c | UI polish pass per Design rules: rem-based type scale (DR-10), bottom padding from `--prato-nav-h` and landscape safe-area insets (DR-7), ~300 ms skeleton delay (DR-35), offline banner sticky/visible while offline (DR-38); tests incl. e2e axe light/dark | 002b | no | todo | from the design-rules audit 2026-12-01 |
+| 002c | UI polish pass per Design rules: rem-based type scale (DR-10), bottom padding from `--prato-nav-h` and landscape safe-area insets (DR-7), ~300 ms skeleton delay (DR-35), offline banner sticky/visible while offline (DR-38); tests incl. e2e axe light/dark | 002b | no | specced | from the design-rules audit 2026-12-01 |
 | 003 | CI: Playwright + axe smoke on Vercel preview, CodeQL, Dependabot config, token-budget test scaffold | 002a | no | done | preview may need a Deployment Protection bypass secret (owner); after 010 only `develop`/`main` get Vercel previews, so target the develop preview post-merge or a local server in CI |
 
 ## M1 — Foundations

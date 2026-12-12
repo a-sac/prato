@@ -963,3 +963,13 @@ The 031 servings and 030b personal meals become anonymous `Demand`s, keyed `food
 - **Context**: the 041d budget allowed the entry chunk to grow by at most 1 kB gzip. The 041e route adds a Compras link, the `setRecurring` client method, the lazy route wrapper and the `recurring.*` pt-PT strings; measured on the branch the entry chunk grew by 1.87 kB (210.50 kB against 208.63 kB on develop). The strings live in the single catalog (rule 5), so they cannot be split off without a lazy catalog, which is a pattern change for one screen.
 - **Decision**: the 041e entry growth budget is +2 kB gzip (not +1 kB). The loader and screen stay out of the entry chunk (pinned by `bundle-budget.test.ts`); any further growth needs a new decision. The 1 kB figure stays for the product-index loader itself.
 - **Consequences**: AC10's "+≤ 1 kB" applies to the index loader; the recurring route's own overhead is budgeted separately at +2 kB.
+
+## ADR-097: UI polish — rem type scale with OS text size, one nav offset variable, 300 ms pending delay, sticky offline banner (spec 002c)
+- **Date**: 2026-12-12 · **Status**: accepted (loop default, not critical: CSS/layout only)
+- Root font size is the browser default, plus `<meta name="text-scale" content="scale">` (Android/Chromium OS scaling) and `font: -apple-system-body` on touch WebKit (iOS Dynamic Type, 17px at default).
+- All type sizes are rem. Inputs have a floor of `max(1rem, 16px)`.
+- Bottom nav labels are capped at `min(0.875rem, 5.5vw)` so the four tabs never overlap at large text, as native tab bars do.
+- Fixed and sticky UI is positioned from `--prato-nav-offset`.
+- Route pending uses router `pendingMs` 300. Component pending uses `DelayedLoadingState` (300 ms) inside a persistent status region.
+- The offline banner is sticky at the top, with `:has()` scroll padding.
+- Alternatives rejected: keeping px (ignores text settings); `env(preferred-text-scale)` (double-scaling risk with the meta); a JS-measured banner height (more code for little gain).
