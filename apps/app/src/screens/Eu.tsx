@@ -3,6 +3,8 @@ import {
   CalendarClock,
   ChefHat,
   ClipboardList,
+  Gauge,
+  Ruler,
   ChevronRight,
   House,
   Pill,
@@ -96,6 +98,30 @@ export function Eu() {
             <Pill aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
             <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
               {t('screens.supplements.row')}
+            </span>
+            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+          </Link>
+        </li>
+        <li className="mt-2">
+          <Link
+            to="/eu/medicoes"
+            className="flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold"
+          >
+            <Ruler aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              {t('screens.body.measurements.row')}
+            </span>
+            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+          </Link>
+        </li>
+        <li className="mt-2">
+          <Link
+            to="/eu/estimativas"
+            className="flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold"
+          >
+            <Gauge aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              {t('screens.body.estimates.row')}
             </span>
             <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
           </Link>
