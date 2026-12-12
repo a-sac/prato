@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -49,4 +49,10 @@ describe('product index bundle budget (041d)', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 120_000);
+
+  it('the Itens recorrentes screen stays out of the entry chunk (041e)', () => {
+    const router = readFileSync(join(SRC, 'router.tsx'), 'utf8');
+    expect(router).not.toMatch(/^import .* from '@\/screens\/Recorrentes';/m);
+    expect(router).toMatch(/import\('@\/screens\/Recorrentes'\)/);
+  });
 });

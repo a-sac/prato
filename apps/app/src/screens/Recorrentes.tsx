@@ -16,7 +16,7 @@ import { Screen } from '@/shell/Screen';
 import { aisleLabel, QuickAdd } from '@/shopping/QuickAdd';
 import { productListQuery } from '@/shopping/query';
 import { canStep, defaultQty, nextDueWeek, stepQty, useSetRecurring } from '@/shopping/recurring';
-import { useProductIndex } from '@/shopping/use-product-index';
+import { useProductIndexState } from '@/shopping/use-product-index';
 
 const r = (key: string, vars?: Record<string, string | number>) =>
   t(`screens.shopping.recurring.${key}` as MessageKey, vars);
@@ -46,7 +46,7 @@ export function Recorrentes() {
   const online = useOnline();
   const ids = useId();
   const query = useQuery(productListQuery(api));
-  const index = useProductIndex(query.data);
+  const { index, failed: indexFailed, retry: retryIndex } = useProductIndexState(query.data);
   const today = localIsoDate(useNowMs(), 'Europe/Lisbon');
   const save = useSetRecurring(api, today);
   const [error, setError] = useState('');
@@ -108,7 +108,8 @@ export function Recorrentes() {
     void change(product.key, { everyWeeks: 1, qty: defaultQty(product) }, product);
   }
 
-  const loading = !query.isError && (query.isPending || !index);
+  const loadError = query.isError || (indexFailed && !index);
+  const loading = !loadError && (query.isPending || !index);
   const sectionId = `${ids}-list`;
 
   return (
@@ -116,14 +117,15 @@ export function Recorrentes() {
       <BackLink to="/compras" label={r('back')} />
       <Screen title={r('title')}>
         <p className="mt-1 text-ink-muted">{r('intro')}</p>
-        {query.isError ? (
+        {loadError ? (
           <div className="mt-4 flex flex-col items-start gap-3">
             <Notice tone="danger">{r('loadFailed')}</Notice>
             <button
               type="button"
               className={`${buttonClass} px-4`}
               onClick={() => {
-                void query.refetch();
+                if (query.isError) void query.refetch();
+                retryIndex();
               }}
             >
               {t('states.error.retry')}

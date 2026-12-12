@@ -5,6 +5,7 @@ import {
   redirect,
 } from '@tanstack/react-router';
 import type { RouterHistory } from '@tanstack/react-router';
+import { Suspense, lazy } from 'react';
 import type { ReactElement } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
 import type { AuthApi, Me } from '@/auth/api';
@@ -37,7 +38,6 @@ import { Casa } from '@/screens/Casa';
 import { CriarConta } from '@/screens/CriarConta';
 import { Entrar } from '@/screens/Entrar';
 import { Compras } from '@/screens/Compras';
-import { Recorrentes } from '@/screens/Recorrentes';
 import { createProductsApi } from '@/shopping/api';
 import type { ProductsApi } from '@/shopping/api';
 import { Eu } from '@/screens/Eu';
@@ -56,6 +56,18 @@ import { AppError, AppLayout, AppPending } from '@/shell/AppLayout';
 import { AuthLayout } from '@/shell/AuthLayout';
 import { OnboardingLayout } from '@/shell/OnboardingLayout';
 import { RootLayout } from '@/shell/RootLayout';
+
+// Itens recorrentes pulls QuickAdd and the product code: keep them out of the entry chunk (AC10).
+const RecorrentesLazy = lazy(() =>
+  import('@/screens/Recorrentes').then((m) => ({ default: m.Recorrentes })),
+);
+function RecorrentesRoute() {
+  return (
+    <Suspense fallback={<LoadingState />}>
+      <RecorrentesLazy />
+    </Suspense>
+  );
+}
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -235,7 +247,7 @@ const routeTree = rootRoute.addChildren([
     tab('/semana', Semana),
     tab('/compras', Compras),
     // Itens recorrentes (041e): under the Compras tab, which stays current.
-    tab('/compras/recorrentes', Recorrentes),
+    tab('/compras/recorrentes', RecorrentesRoute),
     tab('/eu', Eu),
     // Eu → Casa (012e): under the Eu tab, which stays current (`aria-current="page"`).
     tab('/eu/casa', Casa),
