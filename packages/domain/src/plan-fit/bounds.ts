@@ -1,5 +1,5 @@
 /**
- * Thresholds and limits of the plan-fit check (spec 025c, ADR-097). Conservative on purpose:
+ * Thresholds and limits of the plan-fit check (spec 025c, ADR-099). Conservative on purpose:
  * changing one needs an ADR.
  */
 export const PLAN_FIT_BOUNDS = {

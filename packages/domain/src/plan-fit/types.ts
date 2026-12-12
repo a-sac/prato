@@ -179,8 +179,9 @@ export type SummarySignal =
 
 /**
  * The neutral summary to share with the dietitian. Every kcal and protein number is a plan value
- * or an estimate bound from the inputs; there are no ids, names, foods, free text, body weight or
- * individual logs.
+ * or an estimate bound from the inputs; there are no ids, names, foods, free text or individual
+ * logs. It has no body-weight field, but it is measurement-grade data (ADR-099): `estProteinG`
+ * divided by `method.proteinGPerKg` gives the weight back to within about 1–2 kg.
  */
 export interface PlanFitSummary {
   readonly v: 1;

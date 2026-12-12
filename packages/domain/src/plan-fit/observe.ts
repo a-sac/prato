@@ -1,4 +1,4 @@
-import { addDays } from '../dates';
+import { addDays, isIsoDate, type IsoDate } from '../dates';
 import { dailyTargetsFor } from '../plan-rules/tolerance';
 import { SLOT_ORDER, type DayType, type PlanRulesContent, type Target } from '../plan-rules/types';
 import type { Result } from '../result';
@@ -113,6 +113,14 @@ function trainingOf(t: TrainingLoad): TrainingLoad {
   };
 }
 
+/** An integer version inside the bounds (non-finite → the minimum), so the stored doc validates. */
+function versionOf(v: number): number {
+  return Number.isFinite(v) ? clamp(Math.round(v), B.version.min, B.version.max) : B.version.min;
+}
+
+/** A plausible ISO date on or after `minDate`, or `null` (a back-dated plan or a year typo). */
+const effectiveFromOf = (v: unknown): IsoDate | null => (isIsoDate(v) && v >= B.minDate ? v : null);
+
 /**
  * One rounded observation of the active plan, the estimate and the training load. Total: values
  * outside `PLAN_FIT_BOUNDS` become `null` (unknown), never a claim.
@@ -123,8 +131,8 @@ export function observe(input: ObserveInput): Observation {
   return {
     at: input.at,
     plan: {
-      version: input.plan.version,
-      effectiveFrom: input.plan.effectiveFrom,
+      version: versionOf(input.plan.version),
+      effectiveFrom: effectiveFromOf(input.plan.effectiveFrom),
       sources: { kcal: sourceOf(content, 'kcal'), proteinG: sourceOf(content, 'proteinG') },
       slots: SLOT_ORDER.filter((k) => kinds.has(k)),
       training: planDay(content, 'training'),

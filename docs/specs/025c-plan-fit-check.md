@@ -54,7 +54,7 @@ Assumptions: 020's `PlanRulesContent`, `Target`, `DayType`, `SlotKind` and `dail
   - `questions: QuestionCode[]` (`trainingLoadAccounted`, `energyForTraining`, `proteinRange`, `slotTiming`), one per raised kind, plus `trainingLoadAccounted` whenever an energy signal is raised;
   - `uncertainty: { energyPct: 10 }`.
 
-  Percentages are floored to multiples of 5, so they never overstate. Every kcal and protein number in the summary is a plan value or an estimate bound taken from the inputs: the domain never computes or proposes a target. The summary has no ids, names, foods, free text, body weight or individual logs.
+  Percentages are floored to multiples of 5, so they never overstate. Every kcal and protein number in the summary is a plan value or an estimate bound taken from the inputs: the domain never computes or proposes a target. The summary has no ids, names, foods, free text or individual logs, and no body-weight field; it is still measurement-grade data, because `estProteinG` ÷ `method.proteinGPerKg` gives the weight back (ADR-099).
 - [ ] AC9 Validation and purity. `validatePlanFitDoc(doc)` covers `{ v: 1, timeline, prefs }` against `PLAN_FIT_BOUNDS`, with ADR-017 issue codes (`badDate`, `outOfBounds`, `notFinite`, `badShape`, `tooMany`, `outOfOrder`). Deep-frozen inputs never throw; two calls give deep-equal results; there is no clock or randomness, and `today` is injected.
 - [ ] Privacy: every function takes one person's inputs only; nothing accepts or returns a member id. Cross-member isolation is proven in 025d.
 - [ ] pt-PT copy / a11y: N/A here. The domain emits English codes, and 025e maps them to catalog strings.
@@ -89,6 +89,7 @@ Assumptions: 020's `PlanRulesContent`, `Target`, `DayType`, `SlotKind` and `dail
   - A logger spy shows no summary number or date in any log line.
   - B's GET never creates a row.
   - A twin run (029b P2 style) shows B's responses are byte-identical whether or not A's plan fit is raised.
+  - When A shares `goals` but not measurements at `full`, no peer projection of A's plan fit carries `method.proteinGPerKg` together with `estProteinG` (the pair gives A's weight back, ADR-099).
 
 ### Decided for 025e (card, summary screen, share; not critical; deps 025d, 023)
 - **`PlanFitCard`** is mounted at the top of Eu, and 034 mounts it on Hoje.
@@ -139,10 +140,10 @@ Editing or drafting PlanRules from the check, and any suggested target or portio
 4. The check is on by default, with a switch to turn it off. **Default: on.**
 
 ## Proposed ADR
-**ADR-0NN: Plan-fit check — signals, hysteresis and surfaces** (spec 025c; implemented by 025c–e).
+**ADR-099: Plan-fit check — signals, hysteresis and surfaces** (spec 025c; implemented by 025c–e).
 - **Signals and thresholds**: the energy and protein signals compare the plan (dietitian or derived targets only) with the estimate's *lower* bound, weekly-weighted by training days. They raise at ≥ 10% for 21 days and clear below 5% for 14 days. A plan change or missing data resets them. A skipped-slot signal comes from 051 (≥ 60% for 3 weeks, clears below 40% for 2). Nothing ever signals a plan above the estimate.
 - **Storage and computation**: a lazy observation timeline of change points is stored per person in a single `plan_fit` jsonb document (the ADR-016 pattern). The MCP path never writes.
-- **Surfaces**: a card in Eu (and Hoje from 034), and a plain-text summary shared through Web Share or the clipboard, with no server link and no body weight. MCP gets only a `pending.planReview` entry and the full-detail summary in `context`, with no new tool. Snoozing lasts 4 weeks; "reviewed" holds until the plan version or the kinds change.
+- **Surfaces**: a card in Eu (and Hoje from 034), and a plain-text summary shared through Web Share or the clipboard, with no server link and no body-weight field (still measurement-grade: g/kg and the protein range give the weight back). MCP gets only a `pending.planReview` entry and the full-detail summary in `context`, with no new tool. Snoozing lasts 4 weeks; "reviewed" holds until the plan version or the kinds change.
 - **Why**: conservative and explainable, with no flapping. It defers to the dietitian (safety 2, 3b), keeps the token cost near zero, and nothing is shared without an explicit action by the user.
 - **Alternatives**: stateless reconstruction from dated inputs (rejected: the 025b routine isn't versioned); a new MCP tool or action (rejected: token budget); comparing against the estimate midpoint (rejected: too many false prompts); flagging plans above the estimate (rejected: it could nudge toward deficits).
 

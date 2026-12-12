@@ -5,6 +5,8 @@ import type { MacroTargets, PlanRulesContent, Target } from '../plan-rules/types
 import { must, obs, restObs, RUNS, START, timelineArb } from '../../test/arbitraries/plan-fit';
 import {
   appendObservation,
+  DEFAULT_PLAN_FIT_PREFS,
+  validatePlanFitDoc,
   energyGap,
   observe,
   PLAN_FIT_BOUNDS,
@@ -177,6 +179,80 @@ describe('observe (AC1)', () => {
       }),
     );
     expect(o.plan.rest).toEqual({ kcal: null, proteinG: null });
+  });
+});
+
+describe('observe output always validates (AC9)', () => {
+  it('drops a back-dated or mistyped effectiveFrom and clamps the version', () => {
+    for (const effectiveFrom of ['1999-12-31', '0025-12-01', 'nope']) {
+      const o = observe(input({ plan: { ...input().plan, effectiveFrom: effectiveFrom } }));
+      expect(o.plan.effectiveFrom).toBeNull();
+    }
+    expect(observe(input({ plan: { ...input().plan, version: 0 } })).plan.version).toBe(1);
+    expect(observe(input({ plan: { ...input().plan, version: 1e9 } })).plan.version).toBe(
+      PLAN_FIT_BOUNDS.version.max,
+    );
+    expect(observe(input({ plan: { ...input().plan, version: 2.6 } })).plan.version).toBe(3);
+    expect(observe(input({ plan: { ...input().plan, version: Number.NaN } })).plan.version).toBe(1);
+  });
+
+  it('every observe() result is a valid one-entry timeline', () => {
+    const num = fc.oneof(
+      fc.double(),
+      fc.integer({ min: -100000, max: 200000 }),
+      fc.integer({ min: 1, max: 3000 }),
+      fc.double({ min: 0, max: 5, noNaN: true }),
+      fc.constantFrom(Number.NaN, Infinity, -Infinity),
+    );
+    const range = fc.tuple(num, num);
+    const day = fc.record({ kcal: range, proteinG: range });
+    const estimate = fc.option(
+      fc.record({
+        training: day,
+        rest: day,
+        method: fc.record({
+          energy: fc.constantFrom('mifflinStJeor', 'other'),
+          activityFactor: range,
+          proteinGPerKg: range,
+        }),
+      }),
+    );
+    const date = fc.oneof(
+      fc.constant(null),
+      fc.constantFrom('1999-12-31', '0025-12-01', '2026-02-30', 'x', '2026-12-01'),
+      fc
+        .date({ min: new Date('0001-01-01'), max: new Date('9999-12-31'), noInvalidDate: true })
+        .map((d) => d.toISOString().slice(0, 10)),
+    );
+    const tgt = fc
+      .tuple(num, num, fc.constantFrom('dietitian', 'derived', 'estimated'))
+      .map(([a, b, source]) => t(a, b, source));
+    fc.assert(
+      fc.property(
+        num,
+        date,
+        tgt,
+        tgt,
+        estimate,
+        num,
+        num,
+        (version, effectiveFrom, kcal, proteinG, est, days, minutes) => {
+          const o = observe({
+            at: START,
+            plan: {
+              version,
+              effectiveFrom: effectiveFrom,
+              content: content({ kcal, proteinG }, { kcal, proteinG }),
+            },
+            estimate: est as PlanFitEstimate | null,
+            training: { daysPerWeek: days, minutesPerWeek: minutes, source: 'week' },
+          });
+          const r = validatePlanFitDoc({ v: 1, timeline: [o], prefs: DEFAULT_PLAN_FIT_PREFS });
+          expect(r.ok ? [] : r.issues).toEqual([]);
+        },
+      ),
+      { numRuns: RUNS },
+    );
   });
 });
 
