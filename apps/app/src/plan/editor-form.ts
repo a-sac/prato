@@ -26,10 +26,10 @@ export type MetasFieldKey = `${DayKey}.${MacroKey}.${'min' | 'max'}`;
 
 const plain = (n: number): string => String(n).replace('.', ',');
 
-const emptyDay = (): DayForm =>
+export const emptyDay = (): DayForm =>
   Object.fromEntries(MACRO_KEYS.map((k) => [k, { min: '', max: '', estimated: false }])) as DayForm;
 
-function toDayForm(m: DraftMacroTargets): DayForm {
+export function toDayForm(m: DraftMacroTargets): DayForm {
   const day = emptyDay();
   for (const k of MACRO_KEYS) {
     const t = m[k];
@@ -73,7 +73,12 @@ export interface BuiltDaily {
   notNumbers: MetasFieldKey[];
 }
 
-function buildDay(day: DayForm, key: DayKey, notNumbers: MetasFieldKey[]): DraftMacroTargets {
+/** `prefix` names the form part in the field keys (`rest`, `training`, `targets`). */
+export function buildDay<P extends string>(
+  day: DayForm,
+  key: P,
+  notNumbers: `${P}.${MacroKey}.${'min' | 'max'}`[],
+): DraftMacroTargets {
   const out: Partial<Record<MacroKey, DraftTarget>> = {};
   for (const k of MACRO_KEYS) {
     const f = day[k];

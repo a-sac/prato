@@ -1,81 +1,19 @@
 /** The daily-targets form (spec 023e AC21): one `PlanEdit` of kind `daily`. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MACRO_KEYS, applyPlanEdit, toDraftDaily, validatePlanRules } from '@prato/domain';
-import type { MacroKey, PlanWarningCode } from '@prato/domain';
-import { FieldGroup, TextField } from '@/components/form';
+import type { PlanWarningCode } from '@prato/domain';
 import { NoticeBox } from '@/components/notice';
 import { t } from '@/i18n';
 import type { EditorContext } from './EditorFrame';
 import { EditorSave } from './EditorSave';
+import { MacroRow } from './MacroRow';
 import { buildDaily, metasFieldFor, toMetasForm, withTraining } from './editor-form';
-import type { DayForm, DayKey, MacroField, MetasFieldKey, MetasForm } from './editor-form';
+import type { DayForm, DayKey, MetasFieldKey, MetasForm } from './editor-form';
 import { mapIssues } from './editor-issues';
 import type { MappedIssues } from './editor-issues';
 
 type Errors = MappedIssues<MetasFieldKey>;
 type SetRef = (key: MetasFieldKey, el: HTMLElement | null) => void;
-
-function MacroRow({
-  day,
-  macro,
-  field,
-  errors,
-  setRef,
-  onChange,
-}: {
-  day: DayKey;
-  macro: MacroKey;
-  field: MacroField;
-  errors: Errors['fields'];
-  setRef: SetRef;
-  onChange: (next: MacroField) => void;
-}) {
-  const minKey: MetasFieldKey = `${day}.${macro}.min`;
-  const maxKey: MetasFieldKey = `${day}.${macro}.max`;
-  return (
-    <FieldGroup legend={t(`screens.plan.editor.macroLabels.${macro}`)}>
-      <div className="grid grid-cols-2 gap-3">
-        <TextField
-          label={t('screens.plan.editor.min')}
-          inputMode="decimal"
-          autoComplete="off"
-          value={field.min}
-          error={errors[minKey]}
-          ref={(el) => {
-            setRef(minKey, el);
-          }}
-          onChange={(e) => {
-            onChange({ ...field, min: e.target.value });
-          }}
-        />
-        <TextField
-          label={t('screens.plan.editor.max')}
-          inputMode="decimal"
-          autoComplete="off"
-          value={field.max}
-          error={errors[maxKey]}
-          ref={(el) => {
-            setRef(maxKey, el);
-          }}
-          onChange={(e) => {
-            onChange({ ...field, max: e.target.value });
-          }}
-        />
-      </div>
-      <label className="flex min-h-11 cursor-pointer items-center gap-3">
-        <input
-          type="checkbox"
-          className="size-5 shrink-0"
-          checked={field.estimated}
-          onChange={(e) => {
-            onChange({ ...field, estimated: e.target.checked });
-          }}
-        />
-        <span>{t('screens.plan.editor.estimate')}</span>
-      </label>
-    </FieldGroup>
-  );
-}
 
 function DaySection({
   day,
@@ -98,7 +36,8 @@ function DaySection({
       {MACRO_KEYS.map((macro) => (
         <MacroRow
           key={macro}
-          day={day}
+          minKey={`${day}.${macro}.min`}
+          maxKey={`${day}.${macro}.max`}
           macro={macro}
           field={form[macro]}
           errors={errors}
