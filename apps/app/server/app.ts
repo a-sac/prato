@@ -8,7 +8,7 @@ import { mountAuth } from './auth/http.ts';
 import { mcpGate } from './auth/mcp-gate.ts';
 import { wellKnownRoutes } from './auth/well-known.ts';
 import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './db/health.ts';
-import { hitMcpRateLimit, resolveMcpPrincipal } from './db/mcp-principal.ts';
+import { hitMcpRateLimit, hitShoppingRateLimit, resolveMcpPrincipal } from './db/mcp-principal.ts';
 import { type Me, readMe } from './db/me.ts';
 import { findConsentClient } from './db/oauth-clients.ts';
 import { grantsFor, refreshGrantAllowed } from './db/oauth-grants.ts';
@@ -28,6 +28,7 @@ import { meRoutes } from './routes/me.ts';
 import { oauthRoutes } from './routes/oauth.ts';
 import { planRoutes } from './routes/plan.ts';
 import { productRoutes } from './routes/products.ts';
+import { shoppingRoutes } from './routes/shopping.ts';
 import { recipeRoutes } from './routes/recipes.ts';
 import { weekRoutes } from './routes/weeks.ts';
 import { foodReference } from './foods/catalog.ts';
@@ -227,6 +228,15 @@ export function createApp({
     productRoutes({
       requireScope: scoped,
       today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+    }),
+  );
+  app.route(
+    '/shopping',
+    shoppingRoutes({
+      requireScope: scoped,
+      today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+      now: () => clock().getTime(),
+      limit: db ? (personId, nowMs) => hitShoppingRateLimit(db, personId, nowMs) : null,
     }),
   );
   app.route(

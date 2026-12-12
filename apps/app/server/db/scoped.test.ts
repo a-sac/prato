@@ -241,7 +241,12 @@ describe('AC6 registry', () => {
       | 'estimate_profile'
     >();
     expectTypeOf<Parameters<ScopedDb['shared']['select']>[0]>().toEqualTypeOf<
-      'recipe' | 'household_context' | 'week_plan' | 'household_product'
+      | 'recipe'
+      | 'household_context'
+      | 'week_plan'
+      | 'household_product'
+      | 'shopping_list'
+      | 'shopping_item'
     >();
   });
 });

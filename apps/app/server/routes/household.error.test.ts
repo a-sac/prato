@@ -82,6 +82,10 @@ describe('AC10 errors on scoped routes', () => {
           storedPersons: () => Promise.reject(make()),
           saveCell: () => Promise.reject(make()),
         },
+        shopping: {
+          read: () => Promise.reject(make()),
+          apply: () => Promise.reject(make()),
+        },
         transaction: () => Promise.reject(make()),
       }));
       await expectInternal(method, path, body, line);
@@ -144,6 +148,10 @@ describe('AC10 errors on scoped routes', () => {
           saveGenerated: () => Promise.reject(new Error('unused')),
           storedPersons: () => Promise.reject(new Error('unused')),
           saveCell: () => Promise.reject(new Error('unused')),
+        },
+        shopping: {
+          read: () => Promise.reject(new Error('unused')),
+          apply: () => Promise.reject(new Error('unused')),
         },
         transaction: () => Promise.reject(new Error('unused')),
       };
