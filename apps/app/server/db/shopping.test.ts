@@ -52,51 +52,67 @@ describe('shopping.apply', () => {
   it('applies the same final state as the pure model for any order of ops', async () => {
     await seedList(ids.h1, 100);
     await seedList(ids.h2, 200);
+    // Slots 0-3 are generated lines; 10-13 are manual items an add op may create.
+    const slot = fc.constantFrom(0, 1, 2, 3, 10, 11, 12, 13);
     const reg = fc.record({
       op: fc.constantFrom('check', 'atHome', 'remove' as const),
-      n: fc.integer({ min: 0, max: 3 }),
+      n: slot,
       value: fc.boolean(),
       at: fc.integer({ min: 1, max: 4 }),
+      key: fc.constant(''),
+    });
+    const add = fc.record({
+      op: fc.constant('add' as const),
+      n: slot,
+      value: fc.constant(false),
+      at: fc.integer({ min: 1, max: 4 }),
+      key: fc.constantFrom('food:arroz-cru', 'food:leite', 'food:ovos'),
     });
     await fc.assert(
-      fc.asyncProperty(fc.array(reg, { minLength: 1, maxLength: 12 }), fc.nat(), async (raw, k) => {
-        const mk = (base: number): ListOp[] =>
-          raw.map((r) => ({
-            op: r.op,
-            id: ID(base + r.n),
-            value: r.value,
-            at: NOW - r.at * 1000,
-          }));
-        const rotated = (ops: ListOp[]) => [
-          ...ops.slice(k % ops.length),
-          ...ops.slice(0, k % ops.length),
-        ];
-        const reset = async (h: string) => {
-          await t.query(
-            `update shopping_item set checked = false, checked_at = 0, at_home = false, at_home_at = 0,
+      fc.asyncProperty(
+        fc.array(fc.oneof(reg, add), { minLength: 1, maxLength: 12 }),
+        fc.nat(),
+        async (raw, k) => {
+          const mk = (base: number): ListOp[] =>
+            raw.map((r): ListOp =>
+              r.op === 'add'
+                ? { op: 'add', id: ID(base + r.n), key: r.key, at: NOW - r.at * 1000 }
+                : { op: r.op, id: ID(base + r.n), value: r.value, at: NOW - r.at * 1000 },
+            );
+          const rotated = (ops: ListOp[]) => [
+            ...ops.slice(k % ops.length),
+            ...ops.slice(0, k % ops.length),
+          ];
+          const reset = async (h: string) => {
+            await t.query(
+              `update shopping_item set checked = false, checked_at = 0, at_home = false, at_home_at = 0,
                removed = false, removed_at = 0 where household_id = '${h}'`,
-          );
-        };
-        await reset(ids.h1);
-        await reset(ids.h2);
-        const a = await sdbOf(ids.personA);
-        const c = await sdbOf(ids.personC);
-        const before = await modelOf(ids.personA);
-        const expected = applyListOps(before, mk(100), { now: NOW, product });
-        await a.shopping.apply(mk(100), { now: NOW, product });
-        await c.shopping.apply(rotated(mk(200)).reverse(), { now: NOW, product });
-        const regs = (items: readonly ListItem[], base: number) =>
-          items
-            .map((i) => ({
-              n: Number(i.id.slice(-12)) - base,
-              checked: [i.checked, i.checkedAt],
-              atHome: [i.atHome, i.atHomeAt],
-              removed: [i.removed, i.removedAt],
-            }))
-            .sort((x, y) => x.n - y.n);
-        expect(regs(await modelOf(ids.personA), 100)).toEqual(regs(expected.items, 100));
-        expect(regs(await modelOf(ids.personC), 200)).toEqual(regs(expected.items, 100));
-      }),
+            );
+            await t.query(
+              `delete from shopping_item where household_id = '${h}' and list_id is null`,
+            );
+          };
+          await reset(ids.h1);
+          await reset(ids.h2);
+          const a = await sdbOf(ids.personA);
+          const c = await sdbOf(ids.personC);
+          const before = await modelOf(ids.personA);
+          const expected = applyListOps(before, mk(100), { now: NOW, product });
+          await a.shopping.apply(mk(100), { now: NOW, product });
+          await c.shopping.apply(rotated(mk(200)).reverse(), { now: NOW, product });
+          const regs = (items: readonly ListItem[], base: number) =>
+            items
+              .map((i) => ({
+                n: Number(i.id.slice(-12)) - base,
+                checked: [i.checked, i.checkedAt],
+                atHome: [i.atHome, i.atHomeAt],
+                removed: [i.removed, i.removedAt],
+              }))
+              .sort((x, y) => x.n - y.n);
+          expect(regs(await modelOf(ids.personA), 100)).toEqual(regs(expected.items, 100));
+          expect(regs(await modelOf(ids.personC), 200)).toEqual(regs(expected.items, 100));
+        },
+      ),
       { numRuns: 25, seed: 4242 },
     );
   });
@@ -146,6 +162,71 @@ describe('shopping.apply', () => {
     expect(second.newlyChecked).toEqual([]);
     const row = (await a.shopping.read()).items.find((i) => i.id === id);
     expect(row).toMatchObject({ start: null, origins: ['manual'], qty: null, checked: true });
+  });
+
+  it('reports an item added and checked in one batch as newly checked', async () => {
+    const a = await sdbOf(ids.personA);
+    const id = ID(910);
+    const r = await a.shopping.apply(
+      [
+        { op: 'add', id, key: 'food:leite', at: NOW - 1000 },
+        { op: 'check', id, value: true, at: NOW },
+      ],
+      { now: NOW, product },
+    );
+    expect(r).toMatchObject({ applied: 2, newlyChecked: ['food:leite'] });
+    expect((await a.shopping.read()).items.find((i) => i.id === id)).toMatchObject({
+      checked: true,
+    });
+  });
+
+  it('enforces the 300 open manual cap and frees capacity when an item is removed', async () => {
+    const a = await sdbOf(ids.personC);
+    await t.query(
+      `insert into shopping_item (id, household_id, item_key, name, aisle, unit)
+       select gen_random_uuid(), '${ids.h2}', 'food:bulk-' || g, 'Bulk', 'dryGoods', 'g'
+       from generate_series(1, 300) g`,
+    );
+    const full = await a.shopping.apply(
+      [{ op: 'add', id: ID(920), key: 'food:arroz-cru', at: NOW }],
+      {
+        now: NOW,
+        product,
+      },
+    );
+    expect(full).toMatchObject({ applied: 0, ignored: 1 });
+    const [one] = await t.query<{ id: string }>(
+      `select id from shopping_item where household_id = '${ids.h2}' and item_key = 'food:bulk-1'`,
+    );
+    if (!one) throw new Error('no row');
+    await a.shopping.apply([{ op: 'remove', id: one.id, value: true, at: NOW }], {
+      now: NOW,
+      product,
+    });
+    const freed = await a.shopping.apply(
+      [{ op: 'add', id: ID(920), key: 'food:arroz-cru', at: NOW }],
+      {
+        now: NOW,
+        product,
+      },
+    );
+    expect(freed).toMatchObject({ applied: 1, ignored: 0 });
+  });
+
+  it('refuses adds at the 600 stored manual rows hard cap, tombstones included', async () => {
+    const a = await sdbOf(ids.personC);
+    await t.query(`delete from shopping_item where household_id = '${ids.h2}' and list_id is null`);
+    await t.query(
+      `insert into shopping_item (id, household_id, item_key, name, aisle, unit, removed, removed_at)
+       select gen_random_uuid(), '${ids.h2}', 'food:dead-' || g, 'Dead', 'dryGoods', 'g', true, ${String(NOW - DAY)}
+       from generate_series(1, 600) g`,
+    );
+    const r = await a.shopping.apply([{ op: 'add', id: ID(921), key: 'food:arroz-cru', at: NOW }], {
+      now: NOW,
+      product,
+    });
+    expect(r).toMatchObject({ applied: 0, ignored: 1 });
+    await t.query(`delete from shopping_item where household_id = '${ids.h2}' and list_id is null`);
   });
 
   it('purges old manual rows and lists older than last week', async () => {

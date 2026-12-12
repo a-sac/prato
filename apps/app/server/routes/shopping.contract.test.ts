@@ -379,3 +379,100 @@ describe('household isolation (H2 = C)', () => {
     expect(paths.filter((p) => p.includes(':'))).toEqual([]);
   });
 });
+
+async function seedWeek(who: Who, start: string) {
+  for (const name of ['Arroz um', 'Arroz dois', 'Arroz tres', 'Arroz quatro', 'Arroz cinco']) {
+    const res = await api(who.app, 'POST', '/api/recipes', {
+      cookie: who.cookie,
+      body: {
+        content: {
+          v: 1,
+          name,
+          servings: 2,
+          meals: ['lunch', 'dinner'],
+          totalMinutes: 20,
+          activeMinutes: 10,
+          effort: 'easy',
+          equipment: [],
+          protein: 'none',
+          tags: ['rice', 'packable'],
+          ingredients: [{ key: 'arroz', name: 'Arroz cozido', qty: 200, unit: 'g' }],
+          steps: ['Aquecer o arroz.'],
+        },
+      },
+    });
+    expect(res.status).toBe(201);
+  }
+  const res = await api(who.app, 'POST', `/api/weeks/${start}/generate`, {
+    cookie: who.cookie,
+    body: { rev: null },
+  });
+  expect(res.status).toBe(201);
+  return ((await res.json()) as { week: { rev: number } }).week.rev;
+}
+const statuses = async (who: Who) => (await json(await get(who))).weeks.map((w) => w.status);
+
+describe('week status (AC1)', () => {
+  it('reads proposta, then aprovada once every member approved; another household sees none', async () => {
+    const rev = await seedWeek(a(), THIS);
+    expect(await statuses(a())).toEqual(['proposta', 'none']);
+    expect(await statuses(b())).toEqual(['proposta', 'none']);
+    expect(await statuses(c())).toEqual(['none', 'none']);
+    const approve = (who: Who, r: number) =>
+      api(who.app, 'POST', `/api/weeks/${THIS}/approve`, {
+        cookie: who.cookie,
+        body: { rev: r, approved: true },
+      });
+    expect((await approve(a(), rev)).status).toBe(200);
+    expect(await statuses(a())).toEqual(['proposta', 'none']);
+    expect((await approve(b(), rev + 1)).status).toBe(200);
+    expect(await statuses(a())).toEqual(['aprovada', 'none']);
+    expect(await statuses(c())).toEqual(['none', 'none']);
+  });
+
+  it('reads none for a stored week whose doc cannot be loaded', async () => {
+    await seedWeek(a(), THIS);
+    await t.query(`update week_plan set doc = '{"v": 2}' where household_id = '${hh.ids.h1}'`);
+    expect(await statuses(a())).toEqual(['none', 'none']);
+  });
+});
+
+describe('add and check in one batch (AC2)', () => {
+  it('counts the purchase for usage learning', async () => {
+    const res = await ops(a(), {
+      ops: [
+        { op: 'add', id: ID(50), key: RICE, at: at() - 1000 },
+        { op: 'check', id: ID(50), value: true, at: at() },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const rows = await t.query<{ freq: number }>(
+      `select freq from household_product where household_id = '${hh.ids.h1}' and item_key = '${RICE}'`,
+    );
+    expect(rows).toEqual([{ freq: 1 }]);
+  });
+});
+
+describe('manual item cap (AC2)', () => {
+  it('ignores the 301st open manual add, and accepts one again after a removal', async () => {
+    await t.query(
+      `insert into shopping_item (id, household_id, item_key, name, aisle, unit)
+       select gen_random_uuid(), '${hh.ids.h1}', 'food:bulk-' || g, 'Bulk', 'dryGoods', 'g'
+       from generate_series(1, 300) g`,
+    );
+    const full = await json(
+      await ops(a(), { ops: [{ op: 'add', id: ID(60), key: RICE, at: at() }] }),
+    );
+    expect(full.ignored).toBe(1);
+    const [one] = await t.query<{ id: string }>(
+      `select id from shopping_item where household_id = '${hh.ids.h1}' and item_key = 'food:bulk-1'`,
+    );
+    if (!one) throw new Error('no row');
+    await ops(a(), { ops: [{ op: 'remove', id: one.id, value: true, at: at() }] });
+    const freed = await json(
+      await ops(a(), { ops: [{ op: 'add', id: ID(60), key: RICE, at: at() }] }),
+    );
+    expect(freed.ignored).toBe(0);
+    expect(freed.items.map((i) => i.id)).toContain(ID(60));
+  });
+});

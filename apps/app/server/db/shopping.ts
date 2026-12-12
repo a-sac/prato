@@ -190,6 +190,7 @@ export function shoppingOps(db: Db, scope: Scope): ShoppingStore {
               removed: item.removed,
               removedAt: item.removedAt,
             });
+            if (item.checked) newlyChecked.push(item.key);
             continue;
           }
           if (
