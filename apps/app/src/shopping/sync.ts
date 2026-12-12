@@ -54,7 +54,7 @@ export class ListSync {
     // A poll already in flight must not land over this write with a stale snapshot.
     void this.client.cancelQueries({ queryKey: shoppingKey });
     for (const p of known) this.products.set(p.key, { name: p.name, aisle: p.aisle, unit: p.unit });
-    this.set({ pending: [...this.state.pending, ...ops], ignored: false });
+    this.set({ pending: [...this.state.pending, ...ops], ignored: false, failed: false });
     void this.flush();
   }
 
@@ -133,7 +133,10 @@ export class ListSync {
     } else {
       // A request the server will never accept: drop it and show the list as it really is.
       this.set({ inFlight: false, failed: true, pending: this.state.pending.slice(batch.length) });
-      void this.client.invalidateQueries({ queryKey: shoppingKey });
+      // The notice stays only until the real list is back; a later write clears it too.
+      void this.client.invalidateQueries({ queryKey: shoppingKey }).then(() => {
+        if (!this.disposed && this.timer === undefined) this.set({ failed: false });
+      });
       void this.flush();
     }
   }

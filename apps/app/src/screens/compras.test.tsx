@@ -359,6 +359,40 @@ describe('Compras (042d)', () => {
     }
   });
 
+  it('keeps the week the shopper is on when a poll makes next week the default', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const first = shoppingBody({
+        weeks: [
+          week(THIS_START, { status: 'aprovada', list: LIST }),
+          week(NEXT_START, { status: 'proposta' }),
+        ],
+        items: [itemBody('a', { name: 'Arroz' })],
+      });
+      const later = shoppingBody({
+        weeks: [
+          week(THIS_START, { status: 'aprovada', list: LIST }),
+          week(NEXT_START, { status: 'aprovada', list: LIST }),
+        ],
+        items: [
+          itemBody('a', { name: 'Arroz' }),
+          itemBody('n', { name: 'Massa', start: NEXT_START }),
+        ],
+      });
+      const fake = fakeShopping(first);
+      let n = 0;
+      const get: ShoppingApi['get'] = () => Promise.resolve(++n === 1 ? first : later);
+      await setup(first, { get, ops: fake.ops });
+      await screen.findByRole('checkbox', { name: /Arroz/ });
+      await act(() => vi.advanceTimersByTimeAsync(3_100));
+      expect(n).toBeGreaterThan(1);
+      expect(screen.getByRole('checkbox', { name: /Arroz/ })).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox', { name: /Massa/ })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('has no axe violations', async () => {
     const { view } = await setup(
       withList([itemBody('a', { name: 'Arroz', uses: ['r1'] }), itemBody('b', { checked: true })], {

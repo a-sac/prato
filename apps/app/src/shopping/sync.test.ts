@@ -95,6 +95,8 @@ describe('ListSync', () => {
     sync.enqueue([{ op: 'check', id: 'a', value: true, at: Date.now() }]);
     await flushAll();
     expect(sync.getState().pending).toHaveLength(0);
+    // The error does not outlive the refetch that shows the real list.
+    expect(sync.getState().failed).toBe(false);
     sync.enqueue([{ op: 'check', id: 'b', value: true, at: Date.now() }]);
     await flushAll();
     expect(sync.getState().ignored).toBe(true);

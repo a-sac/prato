@@ -45,9 +45,27 @@ export function Compras() {
   const [chosen, setChosen] = useState<IsoDate | null>(null);
   const [making, setMaking] = useState(false);
   const [status, setStatus] = useState<Status>(null);
+  const ignored = syncState.ignored;
+  useEffect(() => {
+    if (!ignored) return;
+    const id = setTimeout(() => {
+      sync.dismissIgnored();
+    }, 6_000);
+    return () => {
+      clearTimeout(id);
+    };
+  }, [ignored, sync]);
 
   const data = query.data;
-  const start = chosen ?? (data ? defaultListWeek(data.weeks) : null);
+  // The default week is pinned on first data: a poll must not swap the list under the shopper.
+  const [pinned, setPinned] = useState<IsoDate | null>(null);
+  if (data && pinned === null) setPinned(defaultListWeek(data.weeks));
+  const wanted = chosen ?? pinned;
+  const start = data
+    ? wanted && data.weeks.some((w) => w.start === wanted)
+      ? wanted
+      : defaultListWeek(data.weeks)
+    : null;
   const week = data?.weeks.find((w) => w.start === start);
 
   const view = useMemo(() => {
