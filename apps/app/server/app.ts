@@ -28,6 +28,7 @@ import { meRoutes } from './routes/me.ts';
 import { oauthRoutes } from './routes/oauth.ts';
 import { planRoutes } from './routes/plan.ts';
 import { productRoutes } from './routes/products.ts';
+import { recipeBankRoutes } from './routes/recipe-bank.ts';
 import { shoppingRoutes } from './routes/shopping.ts';
 import { recipeRoutes } from './routes/recipes.ts';
 import { weekRoutes } from './routes/weeks.ts';
@@ -242,6 +243,13 @@ export function createApp({
   app.route(
     '/recipes',
     recipeRoutes({
+      requireScope: scoped,
+      ...(recipeReference ? { reference: recipeReference } : {}),
+    }),
+  );
+  app.route(
+    '/recipe-bank',
+    recipeBankRoutes({
       requireScope: scoped,
       ...(recipeReference ? { reference: recipeReference } : {}),
     }),

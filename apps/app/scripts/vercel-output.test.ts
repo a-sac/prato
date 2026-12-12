@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { SYNTHETIC_MARKER } from '../e2e/users.ts';
 import {
   buildConfig,
+  BANK_MARKERS,
   bundleLeaks,
   buildCsp,
   LEAK_MARKERS,
@@ -173,6 +174,22 @@ describe('vercel output', () => {
     }
     expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/);
     expect(html).not.toMatch(/<style|\sstyle=|\sonclick=/);
+  });
+
+  it('no built client file contains recipe bank data (027 AC9)', () => {
+    const dist = new URL('../dist/', import.meta.url);
+    const files = (() => {
+      try {
+        return readdirSync(dist, { recursive: true, encoding: 'utf8' });
+      } catch {
+        return []; // not built yet: smoke-output.ts enforces this in `pnpm build`
+      }
+    })();
+    for (const f of files.filter((n) => /\.(js|mjs|css|html|json)$/.test(n))) {
+      expect(bundleLeaks(readFileSync(new URL(f, dist), 'utf8'), BANK_MARKERS), f).toEqual([]);
+    }
+    const bank = readFileSync(root('content/recipes/bank-a.json'), 'utf8');
+    expect(bundleLeaks(bank, BANK_MARKERS)).toEqual([...BANK_MARKERS]);
   });
 
   it('vercel.json pins the same pnpm as packageManager', () => {
