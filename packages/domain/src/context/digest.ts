@@ -10,6 +10,7 @@ import { HOUSEHOLD_MAX_MEMBERS } from '../household/invite';
 import type { ContextPlanLine } from '../plan-rules/digest';
 import type { SupplementDigest, SupplementDigestEntry } from '../supplements/digest';
 import { isPlainText, toDigestLine } from '../text';
+import { utf8CodePointBytes } from '../utf8';
 
 export const CONTEXT_DIGEST_VERSION = 1;
 /** Same bounds as `person.display_name` and `household.name`. */
@@ -57,19 +58,14 @@ export interface ContextDigest {
 /** `&` first, so an escaped `<` (`&lt;`) and a literal `&lt;` (`&amp;lt;`) stay distinguishable. */
 const ESCAPES: Readonly<Record<string, string>> = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
 
-/** UTF-8 length of one code point (the domain has no TextEncoder type). */
-function utf8Bytes(ch: string): number {
-  const cp = ch.codePointAt(0) ?? 0;
-  return cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
-}
-
 /**
  * Bytes `piece` adds to the rendered JSON: the UTF-8 length of every emitted code point, plus one
  * for each `"` or `\\` (JSON escapes them to two bytes).
  */
 function emittedBytes(piece: string): number {
   let n = 0;
-  for (const ch of Array.from(piece)) n += utf8Bytes(ch) + (ch === '"' || ch === '\\' ? 1 : 0);
+  for (const ch of Array.from(piece))
+    n += utf8CodePointBytes(ch) + (ch === '"' || ch === '\\' ? 1 : 0);
   return n;
 }
 

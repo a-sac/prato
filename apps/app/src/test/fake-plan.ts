@@ -64,9 +64,27 @@ export function syntheticVersion(over: Partial<PlanVersionView> = {}): PlanVersi
   };
 }
 
-/** Fake `PlanApi`; the state goes through the real parser, like the server's body would. */
+/**
+ * Fake `PlanApi`; the state goes through the real parser, like the server's body would. A
+ * successful activate or discard changes the state, so the refetch after it is realistic.
+ */
 export function fakePlan(initial: Partial<PlanState> = {}) {
   const state: PlanState = { today: '2026-12-05', active: null, draft: null, ...initial };
   const get = vi.fn<PlanApi['get']>(() => Promise.resolve(parsePlanState(structuredClone(state))));
-  return { get, state } satisfies PlanApi & { state: PlanState };
+  const activate = vi.fn<PlanApi['activate']>(({ effectiveFrom }) => {
+    if (state.draft) {
+      state.active = {
+        ...state.draft,
+        effectiveFrom,
+        activatedAt: `${effectiveFrom}T09:00:00.000Z`,
+      };
+      state.draft = null;
+    }
+    return Promise.resolve({ ok: true });
+  });
+  const discard = vi.fn<PlanApi['discard']>(() => {
+    state.draft = null;
+    return Promise.resolve({ ok: true });
+  });
+  return { get, activate, discard, state } satisfies PlanApi & { state: PlanState };
 }

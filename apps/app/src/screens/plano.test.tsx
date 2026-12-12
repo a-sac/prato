@@ -79,7 +79,7 @@ describe('entry (AC12)', () => {
 describe('states (AC13)', () => {
   it('shows a skeleton only after 300 ms', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const never: PlanApi = { get: () => new Promise(() => undefined) };
+    const never: PlanApi = { ...state({}), get: () => new Promise(() => undefined) };
     await setup(never);
     expect(screen.queryByText(t('states.loading'))).toBeNull();
     await vi.advanceTimersByTimeAsync(350);
@@ -92,7 +92,7 @@ describe('states (AC13)', () => {
       .fn<PlanApi['get']>()
       .mockRejectedValueOnce(new PlanLoadError(500))
       .mockResolvedValue({ today: '2026-12-05', active: ACTIVE, draft: null });
-    await setup({ get });
+    await setup({ ...state({}), get });
     expect(await screen.findByText(t('screens.plan.loadFailed'))).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: t('screens.plan.retry') }));
     expect(
@@ -226,7 +226,7 @@ const NB = '\u00a0';
 describe('states: session and reconnect (AC13)', () => {
   it('a 401 on load invalidates me', async () => {
     const get = vi.fn<PlanApi['get']>().mockRejectedValue(new PlanLoadError(401));
-    const { queryClient } = await setup({ get });
+    const { queryClient } = await setup({ ...state({}), get });
     const spy = vi.spyOn(queryClient, 'invalidateQueries');
     await waitFor(() => {
       expect(spy).toHaveBeenCalledWith({ queryKey: meKey });
@@ -238,7 +238,7 @@ describe('states: session and reconnect (AC13)', () => {
       .fn<PlanApi['get']>()
       .mockRejectedValueOnce(new PlanLoadError(0))
       .mockResolvedValue({ today: '2026-12-05', active: ACTIVE, draft: null });
-    await setup({ get });
+    await setup({ ...state({}), get });
     expect(await screen.findByText(t('screens.plan.loadFailed'))).toBeInTheDocument();
     act(() => {
       onlineManager.setOnline(false);
@@ -261,7 +261,7 @@ describe('states: session and reconnect (AC13)', () => {
     await screen.findByText(t('screens.plan.empty.title'));
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
     cleanup();
-    await setup({ get: () => Promise.reject(new PlanLoadError(500)) });
+    await setup({ ...state({}), get: () => Promise.reject(new PlanLoadError(500)) });
     await screen.findByText(t('screens.plan.loadFailed'));
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
   });

@@ -41,3 +41,14 @@ describe('format', () => {
     expect(formatValue(null, { names }).text).toBe('nenhum');
   });
 });
+
+describe('countEstimates single source (023d)', () => {
+  it('counts a derived target and agrees with the domain projection marker', () => {
+    const c = syntheticContent({
+      daily: { rest: { kcal: { ...dietitian(1800, 2000), source: 'derived' } } },
+      slots: [],
+    });
+    expect(countEstimates(c)).toBe(1);
+    expect(countEstimates(syntheticContent())).toBe(0);
+  });
+});

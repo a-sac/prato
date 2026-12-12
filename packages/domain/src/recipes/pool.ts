@@ -4,7 +4,7 @@ import { ingredientGrams } from './grams';
 import type { PlannerRecipe, RecipeContent, RecipeFoods, RecipeProtein } from './types';
 import { validateRecipe } from './validate';
 
-const PROTEIN_TAG: Readonly<Record<RecipeProtein, string | undefined>> = {
+export const PROTEIN_TAG: Readonly<Record<RecipeProtein, string | undefined>> = {
   fish: 'fish',
   seafood: 'seafood',
   poultry: 'poultry',
