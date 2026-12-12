@@ -130,7 +130,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 035c | `plan` MCP get + set_attendance: server-only memberIds, typed week service, write limit 30/10 min, `TOOL_ACTIONS.plan`, privacy twin-run tests | 035b, 033b, 033d, 015a, 029b | yes | awaiting-approval | docs/specs/035-plan-mcp.md |
 | 035d | `plan` MCP generate (rev, keep:true, also REST) + patch (1–4 options-only changes, own plan fit + grocery diff) | 035c, 040b, 040c | yes | awaiting-approval | docs/specs/035-plan-mcp.md · ADR-042 probing rule |
 | 035e | Prompts planear-semana + adaptar-refeicao (pt-PT), `context` week line, Semana "Atualizar semana" on drift, docs/mcp-tools.md, e2e | 035d, 033c | no | specced | docs/specs/035-plan-mcp.md |
-| 035a | `recipes` MCP tool (search, add to repertoire) per docs/mcp-tools.md | 026a, 013b | yes | specced | gap found while speccing 026 |
+| 035a | `recipes` MCP tool (search, add to repertoire) per docs/mcp-tools.md | 026a, 013b | yes | done | gap found while speccing 026 |
 | 035a1 | Recipes input mapping for MCP (`fromRecipeInput`/`toRecipeInput`, `RECIPE_INPUT_SHAPE`, `addDigest`) + move create logic to `server/recipes/store.ts` (POST /api/recipes unchanged) | 026a | yes | done | designed in docs/specs/035a-recipes-mcp.md (ADR-078); branch feat/035a1-recipes-mcp-core |
 | 035a2 | `recipes` MCP tool `add` (≤ 8 per call, per-item results, allergens read back) + "adicionar-receitas" prompt + budget samples + contract/privacy tests | 035a1, 013b | yes | done | designed in docs/specs/035a-recipes-mcp.md (ADR-078) |
 | 035a3 | `recipes` MCP `search` (name/ingredient/tag, accent-insensitive, paged) and `get` (by exact name, `detail:"full"`) | 035a2 | no | done | designed in docs/specs/035a-recipes-mcp.md (ADR-078) |
