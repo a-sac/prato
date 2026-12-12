@@ -42,3 +42,7 @@ Transformations applied by `apps/app/scripts/foods/`:
 ## Product reference
 
 `content/products/reference.json` lists generic non-food and pantry extras (cleaning, paper goods, personal care, drinks and dry goods that are not in the food catalog) with their supermarket aisle. It is Prato's own curation, MIT-licensed. It has no brands, prices or data from `data/`.
+
+## Recipe bank
+
+The recipe bank in `content/recipes/` links to this catalog by `foodId`. Its provenance and review checklist are in `content/recipes/NOTICE.md`.

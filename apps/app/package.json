@@ -8,6 +8,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "foods": "node scripts/foods/run.ts",
+    "bank:summary": "node scripts/recipes/run.ts",
     "icons": "pwa-assets-generator",
     "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
