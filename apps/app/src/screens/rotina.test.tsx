@@ -118,6 +118,7 @@ describe('entry and layout (AC1, AC2)', () => {
     const h2s = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
     expect(h2s).toEqual([
       t('screens.routine.week.title'),
+      t('screens.routine.sick.title'),
       t('screens.routine.away.title'),
       t('screens.routine.events.title'),
       t('screens.routine.equipment.title'),
@@ -587,13 +588,14 @@ describe('load states (AC7)', () => {
 });
 
 describe('privacy and cache (AC8)', () => {
-  it('never calls the private endpoint; the cache holds only context, rev and weekStart', async () => {
+  it('shared sections never write the private document; the cache holds only context, rev and weekStart', async () => {
     const ctx = fakeContext();
     const { queryClient } = await setup({ context: ctx });
     await ready();
     const cached = queryClient.getQueryData<Record<string, unknown>>(contextKey);
     expect(Object.keys(cached ?? {}).sort()).toEqual(['context', 'rev', 'weekStart']);
-    expect(Object.keys(ctx).sort()).toEqual(['household', 'householdOps', 'state']);
+    // Shared sections never write the private document (029g reads it only in "Só para ti").
+    expect(ctx.meOps).not.toHaveBeenCalled();
   });
 
   it('an identity change drops the shared context cache but keeps `me`', async () => {
@@ -614,7 +616,7 @@ describe('privacy and cache (AC8)', () => {
     await setup();
     await ready();
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
-  });
+  }, 15_000); // a full-screen axe pass over every section; the 5s default is too tight
 });
 
 const lastOps = (ctx: ReturnType<typeof fakeContext>) =>
@@ -1239,10 +1241,11 @@ describe('Fora do habitual (029e)', () => {
     expect(await wk().findByText(t('screens.routine.errors.issue.other'))).toBeVisible();
   });
 
-  it('privacy: no private endpoint; the week.own marker is nowhere', async () => {
+  it('privacy: no private write; the week.own marker is nowhere', async () => {
     const ctx = fakeContext();
     const { queryClient } = await withNow(NOW, { context: ctx });
-    expect(Object.keys(ctx).sort()).toEqual(['household', 'householdOps', 'state']);
+    // Shared sections never write the private document (029g reads it only in "Só para ti").
+    expect(ctx.meOps).not.toHaveBeenCalled();
     expect(JSON.stringify(queryClient.getQueryData(contextKey))).not.toContain(OWN_MARKER);
     expect(document.body.innerHTML).not.toContain(OWN_MARKER);
   });
@@ -1620,7 +1623,7 @@ describe('Férias e ausências (029f)', () => {
     });
   });
 
-  it('privacy: no private endpoint and no extra keys in the body', async () => {
+  it('privacy: no private write and no extra keys in the body', async () => {
     const user = userEvent.setup();
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
@@ -1633,7 +1636,8 @@ describe('Férias e ausências (029f)', () => {
     expect(Object.keys(op.mode).sort()).toEqual(['from', 'id', 'kind', 'to']);
     expect(document.body.innerHTML).not.toContain(OWN_MARKER);
     expect(fetchSpy).not.toHaveBeenCalled();
-    expect(Object.keys(ctx).sort()).toEqual(['household', 'householdOps', 'state']);
+    // Shared sections never write the private document (029g reads it only in "Só para ti").
+    expect(ctx.meOps).not.toHaveBeenCalled();
   });
 
   it('has no axe violations with the form open and closed', async () => {
@@ -2023,7 +2027,7 @@ describe('Eventos que se repetem (029h)', () => {
     expect(items[0]?.textContent).toContain('Até 15 de dezembro');
   });
 
-  it('privacy: no private endpoint and only event keys in the body', async () => {
+  it('privacy: no private write and only event keys in the body', async () => {
     const user = userEvent.setup();
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
