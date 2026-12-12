@@ -72,6 +72,11 @@ export const person = pgTable(
      * (no CHECK, expand-only lint). Quarter steps are exact in binary floating point.
      */
     portionScale: doublePrecision('portion_scale').notNull().default(1),
+    /**
+     * Reheated leftovers (spec 032b): the subject's own row only, never in `members()`, `peer` or
+     * MCP. Read through `toLeftoverPref` (a non-boolean reads as `true`); no CHECK (expand-only).
+     */
+    eatsLeftovers: boolean('eats_leftovers').notNull().default(true),
     ...timestamps(),
   },
   (t) => [

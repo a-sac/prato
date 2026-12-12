@@ -1024,6 +1024,18 @@ export const ptPT = {
         offline: 'Precisas de ligação para mudar a porção.',
         loadFailed: 'Não foi possível mostrar a tua porção.',
       },
+      leftovers: {
+        title: 'Sobras',
+        label: 'Como sobras reaquecidas',
+        hint: 'Se estiver ligado, o Prato pode pôr-te sobras de uma refeição anterior ou porções feitas em lote, por exemplo na marmita. Vale para as semanas geradas a partir de agora.',
+        note: 'Esta preferência é só tua. A outra pessoa vê apenas que refeições da semana são sobras.',
+        saved: 'Preferência guardada.',
+        failed: 'Não foi possível guardar a preferência. Tenta outra vez.',
+        unconfirmed:
+          'Não foi possível confirmar a preferência guardada. Tentamos outra vez quando houver ligação.',
+        offline: 'Precisas de ligação para mudar esta preferência.',
+        loadFailed: 'Não foi possível mostrar esta preferência.',
+      },
       account: {
         title: 'Conta',
         signedInAs: 'Sessão iniciada como {name}',

@@ -117,6 +117,8 @@ describe('migrations (AC3)', () => {
       const people = await db.select().from(schema.person);
       expect(people).toHaveLength(3);
       expect(people.every((p) => p.userId === null)).toBe(true);
+      // 032b: persons created before `eats_leftovers` read `true`.
+      for (const p of people) expect(p.eatsLeftovers).toBe(true);
       // 031b: persons created before `portion_scale` read the default portion.
       for (const p of people) expect(p.portionScale).toBe(1);
       // 012b: persons created before `sharing_prefs` read the defaults.
@@ -186,6 +188,19 @@ describe('migrations (AC3)', () => {
     expect(file.replace(/ON (DELETE|UPDATE) [a-z ]+/g, '')).not.toMatch(
       /\b(DROP|RENAME|UPDATE|DELETE)\b/i,
     );
+  });
+
+  it('0014_eats_leftovers adds exactly one column to person (032b AC6)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_eats_leftovers'));
+    if (!entry) throw new Error('eats_leftovers migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim().replace(/;$/, ''))
+      .filter(Boolean);
+    expect(stmts).toEqual([
+      'ALTER TABLE "person" ADD COLUMN "eats_leftovers" boolean DEFAULT true NOT NULL',
+    ]);
   });
 
   it('0010_portion_scale adds exactly one column to person (031b AC1)', () => {

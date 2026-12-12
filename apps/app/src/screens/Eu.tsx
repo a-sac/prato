@@ -5,6 +5,7 @@ import { Button } from '@/components/form';
 import { Notice } from '@/components/notice';
 import { t } from '@/i18n';
 import { InstallRow } from '@/install/InstallHint';
+import { LeftoversSection } from '@/me/LeftoversSection';
 import { PortionSection } from '@/me/PortionSection';
 import { Screen } from '@/shell/Screen';
 
@@ -74,6 +75,7 @@ export function Eu() {
         <InstallRow />
       </ul>
       <PortionSection />
+      <LeftoversSection />
       <section aria-labelledby="conta" className="mt-6 flex flex-col gap-3">
         <h2 id="conta" className="text-xl">
           {t('screens.me.account.title')}

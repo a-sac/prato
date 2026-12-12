@@ -618,6 +618,35 @@ describe('031b own portion only', () => {
   });
 });
 
+describe('032b own leftover preference only', () => {
+  it('setLeftoverPref changes only the actor row, only eats_leftovers and updated_at', async () => {
+    await fc.assert(
+      fc.asyncProperty(arbWho, fc.boolean(), async (who, eatsLeftovers) => {
+        await resetSharing();
+        const before = await personAndHousehold();
+        const sdb = scopedDb(t.db, scopes[who]);
+        expect(await sdb.setLeftoverPref({ eatsLeftovers })).toEqual({ eatsLeftovers });
+        expect(await sdb.leftoverPref()).toEqual({ eatsLeftovers });
+        const changed = changedCols(before, await personAndHousehold());
+        for (const [id, cols] of Object.entries(changed)) {
+          expect(id).toBe(scopes[who].personId);
+          for (const c of cols) expect(['eats_leftovers', 'updated_at']).toContain(c);
+        }
+      }),
+      RUNS,
+    );
+  });
+
+  it('setLeftoverPref rejects an invalid pref before any SQL', async () => {
+    const sdb = scopedDb(t.db, scopes.a);
+    const before = await personAndHousehold();
+    for (const bad of [{ eatsLeftovers: 1 }, {}, { eatsLeftovers: 'true' }, { x: true }]) {
+      await expect(sdb.setLeftoverPref(bad as never)).rejects.toBeInstanceOf(ScopeViolation);
+    }
+    expect(changedCols(before, await personAndHousehold())).toEqual({});
+  });
+});
+
 describe('P9 renameHousehold', () => {
   it('writes nothing for a partner and only the own household for an owner', async () => {
     await fc.assert(
