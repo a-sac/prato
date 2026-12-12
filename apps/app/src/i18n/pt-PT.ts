@@ -1056,6 +1056,8 @@ export const ptPT = {
       stopNamed: 'Parar {name}',
       resume: 'Retomar',
       resumeNamed: 'Retomar {name}',
+      stoppedStatus: 'Suplemento parado.',
+      resumedStatus: 'Suplemento retomado.',
       delete: 'Apagar',
       deleteNamed: 'Apagar {name}',
       deleteDialog: {
