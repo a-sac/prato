@@ -58,6 +58,8 @@ import { type Clock, inviteOps, type InviteOps } from './invites.ts';
 import { parseHouseholdName } from './onboarding.ts';
 import { type WeekPlanning, weekPlanningOps } from './weeks.ts';
 import {
+  bodyMeasurement,
+  estimateProfile,
   household,
   householdContext,
   householdProduct,
@@ -160,6 +162,8 @@ export const PROD_REGISTRY = {
     supplement,
     supplement_log: supplementLog,
     week_plan_person: weekPlanPerson,
+    body_measurement: bodyMeasurement,
+    estimate_profile: estimateProfile,
   },
   shared: {
     recipe,
