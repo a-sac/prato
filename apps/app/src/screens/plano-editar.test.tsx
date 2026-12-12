@@ -257,6 +257,23 @@ describe('daily targets (AC21)', () => {
     expect(min).toHaveValue('55');
   });
 
+  it('refetches the plan after a 409 so the current version is shown', async () => {
+    const user = userEvent.setup();
+    const plan = fakePlan({ draft: DRAFT });
+    plan.edit.mockResolvedValueOnce({ ok: false, failure: { kind: 'changed' } });
+    await setup(plan, METAS);
+    const fat = within(
+      await screen.findByRole('group', { name: t('screens.plan.editor.macroLabels.fatG') }),
+    );
+    await user.type(fat.getByLabelText(t('screens.plan.editor.min')), '55');
+    const before = plan.get.mock.calls.length;
+    await user.click(save());
+    await screen.findByText(t('screens.plan.editor.changed'));
+    await waitFor(() => {
+      expect(plan.get.mock.calls.length).toBeGreaterThan(before);
+    });
+  });
+
   it('shows the form notice for an issue outside the edited part', async () => {
     const user = userEvent.setup();
     const plan = fakePlan({ draft: DRAFT });

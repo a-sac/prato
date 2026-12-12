@@ -82,8 +82,10 @@ export function EditorFrame({
       }
       const f = r.failure;
       if (f.kind === 'rejected') return f.issues;
-      if (f.kind === 'changed') setMessage('changed');
-      else if (f.kind === 'unauthorized') void queryClient.invalidateQueries({ queryKey: meKey });
+      if (f.kind === 'changed') {
+        setMessage('changed');
+        void queryClient.invalidateQueries({ queryKey: planKey });
+      } else if (f.kind === 'unauthorized') void queryClient.invalidateQueries({ queryKey: meKey });
       else setMessage('failed');
       return null;
     } finally {
