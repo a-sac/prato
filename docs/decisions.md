@@ -1002,7 +1002,7 @@ The 031 servings and 030b personal meals become anonymous `Demand`s, keyed `food
 4. Note tone `info` (blue, "i" icon) rather than `warning` (amber triangle)? **Default: info.**
 5. Show the category name ("Tipo: Ferro") but never the dose reason? **Default: yes.**
 
-## ADR-099: Measurements and estimate-profile storage and API (spec 025b1)
+## ADR-100: Measurements and estimate-profile storage and API (spec 025b1)
 - **Date**: 2026-12-12 · **Status**: accepted (implements the 025b1 design approved in ADR-038; loop defaults below)
 - **Decision**:
   - Two person tables (create-only migration 0015): `body_measurement` (fixed point g / ‰ / mm, CHECKs mirroring `ESTIMATE_BOUNDS` incl. the 0.1 kg and 0.5 cm steps, ≥ 1 value, one row per person and day) and `estimate_profile` (0..1 per person, CHECKs mirroring AC2; `training_day` CHECK uses `CASE` so `jsonb_array_length` never sees a non-array; `birth_year` CHECK is only 1900–2100 because the 18–100 age gate depends on today and stays in the domain).
