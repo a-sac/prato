@@ -107,16 +107,12 @@ export function RouteError() {
 export function OfflineBanner() {
   const online = useOnline();
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="sticky top-0 z-30 pt-[env(safe-area-inset-top)]"
-    >
+    <div role="status" aria-live="polite" className="sticky top-0 z-30">
       {online ? null : (
         <NoticeBox
           tone="warning"
           data-offline-banner=""
-          className="rounded-none pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]"
+          className="rounded-none pt-[env(safe-area-inset-top)] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]"
           icon={<WifiOff aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-warning" />}
         >
           <p>{t('states.offline')}</p>

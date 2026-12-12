@@ -152,8 +152,11 @@ describe('shell', () => {
     expect(await screen.findByText(t('states.offline'))).toBeInTheDocument();
     expect(screen.getByRole('status')).toBe(region);
     expect(region).toHaveTextContent(t('states.offline'));
-    expect(region).toHaveClass('sticky', 'top-0', 'z-30', 'pt-[env(safe-area-inset-top)]');
-    expect(region.querySelector('[data-offline-banner]')).not.toBeNull();
+    expect(region).toHaveClass('sticky', 'top-0', 'z-30');
+    expect(region).not.toHaveClass('pt-[env(safe-area-inset-top)]');
+    expect(region.querySelector('[data-offline-banner]')).toHaveClass(
+      'pt-[env(safe-area-inset-top)]',
+    );
     expect(region.querySelector('button, a, [tabindex]')).toBeNull();
     act(() => {
       onlineManager.setOnline(true);

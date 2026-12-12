@@ -190,14 +190,12 @@ function RecipeBody({
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
         <dt className="font-semibold">{t('screens.recipes.summary.servings')}</dt>
         <dd className="[overflow-wrap:anywhere]">
-          {' '}
           {content.servings === 1
             ? t('screens.recipes.summary.servingsOne')
             : t('screens.recipes.summary.servingsMany', { n: content.servings })}
         </dd>
         <dt className="font-semibold">{t('screens.recipes.summary.time')}</dt>
         <dd className="[overflow-wrap:anywhere]">
-          {' '}
           {t('screens.recipes.summary.timeValue', {
             total: formatMinutes(total),
             active: formatMinutes(active),
@@ -207,7 +205,6 @@ function RecipeBody({
         <dd>{labelEffort(content.effort)}</dd>
         <dt className="font-semibold">{t('screens.recipes.summary.equipment')}</dt>
         <dd className="[overflow-wrap:anywhere]">
-          {' '}
           {content.equipment.length === 0
             ? t('screens.recipes.summary.noEquipment')
             : formatList(content.equipment.map(labelEquipment))}

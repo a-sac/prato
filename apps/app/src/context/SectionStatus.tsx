@@ -48,7 +48,9 @@ export function SectionStatus({
           ? ({ tone: 'warning', text: t(failed.key) } as const)
           : null;
   return (
-    <div className={sticky ? 'sticky bottom-[var(--prato-nav-offset)] z-10' : undefined}>
+    <div
+      className={sticky ? 'sticky bottom-[calc(var(--prato-nav-offset)+0.5rem)] z-10' : undefined}
+    >
       <Notice tone={polite?.tone ?? 'info'}>{polite?.text}</Notice>
       <Notice tone="danger">
         {failed && failed.tone !== 'warning' ? t(failed.key) : (error ?? null)}

@@ -42,6 +42,14 @@ for (const re of [
   need(re.test(html), `index.html is missing ${String(re)}`);
 }
 
+const cssFiles = readdirSync(`${staticDir}assets`).filter((f) => f.endsWith('.css'));
+need(
+  cssFiles.some((f) =>
+    readFileSync(`${staticDir}assets/${f}`, 'utf8').includes('-apple-system-body'),
+  ),
+  'built CSS lost the -apple-system-body (iOS Dynamic Type) block',
+);
+
 need(
   !/<meta name="viewport"[^>]*(maximum-scale|user-scalable)/.test(html),
   'viewport meta blocks zoom',

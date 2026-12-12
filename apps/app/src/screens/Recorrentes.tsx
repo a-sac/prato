@@ -256,7 +256,7 @@ function RecurringRow({
           <select
             value={everyWeeks}
             disabled={!online}
-            className="min-h-11 rounded-input border border-field-border bg-surface px-3 text-base font-normal text-ink"
+            className="min-h-11 rounded-input border border-field-border bg-surface px-3 font-normal text-ink"
             onChange={(e) => {
               onChange({ everyWeeks: Number(e.target.value) as Recurring['everyWeeks'], qty });
             }}

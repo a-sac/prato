@@ -1,6 +1,6 @@
 import { ptPT } from '../src/i18n/pt-PT.ts';
 import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures.ts';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 test.skip(EXTERNAL, 'needs the stored synthetic session');
 test.use({ storageState: STATE.a });
@@ -114,6 +114,18 @@ test.describe('200% text at 360px', () => {
 test.describe('offline banner', () => {
   test.use({ viewport: { width: 360, height: 640 } });
 
+  const expectFieldClear = async (page: Page, banner: Locator) => {
+    await page.locator('main input, main textarea, main select').first().focus();
+    // WebKit does not reveal a programmatically focused element; scroll it into view as
+    // a user's tap or Tab would. scrollIntoView honours scroll-padding-top (the AC11 rule).
+    await page.evaluate(() => {
+      document.activeElement?.scrollIntoView({ block: 'nearest' });
+    });
+    const field = await page.evaluate(() => document.activeElement?.getBoundingClientRect().top);
+    const bottom = await banner.evaluate((e) => e.getBoundingClientRect().bottom);
+    expect(field ?? 0).toBeGreaterThanOrEqual(bottom);
+  };
+
   test('AC10 sticky, inside the viewport, gone when back online', async ({ page, context }) => {
     await page.goto('/receitas/nova');
     await expect(page.locator('h1')).toBeVisible();
@@ -131,13 +143,18 @@ test.describe('offline banner', () => {
     expect(box.top).toBeGreaterThanOrEqual(0);
     expect(box.bottom).toBeLessThanOrEqual(box.h);
     // AC11: a focused field is not left under the banner.
-    await page.locator('main input, main textarea, main select').first().focus();
-    // WebKit does not reveal a programmatically focused element; scroll it into view as
-    // a user's tap or Tab would. scrollIntoView honours scroll-padding-top (the AC11 rule).
-    await page.evaluate(() => document.activeElement?.scrollIntoView({ block: 'nearest' }));
-    const field = await page.evaluate(() => document.activeElement?.getBoundingClientRect().top);
-    const bottom = await banner.evaluate((e) => e.getBoundingClientRect().bottom);
-    expect(field ?? 0).toBeGreaterThanOrEqual(bottom);
+    await expectFieldClear(page, banner);
+    // Same at 200% text, where the offline copy wraps to more lines.
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+    });
+    await expectFieldClear(page, banner);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '';
+    });
     await context.setOffline(false);
     await expect(banner).toHaveCount(0);
   });

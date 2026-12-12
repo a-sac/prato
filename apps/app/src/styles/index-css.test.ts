@@ -96,7 +96,7 @@ describe('index.css 002c rules', () => {
 
   it('keeps focus clear of the offline banner only while it renders (AC11)', () => {
     expect(css).toMatch(
-      /html:has\(\[data-offline-banner\]\)\s*{\s*scroll-padding-top: calc\(env\(safe-area-inset-top\) \+ 5rem\);/,
+      /html:has\(\[data-offline-banner\]\)\s*{\s*scroll-padding-top: calc\(env\(safe-area-inset-top\) \+ 7rem\);/,
     );
   });
 
