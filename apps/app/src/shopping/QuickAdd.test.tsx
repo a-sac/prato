@@ -48,7 +48,8 @@ function setup(rows: HouseholdProduct[], over: Partial<ProductsApi> = {}, exclud
   const create = vi.fn(() =>
     Promise.resolve({ ok: true as const, product: created, created: true }),
   );
-  const api: ProductsApi = { list, create, ...over };
+  const setRecurring = vi.fn(() => Promise.reject(new Error('unused')));
+  const api: ProductsApi = { list, create, setRecurring, ...over };
   const onAdd = vi.fn();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
