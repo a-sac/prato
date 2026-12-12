@@ -393,7 +393,11 @@ describe('estimates', () => {
     expect((await estimate()).estimate.daily.rest.kcal.reviewStatus).toBe('confirmedByDietitian');
     await putProfile('a', { heightCm: 181 });
     expect((await estimate()).estimate.daily.rest.kcal.reviewStatus).toBe('pending');
+    // The reset is persisted: changing the profile back needs a new confirmation.
+    expect(await t.query('select review from estimate_profile')).toEqual([{ review: null }]);
     await putProfile('a');
+    expect((await estimate()).estimate.daily.rest.kcal.reviewStatus).toBe('pending');
+    await call('a', 'POST', '/api/me/estimates/review', { confirmed: true });
     const off = await call('a', 'POST', '/api/me/estimates/review', { confirmed: false });
     expect(off.status).toBe(200);
     expect((off.json as unknown as EstimateBody).estimate.daily.rest.kcal.reviewStatus).toBe(

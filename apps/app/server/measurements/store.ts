@@ -23,6 +23,7 @@ import {
   type IsoDate,
   type Measurement,
   type ReviewSnapshot,
+  reviewKeyOf,
   reviewSnapshot,
   validateEstimateGoal,
   validateEstimateProfile,
@@ -244,9 +245,9 @@ const PROFILE_KEYS = [
 ] as const;
 
 /**
- * Creates or replaces the caller's profile (AC2) and stated goal. The stored review is kept: it
- * stays valid only while its key matches (a profile change resets it, 025b AC9). Extra keys (a
- * forged id) are ignored.
+ * Creates or replaces the caller's profile (AC2) and stated goal. The stored review is kept only
+ * while its key matches the new profile; otherwise it is cleared in the same write (025b AC9), so a
+ * later revert does not bring it back. Extra keys (a forged id) are ignored.
  */
 export async function putProfile(
   sdb: MeasurementStoreDb,
@@ -273,10 +274,17 @@ export async function putProfile(
     goal: g.value.goal,
     sportContext: g.value.sportContext,
   };
+  // The key as the estimate will see it (height read back from millimetres).
+  const key = reviewKeyOf({ ...profile, heightCm: values.heightMm / 10 });
   const row = await retryOnUnique(() =>
     sdb.transaction(async (tx) => {
-      const [updated] = await tx.own.update('estimate_profile', values, (t, o) =>
-        o.isNotNull(t.id),
+      const prev = await profileRow(tx);
+      // A changed profile resets the review for good (AC9): changing it back needs a new one.
+      const reset = prev !== null && toReview(prev.review)?.key !== key;
+      const [updated] = await tx.own.update(
+        'estimate_profile',
+        reset ? { ...values, review: null } : values,
+        (t, o) => o.isNotNull(t.id),
       );
       if (updated) return updated;
       const [inserted] = await tx.own.insert('estimate_profile', values);
