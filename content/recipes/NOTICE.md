@@ -22,4 +22,4 @@ Files are checked by `validateBank` (`packages/domain/src/recipes/bank.ts`), the
 
 ## Catalog gaps found while writing batch A
 
-Counted foods that would help future batches and are missing from the catalog (follow-up catalog item, not added here): fresh herbs are kept unquantified; tinned tomato, cooked mussels in shell and canned chickpeas packs have no dedicated entry.
+Counted foods that would help future batches and are missing from the catalog (follow-up catalog item, not added here): fresh herbs are kept unquantified; tinned tomato, cooked mussels in shell and canned chickpeas packs have no dedicated entry. Raw broccoli and raw or frozen peas are also missing: batch A links the cooked entries and says so in the ingredient name ("peso cozido"). The dry salted cod entry is used for soaked-cod dishes with the dry weight stated.

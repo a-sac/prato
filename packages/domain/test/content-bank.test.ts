@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { EQUIPMENT } from '../src/context/types';
 import type { CatalogEntry } from '../src/foods/types';
 import { normaliseName } from '../src/foods/normalise';
-import { recipeFoods } from '../src/recipes/allergens';
+import { recipeContains, recipeFoods } from '../src/recipes/allergens';
 import { bankMix, validateBank, type BankEntry } from '../src/recipes/bank';
 import { RECIPE_TAGS } from '../src/recipes/types';
 
@@ -60,6 +60,25 @@ describe('content/recipes', () => {
           if (c.bimby) expect(c.tags, id).not.toEqual(expect.arrayContaining(['grilled']));
         for (const { id, content: c } of entries)
           if (c.bimby) expect(c.tags.includes('fried'), id).toBe(false);
+      });
+      it('has defined allergens for every entry (never fail-closed)', () => {
+        for (const { id, content: c } of entries)
+          expect(recipeContains(c, foods), id).not.toBeUndefined();
+      });
+      it('keeps robot steps generic with units and no bare speed numbers', () => {
+        for (const { id, content: c } of entries) {
+          if (!c.bimby) continue;
+          for (const step of c.bimby.steps) {
+            if (/\d/.test(step)) expect(step, id).toMatch(/°C|velocidade|\bmin(utos?)?\b|\bs\b/);
+            expect(step, id).not.toMatch(/vel\.?\s*\d|velocidade\s*\d/i);
+          }
+          const text = c.bimby.steps.join(' ');
+          expect(text, id).toMatch(/\bcopo\b|cesto de vapor/);
+          if (text.includes('dourad')) expect(text, id).toMatch(/copo/);
+        }
+      });
+      it('has robot variants on at least 34 % of entries (headroom over 30 %)', () => {
+        expect(bankMix(entries).robot / entries.length).toBeGreaterThanOrEqual(0.34);
       });
       it('meets the mix rules (AC8)', () => {
         const m = bankMix(entries);

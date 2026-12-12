@@ -4,6 +4,7 @@ import { FOODS } from '../../test/arbitraries/recipes';
 import { copy, set, type Doc } from '../../test/paths';
 import {
   BANK_BANNED_TERMS,
+  BANK_ISSUE_CODES,
   BANK_SOURCE_LABELS,
   bankMix,
   validateBank,
@@ -35,6 +36,11 @@ const base = (): Doc => ({
     source: { label: BANK_SOURCE_LABELS[0] },
   },
 });
+const nth = (d: Doc[], i: number): Doc => {
+  const x = d[i];
+  if (x === undefined) throw new Error('missing entry');
+  return x;
+};
 const run = (entries: Doc[]) => validateBank(entries, FOODS);
 const codes = (entries: Doc[]) => run(entries).errors.map((e) => `${e.code}@${e.path}`);
 
@@ -53,34 +59,81 @@ describe('validateBank', () => {
     );
   });
 
-  it('B3: one fault, one code at one path', () => {
-    const faults: Record<string, [string, unknown, string]> = {
-      badId: ['id', 'Mau Id', '[0].id'],
-      unknownKey: ['extra', 1, '[0]'],
-      badSource: ['content.source', { label: 'Outra', url: 'https://x.pt' }, '[0].content.source'],
-      robotOnly: ['content.equipment', ['bimby'], '[0].content.equipment'],
+  it('B2: generated valid banks are ok', () => {
+    const bankArb = fc
+      .array(fc.integer({ min: 3, max: 6 }), { minLength: 1, maxLength: 6 })
+      .map((servings) =>
+        servings.map((n, i) => {
+          const d = copy(base());
+          set(d, 'id', `prato-${String(i)}`);
+          set(d, 'content.name', `Prato sintetico ${String(i)}`);
+          set(d, 'content.servings', n);
+          return d;
+        }),
+      );
+    fc.assert(
+      fc.property(bankArb, (bank) => {
+        expect(run(bank)).toEqual({ ok: true, errors: [] });
+      }),
+      cfg,
+    );
+  });
+
+  it('B3: one fault, exactly one code at one path', () => {
+    const at = (path: string, value: unknown) => (d: Doc[]) => set(nth(d, 0), path, value);
+    const faults: Record<(typeof BANK_ISSUE_CODES)[number], [(d: Doc[]) => void, string]> = {
+      badId: [at('id', 'Mau Id'), '[0].id'],
+      unknownKey: [at('extra', 1), '[0]'],
+      badSource: [
+        at('content.source', { label: 'Outra', url: 'https://x.pt' }),
+        '[0].content.source',
+      ],
+      robotOnly: [at('content.equipment', ['bimby']), '[0].content.equipment'],
       unlinkedTooMuch: [
-        'content.ingredients[3]',
-        { key: 'i4', name: 'Molho', qty: 200, unit: 'g', contains: [] },
+        at('content.ingredients[3]', {
+          key: 'i4',
+          name: 'Molho',
+          qty: 120,
+          unit: 'g',
+          contains: [],
+        }),
         '[0].content.ingredients[3].qty',
       ],
-      portionRange: ['content.servings', 50, '[0].content.ingredients'],
-      fatCap: ['content.ingredients[2].qty', 200, '[0].content.ingredients'],
-      qbCounted: ['content.ingredients[2].qty', null, '[0].content.ingredients[2].qty'],
+      portionRange: [at('content.servings', 50), '[0].content.ingredients'],
+      fatCap: [at('content.ingredients[2].qty', 200), '[0].content.ingredients'],
+      bannedTerm: [at('content.steps[0]', 'Isto é detox.'), '[0].content.steps[0]'],
+      allergenHint: [
+        at('content.ingredients[3]', {
+          key: 'i4',
+          name: 'Mostarda',
+          qty: null,
+          unit: 'g',
+          contains: [],
+        }),
+        '[0].content.ingredients[3].contains',
+      ],
+      duplicate: [(d) => d.push(copy(nth(d, 0))), '[1].id'],
     };
-    for (const [code, [path, value, at]] of Object.entries(faults)) {
-      const d = copy(base());
-      set(d, path, value);
-      const got = codes([d]).filter(
-        (c) => !c.startsWith('unlinkedTooMuch@') || code === 'unlinkedTooMuch',
-      );
-      expect(got, code).toContain(`${code}@${at}`);
-      expect(got.filter((c) => c.startsWith(`${code}@`)).length, code).toBeLessThanOrEqual(2);
-      expect(
-        got.filter((c) => !c.startsWith(`${code}@`)),
-        code,
-      ).toEqual([]);
-    }
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...BANK_ISSUE_CODES),
+        fc.integer({ min: 1, max: 99 }),
+        (code, k) => {
+          const [apply, path] = faults[code];
+          const d = copy(base());
+          set(d, 'content.name', `Prato de teste ${String(k)}`);
+          const bank = [d];
+          apply(bank);
+          if (code === 'duplicate') set(nth(bank, 1), 'content.name', 'Outro prato');
+          expect(codes(bank), code).toEqual([`${code}@${path}`]);
+        },
+      ),
+      { ...cfg, numRuns: 200 },
+    );
+    expect(run('x' as never)).toEqual({ ok: false, errors: [{ code: 'badShape', path: '' }] });
+    const q = copy(base());
+    set(q, 'content.ingredients[2].qty', null);
+    expect(codes([q])).toEqual(['qbCounted@[0].content.ingredients[2].qty']);
   });
 
   it('reports 026 codes under [i].content', () => {
@@ -133,6 +186,11 @@ describe('validateBank', () => {
       ['Sésamo torrado', ['sesame']],
       ['Pão ralado', ['gluten']],
       ['Natas', ['milk', 'lactose']],
+      ['Nata', ['milk', 'lactose']],
+      ['Camarões', ['crustaceans']],
+      ['Camarão', ['crustaceans']],
+      ['Mexilhões', ['molluscs']],
+      ['Pães', ['gluten']],
       ['Amêijoas', ['molluscs']],
       ['Vinho branco', ['sulphites']],
     ];

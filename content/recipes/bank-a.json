@@ -133,7 +133,7 @@
         },
         {
           "key": "i4",
-          "name": "Ervilhas",
+          "name": "Ervilhas (peso cozido)",
           "qty": 150,
           "unit": "g",
           "foodId": "ervilhas-cozidas"
@@ -233,7 +233,7 @@
         },
         {
           "key": "i3",
-          "name": "Ervilhas",
+          "name": "Ervilhas (peso cozido)",
           "qty": 250,
           "unit": "g",
           "foodId": "ervilhas-cozidas"
@@ -409,8 +409,8 @@
       "ingredients": [
         {
           "key": "i1",
-          "name": "Bacalhau salgado já demolhado",
-          "qty": 600,
+          "name": "Bacalhau salgado seco",
+          "qty": 300,
           "unit": "g",
           "foodId": "bacalhau-cru"
         },
@@ -811,7 +811,7 @@
         "steps": [
           "Colocar no copo a cebola, o alho, o louro e o azeite e programar 3 min, 100 °C, velocidade lenta.",
           "Juntar o tomate e a água e programar 4 min, 100 °C, velocidade lenta.",
-          "Colocar a carne dourada e temperada no cesto de vapor, ajustar sobre o copo e programar 50 min, 100 °C, velocidade lenta.",
+          "Colocar a carne temperada no cesto de vapor, ajustar sobre o copo e programar 50 min, 100 °C, velocidade lenta.",
           "Juntar a batata e a cenoura e programar mais 25 min, 100 °C, velocidade lenta, sentido inverso."
         ],
         "totalMinutes": 90,
@@ -1027,7 +1027,7 @@
       "ingredients": [
         {
           "key": "i1",
-          "name": "Brócolos",
+          "name": "Brócolos (peso cozido)",
           "qty": 500,
           "unit": "g",
           "foodId": "brocolos-cozidos"
@@ -1313,7 +1313,7 @@
         },
         {
           "key": "i3",
-          "name": "Brócolos",
+          "name": "Brócolos (peso cozido)",
           "qty": 400,
           "unit": "g",
           "foodId": "brocolos-cozidos"
@@ -1463,7 +1463,7 @@
         },
         {
           "key": "i2",
-          "name": "Ervilhas",
+          "name": "Ervilhas (peso cozido)",
           "qty": 300,
           "unit": "g",
           "foodId": "ervilhas-cozidas"
@@ -1528,7 +1528,7 @@
         "steps": [
           "Colocar no copo a cebola, o louro e o azeite e programar 3 min, 100 °C, velocidade lenta.",
           "Juntar o tomate e a água e programar 4 min, 100 °C, velocidade lenta.",
-          "Colocar o frango dourado e temperado no cesto de vapor, ajustar sobre o copo e programar 25 min, 100 °C, velocidade lenta.",
+          "Colocar o frango temperado no cesto de vapor, ajustar sobre o copo e programar 25 min, 100 °C, velocidade lenta.",
           "Juntar a batata e as ervilhas e programar mais 20 min, 100 °C, velocidade lenta, sentido inverso. Confirmar que o frango está bem cozinhado."
         ],
         "totalMinutes": 55,
@@ -1989,6 +1989,16 @@
         "Acrescentar o tomate e a água, tapar e cozer em lume brando 30 minutos.",
         "Juntar o grão e cozer mais 10 minutos, até a carne estar macia e bem cozinhada."
       ],
+      "bimby": {
+        "steps": [
+          "Colocar no copo a cebola, a cenoura, o louro e o azeite e programar 3 min, 100 °C, velocidade lenta.",
+          "Juntar o tomate e a água e programar 4 min, 100 °C, velocidade lenta.",
+          "Colocar a carne temperada no cesto de vapor, ajustar sobre o copo e programar 30 min, 100 °C, velocidade lenta.",
+          "Juntar o grão e programar mais 10 min, 100 °C, velocidade lenta, sentido inverso. Confirmar que a carne está macia e bem cozinhada."
+        ],
+        "totalMinutes": 55,
+        "activeMinutes": 15
+      },
       "source": {
         "label": "Tradicional portuguesa · versão Prato"
       }
@@ -2884,7 +2894,7 @@
         },
         {
           "key": "i2",
-          "name": "Ervilhas",
+          "name": "Ervilhas (peso cozido)",
           "qty": 300,
           "unit": "g",
           "foodId": "ervilhas-cozidas"
@@ -3137,8 +3147,8 @@
       "ingredients": [
         {
           "key": "i1",
-          "name": "Bacalhau salgado já demolhado",
-          "qty": 450,
+          "name": "Bacalhau salgado seco",
+          "qty": 225,
           "unit": "g",
           "foodId": "bacalhau-cru"
         },
@@ -3845,6 +3855,16 @@
         "Servir sobre o pão em fatias, com as ervas picadas."
       ],
       "notes": "Os ovos devem ficar completamente cozidos. Para uma sopa mais lisa, tritura o tomate antes de juntar os ovos.",
+      "bimby": {
+        "steps": [
+          "Colocar no copo a cebola, o alho e o azeite e programar 3 min, 100 °C, velocidade lenta.",
+          "Juntar o tomate em pedaços, a água e o sal e programar 15 min, 100 °C, velocidade lenta.",
+          "Com a sopa a ferver, partir os ovos para o copo, um a um, e programar 5 min, 100 °C, velocidade lenta, sentido inverso, até a gema e a clara estarem totalmente cozidas.",
+          "Servir sobre o pão em fatias, com as ervas picadas."
+        ],
+        "totalMinutes": 30,
+        "activeMinutes": 10
+      },
       "source": {
         "label": "Tradicional portuguesa · versão Prato"
       }
@@ -3880,7 +3900,7 @@
         },
         {
           "key": "i3",
-          "name": "Brócolos",
+          "name": "Brócolos (peso cozido)",
           "qty": 400,
           "unit": "g",
           "foodId": "brocolos-cozidos"
