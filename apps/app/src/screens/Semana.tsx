@@ -27,8 +27,7 @@ const AlertDialog = lazy(() =>
 
 const primaryLinkClass =
   'flex min-h-11 w-full items-center justify-center rounded-input bg-primary px-4 font-semibold text-on-primary';
-const actionBar =
-  'sticky bottom-[calc(var(--prato-nav-h)+env(safe-area-inset-bottom)+0.5rem)] mt-2';
+const actionBar = 'sticky bottom-[calc(var(--prato-nav-offset)+0.5rem)] mt-2';
 const rangeFormat = new Intl.DateTimeFormat('pt-PT', {
   timeZone: 'UTC',
   day: 'numeric',
