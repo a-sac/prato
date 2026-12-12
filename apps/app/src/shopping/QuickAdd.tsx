@@ -7,7 +7,7 @@
 import { frequentProducts, localIsoDate, resolveProduct, suggestProducts } from '@prato/domain';
 import type { Aisle, Product } from '@prato/domain';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useId, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ComboboxOption } from '@/components/food-combobox';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
 import { Button } from '@/components/form';
@@ -56,6 +56,17 @@ export function QuickAdd({
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // The plain field is swapped for the combobox when the index loads: hand the focus over.
+  const box = useRef<HTMLDivElement>(null);
+  const plainFocused = useRef(false);
+  useEffect(() => {
+    if (!plainFocused.current) return;
+    const combo = box.current?.querySelector<HTMLInputElement>('input[role="combobox"]');
+    if (combo) {
+      plainFocused.current = false;
+      combo.focus();
+    }
+  });
 
   const resolved = useMemo(
     () => (index && text.trim() ? resolveProduct(index, text) : undefined),
@@ -97,6 +108,10 @@ export function QuickAdd({
       setError(q('tooLong'));
       return;
     }
+    if (resolved && 'invalid' in resolved) {
+      setError(q('invalidName'));
+      return;
+    }
     if (!online) {
       setError(q('needsConnection'));
       return;
@@ -109,14 +124,18 @@ export function QuickAdd({
       void client.invalidateQueries({ queryKey: productsKey });
       added(res.product);
     } else if (res.error === 'network') setError(q('needsConnection'));
-    else setError(res.error.status === 400 ? q('tooLong') : q('failed'));
+    else setError(res.error.status === 400 ? q('invalidName') : q('failed'));
   }
 
   function submit() {
     const name = text.trim();
     if (!name || busy) return;
-    if (resolved && 'existing' in resolved) added(resolved.existing);
-    else void create(name);
+    if (resolved && 'existing' in resolved) {
+      if (exclude.includes(resolved.existing.key)) {
+        setText('');
+        setError(q('alreadyThere'));
+      } else added(resolved.existing);
+    } else void create(name);
   }
 
   function pick(key: string) {
@@ -136,6 +155,12 @@ export function QuickAdd({
         autoComplete="off"
         className={fieldClass}
         value={text}
+        onFocus={() => {
+          plainFocused.current = true;
+        }}
+        onBlur={() => {
+          plainFocused.current = false;
+        }}
         onChange={(e) => {
           setText(e.target.value);
         }}
@@ -152,20 +177,22 @@ export function QuickAdd({
           submit();
         }}
       >
-        {index ? (
-          <Suspense fallback={plain}>
-            <FoodCombobox
-              label={label}
-              value={text}
-              onChange={setText}
-              options={options}
-              listLabel={q('suggestions')}
-              onPick={pick}
-            />
-          </Suspense>
-        ) : (
-          plain
-        )}
+        <div ref={box}>
+          {index ? (
+            <Suspense fallback={plain}>
+              <FoodCombobox
+                label={label}
+                value={text}
+                onChange={setText}
+                options={options}
+                listLabel={q('suggestions')}
+                onPick={pick}
+              />
+            </Suspense>
+          ) : (
+            plain
+          )}
+        </div>
         <Button type="submit" aria-disabled={busy || !text.trim()} className="self-start">
           {q('add')}
         </Button>

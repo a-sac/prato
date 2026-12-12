@@ -2,12 +2,31 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
+import { onlineManager } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HouseholdProduct, Product } from '@prato/domain';
 import { QuickAdd } from './QuickAdd';
 import type { ProductsApi } from './api';
 
-afterEach(cleanup);
+// The index and combobox are lazy chunks: a cold first load can exceed the 5 s default.
+vi.setConfig({ testTimeout: 30_000 });
+
+const gate = vi.hoisted(() => ({ disabled: false }));
+vi.mock('./use-product-index', async (orig) => {
+  const real = await orig<typeof import('./use-product-index')>();
+  return {
+    useProductIndex: (rows: Parameters<typeof real.useProductIndex>[0]) => {
+      const index = real.useProductIndex(rows);
+      return gate.disabled ? undefined : index;
+    },
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  onlineManager.setOnline(true);
+  gate.disabled = false;
+});
 
 const bought = (key: string): HouseholdProduct => ({
   key,
@@ -116,6 +135,90 @@ describe('QuickAdd', () => {
     setup([{ ...bought('food:leite-meio-gordo'), usage: { freq: 0, lastWeek: null } }]);
     await field();
     expect(screen.queryByText('Compras habituais')).toBeNull();
+  });
+
+  it('offline: a new name shows the notice, sends nothing and keeps the text', async () => {
+    const user = userEvent.setup();
+    const { create, onAdd } = setup([]);
+    const input = await field();
+    onlineManager.setOnline(false);
+    await user.type(input, 'Zorbax Tubo');
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Adicionar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Precisas de ligação');
+    expect(create).not.toHaveBeenCalled();
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(input).toHaveValue('Zorbax Tubo');
+  });
+
+  it('the Adicionar button adds an existing name without a POST', async () => {
+    const user = userEvent.setup();
+    const { create, onAdd } = setup([]);
+    const input = await field();
+    await user.type(input, 'Leite meio-gordo');
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Adicionar' }));
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('does not add an excluded product typed by name', async () => {
+    const user = userEvent.setup();
+    const { create, onAdd } = setup([], {}, ['food:leite-meio-gordo']);
+    const input = await field();
+    await user.type(input, 'Leite meio-gordo');
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Adicionar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('já está na lista');
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('a punctuation-only name shows a neutral error without a request', async () => {
+    const user = userEvent.setup();
+    const { create } = setup([]);
+    const input = await field();
+    await user.type(input, '...');
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Adicionar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('letras ou números');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('before the index loads, typed text is POSTed from the plain field', async () => {
+    gate.disabled = true;
+    const user = userEvent.setup();
+    const { create, onAdd } = setup([]);
+    await user.type(screen.getByRole('textbox', { name: 'Adicionar à lista' }), 'Zorbax Tubo');
+    await user.click(screen.getByRole('button', { name: 'Adicionar' }));
+    await waitFor(() => {
+      expect(onAdd).toHaveBeenCalledTimes(1);
+    });
+    expect(create).toHaveBeenCalledWith('Zorbax Tubo');
+  });
+
+  it('maps a server 400 to the neutral name message and 500 to the generic one', async () => {
+    gate.disabled = true;
+    const user = userEvent.setup();
+    let status = 400;
+    setup([], { create: () => Promise.resolve({ ok: false, error: { status } }) });
+    await user.type(screen.getByRole('textbox', { name: 'Adicionar à lista' }), 'Zorbax Tubo');
+    await user.click(screen.getByRole('button', { name: 'Adicionar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('letras ou números');
+    status = 500;
+    await user.click(screen.getByRole('button', { name: 'Adicionar' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Não foi possível adicionar');
+    });
+  });
+
+  it('is axe clean with the suggestions open', async () => {
+    const user = userEvent.setup();
+    const { container } = setup([]);
+    await user.type(await field(), 'Leite');
+    await screen.findByRole('listbox');
+    const res = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
+    expect(res.violations).toEqual([]);
   });
 
   it('is axe clean', async () => {

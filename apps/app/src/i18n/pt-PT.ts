@@ -264,6 +264,8 @@ export const ptPT = {
         addChip: 'Adicionar {name}',
         needsConnection: 'Precisas de ligação para criar um produto novo.',
         tooLong: 'O nome pode ter até 60 caracteres.',
+        invalidName: 'Escreve um nome com letras ou números.',
+        alreadyThere: 'Este produto já está na lista.',
         failed: 'Não foi possível adicionar. Tenta outra vez.',
       },
     },
