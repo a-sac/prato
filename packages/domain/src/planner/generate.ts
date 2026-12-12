@@ -24,6 +24,10 @@ import {
   type WeekPlanDraft,
 } from './types';
 import { validatePlannerInput, type PlannerIssueCode } from './validate';
+import { DEFAULT_PORTION_PREF } from '../servings/bounds';
+import { componentAvoid } from '../servings/components';
+import { servingsForMeal, type ServingsFailure } from '../servings/serve';
+import type { EaterProfile, HouseholdServing, PortionPref } from '../servings/types';
 
 /** A recipe on a cell, fixed or picked. */
 interface Placed {
@@ -386,7 +390,7 @@ function draftOf(
         return [p.eater.memberId, { servings: [], ruleShort: [], meals: own.meals }];
       const minTags = new Set(tagRules(p, 'min').map((r) => r.subject.id));
       const servings: Serving[] = mine.map((x) =>
-        servingOf(x, fitFor(p, x.recipe, x.cell.date, x.cell.meal), minTags),
+        servingOf(x.cell.key, x.recipe, fitFor(p, x.recipe, x.cell.date, x.cell.meal), minTags),
       );
       return [p.eater.memberId, { servings, ruleShort: own.ruleShort, meals: own.meals }];
     }),
@@ -488,12 +492,70 @@ function sharedWhy(
 }
 
 /** The 031 seam for one eater on one meal: private, never shown to the other member. */
-function servingOf(x: Placed, fit: Fit | null, minTags: ReadonlySet<string>): Serving {
-  const progress: DietWhy[] = x.recipe.tags.some((t) => minTags.has(t)) ? ['ruleProgress'] : [];
-  if (!fit?.ok)
-    return { key: x.cell.key, scale: 1, gaps: [], fit: 'noSlot', why: ['noSlot', ...progress] };
+function servingOf(
+  key: string,
+  recipe: PlannerRecipe,
+  fit: Fit | null,
+  minTags: ReadonlySet<string>,
+): Serving {
+  const progress: DietWhy[] = recipe.tags.some((t) => minTags.has(t)) ? ['ruleProgress'] : [];
+  if (!fit?.ok) return { key, scale: 1, gaps: [], fit: 'noSlot', why: ['noSlot', ...progress] };
   const kind = fit.unverified ? 'unverified' : fit.gaps.length > 0 ? 'gaps' : 'within';
   const why: DietWhy =
     kind === 'unverified' ? 'unverified' : kind === 'gaps' ? 'components' : 'fitsSlot';
-  return { key: x.cell.key, scale: fit.scale, gaps: fit.gaps, fit: kind, why: [why, ...progress] };
+  return { key, scale: fit.scale, gaps: fit.gaps, fit: kind, why: [why, ...progress] };
+}
+
+/**
+ * One eater's private `Serving` for `recipe` on a cell, as `generateWeek` computes it (033d swap).
+ * `p` must be the eater's entry of one `prepareEaters` call for the same input.
+ */
+export function cellServing(
+  p: PreparedEater,
+  recipe: PlannerRecipe,
+  cell: Pick<MealCell, 'key' | 'date' | 'meal'>,
+): Serving {
+  const minTags = new Set(tagRules(p, 'min').map((r) => r.subject.id));
+  return servingOf(cell.key, recipe, fitFor(p, recipe, cell.date, cell.meal), minTags);
+}
+
+/**
+ * The household servings of one filled cell (031): an eater with plan rules and a private `Serving`
+ * for the cell (`servingOf`) gets a plan profile, anyone else their usual portion (031b, default
+ * `DEFAULT_PORTION_PREF`). The one place generation and a swap (033d) size a cell.
+ */
+export function householdServingsFor(
+  cell: Pick<PlannedMeal, 'key' | 'meal' | 'eaters' | 'recipeId'>,
+  recipe: PlannerRecipe | null,
+  servingOf: (memberId: PersonId) => Serving | undefined,
+  prefs: Readonly<Record<PersonId, PortionPref>>,
+  input: Pick<PlannerInput, 'eaters' | 'categoryOfFood' | 'containsOfFood'>,
+): { readonly ok: true; readonly value: HouseholdServing[] } | ServingsFailure {
+  const profiles = cell.eaters.map((memberId): EaterProfile => {
+    const e = input.eaters.find((x) => x.memberId === memberId);
+    const serving = servingOf(memberId);
+    if (e?.rules && serving)
+      return {
+        kind: 'plan',
+        memberId,
+        rules: e.rules,
+        dayType: 'rest',
+        avoid: componentAvoid(e.rules, e, input.containsOfFood),
+        serving,
+      };
+    const pref = Object.prototype.hasOwnProperty.call(prefs, memberId)
+      ? prefs[memberId]
+      : undefined;
+    return { kind: 'noPlan', memberId, pref: pref ?? DEFAULT_PORTION_PREF };
+  });
+  const served = servingsForMeal(cell, recipe, profiles, input.categoryOfFood);
+  return served.ok ? { ok: true, value: served.value.map((s) => s.household) } : served;
+}
+
+/** 030a's positive shared reasons a lone pick still earns: known or new, quick (033d swap). */
+export function swapWhy(recipe: PlannerRecipe): SharedWhy[] {
+  return [
+    recipe.known ? 'known' : 'new',
+    ...(recipe.totalMinutes <= QUICK_MAX_MINUTES ? (['quick'] as const) : []),
+  ];
 }
