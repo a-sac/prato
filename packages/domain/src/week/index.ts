@@ -16,3 +16,4 @@ export {
   type SwapResult,
   type SwapTarget,
 } from './swap';
+export { PLAN_FITS, planFitsOf, type PlanFit } from './fits';

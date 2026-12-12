@@ -163,7 +163,9 @@ function candidates(
  * not theirs to swap (`swapTarget`). A 030 cell offers recipes that pass `eligible` for every eater;
  * an own personal meal offers recipes tagged for its slot. Ranked: not used elsewhere this week,
  * not recent, fewer minutes, id; each one already passes `isWeekValid(checkAll(...))` on the
- * substituted week (at most `SWAP_LIMITS.checks` checks). Pure and deterministic.
+ * substituted week (at most `SWAP_LIMITS.checks` checks). `offered` narrows the candidates (the
+ * server passes unarchived recipes; `input.recipes` also holds the week's archived ones so the
+ * gate still knows them). Pure and deterministic.
  */
 export function swapOptions(
   input: PlannerInput,
@@ -172,6 +174,7 @@ export function swapOptions(
   key: string,
   viewer: PersonId,
   limit: number = SWAP_LIMITS.options,
+  offered: (recipeId: string) => boolean = () => true,
 ): readonly string[] | null {
   const target = swapTarget(doc, persons, key, viewer);
   if (!target) return null;
@@ -181,13 +184,15 @@ export function swapOptions(
   for (const m of own(persons, viewer)?.meals ?? [])
     if (m.key !== key && m.recipeId !== null) used.add(m.recipeId);
   const recent = new Set(input.recent.map((r) => r.recipeId));
-  const ranked = candidates(input, prepared, target, viewer).sort(
-    (a, b) =>
-      Number(used.has(a.id)) - Number(used.has(b.id)) ||
-      Number(recent.has(a.id)) - Number(recent.has(b.id)) ||
-      a.totalMinutes - b.totalMinutes ||
-      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-  );
+  const ranked = candidates(input, prepared, target, viewer)
+    .filter((r) => offered(r.id))
+    .sort(
+      (a, b) =>
+        Number(used.has(a.id)) - Number(used.has(b.id)) ||
+        Number(recent.has(a.id)) - Number(recent.has(b.id)) ||
+        a.totalMinutes - b.totalMinutes ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
   const out: string[] = [];
   for (const r of ranked.slice(0, SWAP_LIMITS.checks)) {
     if (out.length >= limit) break;
@@ -236,10 +241,13 @@ export function applySwap(
   viewer: PersonId,
   recipeId: string,
   prefs: Readonly<Record<PersonId, PortionPref>>,
+  offered: (recipeId: string) => boolean = () => true,
 ): SwapResult {
   const target = swapTarget(doc, persons, key, viewer);
   if (!target) return { ok: false, error: 'notFound' };
-  if (!swapOptions(input, doc, persons, key, viewer)?.includes(recipeId))
+  if (
+    !swapOptions(input, doc, persons, key, viewer, SWAP_LIMITS.options, offered)?.includes(recipeId)
+  )
     return { ok: false, error: 'notAnOption' };
   const recipe = input.recipes.find((r) => r.id === recipeId);
   if (!recipe) return { ok: false, error: 'notAnOption' };

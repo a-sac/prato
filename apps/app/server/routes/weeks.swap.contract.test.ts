@@ -1,0 +1,384 @@
+/**
+ * Spec 033d contract (AC9 with AC6/AC7): `GET /api/weeks/:start/meals/:key/options` and
+ * `PATCH /api/weeks/:start/meals/:key` on pglite with synthetic H1 (A owner, B partner) and H2 (C).
+ * Only server-computed options are accepted; the other member's single-eater cells and personal
+ * meals are the same 404 as an unknown key; own personal swaps write only the caller's row.
+ */
+import { loadPersonWeekDoc, loadWeekDoc, type PersonWeekDoc, type WeekDoc } from '@prato/domain';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parseOptionsBody, parseWeekBody } from '../../src/week/api.ts';
+import { SYNTHETIC_PLAN } from '../../../../packages/domain/test/arbitraries/plan-rules.ts';
+import { scopedDb } from '../db/scoped.ts';
+import { seedActivePlan } from '../db/test/plan-rules.ts';
+import { createTestDb, type TestDb } from '../db/test/pglite.ts';
+import { scopeForPerson } from '../db/test/scope.ts';
+import { api, seedLinkedHouseholds, type Household } from '../http/test/api.ts';
+
+// Wednesday 2026-03-04 in Lisbon: this week starts Monday 03-02.
+const NOW = new Date('2026-03-04T10:00:00Z');
+const TODAY = '2026-03-04';
+const THIS = '2026-03-02';
+
+let t: TestDb;
+let hh: Household;
+
+beforeEach(async () => {
+  t = await createTestDb();
+  hh = await seedLinkedHouseholds(t.db, { app: { clock: () => NOW, newSeed: () => 12345 } });
+});
+afterEach(async () => {
+  await t.close();
+});
+
+interface Who {
+  app: Household['h']['app'];
+  cookie: string;
+}
+const a = (): Who => ({ app: hh.h.app, cookie: hh.cookies.a });
+const b = (): Who => ({ app: hh.h.app, cookie: hh.cookies.b });
+const c = (): Who => ({ app: hh.hc.app, cookie: hh.cookies.c });
+
+function recipe(name: string, over: Record<string, unknown> = {}) {
+  return {
+    v: 1,
+    name,
+    servings: 2,
+    meals: ['lunch', 'dinner'],
+    totalMinutes: 20,
+    activeMinutes: 10,
+    effort: 'easy',
+    equipment: [],
+    protein: 'none',
+    tags: ['rice', 'packable'],
+    ingredients: [{ key: 'arroz', name: 'Arroz cozido', qty: 200, unit: 'g' }],
+    steps: ['Aquecer o arroz.'],
+    ...over,
+  };
+}
+
+async function seedRecipes(): Promise<string[]> {
+  const ids: string[] = [];
+  const add = async (content: unknown) => {
+    const res = await api(a().app, 'POST', '/api/recipes', {
+      cookie: a().cookie,
+      body: { content },
+    });
+    expect(res.status).toBe(201);
+    ids.push(((await res.json()) as { id: string }).id);
+  };
+  for (const name of ['Arroz um', 'Arroz dois', 'Arroz três', 'Arroz quatro', 'Arroz cinco'])
+    await add(recipe(name));
+  for (const name of ['Torrada', 'Pão com queijo'])
+    await add(
+      recipe(name, {
+        meals: ['lunch'],
+        tags: ['breakfast', 'snack'],
+        totalMinutes: 5,
+        activeMinutes: 5,
+      }),
+    );
+  return ids;
+}
+
+/** A takes a lunch box every weekday: B eats lunch alone (individual cell), A has a lunch box. */
+async function lunchboxRoutine(): Promise<void> {
+  const ops = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
+    op: 'setPattern',
+    memberId: hh.ids.personA,
+    weekday,
+    meal: 'lunch',
+    value: 'lunchbox',
+  }));
+  const res = await api(a().app, 'POST', '/api/household/context/ops', {
+    cookie: a().cookie,
+    body: { ops },
+  });
+  expect(res.status).toBe(200);
+}
+
+interface View {
+  rev: number;
+  members: { id: string; isSelf: boolean; approved: boolean }[];
+  meals: { key: string; date: string; kind: string; eaters: string[]; recipeId?: string | null }[];
+  mine: { meals: { key: string; recipeId: string | null }[]; fits: Record<string, string> };
+}
+const view = async (res: Response): Promise<View> => {
+  const w = ((await res.json()) as { week: View | null }).week;
+  if (!w) throw new Error('no week');
+  return w;
+};
+
+const get = (who: Who) => api(who.app, 'GET', `/api/weeks/${THIS}`, { cookie: who.cookie });
+const generate = async (who: Who = a()) => {
+  const res = await api(who.app, 'POST', `/api/weeks/${THIS}/generate`, {
+    cookie: who.cookie,
+    body: { rev: null },
+  });
+  expect(res.status).toBe(201);
+  return view(res);
+};
+const approve = (who: Who, rev: number) =>
+  api(who.app, 'POST', `/api/weeks/${THIS}/approve`, {
+    cookie: who.cookie,
+    body: { rev, approved: true },
+  });
+const optionsOf = (who: Who, key: string) =>
+  api(who.app, 'GET', `/api/weeks/${THIS}/meals/${encodeURIComponent(key)}/options`, {
+    cookie: who.cookie,
+  });
+const patch = (who: Who, key: string, recipeId: string, rev: number) =>
+  api(who.app, 'PATCH', `/api/weeks/${THIS}/meals/${encodeURIComponent(key)}`, {
+    cookie: who.cookie,
+    body: { recipeId, rev },
+  });
+async function optionIds(who: Who, key: string): Promise<string[]> {
+  const res = await optionsOf(who, key);
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { options: { id: string }[] }).options.map((o) => o.id);
+}
+
+interface Rows {
+  plans: { household_id: string; doc: unknown; rev: number }[];
+  persons: { person_id: string; doc: unknown; rev: number }[];
+}
+async function rows(): Promise<Rows> {
+  return {
+    plans: await t.query(`select household_id, doc, rev from week_plan order by id`),
+    persons: await t.query(
+      `select person_id, doc, rev from week_plan_person order by person_id, week_plan_id`,
+    ),
+  };
+}
+async function storedDoc(): Promise<WeekDoc> {
+  const [row] = await t.query<{ doc: unknown }>(
+    `select doc from week_plan where start = '${THIS}'`,
+  );
+  const loaded = loadWeekDoc(row?.doc, [hh.ids.personA, hh.ids.personB]);
+  if (!loaded.ok) throw new Error('stored doc invalid');
+  return loaded.value;
+}
+async function storedPerson(personId: string): Promise<PersonWeekDoc> {
+  const [row] = await t.query<{ doc: unknown }>(
+    `select doc from week_plan_person where person_id = '${personId}'`,
+  );
+  const loaded = loadPersonWeekDoc(row?.doc, personId, THIS);
+  if (!loaded.ok) throw new Error('stored person doc invalid');
+  return loaded.value;
+}
+
+const dinnerKey = `${TODAY}:dinner:shared:all`;
+
+describe('AC9 options', () => {
+  it('lists at most 8 ranked { id, name, totalMinutes }, never the current dish, no-store', async () => {
+    await seedRecipes();
+    const w = await generate();
+    const current = w.meals.find((m) => m.key === dinnerKey)?.recipeId;
+    const res = await optionsOf(a(), dinnerKey);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const body = (await res.json()) as { options: Record<string, unknown>[] };
+    expect(Object.keys(body)).toEqual(['options']);
+    expect(body.options.length).toBeGreaterThan(0);
+    expect(body.options.length).toBeLessThanOrEqual(8);
+    for (const o of body.options) {
+      expect(Object.keys(o)).toEqual(['id', 'name', 'totalMinutes']);
+      expect(o.id).not.toBe(current);
+      expect(String(o.name)).toMatch(/^Arroz/);
+    }
+    expect(parseOptionsBody(body).map((o) => o.id)).toEqual(body.options.map((o) => o.id));
+    // Same stored inputs, same list, for either member of a shared cell.
+    expect(await optionIds(b(), dinnerKey)).toEqual(body.options.map((o) => o.id));
+  });
+
+  it('archived recipes are never offered', async () => {
+    const ids = await seedRecipes();
+    await generate();
+    const before = await optionIds(a(), dinnerKey);
+    const archived = before[0] ?? '';
+    expect(ids).toContain(archived);
+    const res = await api(a().app, 'DELETE', `/api/recipes/${archived}`, { cookie: a().cookie });
+    expect([200, 204]).toContain(res.status);
+    expect(await optionIds(a(), dinnerKey)).not.toContain(archived);
+  });
+
+  it('no week: 404 WEEK_NOT_FOUND; out of range: 400', async () => {
+    await seedRecipes();
+    const res = await optionsOf(a(), dinnerKey);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ code: 'WEEK_NOT_FOUND' });
+    const out = await api(a().app, 'GET', `/api/weeks/2026-03-03/meals/x/options`, {
+      cookie: a().cookie,
+    });
+    expect(out.status).toBe(400);
+  });
+});
+
+describe('AC9 swap write and AC7 approvals', () => {
+  it('a shared swap writes the option, bumps rev, clears the other approval, and undoes', async () => {
+    await seedRecipes();
+    const w = await generate();
+    const previous = w.meals.find((m) => m.key === dinnerKey)?.recipeId ?? '';
+    expect((await approve(b(), w.rev)).status).toBe(200);
+    const [pick] = await optionIds(a(), dinnerKey);
+    const res = await patch(a(), dinnerKey, pick ?? '', w.rev + 1);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const text = await res.text();
+    expect(parseWeekBody(JSON.parse(text))).not.toBeNull();
+    const after = JSON.parse(text) as { week: View };
+    expect(after.week.rev).toBe(w.rev + 2);
+    expect(after.week.meals.find((m) => m.key === dinnerKey)?.recipeId).toBe(pick);
+    expect(after.week.members.map((m) => m.approved)).toEqual([false, false]);
+    const doc = await storedDoc();
+    expect(doc.meals.find((m) => m.key === dinnerKey)?.recipeId).toBe(pick);
+    expect(doc.servings.filter((s) => s.mealKey === dinnerKey).map((s) => s.memberId)).toEqual([
+      hh.ids.personA,
+      hh.ids.personB,
+    ]);
+    // B sees the swap on the next read; A undoes with the new rev.
+    const bView = await view(await get(b()));
+    expect(bView.meals.find((m) => m.key === dinnerKey)?.recipeId).toBe(pick);
+    const undo = await patch(a(), dinnerKey, previous, after.week.rev);
+    expect(undo.status).toBe(200);
+    expect((await view(undo)).meals.find((m) => m.key === dinnerKey)?.recipeId).toBe(previous);
+  });
+
+  it('only a current option: 409 NOT_AN_OPTION; bad bodies 400; stale rev 409', async () => {
+    const ids = await seedRecipes();
+    const w = await generate();
+    const current = w.meals.find((m) => m.key === dinnerKey)?.recipeId ?? '';
+    const before = await rows();
+    for (const id of [current, ids[5] ?? '', 'nao-existe']) {
+      const res = await patch(a(), dinnerKey, id, w.rev);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ code: 'NOT_AN_OPTION' });
+    }
+    for (const body of [{}, { recipeId: 'x' }, { recipeId: 1, rev: 1 }, { recipeId: '', rev: 1 }]) {
+      const res = await api(a().app, 'PATCH', `/api/weeks/${THIS}/meals/${dinnerKey}`, {
+        cookie: a().cookie,
+        body,
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ code: 'INVALID_BODY' });
+    }
+    const [pick] = await optionIds(a(), dinnerKey);
+    const stale = await patch(a(), dinnerKey, pick ?? '', w.rev + 5);
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toEqual({ code: 'WEEK_STALE' });
+    expect(await rows()).toEqual(before);
+  });
+
+  it('a racing approve and shared swap on the same rev: exactly one 409 WEEK_STALE', async () => {
+    await seedRecipes();
+    const w = await generate();
+    const [pick] = await optionIds(a(), dinnerKey);
+    const [x, y] = await Promise.all([
+      approve(b(), w.rev),
+      patch(a(), dinnerKey, pick ?? '', w.rev),
+    ]);
+    expect([x.status, y.status].sort()).toEqual([200, 409]);
+  });
+});
+
+describe('AC9/AC6 edit rule and privacy', () => {
+  it("B's options and swaps on A's lunch box or personal meal are byte-identical to an unknown key", async () => {
+    await seedRecipes();
+    await lunchboxRoutine();
+    const w = await generate();
+    const boxA = `${TODAY}:lunch:lunchbox:${hh.ids.personA}`;
+    const aloneB = `${TODAY}:lunch:individual:${hh.ids.personB}`;
+    expect(w.meals.map((m) => m.key)).toEqual(expect.arrayContaining([boxA, aloneB]));
+    const breakfastA = (await storedPerson(hh.ids.personA)).meals.find(
+      (m) => m.recipeId !== null,
+    )?.key;
+    expect(breakfastA).toBeDefined();
+    const unknown = `${TODAY}:lunch:lunchbox:00000000-0000-4000-8000-000000000000`;
+    const before = await rows();
+
+    const answer = async (res: Response) => ({
+      status: res.status,
+      type: res.headers.get('content-type'),
+      cache: res.headers.get('cache-control'),
+      text: await res.text(),
+    });
+    const baseOptions = await answer(await optionsOf(b(), unknown));
+    const basePatch = await answer(await patch(b(), unknown, 'qualquer', w.rev));
+    expect(baseOptions.status).toBe(404);
+    expect(JSON.parse(baseOptions.text)).toEqual({ code: 'MEAL_NOT_FOUND' });
+    expect(basePatch).toEqual(baseOptions);
+    for (const key of [boxA, breakfastA ?? '']) {
+      expect(await answer(await optionsOf(b(), key))).toEqual(baseOptions);
+      const optsA = await optionIds(a(), key);
+      expect(await answer(await patch(b(), key, optsA[0] ?? 'qualquer', w.rev))).toEqual(basePatch);
+    }
+    // A, likewise, cannot touch B's lone lunch.
+    expect(await answer(await optionsOf(a(), aloneB))).toEqual(baseOptions);
+    expect(await rows()).toEqual(before);
+  });
+
+  it("a swap of one's own lunch box clears no approval", async () => {
+    await seedRecipes();
+    await lunchboxRoutine();
+    const w = await generate();
+    const boxA = `${TODAY}:lunch:lunchbox:${hh.ids.personA}`;
+    expect((await approve(b(), w.rev)).status).toBe(200);
+    const [pick] = await optionIds(a(), boxA);
+    const res = await patch(a(), boxA, pick ?? '', w.rev + 1);
+    expect(res.status).toBe(200);
+    expect((await view(res)).members.map((m) => m.approved)).toEqual([false, true]);
+  });
+
+  it("an own personal-meal swap writes only the caller's row; B's bytes stay identical", async () => {
+    await seedRecipes();
+    const w = await generate();
+    const bBefore = await (await get(b())).text();
+    const before = await rows();
+    const key = (await storedPerson(hh.ids.personA)).meals.find((m) => m.recipeId !== null)?.key;
+    const [pick] = await optionIds(a(), key ?? '');
+    expect(pick).toBeDefined();
+    const res = await patch(a(), key ?? '', pick ?? '', w.rev);
+    expect(res.status).toBe(200);
+    const mine = await view(res);
+    expect(mine.rev).toBe(w.rev);
+    expect(mine.mine.meals.find((m) => m.key === key)?.recipeId).toBe(pick);
+    const after = await rows();
+    expect(after.plans).toEqual(before.plans);
+    const other = (r: Rows) => r.persons.filter((p) => p.person_id !== hh.ids.personA);
+    expect(other(after)).toEqual(other(before));
+    expect(after.persons.find((p) => p.person_id === hh.ids.personA)?.rev).toBe(2);
+    expect(await (await get(b())).text()).toBe(bBefore);
+  });
+
+  it('C (H2) only ever reaches H2: no week there, and H1 rows never change', async () => {
+    await seedRecipes();
+    const w = await generate();
+    const before = await rows();
+    const [pick] = await optionIds(a(), dinnerKey);
+    for (const res of [
+      await optionsOf(c(), dinnerKey),
+      await patch(c(), dinnerKey, pick ?? '', w.rev),
+    ]) {
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ code: 'WEEK_NOT_FOUND' });
+    }
+    expect(await rows()).toEqual(before);
+  });
+
+  it("own plan-fit badges reach only the planner's own view", async () => {
+    await seedRecipes();
+    const sdbA = scopedDb(t.db, await scopeForPerson(t.db, hh.ids.personA));
+    await seedActivePlan(sdbA, SYNTHETIC_PLAN, '2026-02-01');
+    await generate();
+    const aView = await view(await get(a()));
+    const own = new Set([
+      ...aView.meals.filter((m) => m.eaters.includes(hh.ids.personA)).map((m) => m.key),
+      ...aView.mine.meals.map((m) => m.key),
+    ]);
+    expect(Object.keys(aView.mine.fits).length).toBeGreaterThan(0);
+    for (const [k, v] of Object.entries(aView.mine.fits)) {
+      expect(own.has(k)).toBe(true);
+      expect(['within', 'outside', 'unverified']).toContain(v);
+    }
+    expect((await view(await get(b()))).mine.fits).toEqual({});
+  });
+});

@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { WeekApi, WeekCell, WeekResult, WeekView } from '@/week/api';
+import type { OptionsResult, WeekApi, WeekCell, WeekResult, WeekView } from '@/week/api';
 
 /** Synthetic week in the shape of 033b's `GET /api/weeks/:start` (never real data). */
 export function weekFor(start: string, patch: Partial<WeekView> = {}): WeekView {
@@ -78,18 +78,28 @@ export function weekFor(start: string, patch: Partial<WeekView> = {}): WeekView 
           foodIds: [],
         },
       ],
+      adapted: [],
+      fits: {},
     },
     ...patch,
   };
 }
 
+/** Swap options of the fake: every recipe of the week's `recipes` except the current one. */
+export const FAKE_OPTION = { id: 'r-003', name: 'Arroz de pato teste', totalMinutes: 40 };
+
 /**
  * Fake `WeekApi`: `weeks` maps a start to its stored week (absent = no week). `generate` stores a
- * fresh proposal (rev + 1), `approve` toggles the caller's approval.
+ * fresh proposal (rev + 1), `approve` toggles the caller's approval, `swap` puts an offered recipe
+ * on a cell or own personal meal (rev + 1 for cells only, like the server).
  */
 export function fakeWeek(
   weeks: Record<string, WeekView | null> = {},
-  opts: { generate?: () => WeekResult | undefined } = {},
+  opts: {
+    generate?: () => WeekResult | undefined;
+    options?: () => OptionsResult | undefined;
+    swap?: () => WeekResult | undefined;
+  } = {},
 ) {
   const get = vi.fn<WeekApi['get']>((start) =>
     Promise.resolve(structuredClone(weeks[start] ?? null)),
@@ -124,5 +134,61 @@ export function fakeWeek(
     weeks[start] = week;
     return Promise.resolve({ ok: true, week: structuredClone(week) });
   });
-  return { get, generate, approve, weeks } satisfies WeekApi & { weeks: typeof weeks };
+  const offered = (week: WeekView, key: string) => {
+    const current =
+      week.meals.find((m) => m.key === key)?.recipeId ??
+      week.mine.meals.find((m) => m.key === key)?.recipeId ??
+      null;
+    const all = [...Object.entries(week.recipes).map(([id, r]) => ({ id, ...r })), FAKE_OPTION];
+    return all.filter((o) => o.id !== current);
+  };
+  const options = vi.fn<WeekApi['options']>((start, key) => {
+    const forced = opts.options?.();
+    if (forced) return Promise.resolve(forced);
+    const prev = weeks[start];
+    if (!prev)
+      return Promise.resolve({ ok: false, error: { status: 404, code: 'WEEK_NOT_FOUND' } });
+    return Promise.resolve({ ok: true, options: offered(prev, key) });
+  });
+  const swap = vi.fn<WeekApi['swap']>((start, key, recipeId, rev) => {
+    const forced = opts.swap?.();
+    if (forced) return Promise.resolve(forced);
+    const prev = weeks[start];
+    if (!prev)
+      return Promise.resolve({ ok: false, error: { status: 404, code: 'WEEK_NOT_FOUND' } });
+    if (prev.rev !== rev)
+      return Promise.resolve({ ok: false, error: { status: 409, code: 'WEEK_STALE' } });
+    const option = offered(prev, key).find((o) => o.id === recipeId);
+    if (!option)
+      return Promise.resolve({ ok: false, error: { status: 409, code: 'NOT_AN_OPTION' } });
+    const cell = prev.meals.some((m) => m.key === key);
+    const week: WeekView = {
+      ...prev,
+      rev: cell ? prev.rev + 1 : prev.rev,
+      recipes: {
+        ...prev.recipes,
+        [option.id]: { name: option.name, totalMinutes: option.totalMinutes },
+      },
+      meals: prev.meals.map((m): WeekCell => {
+        if (m.key !== key) return m;
+        const next: WeekCell = { ...m, recipeId, why: ['known'] };
+        delete next.unfilled;
+        return next;
+      }),
+      mine: {
+        ...prev.mine,
+        meals: prev.mine.meals.map((m) => {
+          if (m.key !== key) return m;
+          const next = { ...m, recipeId };
+          delete next.unfilled;
+          return next;
+        }),
+      },
+    };
+    weeks[start] = week;
+    return Promise.resolve({ ok: true, week: structuredClone(week) });
+  });
+  return { get, generate, approve, options, swap, weeks } satisfies WeekApi & {
+    weeks: typeof weeks;
+  };
 }

@@ -55,3 +55,69 @@ describe('weekPlanning.constraints', () => {
     expect(Object.keys(c).sort()).toEqual(['eaters', 'memberIds', 'prefs']);
   });
 });
+
+describe('weekPlanning.storedPersons / saveCell (033d)', () => {
+  it('reads only the caller household, refuses serialisation, and fails closed on a bad doc', async () => {
+    const [w] = await t.query<{ id: string }>(
+      `insert into week_plan (household_id, start, doc) values ('${ids.h1}', '2026-03-09', '{}')
+       returning id`,
+    );
+    await t.query(
+      `insert into week_plan_person (person_id, week_plan_id, doc)
+       values ('${ids.personA}', '${w?.id ?? ''}', '{"v":1,"meals":[],"servings":[],"ruleShort":[]}')`,
+    );
+    const a = await (await sdbOf(ids.personA)).weekPlanning.storedPersons('2026-03-09');
+    expect(Object.keys(a.docs)).toEqual([ids.personA]);
+    expect(a.revs).toEqual({ [ids.personA]: 0 });
+    expect(() => JSON.stringify(a)).toThrow('week_persons_not_serialisable');
+    const c = await (await sdbOf(ids.personC)).weekPlanning.storedPersons('2026-03-09');
+    expect(c.docs).toEqual({});
+    // The earlier test stored a doc that fails to load for B at START.
+    await expect((await sdbOf(ids.personA)).weekPlanning.storedPersons(START)).rejects.toThrow(
+      'week_doc_invalid',
+    );
+  });
+
+  it('never writes a person row outside the household, and an own write needs the current rev', async () => {
+    const sdbC = await sdbOf(ids.personC);
+    const person = { v: 1 as const, meals: [], servings: [], ruleShort: [] };
+    await expect(
+      sdbC.weekPlanning.saveCell(
+        '2026-03-09',
+        0,
+        {
+          kind: 'cell',
+          household: { start: '2026-03-09' } as never,
+          persons: { [ids.personA]: person },
+        },
+        { [ids.personA]: 0 },
+      ),
+    ).rejects.toThrow();
+    const sdbA = await sdbOf(ids.personA);
+    expect(
+      await sdbA.weekPlanning.saveCell(
+        '2026-03-09',
+        9,
+        { kind: 'own', person },
+        { [ids.personA]: 0 },
+      ),
+    ).toEqual({ ok: false, code: 'stale' });
+    expect(
+      await sdbA.weekPlanning.saveCell(
+        '2026-03-09',
+        0,
+        { kind: 'own', person },
+        { [ids.personA]: 0 },
+      ),
+    ).toEqual({ ok: true, rev: 0 });
+    const [row] = await t.query<{ rev: number }>(
+      `select p.rev from week_plan_person p join week_plan w on w.id = p.week_plan_id
+       where w.start = '2026-03-09' and p.person_id = '${ids.personA}'`,
+    );
+    expect(row?.rev).toBe(1);
+    const [plan] = await t.query<{ rev: number }>(
+      `select rev from week_plan where start = '2026-03-09' and household_id = '${ids.h1}'`,
+    );
+    expect(plan?.rev).toBe(0);
+  });
+});

@@ -25,6 +25,8 @@ import {
   forCheck,
   loadPersonWeekDoc,
   loadWeekDoc,
+  PLAN_FITS,
+  planFitsOf,
   setApproval,
   splitDraft,
   SWAP_LIMITS,
@@ -144,6 +146,20 @@ describe('swapTarget / swapOptions (033d)', () => {
     expect(again.indexOf(options[0] ?? '')).toBeGreaterThanOrEqual(
       options.indexOf(options[0] ?? ''),
     );
+  });
+});
+
+describe('swapOptions offered (033d)', () => {
+  it('only offers recipes the server lets through, and applySwap refuses the others', () => {
+    const { inp, household, persons } = build();
+    const all = swapOptions(inp, household, persons, SHARED, A) ?? [];
+    const [hidden] = all;
+    const offered = (id: string) => id !== hidden;
+    const some = swapOptions(inp, household, persons, SHARED, A, SWAP_LIMITS.options, offered);
+    expect(some).toEqual(all.filter(offered));
+    expect(
+      applySwap(inp, household, persons, MEMBER_IDS, SHARED, A, hidden ?? '', {}, offered),
+    ).toEqual({ ok: false, error: 'notAnOption' });
   });
 });
 
@@ -271,5 +287,36 @@ describe('swapOptions properties (033d)', () => {
       }),
       { numRuns: RUNS, seed: 33_004 },
     );
+  });
+});
+
+describe('planFitsOf (033d own badges)', () => {
+  it("gives the viewer's own plan fit per own cell and personal meal, nothing without a plan", () => {
+    const inp = plannerInput({ recipes: MORE }, [defaultEater(A, PLAN), defaultEater(B, null)]);
+    const { household, persons } = build(inp);
+    const fits = planFitsOf(
+      A,
+      household,
+      persons[A] ?? null,
+      PLAN,
+      inp.recipes,
+      inp.categoryOfFood,
+      inp.containsOfFood,
+    );
+    const ownKeys = new Set([
+      ...household.meals.filter((m) => m.eaters.includes(A)).map((m) => m.key),
+      ...(persons[A]?.meals.map((m) => m.key) ?? []),
+    ]);
+    expect(Object.keys(fits).length).toBeGreaterThan(0);
+    for (const [k, v] of Object.entries(fits)) {
+      expect(ownKeys.has(k)).toBe(true);
+      expect(PLAN_FITS).toContain(v);
+    }
+    // The synthetic recipes are an exact lunch for PLAN.
+    expect(fits[cellKey(addDays(START, 2), 'lunch', 'shared', null)]).toBe('within');
+    expect(
+      planFitsOf(B, household, persons[B] ?? null, null, inp.recipes, {}, inp.containsOfFood),
+    ).toEqual({});
+    expect(planFitsOf(A, household, null, PLAN, inp.recipes, {}, {})).toEqual({});
   });
 });

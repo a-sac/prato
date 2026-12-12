@@ -1,6 +1,6 @@
 /**
- * `/api/weeks/:start` (spec 033b, ADR-067): read, generate and approve the household's stored week
- * proposal for this or next Lisbon week. The scope comes only from the session (no household or
+ * `/api/weeks/:start` (spec 033b/033d, ADR-067): read, generate, approve and swap meals of the
+ * household's stored week proposal for this or next Lisbon week. The scope comes only from the session (no household or
  * person id in any request); every response is the caller's own projection. Errors are `{ code }`
  * only; a stored doc that fails to load is a 500 logged as codes, never overwritten except by an
  * explicit regenerate (`rev: null` when the caller cannot read the stored week).
@@ -12,12 +12,15 @@ import type { ScopeEnv } from '../http/scope.ts';
 import {
   approve,
   generate,
+  options,
   readWeek,
+  swap,
   StoredWeekInvalid,
   type WeekDeps,
   type WeekError,
   WeekGenerateInvalid,
   type WeekOutcome,
+  WeekSwapInvalid,
 } from '../weeks/service.ts';
 
 export const WEEK_BODY_LIMIT = 16 * 1024;
@@ -31,9 +34,15 @@ type C = Context<ScopeEnv>;
 const STATUS: Record<WeekError, 400 | 404 | 409> = {
   WEEK_OUT_OF_RANGE: 400,
   WEEK_NOT_FOUND: 404,
+  MEAL_NOT_FOUND: 404,
   WEEK_STALE: 409,
   NO_RECIPES: 409,
+  NOT_AN_OPTION: 409,
+  OTHERS_CELL: 409,
 };
+
+/** Meal keys are `date:meal:kind:who` or `date:slot:who`; anything longer is no meal of ours. */
+const MAX_KEY = 120;
 
 const limit = bodyLimit({
   maxSize: WEEK_BODY_LIMIT,
@@ -70,6 +79,7 @@ async function guarded(c: C, run: () => Promise<Response>): Promise<Response> {
     else if (e instanceof StoredContextInvalid)
       console.error(['context_doc_invalid', ...e.codes].join(':'));
     else if (e instanceof WeekGenerateInvalid) console.error('week_generate_invalid');
+    else if (e instanceof WeekSwapInvalid) console.error('week_swap_invalid');
     else throw e;
     return c.json({ error: 'internal' }, 500);
   }
@@ -109,6 +119,40 @@ export function weekRoutes({ requireScope, ...deps }: WeekRouteDeps) {
       return answer(
         c,
         await approve(c.var.sdb, c.req.param('start'), body.rev, body.approved, deps),
+      );
+    }),
+  );
+
+  // 033d: swap options and the swap write. A key the caller may not swap (unknown, or another
+  // member's individual cell, lunch box or personal meal) is the same 404 `MEAL_NOT_FOUND`.
+  app.get('/:start/meals/:key/options', (c) =>
+    guarded(c, async () => {
+      const key = c.req.param('key');
+      const r =
+        key.length > MAX_KEY
+          ? ({ ok: false, code: 'MEAL_NOT_FOUND' } as const)
+          : await options(c.var.sdb, c.req.param('start'), key, deps);
+      if (!r.ok) return c.json({ code: r.code }, STATUS[r.code]);
+      return c.json({ options: r.options });
+    }),
+  );
+
+  app.patch('/:start/meals/:key', limit, (c) =>
+    guarded(c, async () => {
+      const body = await readBody(c, ['recipeId', 'rev']);
+      if (
+        !body ||
+        !isRev(body.rev) ||
+        typeof body.recipeId !== 'string' ||
+        body.recipeId.length === 0 ||
+        body.recipeId.length > MAX_KEY
+      )
+        return c.json({ code: 'INVALID_BODY' }, 400);
+      const key = c.req.param('key');
+      if (key.length > MAX_KEY) return c.json({ code: 'MEAL_NOT_FOUND' }, 404);
+      return answer(
+        c,
+        await swap(c.var.sdb, c.req.param('start'), key, body.recipeId, body.rev, deps),
       );
     }),
   );
