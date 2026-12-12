@@ -113,6 +113,13 @@
       "when": 1797065866386,
       "tag": "0015_measurements",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797089637736,
+      "tag": "0016_shopping",
+      "breakpoints": true
     }
   ]
 }
