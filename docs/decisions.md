@@ -931,6 +931,7 @@ The 031 servings and 030b personal meals become anonymous `Demand`s, keyed `food
 - Q2: Recurring cadence of 1, 2 or 4 weeks only. Default yes.
 - Q3: Guess a new product's aisle, editable later in 042. Default yes.
 - Q4: A generic starter non-food list (~70 items), which households extend. Default yes. Q5: "Itens recorrentes" lives under Compras now. Default yes.
+- Amendment (041c): an archived custom row whose key later becomes a food or reference key is not archived any more. The reference product wins identity and aisle, and the row stays as the household's overlay: its usage and recurring are kept, credited by `recordBought`, listed once by GET and editable by PATCH (an `aisle` change is `400 PRODUCT_NOT_CUSTOM`).
 
 ## ADR-091: Compras — household list per week, field-level last-write-wins, one-tap "Fazer lista", anonymous origins, offline queue (spec 042; split 042a–f)
 - **Date**: 2026-12-11 · **Status**: proposed (042c is critical: owner approval pending; other parts accepted as loop defaults)

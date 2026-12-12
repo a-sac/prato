@@ -239,7 +239,7 @@ describe('AC6 registry', () => {
       | 'week_plan_person'
     >();
     expectTypeOf<Parameters<ScopedDb['shared']['select']>[0]>().toEqualTypeOf<
-      'recipe' | 'household_context' | 'week_plan'
+      'recipe' | 'household_context' | 'week_plan' | 'household_product'
     >();
   });
 });

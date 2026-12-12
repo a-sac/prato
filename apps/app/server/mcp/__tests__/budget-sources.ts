@@ -376,13 +376,14 @@ let recipeSamples: Promise<BriefSample[]> | undefined;
 function recipesTexts(): Promise<BriefSample[]> {
   return (recipeSamples ??= (async () => {
     const c = await client();
-    const call = async (recipes: unknown[]) => {
-      const res = await c.callTool({ name: 'recipes', arguments: { action: 'add', recipes } });
+    const callWith = async (args: Record<string, unknown>) => {
+      const res = await c.callTool({ name: 'recipes', arguments: args });
       return {
         text: res.content.map((b) => (b.type === 'text' ? b.text : '')).join(''),
         json: textOf(res) as { added?: number; results?: { more?: number }[]; shape?: string },
       };
     };
+    const call = (recipes: unknown[]) => callWith({ action: 'add', recipes });
     try {
       const all = Array.from({ length: MAX_BATCH }, (_, n) => ({
         ...maxDish(n),
@@ -406,7 +407,32 @@ function recipesTexts(): Promise<BriefSample[]> {
       const shape = await call(keyed);
       if (!shape.json.shape || !shape.text.includes('ingredients[59].foodId'))
         throw new Error('recipes shape fixture not applied');
+      // Search and get (035a3): the 8 max pt names above, then names of the worst scripts. The
+      // emoji and `<` names sort first (their normalised keys are short).
+      const worstNames = ['😀'.repeat(39) + 'a', '<'.repeat(77) + 'aab', '𠮷'.repeat(40)];
+      const worst = await call(
+        worstNames.map((name) => ({
+          ...maxDish(30),
+          name,
+          ingredients: [{ name: 'Ingrediente sintético', qty: 1, unit: 'unit', contains: [] }],
+        })),
+      );
+      if (worst.json.added !== worstNames.length)
+        throw new Error('recipes worst fixture not applied');
+      const maxName = dishName(0);
+      const page = await callWith({ action: 'search', query: 'arroz' });
+      if (!page.text.includes('"next"')) throw new Error('recipes search fixture not applied');
+      const worstPage = await callWith({ action: 'search', offset: 1 });
+      if (!worstPage.text.includes('\\u003c')) throw new Error('recipes worst search not applied');
+      const got = await callWith({ action: 'get', name: maxName });
+      if (!got.text.includes('"counts"')) throw new Error('recipes get fixture not applied');
+      const gotWorst = await callWith({ action: 'get', name: worstNames[2] });
+      if (!gotWorst.text.includes('"counts"')) throw new Error('recipes get worst not applied');
       return [
+        { label: 'recipes.search', text: page.text },
+        { label: 'recipes.search.worst-case', text: worstPage.text },
+        { label: 'recipes.get', text: got.text },
+        { label: 'recipes.get.worst-case', text: gotWorst.text },
         { label: 'recipes.add', text: added.text },
         { label: 'recipes.add.invalid', text: invalid.text },
         { label: 'recipes.add.invalid-shape', text: shape.text },

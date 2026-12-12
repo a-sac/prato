@@ -35,10 +35,10 @@ describe('MCP token budget (CLAUDE.md rule 3)', () => {
     expect(estimateTokens(JSON.stringify(def))).toBeLessThanOrEqual(350);
   });
 
-  it('the recipes definition stays within 300 tokens (035a2)', async () => {
+  it('the recipes definition stays within 350 tokens (035a3)', async () => {
     const def = (await listToolDefinitions()).find((d) => d.name === 'recipes');
     expect(def).toBeDefined();
-    expect(estimateTokens(JSON.stringify(def))).toBeLessThanOrEqual(300);
+    expect(estimateTokens(JSON.stringify(def))).toBeLessThanOrEqual(350);
   });
 
   it('the recipe input shape stays within 340 tokens (035a AC2)', () => {
