@@ -34,7 +34,15 @@ test.describe('Itens recorrentes', () => {
 
       const field = a.getByRole('combobox', { name: r.add });
       await field.fill('Leite meio');
-      await a.getByRole('option', { name: new RegExp(LEITE) }).click();
+      // By keyboard: other specs leave "Compras habituais" chips that make the page scroll, and a
+      // pointer click scrolls the option into view, which closes React Aria's popover.
+      const option = a.getByRole('option', { name: new RegExp(LEITE) });
+      await expect(option).toBeVisible();
+      await expect(async () => {
+        await a.keyboard.press('ArrowDown');
+        await expect(option).toHaveAttribute('data-focused', 'true', { timeout: 200 });
+      }).toPass({ timeout: 5000 });
+      await a.keyboard.press('Enter');
       const row = a.getByRole('group', { name: LEITE });
       await expect(row).toBeVisible();
       const saved = a.waitForResponse(

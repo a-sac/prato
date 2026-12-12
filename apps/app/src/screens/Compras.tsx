@@ -218,7 +218,13 @@ export function Compras() {
         </div>
       ) : null}
 
-      <QuickAdd label={s('addLabel')} exclude={openKeys} onAdd={add} api={products} />
+      <QuickAdd
+        label={s('addLabel')}
+        exclude={openKeys}
+        onAdd={add}
+        api={products}
+        headingLevel={2}
+      />
 
       {!visible ? (
         <EmptyState title={s('emptyTitle')} body={s('emptyBody')} />
