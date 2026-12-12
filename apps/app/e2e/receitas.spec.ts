@@ -627,7 +627,7 @@ test.describe('recipe Bimby version (026g)', () => {
 
       await pa.getByRole('button', { name: 'Subir passo Bimby 2' }).focus();
       await pa.keyboard.press('Enter');
-      await expect(pa.getByRole('button', { name: 'Subir passo Bimby 1' })).toBeFocused();
+      await expect(pa.getByRole('button', { name: 'Descer passo Bimby 1' })).toBeFocused();
       await expect(pa.getByLabel('Passo Bimby 1', { exact: true })).toHaveValue('Cozer.');
 
       await pa.getByRole('button', { name: e.save }).click();
