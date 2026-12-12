@@ -44,6 +44,8 @@ import { Entrar } from '@/screens/Entrar';
 import { Compras } from '@/screens/Compras';
 import { createProductsApi } from '@/shopping/api';
 import type { ProductsApi } from '@/shopping/api';
+import { createShoppingApi } from '@/shopping/list-api';
+import type { ShoppingApi } from '@/shopping/list-api';
 import { Eu } from '@/screens/Eu';
 import { Hoje } from '@/screens/Hoje';
 import { NotFound } from '@/screens/NotFound';
@@ -88,6 +90,7 @@ export interface RouterContext {
   recipes: RecipesApi;
   recipeBank: RecipeBankApi;
   products: ProductsApi;
+  shopping: ShoppingApi;
   week: WeekApi;
   context: ContextApi;
   plan: PlanApi;
@@ -309,6 +312,7 @@ export function createAppRouter({
   recipes = createRecipesApi(),
   recipeBank = createRecipeBankApi(),
   products = createProductsApi(),
+  shopping = createShoppingApi(),
   week = createWeekApi(),
   context = createContextApi(),
   plan = createPlanApi(),
@@ -324,6 +328,7 @@ export function createAppRouter({
   recipes?: RecipesApi;
   recipeBank?: RecipeBankApi;
   products?: ProductsApi;
+  shopping?: ShoppingApi;
   week?: WeekApi;
   context?: ContextApi;
   plan?: PlanApi;
@@ -342,6 +347,7 @@ export function createAppRouter({
       recipes,
       recipeBank,
       products,
+      shopping,
       week,
       context,
       plan,

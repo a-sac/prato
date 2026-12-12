@@ -1,13 +1,283 @@
-import { Link } from '@tanstack/react-router';
+import { defaultListWeek, listSections, localIsoDate } from '@prato/domain';
+import type { IsoDate, ListItem, Product } from '@prato/domain';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useRouter } from '@tanstack/react-router';
 import { ChevronRight, Repeat } from 'lucide-react';
-import { EmptyState } from '@/components/states';
-import { t } from '@/i18n';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Button } from '@/components/form';
+import { Notice, NoticeBox } from '@/components/notice';
+import { DelayedLoadingState, EmptyState, ErrorState } from '@/components/states';
+import { t, type MessageKey } from '@/i18n';
+import { cn } from '@/lib/utils';
+import { useNowMs } from '@/lib/use-now';
+import { useOnline } from '@/lib/use-online';
 import { Screen } from '@/shell/Screen';
+import { AisleSection } from '@/shopping/AisleSection';
+import { aisleLabel, QuickAdd } from '@/shopping/QuickAdd';
+import { shoppingKey, shoppingQuery } from '@/shopping/list-query';
+import { overlayItems, useListSync, useListSyncState } from '@/shopping/sync';
+
+const s = (key: string, vars?: Record<string, string | number>) =>
+  t(`screens.shopping.${key}` as MessageKey, vars);
+
+const primaryClass =
+  'flex min-h-11 w-full items-center justify-center rounded-input bg-primary px-4 font-semibold text-on-primary aria-disabled:opacity-70';
+const secondaryClass =
+  'flex min-h-11 w-full items-center justify-center rounded-input border border-line bg-surface px-4 font-semibold text-ink';
+
+type Status = { tone: 'info' | 'danger' | 'warning'; text: string } | null;
 
 export function Compras() {
+  const { shopping: api, products } = useRouter().options.context;
+  const client = useQueryClient();
+  const online = useOnline();
+  const sync = useListSync(api, client);
+  const syncState = useListSyncState(sync);
+  const query = useQuery(shoppingQuery(api, sync.busy));
+  const nowMs = useNowMs();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const [chosen, setChosen] = useState<IsoDate | null>(null);
+  const [making, setMaking] = useState(false);
+  const [status, setStatus] = useState<Status>(null);
+  const ignored = syncState.ignored;
+  useEffect(() => {
+    if (!ignored) return;
+    const id = setTimeout(() => {
+      sync.dismissIgnored();
+    }, 6_000);
+    return () => {
+      clearTimeout(id);
+    };
+  }, [ignored, sync]);
+
+  const data = query.data;
+  // The default week is pinned on first data: a poll must not swap the list under the shopper.
+  const [pinned, setPinned] = useState<IsoDate | null>(null);
+  if (data && pinned === null) setPinned(defaultListWeek(data.weeks));
+  const wanted = chosen ?? pinned;
+  const start = data
+    ? wanted && data.weeks.some((w) => w.start === wanted)
+      ? wanted
+      : defaultListWeek(data.weeks)
+    : null;
+  const week = data?.weeks.find((w) => w.start === start);
+
+  const view = useMemo(() => {
+    if (!data || !start) return null;
+    const now = Math.max(sync.now(), nowMs);
+    const items = overlayItems(data, syncState.pending, sync.product, now);
+    return listSections(items, start, localIsoDate(now, 'Europe/Lisbon'));
+  }, [data, start, syncState.pending, sync, nowMs]);
+
+  if (query.isError && !data) {
+    return (
+      <ErrorState
+        onRetry={() => {
+          void query.refetch();
+        }}
+      />
+    );
+  }
+  if (!data || !view || !start || !week) {
+    return (
+      <Screen title={t('nav.shopping')}>
+        <DelayedLoadingState />
+      </Screen>
+    );
+  }
+
+  const toggle = (item: ListItem) => {
+    sync.setChecked(item.id, !item.checked);
+  };
+  const backToList = (item: ListItem) => {
+    sync.setAtHome(item.id, false);
+  };
+  const add = (product: Product) => {
+    sync.addProduct(product);
+    setStatus({ tone: 'info', text: s('added', { name: product.name }) });
+  };
+
+  async function generate(rev: number | null) {
+    if (making || !start) return;
+    if (!online) {
+      setStatus({ tone: 'warning', text: s('needsConnection') });
+      return;
+    }
+    setMaking(true);
+    setStatus({ tone: 'info', text: s('making') });
+    const res = await api.generate(start, rev);
+    // Gone (screen left or identity changed): the answer belongs to a screen that no longer exists.
+    if (!mounted.current) return;
+    setMaking(false);
+    if (res.ok) {
+      void client.cancelQueries({ queryKey: shoppingKey });
+      client.setQueryData(shoppingKey, res.body);
+      setStatus({ tone: 'info', text: rev === null ? '' : s('refreshed') });
+    } else if (res.error === 'network') {
+      setStatus({ tone: 'warning', text: s('needsConnection') });
+    } else if (res.error.code === 'LIST_STALE') {
+      void client.invalidateQueries({ queryKey: shoppingKey });
+      setStatus({ tone: 'warning', text: s('stale') });
+    } else {
+      setStatus({ tone: 'danger', text: s('failed') });
+    }
+  }
+
+  const openKeys = [...view.aisles.flatMap((a) => a.items), ...view.toCheck].map((i) => i.key);
+  const visible =
+    view.aisles.length + view.toCheck.length + view.cart.length + view.atHome.length > 0;
+  const hasList = week.list !== null;
+
   return (
     <Screen title={t('nav.shopping')}>
-      <EmptyState title={t('screens.shopping.emptyTitle')} body={t('screens.shopping.emptyBody')} />
+      <div role="group" aria-label={t('screens.week.pickWeek')} className="mt-2 flex gap-2">
+        {data.weeks.map((w, i) => (
+          <button
+            key={w.start}
+            type="button"
+            aria-pressed={start === w.start}
+            onClick={() => {
+              setChosen(w.start);
+              setStatus(null);
+            }}
+            className={cn(
+              'min-h-11 min-w-11 rounded-input border px-3 font-semibold',
+              start === w.start
+                ? 'border-primary bg-primary text-on-primary'
+                : 'border-line bg-surface text-ink',
+            )}
+          >
+            {t(i === 0 ? 'screens.week.thisWeek' : 'screens.week.nextWeek')}
+          </button>
+        ))}
+      </div>
+
+      <div role="status" aria-live="polite" className="flex flex-col gap-2">
+        {status?.tone === 'info' && status.text ? (
+          <NoticeBox tone="info">{status.text}</NoticeBox>
+        ) : null}
+        {syncState.ignored ? <NoticeBox tone="info">{s('syncIgnored')}</NoticeBox> : null}
+        {week.list?.weekChanged ? (
+          <NoticeBox tone="info" className="flex-col">
+            <p>{s('weekChanged')}</p>
+            <Button
+              aria-disabled={making}
+              className="mt-2"
+              onClick={() => {
+                void generate(week.list?.rev ?? null);
+              }}
+            >
+              {s('refreshList')}
+            </Button>
+          </NoticeBox>
+        ) : null}
+      </div>
+      <Notice tone="warning">{status?.tone === 'warning' ? status.text : ''}</Notice>
+      <Notice tone="danger">
+        {status?.tone === 'danger' ? status.text : syncState.failed ? s('failed') : ''}
+      </Notice>
+
+      {!hasList ? (
+        <div className="flex flex-col gap-2">
+          {week.status === 'proposta' ? (
+            <p className="text-ink-muted">{s('notApprovedHint')}</p>
+          ) : null}
+          {week.status === 'none' ? <p className="text-ink-muted">{s('noWeekHint')}</p> : null}
+          {week.status === 'none' ? (
+            <>
+              <Link to="/semana" className={primaryClass}>
+                {s('goToWeek')}
+              </Link>
+              <button
+                type="button"
+                aria-disabled={making}
+                onClick={() => {
+                  void generate(null);
+                }}
+                className={secondaryClass}
+              >
+                {s('makeListAnyway')}
+              </button>
+            </>
+          ) : (
+            <Button
+              aria-disabled={making}
+              onClick={() => {
+                void generate(null);
+              }}
+            >
+              {week.status === 'aprovada' ? s('makeList') : s('makeListAnyway')}
+            </Button>
+          )}
+        </div>
+      ) : null}
+
+      <QuickAdd label={s('addLabel')} exclude={openKeys} onAdd={add} api={products} />
+
+      {!visible ? (
+        <EmptyState title={s('emptyTitle')} body={s('emptyBody')} />
+      ) : (
+        <div className="flex flex-col gap-4">
+          {view.aisles.map((a) => (
+            <AisleSection
+              key={a.aisle}
+              title={aisleLabel(a.aisle)}
+              items={a.items}
+              recipes={data.recipes}
+              onToggle={toggle}
+            />
+          ))}
+          {view.toCheck.length > 0 ? (
+            <AisleSection
+              title={s('toCheck')}
+              hint={s('toCheckHint')}
+              items={view.toCheck}
+              recipes={data.recipes}
+              onToggle={toggle}
+            />
+          ) : null}
+          {view.cart.length > 0 ? (
+            <AisleSection
+              title={s('cart')}
+              items={view.cart}
+              recipes={data.recipes}
+              onToggle={toggle}
+            />
+          ) : null}
+          {view.atHome.length > 0 ? (
+            <details className="rounded-input border border-line bg-surface">
+              <summary className="min-h-11 cursor-pointer px-3 py-2.5 font-semibold">
+                {s(view.atHome.length === 1 ? 'atHome.one' : 'atHome.other', {
+                  n: view.atHome.length,
+                })}
+              </summary>
+              <ul className="flex flex-col gap-2 p-3">
+                {view.atHome.map((i) => (
+                  <li key={i.id} className="flex min-h-11 items-center justify-between gap-2">
+                    <span className="min-w-0 break-words font-bold">{i.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        backToList(i);
+                      }}
+                      className="min-h-11 min-w-11 rounded-input border border-line bg-surface px-3 font-semibold"
+                    >
+                      {s('backToList', { name: i.name })}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </div>
+      )}
+
       <Link
         to="/compras/recorrentes"
         className="flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold"
