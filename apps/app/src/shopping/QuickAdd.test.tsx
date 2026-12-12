@@ -208,6 +208,42 @@ describe('QuickAdd', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('keyboard only: Enter with the menu open adds the typed text when no option is focused', async () => {
+    const user = userEvent.setup();
+    const { create, onAdd } = setup([]);
+    await user.click(await field());
+    await user.keyboard('Zorbax Tubo');
+    await screen.findByRole('listbox');
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(onAdd).toHaveBeenCalledTimes(1);
+    });
+    expect(create).toHaveBeenCalledWith('Zorbax Tubo');
+  });
+
+  it('keyboard only: Enter picks the focused option', async () => {
+    const user = userEvent.setup();
+    const { create, onAdd } = setup([]);
+    await user.click(await field());
+    await user.keyboard('Leite meio');
+    await screen.findByRole('option', { name: /Leite meio-gordo/ });
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    expect((onAdd.mock.calls[0]?.[0] as Product).key).toMatch(/^food:/);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('before the index loads, an excluded typed name is not added again', async () => {
+    gate.disabled = true;
+    const user = userEvent.setup();
+    const { create, onAdd } = setup([], {}, ['name:zorbax tubo']);
+    await user.type(screen.getByRole('textbox', { name: 'Adicionar à lista' }), ' Zorbax  TUBO ');
+    await user.click(screen.getByRole('button', { name: 'Adicionar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('já está na lista');
+    expect(create).not.toHaveBeenCalled();
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
   it('a punctuation-only name shows a neutral error without a request', async () => {
     const user = userEvent.setup();
     const { create } = setup([]);

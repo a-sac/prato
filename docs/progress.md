@@ -85,6 +85,6 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-11 | 035a3 `recipes` MCP `search` (name or ingredient query, tag incl. derived protein tags, paged brief ≤ 610 bytes) and `get` (by exact name, `detail:"full"` in input form), budget samples, contract/privacy tests | done | PR #118 | 1 | – |
 | 2026-12-11 | 023d review follow-up: discard has its own wording, success only after the refetch succeeds (retry otherwise), date errors focused and announced | done | PR #119 | 1 | – |
 | 2026-12-12 | 041d Lazy product index + `QuickAdd` (suggestions, "Adicionar «X»", habitual chips, server POST for new names), `FoodCombobox` `listLabel`/`onPick`, aisle labels pt-PT | in-review | (branch feat/041d-quick-add) | 1 | ADR-090 |
-
-041d bundle budget (AC10), measured 2026-12-12 with QuickAdd temporarily imported lazily from main.tsx: product-index chunk 3.91 kB gzip plus its catalog data chunk 4.02 kB gzip (7.9 kB total, budget 14 kB); entry chunk 207.32 kB gzip both with and without QuickAdd (delta 0, budget +1 kB). Re-check once 041e wires it in.
 | 2026-12-12 | 032b "Como sobras reaquecidas": `person.eats_leftovers` (add-only migration 0014), `parseLeftoverPref`/`toLeftoverPref`, GET/PATCH `/api/me/leftovers`, Eu "Sobras" switch, contract/privacy/e2e tests | done | PR #121 | 1 | ADR-094 |
+
+041d bundle budget (AC10), measured 2026-12-12 with QuickAdd temporarily imported lazily from main.tsx: product-index chunk 3.91 kB gzip plus its catalog data chunk 4.02 kB gzip (7.9 kB total, budget 14 kB); entry chunk 207.32 kB gzip both with and without QuickAdd (delta 0, budget +1 kB). Re-check once 041e wires it in. Pinned by `apps/app/src/shopping/bundle-budget.test.ts` (bundles the lazy loader, no prior build needed).
