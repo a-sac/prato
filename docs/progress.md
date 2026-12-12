@@ -96,3 +96,5 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-12 | 023g Plan editor: groups and rules (`/eu/plano/editar/grupo/$index`, `regra/$index`; `nova` adds; slug ids and `rN` ids never shown; remove with confirmation; edit and add links on the review screen; pure `item-form.ts`) | in-review | (branch feat/023g-plan-groups-rules) | 1 | – (not critical); e2e deferred to 023h |
 | 2026-12-12 | 025g review follow-up: unparseable 2xx save treated as saved (refetch), domain constants reused, focus and status after Parar/Retomar | done | PR #131 | 1 | – |
 | 2026-12-12 | 041e review follow-up: refetch gate scoped to its own mutation key, shared long-date formatter, dark-mode axe on Itens recorrentes | done | PR #133 | 1 | – |
+| 2026-12-12 | 029g Rotina "Doente": private "Só para ti" section on /eu/rotina, own-only person context, two-context e2e privacy journey (critical, owner-approved #80) | done | PR #130 | 3 | – |
+| 2026-12-12 | 023g Plan editor: groups and rules | done | PR #132 | 3 | – |
