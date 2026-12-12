@@ -10,7 +10,7 @@ const r = ptPT.screens.shopping.recurring;
 const LEITE = 'Leite meio-gordo';
 
 async function stopIfRepeating(page: Page, name = LEITE) {
-  const row = page.getByRole('group', { name });
+  const row = page.getByRole('group', { name, exact: true });
   if (await row.isVisible()) {
     await row.getByRole('button', { name: new RegExp(r.stop) }).click();
     await expect(page.getByRole('button', { name: r.undo })).toBeVisible();
@@ -64,8 +64,11 @@ test.describe('Itens recorrentes', () => {
 
   test('A adds a custom product by keyboard, B sees it, A stops it by keyboard', async ({
     browser,
-  }) => {
-    const CUSTOM = 'Zzteste recorrente quarenta';
+  }, testInfo) => {
+    // Every project and retry shares the server's in-memory DB: a fixed name would already be a
+    // known product after the first run, so there would be no "Adicionar «…»" option to pick.
+    const run = `${String(testInfo.repeatEachIndex)} ${String(testInfo.retry)}`;
+    const CUSTOM = `Zzteste recorrente ${testInfo.project.name.replaceAll('-', ' ')} ${run}`;
     const aisles = Object.values(ptPT.screens.shopping.aisles).join('|');
     const ctxA = await browser.newContext({ storageState: STATE.a });
     const ctxB = await browser.newContext({ storageState: STATE.b });
@@ -87,24 +90,28 @@ test.describe('Itens recorrentes', () => {
         (res) =>
           res.url().includes('/api/products') && res.request().method() === 'POST' && res.ok(),
       );
-      await a.keyboard.press('ArrowDown');
+      // Similar products from earlier runs may be suggested first: move down to the new one.
+      await expect(async () => {
+        await a.keyboard.press('ArrowDown');
+        await expect(option).toHaveAttribute('data-focused', 'true', { timeout: 200 });
+      }).toPass({ timeout: 5000 });
       await a.keyboard.press('Enter');
       await created;
-      const row = a.getByRole('group', { name: CUSTOM });
+      const row = a.getByRole('group', { name: CUSTOM, exact: true });
       await expect(row).toBeVisible();
       await expect(row.getByText(new RegExp(`^(${aisles})$`))).toBeVisible();
       await expectNoAxeViolations(a);
 
       const b = await ctxB.newPage();
       await b.goto('/compras/recorrentes');
-      await expect(b.getByRole('group', { name: CUSTOM })).toBeVisible();
+      await expect(b.getByRole('group', { name: CUSTOM, exact: true })).toBeVisible();
       await expect(b.getByRole('group', { name: LEITE })).toHaveCount(0);
 
       const stop = row.getByRole('button', { name: new RegExp(r.stop) });
       await stop.focus();
       await a.keyboard.press('Enter');
       await expect(a.getByRole('button', { name: r.undo })).toBeFocused();
-      await expect(a.getByRole('group', { name: CUSTOM })).toHaveCount(0);
+      await expect(a.getByRole('group', { name: CUSTOM, exact: true })).toHaveCount(0);
     } finally {
       await ctxA.close();
       await ctxB.close();
