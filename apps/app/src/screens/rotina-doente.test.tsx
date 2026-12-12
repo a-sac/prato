@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { markSignedOut } from '@/auth/continuation';
 import { meKey } from '@/auth/session';
 import { ContextLoadError } from '@/context/api';
-import type { OpsResult, PersonOpsResult } from '@/context/api';
+import type { OpsResult, PersonContextAndRev, PersonOpsResult } from '@/context/api';
 import { personContextKey } from '@/context/me-query';
 import { contextKey } from '@/context/query';
 import type { HouseholdView } from '@/household/api';
@@ -43,7 +43,7 @@ const VIEW: HouseholdView = {
 type Fake = ReturnType<typeof fakeContext>;
 const sick = (id: string, from: string, to: string) => ({ id, kind: 'sick' as const, from, to });
 
-async function setup(context: Fake = fakeContext()) {
+async function setup(context: Fake = fakeContext(), auth = fakeAuth(FAKE_ME)) {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(NOW));
   const queryClient = createQueryClient();
@@ -51,7 +51,7 @@ async function setup(context: Fake = fakeContext()) {
   const router = createAppRouter({
     history,
     queryClient,
-    auth: fakeAuth(FAKE_ME),
+    auth,
     household: fakeHousehold({ ok: true }, VIEW),
     context,
   });
@@ -62,7 +62,7 @@ async function setup(context: Fake = fakeContext()) {
     </QueryClientProvider>,
   );
   await screen.findByRole('heading', { level: 2, name: t('screens.routine.equipment.title') });
-  return { queryClient, context };
+  return { queryClient, context, router };
 }
 
 const region = () => screen.getByRole('region', { name: t('screens.routine.sick.title') });
@@ -77,6 +77,24 @@ const TO = () => t('screens.routine.sick.to');
 const submit = () => mine().getByRole('button', { name: t('screens.routine.sick.submit') });
 const shareBox = () => mine().getByRole('checkbox', { name: t('screens.routine.sick.share') });
 const removeName = (period: string) => t('screens.routine.removeName', { entrada: period });
+
+/** Holds the next `meOps` call until `release()`, then answers as the fake server would. */
+function holdNextMeOps(ctx: Fake) {
+  const real = ctx.meOps.getMockImplementation();
+  if (!real) throw new Error('fakeContext meOps has an implementation');
+  let release: () => void = () => undefined;
+  ctx.meOps.mockImplementationOnce(
+    (ops) =>
+      new Promise<PersonOpsResult>((resolve) => {
+        release = () => {
+          resolve(real(ops));
+        };
+      }),
+  );
+  return () => {
+    release();
+  };
+}
 
 describe('Só para ti: placement and list (029g)', () => {
   it('is the second section, private, with the Doente heading, hint and empty text', async () => {
@@ -276,6 +294,51 @@ describe('Só para ti: create (029g)', () => {
   });
 });
 
+describe('Só para ti: leaving the screen mid-save (029g)', () => {
+  it('the shared marking still goes out, in every chunk, after the section unmounts', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext();
+    const release = holdNextMeOps(ctx);
+    const { router } = await setup(ctx);
+    await ready();
+    setDate(TO(), '2026-02-09'); // two household requests
+    await user.click(submit());
+    await waitFor(() => {
+      expect(ctx.meOps).toHaveBeenCalledTimes(1);
+    });
+    await act(() => router.navigate({ to: '/hoje' }));
+    expect(screen.queryByRole('region', { name: t('screens.routine.sick.title') })).toBeNull();
+    release();
+    await waitFor(() => {
+      expect(ctx.householdOps).toHaveBeenCalledTimes(2);
+    });
+    expect(ctx.personState.context.modes).toHaveLength(1);
+    expect(ctx.state.context.busy).toHaveLength(62);
+  });
+
+  it('a shared failure after leaving shows the partial message on return', async () => {
+    const user = userEvent.setup();
+    const ctx = fakeContext();
+    ctx.householdOps.mockImplementation(() =>
+      Promise.resolve({ ok: false, error: 'network' } as OpsResult),
+    );
+    const release = holdNextMeOps(ctx);
+    const { router } = await setup(ctx);
+    await ready();
+    await user.click(submit());
+    await waitFor(() => {
+      expect(ctx.meOps).toHaveBeenCalledTimes(1);
+    });
+    await act(() => router.navigate({ to: '/hoje' }));
+    release();
+    await waitFor(() => {
+      expect(ctx.householdOps).toHaveBeenCalledTimes(1);
+    });
+    await act(() => router.navigate({ to: '/eu/rotina' }));
+    expect(await mine().findByText(t('screens.routine.sick.partial'))).toBeVisible();
+  });
+});
+
 describe('Só para ti: remove (029g)', () => {
   it('removes at once with Desfazer; shared entries stay; undo re-puts the same id', async () => {
     const user = userEvent.setup();
@@ -361,6 +424,51 @@ describe('Só para ti: privacy, cache and load (029g)', () => {
     await waitFor(() => {
       expect(queryClient.getQueryData(personContextKey)).toBeUndefined();
     });
+  });
+
+  it('a write in flight across an identity change never reaches the new identity', async () => {
+    const user = userEvent.setup();
+    const mode = sick('s-1', '2025-12-11', '2025-12-12');
+    const period = 'De 11 de dezembro a 12 de dezembro';
+    const ctx = fakeContext(syntheticContext(), { v: 1, modes: [mode] });
+    let who = FAKE_ME;
+    const { queryClient } = await setup(
+      ctx,
+      fakeAuth(() => Promise.resolve(who)),
+    );
+    await user.click(await mine().findByRole('button', { name: removeName(period) }));
+    const undo = await mine().findByRole('button', { name: t('screens.routine.undo') });
+    // The re-put carries the id, so it would be overlaid if another identity saw it pending.
+    const release = holdNextMeOps(ctx);
+    await user.click(undo);
+    await waitFor(() => {
+      expect(ctx.meOps).toHaveBeenCalledTimes(2);
+    });
+    // Another member signs in on this device; the server now answers with their (empty) document.
+    const firstDoc = structuredClone(ctx.personState.context);
+    ctx.personState.context = { v: 1, modes: [] };
+    who = { ...FAKE_ME, userId: `${FAKE_ME.userId}-other` };
+    act(() => {
+      queryClient.setQueryData(meKey, who);
+    });
+    // The screen is rebuilt for the new identity: look the section up again.
+    await waitFor(() => {
+      expect(mine().getByText(t('screens.routine.sick.empty'))).toBeVisible();
+    });
+    expect(mine().queryByText(period)).toBeNull();
+    // The first member's write lands late: its document must not enter the new identity's cache.
+    ctx.personState.context = firstDoc;
+    release();
+    await waitFor(() => {
+      expect(ctx.meOps.mock.results[1]?.type).toBe('return');
+    });
+    await act(async () => {
+      await (ctx.meOps.mock.results[1]?.value as Promise<PersonOpsResult>);
+    });
+    const cached = queryClient.getQueryData<PersonContextAndRev>(personContextKey);
+    expect(cached?.context.modes ?? []).toEqual([]);
+    expect(mine().queryByText(period)).toBeNull();
+    expect(ctx.householdOps).not.toHaveBeenCalled();
   });
 
   it('a failed private load shows an inline error with retry; the shared sections stay', async () => {

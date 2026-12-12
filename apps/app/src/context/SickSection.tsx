@@ -5,7 +5,7 @@ import { useRouter } from '@tanstack/react-router';
 import { Lock } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { SyntheticEvent } from 'react';
-import { meKey } from '@/auth/session';
+import { currentUserId, meKey } from '@/auth/session';
 import { Button, TextField } from '@/components/form';
 import { Notice } from '@/components/notice';
 import { DelayedLoadingState } from '@/components/states';
@@ -82,6 +82,13 @@ const PARTIAL: WriteNotice = {
   key: 'screens.routine.sick.partial',
 };
 
+/**
+ * The partial-share flag lives in the query cache, not component state: the save chain may finish
+ * after the section unmounted, and the message must still show on return. The key starts with
+ * `context`, so the session watch drops it on any identity change.
+ */
+const PARTIAL_KEY = ['context', 'sickPartial'] as const;
+
 function SickBody({
   person,
   household,
@@ -91,11 +98,12 @@ function SickBody({
   household: StoredContext;
   members: readonly HouseholdMember[];
 }) {
-  const { context, write, notice, saving } = usePersonContextWrite(person);
+  const queryClient = useQueryClient();
+  const { context, save, notice, saving } = usePersonContextWrite(person);
   const shared = useHouseholdContextWrite('sick', household);
-  const sharedWrite = useRef(shared.write);
+  const sharedSave = useRef(shared.save);
   useEffect(() => {
-    sharedWrite.current = shared.write;
+    sharedSave.current = shared.save;
   });
   const busy = saving || shared.saving;
   const today = localIsoDate(useNowMs(), 'Europe/Lisbon');
@@ -108,7 +116,11 @@ function SickBody({
   const [errors, setErrors] = useState<ModeFormErrors>({});
   const [sectionIssue, setSectionIssue] = useState<MessageKey | null>(null);
   const [removed, setRemoved] = useState<SickMode | null>(null);
-  const [partial, setPartial] = useState(false);
+  const [partial, setPartialState] = useState(() => queryClient.getQueryData(PARTIAL_KEY) === true);
+  function setPartial(value: boolean) {
+    queryClient.setQueryData(PARTIAL_KEY, value);
+    setPartialState(value);
+  }
 
   // Keyed by mode id in memory only: the id never goes into the DOM.
   const removeRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -129,19 +141,19 @@ function SickBody({
     }
   }, [focusNext, errors, removed, context]);
 
-  /** One household request at a time, in order; any failure leaves the private write in place. */
-  function shareChunks(chunks: readonly HouseholdOp[][], i: number) {
-    const chunk = chunks[i];
-    if (!chunk) return;
-    const queued = sharedWrite.current(chunk, {
-      onSaved: () => {
-        shareChunks(chunks, i + 1);
-      },
-      onFailed: () => {
-        setPartial(true);
-      },
-    });
-    if (!queued) setPartial(true);
+  /**
+   * One household request at a time, in order; any failure leaves the private write in place.
+   * Runs on promises, not observer callbacks, so it completes after the section unmounts. It stops
+   * without a message when the identity changed: the next identity must not inherit the share.
+   */
+  async function shareChunks(userId: string | undefined, chunks: readonly HouseholdOp[][]) {
+    for (const chunk of chunks) {
+      if (userId === undefined || currentUserId(queryClient) !== userId) return;
+      if (!(await sharedSave.current(chunk))) {
+        if (currentUserId(queryClient) === userId) setPartial(true);
+        return;
+      }
+    }
   }
 
   function submit(e: SyntheticEvent) {
@@ -160,32 +172,31 @@ function SickBody({
     setRemoved(null);
     setPartial(false);
     const range = { from, to, share };
-    write([op], {
-      onSaved: () => {
-        setFrom(today);
-        setTo(today);
-        setShare(true);
-        if (!range.share) return;
-        if (selfId === undefined) {
-          setPartial(true);
-          return;
-        }
-        shareChunks(sharedSickOps(selfId, range.from, range.to), 0);
-      },
+    const userId = currentUserId(queryClient);
+    void save([op]).then((ok) => {
+      if (!ok) return;
+      setFrom(today);
+      setTo(today);
+      setShare(true);
+      if (!range.share) return;
+      if (selfId === undefined) {
+        setPartial(true);
+        return;
+      }
+      return shareChunks(userId, sharedSickOps(selfId, range.from, range.to));
     });
   }
 
-  // One write at a time: a second `mutate` would detach the first call's `onSaved`.
+  // One write at a time, so the undo and focus follow-ups match the last tap.
   function remove(mode: SickMode) {
     if (busy) return;
     setSectionIssue(null);
     setRemoved(null);
     setPartial(false);
-    write([{ op: 'removePrivateMode', id: mode.id }], {
-      onSaved: () => {
-        setRemoved(mode);
-        setFocusNext('undo');
-      },
+    void save([{ op: 'removePrivateMode', id: mode.id }]).then((ok) => {
+      if (!ok) return;
+      setRemoved(mode);
+      setFocusNext('undo');
     });
   }
 
@@ -195,10 +206,8 @@ function SickBody({
     setRemoved(null);
     setPartial(false);
     const { id, kind, from: start, to: end } = mode;
-    write([{ op: 'putPrivateMode', mode: { id, kind, from: start, to: end } }], {
-      onSaved: () => {
-        setFocusNext({ remove: mode.id });
-      },
+    void save([{ op: 'putPrivateMode', mode: { id, kind, from: start, to: end } }]).then((ok) => {
+      if (ok) setFocusNext({ remove: mode.id });
     });
   }
 

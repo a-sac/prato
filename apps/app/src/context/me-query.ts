@@ -4,6 +4,9 @@
  * prefix of the household key, so household refetches never touch it. Writes are serialised like
  * the household ones (their own mutation `scope`); pending removals and re-puts are overlaid with
  * the domain's `applyPersonOps`. A create without an id is not overlaid: the server mints the id.
+ * Every write is bound to the identity that started it: the mutation key carries the user id (no
+ * other identity's pending ops are overlaid) and a response that lands after an identity change is
+ * dropped instead of written into the new identity's cache.
  */
 import { applyPersonOps } from '@prato/domain';
 import type { PersonContext, PersonOp } from '@prato/domain';
@@ -16,13 +19,13 @@ import {
 } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
-import { meKey } from '@/auth/session';
+import { currentUserId, meKey } from '@/auth/session';
 import type { ContextApi, PersonContextAndRev, PersonOpsResult } from './api';
 import { OFFLINE_FAILURE, writeFailure } from './errors';
 import type { WriteNotice } from './query';
 
 export const personContextKey = ['context', 'me'] as const;
-const WRITE_KEY = ['context', 'me', 'write'] as const;
+const writeKey = (userId: string | undefined) => ['context', 'me', userId ?? null, 'write'];
 const WRITE_SCOPE = { id: 'person-context' } as const;
 
 export function personContextQuery(api: ContextApi) {
@@ -55,31 +58,41 @@ export function personOverlay(
   return doc;
 }
 
+interface WriteVars {
+  ops: PersonOp[];
+  /** The identity that started the write. */
+  userId: string | undefined;
+}
+
 export function usePersonContextWrite(stored: PersonContextAndRev) {
   const { context: api } = useRouter().options.context;
   const queryClient = useQueryClient();
   const [outcome, setOutcome] = useState<WriteNotice>({ kind: 'idle' });
+  const userId = currentUserId(queryClient);
+  const mutationKey = writeKey(userId);
 
   const pending = useMutationState({
-    filters: { mutationKey: WRITE_KEY, status: 'pending' },
-    select: (m) => m.state.variables as PersonOp[],
+    filters: { mutationKey, status: 'pending' },
+    select: (m) => (m.state.variables as WriteVars).ops,
   });
   const context = useMemo(() => personOverlay(stored.context, pending), [stored.context, pending]);
   const saving = pending.length > 0;
 
-  const mutation = useMutation<PersonOpsResult, Error, PersonOp[]>({
-    mutationKey: WRITE_KEY,
+  const mutation = useMutation<PersonOpsResult, Error, WriteVars>({
+    mutationKey,
     scope: WRITE_SCOPE,
     networkMode: 'always',
-    mutationFn: (ops) => api.meOps(ops),
-    onSuccess: (result) => {
+    mutationFn: ({ ops }) => api.meOps(ops),
+    onSuccess: (result, vars) => {
+      // Another identity (or none) now owns the cache: never write this response into it.
+      if (vars.userId === undefined || currentUserId(queryClient) !== vars.userId) return;
       if (result.ok) {
         queryClient.setQueryData<PersonContextAndRev>(personContextKey, {
           context: result.context,
           rev: result.rev,
         });
         setOutcome((prev) => (prev.kind === 'failed' ? prev : { kind: 'saved' }));
-        if (queryClient.isMutating({ mutationKey: WRITE_KEY }) <= 1) {
+        if (queryClient.isMutating({ mutationKey: writeKey(vars.userId) }) <= 1) {
           void queryClient.invalidateQueries({ queryKey: personContextKey, exact: true });
         }
         return;
@@ -99,22 +112,24 @@ export function usePersonContextWrite(stored: PersonContextAndRev) {
     },
   });
 
-  /** `false` when refused locally (offline); `onSaved` runs when the server accepted. */
-  function write(ops: PersonOp[], opts?: { onSaved?: () => void }): boolean {
+  /**
+   * Resolves `true` when the server accepted and the identity is still the one that started the
+   * write; `false` when refused locally (offline), failed, or the identity changed. The promise
+   * settles even after the caller unmounts, so a follow-up can run to completion.
+   */
+  function save(ops: PersonOp[]): Promise<boolean> {
     if (!onlineManager.isOnline()) {
       setOutcome({ kind: 'failed', ...OFFLINE_FAILURE });
-      return false;
+      return Promise.resolve(false);
     }
     setOutcome({ kind: 'idle' });
-    mutation.mutate(ops, {
-      onSuccess: (result) => {
-        if (result.ok) opts?.onSaved?.();
-      },
-    });
-    return true;
+    return mutation.mutateAsync({ ops, userId }).then(
+      (result) => result.ok && userId !== undefined && currentUserId(queryClient) === userId,
+      () => false,
+    );
   }
 
   const notice: WriteNotice =
     outcome.kind === 'failed' ? outcome : saving ? { kind: 'saving' } : outcome;
-  return { context, write, notice, saving };
+  return { context, save, notice, saving };
 }
