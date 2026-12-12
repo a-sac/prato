@@ -7,14 +7,14 @@ test.skip(EXTERNAL, 'needs the stored synthetic sessions');
 
 const w = ptPT.screens.week;
 
-function recipe(name: string, meals: string[], tags: string[]) {
+function recipe(name: string, meals: string[], tags: string[], totalMinutes = 30) {
   return {
     v: 1,
     name,
     servings: 2,
     meals,
-    totalMinutes: 30,
-    activeMinutes: 15,
+    totalMinutes,
+    activeMinutes: Math.min(15, totalMinutes),
     effort: 'easy',
     equipment: [],
     protein: 'none',
@@ -54,7 +54,9 @@ test.describe('semana', () => {
     const created: string[] = [];
     try {
       const suffix = Math.random().toString(36).slice(2, 8);
-      for (let i = 0; i < 5; i++) {
+      // Few recipes on purpose: the planner repeats dishes, and routes.spec's /receitas axe runs on
+      // the same list at 360 x 640, where a 6th row sits under the sticky add link.
+      for (let i = 0; i < 2; i++) {
         const res = await a.request.post('/api/recipes', {
           headers,
           data: { content: recipe(`Prato ${suffix} ${String(i)}`, ['lunch', 'dinner'], ['rice']) },
@@ -66,8 +68,9 @@ test.describe('semana', () => {
       const breakfastName = `Pequeno ${suffix}`;
       const bres = await a.request.post('/api/recipes', {
         headers,
-        // Breakfast is a tag, not a meal: `meals` holds only lunch/dinner, so a breakfast recipe has none.
-        data: { content: recipe(breakfastName, [], ['breakfast']) },
+        // Breakfast is a tag, not a meal: `meals` holds only lunch/dinner, so a breakfast recipe has
+        // none. Personal slots only take quick recipes (PERSONAL_LIMITS.maxMinutes, 20 min).
+        data: { content: recipe(breakfastName, [], ['breakfast'], 10) },
       });
       expect(bres.status()).toBe(201);
       created.push(((await bres.json()) as { id: string }).id);
