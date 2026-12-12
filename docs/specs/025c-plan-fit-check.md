@@ -54,7 +54,7 @@ Assumptions: 020's `PlanRulesContent`, `Target`, `DayType`, `SlotKind` and `dail
   - `questions: QuestionCode[]` (`trainingLoadAccounted`, `energyForTraining`, `proteinRange`, `slotTiming`), one per raised kind, plus `trainingLoadAccounted` whenever an energy signal is raised;
   - `uncertainty: { energyPct: 10 }`.
 
-  Percentages are floored to multiples of 5, so they never overstate. Every kcal and protein number in the summary is a plan value or an estimate bound taken from the inputs: the domain never computes or proposes a target. The summary has no ids, names, foods, free text or individual logs, and no body-weight field; it is still measurement-grade data, because `estProteinG` ÷ `method.proteinGPerKg` gives the weight back (ADR-099).
+  Percentages are floored to multiples of 5, so they never overstate. Every kcal and protein number in the summary is a plan value or an estimate bound taken from the inputs: the domain never computes or proposes a target. The summary has no ids, names, foods, free text or individual logs, and no body-weight field; it is still measurement-grade data, because `estProteinG` gives the weight back (alone, through the public g/kg bands, or ÷ `method.proteinGPerKg`), so the summary is `self`-only (ADR-099).
 - [ ] AC9 Validation and purity. `validatePlanFitDoc(doc)` covers `{ v: 1, timeline, prefs }` against `PLAN_FIT_BOUNDS`, with ADR-017 issue codes (`badDate`, `outOfBounds`, `notFinite`, `badShape`, `tooMany`, `outOfOrder`). Deep-frozen inputs never throw; two calls give deep-equal results; there is no clock or randomness, and `today` is injected.
 - [ ] Privacy: every function takes one person's inputs only; nothing accepts or returns a member id. Cross-member isolation is proven in 025d.
 - [ ] pt-PT copy / a11y: N/A here. The domain emits English codes, and 025e maps them to catalog strings.
@@ -89,7 +89,7 @@ Assumptions: 020's `PlanRulesContent`, `Target`, `DayType`, `SlotKind` and `dail
   - A logger spy shows no summary number or date in any log line.
   - B's GET never creates a row.
   - A twin run (029b P2 style) shows B's responses are byte-identical whether or not A's plan fit is raised.
-  - When A shares `goals` but not measurements at `full`, no peer projection of A's plan fit carries `method.proteinGPerKg` together with `estProteinG` (the pair gives A's weight back, ADR-099).
+  - When A shares `goals`, B's projection of A's plan fit holds at most the raised kinds (`kind`, `since`, `slot`): it carries no `estProteinG`, `estKcal`, `method`, plan value or gap/trend percentage, because `estProteinG` alone gives A's weight back through the public g/kg bands (the summary is `self`-only, ADR-099).
 
 ### Decided for 025e (card, summary screen, share; not critical; deps 025d, 023)
 - **`PlanFitCard`** is mounted at the top of Eu, and 034 mounts it on Hoje.

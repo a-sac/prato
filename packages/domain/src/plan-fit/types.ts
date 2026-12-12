@@ -180,8 +180,10 @@ export type SummarySignal =
 /**
  * The neutral summary to share with the dietitian. Every kcal and protein number is a plan value
  * or an estimate bound from the inputs; there are no ids, names, foods, free text or individual
- * logs. It has no body-weight field, but it is measurement-grade data (ADR-099): `estProteinG`
- * divided by `method.proteinGPerKg` gives the weight back to within about 1–2 kg.
+ * logs. It has no body-weight field, but it is measurement-grade data and `self`-only (ADR-099):
+ * `estProteinG` gives the weight back (divided by `method.proteinGPerKg` to within about 1–2 kg, or
+ * alone through the public `PROTEIN_G_PER_KG` bands), and `estKcal` more coarsely. A peer projection
+ * carries at most the raised kinds, never `estProteinG`, `estKcal`, `method` or percentages.
  */
 export interface PlanFitSummary {
   readonly v: 1;
