@@ -896,6 +896,8 @@ export const ptPT = {
         unknownGroup: 'Este grupo não existe no plano. Escolhe outro.',
         unknownGroupRemoving:
           'Este grupo ainda é usado numa refeição. Tira-o primeiro dessa refeição.',
+        unknownGroupRemovingRule:
+          'Este grupo ainda é usado numa regra. Tira-o primeiro dessa regra.',
         duplicateId: 'Já existe um item com este nome. Usa outro.',
         emptyGroup: 'Adiciona pelo menos um equivalente.',
         duplicateFood: 'Este alimento já está neste grupo.',

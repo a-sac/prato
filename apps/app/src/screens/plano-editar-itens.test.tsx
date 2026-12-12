@@ -192,6 +192,36 @@ describe('group editor (AC24)', () => {
     expect(plan.edit).not.toHaveBeenCalled();
   });
 
+  it('says the group is used by a rule when only a rule uses it', async () => {
+    const user = userEvent.setup();
+    const base = syntheticContent();
+    const content = syntheticContent({
+      groups: [
+        ...base.groups,
+        { id: 'fruta', name: 'Fruta', equivalents: [{ food: 'Maçã', grams: 100 }] },
+      ],
+      rules: [
+        {
+          kind: 'count',
+          id: 'r1',
+          subject: { type: 'group', id: 'fruta' },
+          per: 'day',
+          min: 1,
+          text: 'Fruta',
+        },
+      ],
+    });
+    const plan = fakePlan({ draft: syntheticVersion({ version: 2, content }) });
+    await setup(plan, `/eu/plano/editar/grupo/${String(base.groups.length)}`);
+    await user.click(await screen.findByRole('button', { name: e('group.remove') }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: e('group.removeConfirm') }));
+    expect(
+      await screen.findByText(t('screens.plan.issues.unknownGroupRemovingRule')),
+    ).toBeVisible();
+    expect(plan.edit).not.toHaveBeenCalled();
+  });
+
   it('says the item is gone for an index outside the plan', async () => {
     await setup(fakePlan({ draft: DRAFT }), '/eu/plano/editar/grupo/9');
     expect(await screen.findByText(e('itemGone'))).toBeVisible();
