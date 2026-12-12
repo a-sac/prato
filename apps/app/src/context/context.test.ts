@@ -1,4 +1,5 @@
 import {
+  CONTEXT_BOUNDS,
   CONTEXT_ISSUE_CODES,
   EQUIPMENT,
   addDays,
@@ -11,12 +12,17 @@ import type { HouseholdOp } from '@prato/domain';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { t } from '@/i18n';
+import { meKey } from '@/auth/session';
 import {
+  ContextLoadError,
   ContextParseError,
   createContextApi,
   parseHouseholdContextGet,
   parseHouseholdContextResponse,
+  parsePersonContextResponse,
 } from './api';
+import { personContextKey, personOverlay } from './me-query';
+import { sharedSickOps, sickFormErrors, sickOp, upcomingSick } from './sick';
 import { ISSUE_MESSAGE, writeFailure } from './errors';
 import { eventFormErrors, eventOp, upcomingEvents } from './events';
 import {
@@ -506,6 +512,155 @@ describe('recurring events helpers (029h)', () => {
         },
       ),
       { numRuns: 200, seed: 7 },
+    );
+  });
+});
+
+describe('private context (029g)', () => {
+  const sick = (id: string, from: string, to: string) => ({ id, kind: 'sick' as const, from, to });
+
+  it('parsePersonContextResponse keeps exactly context and rev and rejects bad bodies', () => {
+    const body = {
+      context: { v: 1, modes: [sick('s1', '2026-01-05', '2026-01-06')] },
+      rev: 2,
+      x: 1,
+    };
+    const parsed = parsePersonContextResponse(body);
+    expect(Object.keys(parsed).sort()).toEqual(['context', 'rev']);
+    expect(parsed.context.modes).toHaveLength(1);
+    for (const bad of [
+      null,
+      { context: { v: 1, modes: [] }, rev: -1 },
+      { context: { v: 1, modes: [] }, rev: 1.5 },
+      { context: { v: 2, modes: [] }, rev: 0 },
+      { context: { v: 1, modes: [sick('s1', '2026-01-06', '2026-01-05')] }, rev: 0 },
+      { context: { v: 1, modes: [{ id: 's1', kind: 'other' }] }, rev: 0 },
+    ]) {
+      expect(() => parsePersonContextResponse(bad)).toThrow(ContextParseError);
+    }
+  });
+
+  it('createContextApi reads and writes the private endpoints and maps errors', async () => {
+    const calls: [string, RequestInit | undefined][] = [];
+    const api = createContextApi((url, init) => {
+      calls.push([url, init]);
+      return Promise.resolve(
+        url === '/api/me/context/ops'
+          ? new Response(JSON.stringify({ code: 'CONTEXT_CONFLICT', message: 'x' }), {
+              status: 409,
+            })
+          : new Response(JSON.stringify({ context: { v: 1, modes: [] }, rev: 0 }), {
+              status: 200,
+            }),
+      );
+    });
+    expect(await api.me()).toEqual({ context: { v: 1, modes: [] }, rev: 0 });
+    expect(await api.meOps([{ op: 'removePrivateMode', id: 'a' }])).toEqual({
+      ok: false,
+      error: { status: 409, code: 'CONTEXT_CONFLICT' },
+    });
+    expect(calls.map((c) => c[0])).toEqual(['/api/me/context', '/api/me/context/ops']);
+    expect(calls[1]?.[1]?.body).toBe(
+      JSON.stringify({ ops: [{ op: 'removePrivateMode', id: 'a' }] }),
+    );
+    const down = createContextApi(() => Promise.reject(new Error('x')));
+    await expect(down.me()).rejects.toBeInstanceOf(ContextLoadError);
+  });
+
+  it('the cache key starts with "context", so an identity change drops it', () => {
+    expect(personContextKey).toEqual(['context', 'me']);
+    expect(personContextKey[0]).not.toBe(meKey[0]);
+  });
+
+  it('upcomingSick keeps sick modes not ended, sorted; freeMeal never shows', () => {
+    const modes = [
+      sick('z', '2025-12-20', '2025-12-20'),
+      sick('old', '2025-12-01', '2025-12-09'),
+      sick('a', '2025-12-08', '2025-12-10'),
+      { id: 'f', kind: 'freeMeal' as const, date: '2025-12-12', meal: 'dinner' as const },
+    ];
+    expect(upcomingSick(modes, '2025-12-10').map((m) => m.id)).toEqual(['a', 'z']);
+  });
+
+  it('sickOp has no id; sickFormErrors maps range issues to fields', () => {
+    const empty = { v: 1 as const, modes: [] };
+    expect(sickOp('2025-12-10', '2025-12-11')).toEqual({
+      op: 'putPrivateMode',
+      mode: { kind: 'sick', from: '2025-12-10', to: '2025-12-11' },
+    });
+    expect(sickFormErrors(empty, sickOp('2025-12-10', '2025-12-11'))).toEqual({});
+    expect(sickFormErrors(empty, sickOp('2025-12-11', '2025-12-10'))).toEqual({
+      to: ISSUE_MESSAGE.rangeOrder,
+    });
+    expect(sickFormErrors(empty, sickOp('2025-01-01', '2025-12-31'))).toEqual({
+      to: ISSUE_MESSAGE.rangeTooLong,
+    });
+    expect(sickFormErrors(empty, sickOp('', '2025-12-10')).from).toBe(
+      'screens.routine.away.dateMissing',
+    );
+  });
+
+  it('personOverlay applies pending removals and re-puts, never an id-less create', () => {
+    const base = { v: 1 as const, modes: [sick('s1', '2025-12-10', '2025-12-11')] };
+    expect(personOverlay(base, [[{ op: 'removePrivateMode', id: 's1' }]]).modes).toEqual([]);
+    expect(personOverlay(base, [[sickOp('2025-12-20', '2025-12-21')]])).toEqual(base);
+    const back = personOverlay({ v: 1, modes: [] }, [
+      [{ op: 'putPrivateMode', mode: sick('s1', '2025-12-10', '2025-12-11') }],
+    ]);
+    expect(back).toEqual(base);
+  });
+
+  it('sharedSickOps: home for both meals and no time on every date, chunked, no id or reason', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 400 }),
+        fc.integer({ min: 0, max: CONTEXT_BOUNDS.maxRangeDays - 1 }),
+        (offset, span) => {
+          const from = addDays('2025-01-06', offset);
+          const to = addDays(from, span);
+          const chunks = sharedSickOps('m-a', from, to);
+          for (const c of chunks) {
+            expect(c.length).toBeGreaterThan(0);
+            expect(c.length).toBeLessThanOrEqual(CONTEXT_BOUNDS.maxOps);
+          }
+          const ops = chunks.flat();
+          expect(ops[0]).toEqual({
+            op: 'setAttendance',
+            memberId: 'm-a',
+            from,
+            to,
+            meals: ['lunch', 'dinner'],
+            value: 'home',
+          });
+          const busy = ops.slice(1);
+          expect(busy).toEqual(
+            Array.from({ length: span + 1 }, (_, i) => ({
+              op: 'setBusy',
+              memberId: 'm-a',
+              date: addDays(from, i),
+              minutes: 0,
+            })),
+          );
+          expect(JSON.stringify(ops)).not.toMatch(/sick|"id"|label|Doente/);
+          const doc = defaultHouseholdContext(IDS);
+          let next = doc;
+          for (const c of chunks) {
+            const r = applyHouseholdOps(next, c, { memberIds: IDS, newId: () => 'x' });
+            expect(r.ok).toBe(true);
+            if (r.ok) next = r.value;
+          }
+          const week = resolveWeek({ household: next, memberIds: IDS, start: from });
+          for (const day of week.days) {
+            if (day.date > to) continue;
+            expect(day.meals.lunch.attendance['m-a']?.value).toBe('home');
+            expect(day.meals.dinner.attendance['m-a']?.value).toBe('home');
+          }
+          expect(next.busy.filter((b) => b.memberId === 'm-a' && b.minutes === 0)).toHaveLength(
+            span + 1,
+          );
+        },
+      ),
+      { seed: 29, numRuns: 60 },
     );
   });
 });

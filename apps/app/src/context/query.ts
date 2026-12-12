@@ -38,7 +38,8 @@ export function householdContextQuery(api: ContextApi) {
   });
 }
 
-export type Section = 'week' | 'equipment' | 'rhythm' | 'cooking' | 'pattern' | 'away' | 'events';
+export type Section =
+  'week' | 'sick' | 'equipment' | 'rhythm' | 'cooking' | 'pattern' | 'away' | 'events';
 
 interface WriteVars {
   ops: HouseholdOp[];
@@ -128,8 +129,14 @@ export function useHouseholdContextWrite(section: Section, stored: StoredContext
     },
   });
 
-  /** `false` when refused locally (offline or invalid); `onSaved` runs when the server accepted. */
-  function write(ops: HouseholdOp[], opts?: { onSaved?: () => void }): boolean {
+  /**
+   * `false` when refused locally (offline or invalid); `onSaved` runs when the server accepted,
+   * `onFailed` when it did not (or the request failed).
+   */
+  function write(
+    ops: HouseholdOp[],
+    opts?: { onSaved?: () => void; onFailed?: () => void },
+  ): boolean {
     if (!onlineManager.isOnline()) {
       setOutcome({ kind: 'failed', ...OFFLINE_FAILURE });
       return false;
@@ -154,6 +161,10 @@ export function useHouseholdContextWrite(section: Section, stored: StoredContext
       {
         onSuccess: (result) => {
           if (result.ok) opts?.onSaved?.();
+          else opts?.onFailed?.();
+        },
+        onError: () => {
+          opts?.onFailed?.();
         },
       },
     );
