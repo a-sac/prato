@@ -96,11 +96,11 @@ export function shoppingRoutes({ requireScope, today, now, limit }: ShoppingRout
     const ops = parseOps(await readJsonObject(c.req.raw));
     if (!ops) return c.json({ code: 'INVALID_BODY' }, 400);
 
-    const index = indexOf(await loadRows(sdb));
+    const index = ops.some((o) => o.op === 'add') ? indexOf(await loadRows(sdb)) : null;
     const result = await sdb.shopping.apply(ops, {
       now: nowMs,
       product: (key) => {
-        const p = index.products.get(key);
+        const p = index?.products.get(key);
         return p ? { name: p.name, aisle: p.aisle, unit: p.unit } : undefined;
       },
     });

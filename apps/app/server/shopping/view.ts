@@ -74,19 +74,21 @@ function publicItem(i: ListItem): ShoppingItemBody {
   };
 }
 
-/** Whether a stored week is `proposta` or `aprovada`; one that fails to load reads as `none`. */
-async function statusOf(
+/** Per start: `proposta` or `aprovada`; a week that is absent or fails to load reads as `none`. */
+async function statusesOf(
   sdb: ScopedDb,
-  start: IsoDate,
+  starts: readonly IsoDate[],
   memberIds: readonly string[],
-): Promise<ShoppingWeek['status']> {
-  const [row] = await sdb.shared.select('week_plan', {
-    where: (t, o) => o.eq(t.start, start),
-    limit: 1,
+): Promise<Map<IsoDate, ShoppingWeek['status']>> {
+  const rows = await sdb.shared.select('week_plan', {
+    where: (t, o) => o.inArray(t.start, [...starts]),
   });
-  if (!row) return 'none';
-  const loaded = loadWeekDoc(row.doc, memberIds);
-  return loaded.ok ? weekStatus(loaded.value, memberIds) : 'none';
+  const out = new Map<IsoDate, ShoppingWeek['status']>();
+  for (const row of rows) {
+    const loaded = loadWeekDoc(row.doc, memberIds);
+    out.set(row.start, loaded.ok ? weekStatus(loaded.value, memberIds) : 'none');
+  }
+  return out;
 }
 
 export async function readShopping(sdb: ScopedDb, today: IsoDate): Promise<ShoppingBody> {
@@ -96,18 +98,15 @@ export async function readShopping(sdb: ScopedDb, today: IsoDate): Promise<Shopp
   const memberIds = members.map((m) => m.id);
   const { lists, items } = await sdb.shopping.read();
 
-  const weeks = (await Promise.all(
-    starts.map(async (start) => {
-      const l = lists.find((x) => x.start === start);
-      return {
-        start,
-        status: await statusOf(sdb, start, memberIds),
-        list: l
-          ? { rev: l.rev, generatedAt: l.generatedAt.toISOString(), weekChanged: false }
-          : null,
-      };
-    }),
-  )) as ShoppingBody['weeks'];
+  const statuses = await statusesOf(sdb, starts, memberIds);
+  const weeks = starts.map((start) => {
+    const l = lists.find((x) => x.start === start);
+    return {
+      start,
+      status: statuses.get(start) ?? 'none',
+      list: l ? { rev: l.rev, generatedAt: l.generatedAt.toISOString(), weekChanged: false } : null,
+    };
+  }) as ShoppingBody['weeks'];
 
   const shown = items
     .filter((i) =>
