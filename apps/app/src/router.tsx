@@ -26,6 +26,8 @@ import { createHouseholdApi } from '@/household/api';
 import { createPortionApi } from '@/me/portion';
 import type { PortionApi } from '@/me/portion';
 import { createLeftoversApi } from '@/me/leftovers';
+import { createSupplementsApi } from '@/supplements/api';
+import type { SupplementsApi } from '@/supplements/api';
 import type { LeftoversApi } from '@/me/leftovers';
 import type { HouseholdApi } from '@/household/api';
 import { captureInviteToken, pendingInvite, sessionTokenStorage } from '@/household/invite-token';
@@ -52,6 +54,7 @@ import { PlanoEditarMetas } from '@/screens/PlanoEditarMetas';
 import { Receita } from '@/screens/Receita';
 import { Receitas } from '@/screens/Receitas';
 import { Semana } from '@/screens/Semana';
+import { Suplementos } from '@/screens/Suplementos';
 import { AppError, AppLayout, AppPending } from '@/shell/AppLayout';
 import { AuthLayout } from '@/shell/AuthLayout';
 import { OnboardingLayout } from '@/shell/OnboardingLayout';
@@ -81,6 +84,7 @@ export interface RouterContext {
   week: WeekApi;
   context: ContextApi;
   plan: PlanApi;
+  supplements: SupplementsApi;
 }
 
 export const CRIAR_CASA = '/casa/nova';
@@ -257,6 +261,8 @@ const routeTree = rootRoute.addChildren([
     // Plano alimentar (023c): the person's own plan, read-only review; the Eu tab stays current.
     tab('/eu/plano', Plano),
     // Editor do plano (023e): one part per screen, under the Eu tab.
+    // Suplementos (025g): the person's own list; the Eu tab stays current.
+    tab('/eu/suplementos', Suplementos),
     tab('/eu/plano/editar/metas', PlanoEditarMetas),
     tab('/eu/plano/editar/geral', PlanoEditarGeral),
     // Receitas da casa (026b): reached from Semana and Eu, so no tab is current.
@@ -293,6 +299,7 @@ export function createAppRouter({
   week = createWeekApi(),
   context = createContextApi(),
   plan = createPlanApi(),
+  supplements = createSupplementsApi(),
 }: {
   history?: RouterHistory;
   queryClient: QueryClient;
@@ -306,6 +313,7 @@ export function createAppRouter({
   week?: WeekApi;
   context?: ContextApi;
   plan?: PlanApi;
+  supplements?: SupplementsApi;
 }) {
   return createRouter({
     routeTree,
@@ -322,6 +330,7 @@ export function createAppRouter({
       week,
       context,
       plan,
+      supplements,
     },
     ...routerDefaults,
   });
