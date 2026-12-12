@@ -275,6 +275,16 @@ describe('estimate profile', () => {
     ['an unknown sex', { sex: 'x' }, { code: 'outOfBounds', path: 'sex' }],
     ['a height off step', { heightCm: 180.2 }, { code: 'badStep', path: 'heightCm' }],
     [
+      'near-integer training days',
+      { trainingDaysPerWeek: 4.0000001 },
+      { code: 'badStep', path: 'trainingDaysPerWeek' },
+    ],
+    [
+      'near-integer minutes',
+      { trainingDay: [{ ...G1.trainingDay[0], minutes: 60.0000001 }] },
+      { code: 'badStep', path: 'trainingDay.0.minutes' },
+    ],
+    [
       'days without sessions',
       { trainingDay: [], trainingDaysPerWeek: 3 },
       { code: 'inconsistent', path: 'trainingDaysPerWeek' },
