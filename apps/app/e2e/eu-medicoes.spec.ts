@@ -45,7 +45,9 @@ test('entry → estimate → review, axe clean and no overflow at 360px', async 
   await expect(page.getByText(/\d+–\d+ kcal/).first()).toBeVisible();
 
   const sw = page.getByRole('switch', { name: e.card.reviewed });
-  expect((await sw.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  // The whole label row is the tap target (SwitchField, DR-41), not the 24 px native control.
+  const row = page.locator('label').filter({ has: sw });
+  expect((await row.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await sw.click();
   await expect(sw).toBeChecked();
   await sw.click();
