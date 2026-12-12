@@ -1,4 +1,11 @@
-import { DOSE_UNITS, SLOT_ORDER, validateSupplementSpec } from '@prato/domain';
+import {
+  DOSE_UNITS,
+  FREQUENCY_KINDS,
+  SLOT_ORDER,
+  SUPPLEMENT_SOURCES,
+  TIMING_ORDER,
+  validateSupplementSpec,
+} from '@prato/domain';
 import type {
   DoseUnit,
   Frequency,
@@ -17,19 +24,9 @@ import { nativeNeutralButtonClass } from '@/components/button-classes';
 import type { ApiIssue, SupplementItem } from './api';
 import { weekdayShort } from './labels';
 
-const TIMINGS: readonly Timing[] = [
-  'wakeUp',
-  'withMeal',
-  'preWorkout',
-  'postWorkout',
-  'bedtime',
-  'anytime',
-];
 const MEAL_SLOTS: readonly SlotKind[] = SLOT_ORDER.filter(
   (s) => s !== 'preWorkout' && s !== 'postWorkout',
 );
-const FREQUENCIES = ['daily', 'trainingDays', 'restDays', 'asNeeded', 'weekdays'] as const;
-const SOURCES: readonly SupplementSource[] = ['dietitian', 'otherProfessional', 'self'];
 
 type Errors = Partial<Record<'name' | 'dose' | 'notes' | 'frequency' | 'form', MessageKey>>;
 
@@ -96,7 +93,9 @@ export function SupplementForm({
   const [unit, setUnit] = useState<DoseUnit | ''>(spec?.dose?.unit ?? '');
   const [at, setAt] = useState<Timing>(spec?.timing.at ?? 'anytime');
   const [slot, setSlot] = useState<SlotKind>(spec?.timing.slot ?? 'breakfast');
-  const [kind, setKind] = useState<(typeof FREQUENCIES)[number]>(spec?.frequency.kind ?? 'daily');
+  const [kind, setKind] = useState<(typeof FREQUENCY_KINDS)[number]>(
+    spec?.frequency.kind ?? 'daily',
+  );
   const [days, setDays] = useState<number[]>(
     spec?.frequency.kind === 'weekdays' ? [...spec.frequency.days] : [],
   );
@@ -219,7 +218,7 @@ export function SupplementForm({
           setAt(e.target.value as Timing);
         }}
       >
-        {TIMINGS.map((x) => opt(x, t(`screens.supplements.timing.${x}`)))}
+        {TIMING_ORDER.map((x) => opt(x, t(`screens.supplements.timing.${x}`)))}
       </SelectField>
       {at === 'withMeal' ? (
         <SelectField
@@ -237,11 +236,11 @@ export function SupplementForm({
         ref={frequencyRef}
         value={kind}
         onChange={(e) => {
-          setKind(e.target.value as (typeof FREQUENCIES)[number]);
+          setKind(e.target.value as (typeof FREQUENCY_KINDS)[number]);
         }}
         error={kind !== 'weekdays' && errors.frequency ? t(errors.frequency) : undefined}
       >
-        {FREQUENCIES.map((k) => opt(k, t(`screens.supplements.frequency.${k}`)))}
+        {FREQUENCY_KINDS.map((k) => opt(k, t(`screens.supplements.frequency.${k}`)))}
       </SelectField>
       {kind === 'weekdays' ? (
         <FieldGroup
@@ -265,7 +264,7 @@ export function SupplementForm({
       ) : null}
       <FieldGroup legend={t('screens.supplements.source.label')}>
         <div className="flex flex-col gap-2">
-          {SOURCES.map((s) => (
+          {SUPPLEMENT_SOURCES.map((s) => (
             <ChoiceChip
               key={s}
               type="radio"

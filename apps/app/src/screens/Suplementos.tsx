@@ -64,10 +64,12 @@ export function Suplementos() {
   const [mode, setMode] = useState<Mode>(null);
   const [saving, setSaving] = useState(false);
   const [issues, setIssues] = useState<readonly ApiIssue[]>([]);
-  const [notice, setNotice] = useState<'saved' | 'failed' | null>(null);
+  const [notice, setNotice] = useState<'saved' | 'stopped' | 'resumed' | null>(null);
   const [rowFailed, setRowFailed] = useState(false);
   const addRef = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
+  const toggledId = useRef<string | null>(null);
+  const stoppedSummary = useRef<HTMLElement>(null);
 
   // Closing the form unmounts the focused Save/Cancel button: put focus back on "Adicionar".
   useEffect(() => {
@@ -76,6 +78,18 @@ export function Suplementos() {
       addRef.current?.focus();
     }
   }, [mode]);
+
+  // Stop/resume moves the row to another section and unmounts the focused button: focus its
+  // counterpart (Retomar/Parar). Inside the collapsed "Parados" group that is not reachable, so
+  // focus the group's summary instead.
+  useEffect(() => {
+    const id = toggledId.current;
+    if (id === null || !query.data) return;
+    toggledId.current = null;
+    const counterpart = document.getElementById(`supl-toggle-${id}`);
+    if (counterpart && !counterpart.closest('details:not([open])')) counterpart.focus();
+    else stoppedSummary.current?.focus();
+  });
 
   async function refresh() {
     await Promise.all([
@@ -135,6 +149,10 @@ export function Suplementos() {
     setRowFailed(false);
     const ok = await run(() => api.update(item.id, item.spec, item.source, stoppedOn));
     if (!ok) setRowFailed(true);
+    else {
+      toggledId.current = item.id;
+      setNotice(stoppedOn === null ? 'resumed' : 'stopped');
+    }
   }
 
   async function remove(item: SupplementItem) {
@@ -208,6 +226,7 @@ export function Suplementos() {
             {t('screens.supplements.edit')}
           </Button>
           <Button
+            id={`supl-toggle-${i.id}`}
             aria-label={t(
               stoppedItem ? 'screens.supplements.resumeNamed' : 'screens.supplements.stopNamed',
               { name },
@@ -251,7 +270,15 @@ export function Suplementos() {
       <BackToEu />
       <Screen title={t('screens.supplements.title')}>
         <p className="mt-3">{t('screens.supplements.intro')}</p>
-        <div role="status">{notice === 'saved' ? t('screens.supplements.form.saved') : null}</div>
+        <div role="status">
+          {notice === 'saved'
+            ? t('screens.supplements.form.saved')
+            : notice === 'stopped'
+              ? t('screens.supplements.stoppedStatus')
+              : notice === 'resumed'
+                ? t('screens.supplements.resumedStatus')
+                : null}
+        </div>
         <Notice tone="warning">{!online ? t('screens.supplements.errors.offline') : null}</Notice>
         <Notice tone="danger">{rowFailed ? t('screens.supplements.errors.failed') : null}</Notice>
         {!items ? (
@@ -313,7 +340,10 @@ export function Suplementos() {
             ) : null}
             {stopped.length > 0 ? (
               <details className="flex flex-col gap-3">
-                <summary className="min-h-11 cursor-pointer py-2 text-xl font-semibold">
+                <summary
+                  ref={stoppedSummary}
+                  className="min-h-11 cursor-pointer py-2 text-xl font-semibold"
+                >
                   {t('screens.supplements.sections.stopped')}
                 </summary>
                 <ul className="mt-2 flex flex-col gap-2">{stopped.map(itemRow)}</ul>
