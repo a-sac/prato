@@ -132,6 +132,25 @@ describe('migrations (AC3)', () => {
     }
   });
 
+  it('0015_measurements is create-only: two person tables and their foreign keys (025b1)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_measurements'));
+    if (!entry) throw new Error('measurements migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    expect(stmts.map((x) => x.split(/\s+/).slice(0, 3).join(' '))).toEqual([
+      'CREATE TABLE "body_measurement"',
+      'CREATE TABLE "estimate_profile"',
+      'ALTER TABLE "body_measurement"',
+      'ALTER TABLE "estimate_profile"',
+    ]);
+    expect(file.replace(/ON (DELETE|UPDATE) [a-z ]+/g, '')).not.toMatch(
+      /\b(DROP|RENAME|UPDATE|DELETE)\b/i,
+    );
+  });
+
   it('0013_household_product is create-only: one household table and its foreign key (041c)', () => {
     const entry = journal.entries.find((e) => e.tag.endsWith('_household_product'));
     if (!entry) throw new Error('household_product migration missing');
