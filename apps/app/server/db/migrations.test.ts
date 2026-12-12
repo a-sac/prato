@@ -151,6 +151,23 @@ describe('migrations (AC3)', () => {
     );
   });
 
+  it('0017_plan_fit is create-only: one person table and its foreign key (025d)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_plan_fit'));
+    if (!entry) throw new Error('plan_fit migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    expect(stmts.map((x) => x.split(/\s+/).slice(0, 3).join(' '))).toEqual([
+      'CREATE TABLE "plan_fit"',
+      'ALTER TABLE "plan_fit"',
+    ]);
+    expect(file.replace(/ON (DELETE|UPDATE) [a-z ]+/g, '')).not.toMatch(
+      /\b(DROP|RENAME|UPDATE|DELETE)\b/i,
+    );
+  });
+
   it('0016_shopping is create-only: two household tables, their keys and one partial index (042b)', () => {
     const entry = journal.entries.find((e) => e.tag.endsWith('_shopping'));
     if (!entry) throw new Error('shopping migration missing');
