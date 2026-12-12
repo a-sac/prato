@@ -123,6 +123,34 @@ describe('Eu → Suplementos', () => {
     expect(api.create).not.toHaveBeenCalled();
   });
 
+  it('focuses the first invalid field after a failed submit', async () => {
+    await setup();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: s('add') }));
+    await user.click(screen.getByRole('button', { name: s('form.save') }));
+    expect(screen.getByLabelText(s('form.name'))).toHaveFocus();
+    await user.type(screen.getByLabelText(s('form.name')), 'X');
+    await user.type(screen.getByLabelText(s('form.dose')), '0');
+    await user.selectOptions(screen.getByLabelText(s('form.unit')), 'mg');
+    await user.click(screen.getByRole('button', { name: s('form.save') }));
+    expect(screen.getByLabelText(s('form.dose'))).toHaveFocus();
+  });
+
+  it('says the dose is incomplete when only one of amount and unit is set', async () => {
+    const api = await setup();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: s('add') }));
+    await user.type(screen.getByLabelText(s('form.name')), 'X');
+    await user.type(screen.getByLabelText(s('form.dose')), '5');
+    await user.click(screen.getByRole('button', { name: s('form.save') }));
+    expect(await screen.findByText(s('errors.doseIncomplete'))).toBeInTheDocument();
+    await user.clear(screen.getByLabelText(s('form.dose')));
+    await user.selectOptions(screen.getByLabelText(s('form.unit')), 'mg');
+    await user.click(screen.getByRole('button', { name: s('form.save') }));
+    expect(await screen.findByText(s('errors.doseIncomplete'))).toBeInTheDocument();
+    expect(api.create).not.toHaveBeenCalled();
+  });
+
   it('weekday chips build a weekdays frequency', async () => {
     const api = await setup();
     const user = userEvent.setup();
@@ -161,9 +189,16 @@ describe('Eu → Suplementos', () => {
   it('deletes only after the confirmation dialog', async () => {
     const api = await setup(fakeSupplements([A()]));
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: s('delete') }));
+    await user.click(
+      await screen.findByRole('button', {
+        name: t('screens.supplements.deleteNamed', { name: 'Suplemento A' }),
+      }),
+    );
     expect(api.remove).not.toHaveBeenCalled();
     const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent(
+      t('screens.supplements.deleteDialog.named', { name: 'Suplemento A' }),
+    );
     await user.click(within(dialog).getByRole('button', { name: s('deleteDialog.confirm') }));
     await waitFor(() => {
       expect(api.remove).toHaveBeenCalledExactlyOnceWith('a');
@@ -184,6 +219,18 @@ describe('Eu → Suplementos', () => {
     );
     expect(api.update).not.toHaveBeenCalled();
     expect(screen.getAllByText(s('errors.offline')).length).toBeGreaterThan(0);
+  });
+});
+
+describe('Eu → Suplementos cold offline', () => {
+  it('shows the error state with retry when opened offline and the API rejects', async () => {
+    onlineManager.setOnline(false);
+    const api = fakeSupplements();
+    api.list.mockRejectedValue(new Error('offline'));
+    await setup(api);
+    expect(
+      await screen.findByRole('button', { name: t('states.error.retry') }, { timeout: 5000 }),
+    ).toBeInTheDocument();
   });
 });
 

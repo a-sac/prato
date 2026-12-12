@@ -56,7 +56,11 @@ export function Suplementos() {
   const { supplements: api } = useRouter().options.context;
   const online = useOnline();
   const nowMs = useNowMs();
-  const query = useQuery({ queryKey: supplementsKey, queryFn: () => api.list() });
+  const query = useQuery({
+    queryKey: supplementsKey,
+    queryFn: () => api.list(),
+    networkMode: 'always',
+  });
   const [mode, setMode] = useState<Mode>(null);
   const [saving, setSaving] = useState(false);
   const [issues, setIssues] = useState<readonly ApiIssue[]>([]);
@@ -214,9 +218,10 @@ export function Suplementos() {
           >
             <AlertDialog
               triggerLabel={t('screens.supplements.delete')}
+              triggerAriaLabel={t('screens.supplements.deleteNamed', { name })}
               triggerClassName="px-4"
               title={t('screens.supplements.deleteDialog.title')}
-              description={t('screens.supplements.deleteDialog.body')}
+              description={`${t('screens.supplements.deleteDialog.named', { name })} ${t('screens.supplements.deleteDialog.body')}`}
               cancelLabel={t('screens.supplements.deleteDialog.keep')}
               actionLabel={t('screens.supplements.deleteDialog.confirm')}
               onAction={() => {

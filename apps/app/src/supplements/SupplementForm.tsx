@@ -44,8 +44,12 @@ export function errorsFor(issues: readonly ApiIssue[]): Errors {
         i.code === 'blank'
           ? 'screens.supplements.errors.nameRequired'
           : 'screens.supplements.errors.nameInvalid';
-    } else if (i.path.includes('dose')) out.dose ??= 'screens.supplements.errors.doseInvalid';
-    else if (i.path.endsWith('notes')) out.notes ??= 'screens.supplements.errors.notesInvalid';
+    } else if (i.path.includes('dose')) {
+      out.dose ??=
+        i.code === 'blank'
+          ? 'screens.supplements.errors.doseIncomplete'
+          : 'screens.supplements.errors.doseInvalid';
+    } else if (i.path.endsWith('notes')) out.notes ??= 'screens.supplements.errors.notesInvalid';
     else if (i.path.includes('frequency')) {
       out.frequency ??= 'screens.supplements.errors.weekdaysRequired';
     } else out.form ??= 'screens.supplements.errors.other';
@@ -101,6 +105,29 @@ export function SupplementForm({
   const [local, setLocal] = useState<Errors>({});
   const errors: Errors = { ...errorsFor(serverIssues), ...local };
 
+  // After a failed submit (local or server), focus the first invalid field in DOM order, or the
+  // form notice when only the form-level error is set (repo convention, as in GeneralEditor).
+  const nameRef = useRef<HTMLInputElement>(null);
+  const doseRef = useRef<HTMLInputElement>(null);
+  const frequencyRef = useRef<HTMLSelectElement>(null);
+  const weekdaysRef = useRef<HTMLDivElement>(null);
+  const notesRef = useRef<HTMLTextAreaElement>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  function focusFirst(e: Errors) {
+    if (e.name) nameRef.current?.focus();
+    else if (e.dose) doseRef.current?.focus();
+    else if (e.frequency) {
+      if (kind === 'weekdays') weekdaysRef.current?.querySelector('input')?.focus();
+      else frequencyRef.current?.focus();
+    } else if (e.notes) notesRef.current?.focus();
+    else if (e.form) noticeRef.current?.focus();
+  }
+  useEffect(() => {
+    // Server issues arrive after a save attempt; the fields and the notice are already mounted.
+    focusFirst(errorsFor(serverIssues));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only react to new server issues
+  }, [serverIssues]);
+
   function submit(e: React.SyntheticEvent) {
     e.preventDefault();
     if (saving) return;
@@ -118,12 +145,16 @@ export function SupplementForm({
       ...(notes.trim() === '' ? {} : { notes: notes.trim() }),
     };
     const r = validateSupplementSpec(candidate);
-    const issues = r.ok ? [] : [...(r.issues ?? [])];
-    if (hasDose && (amount.trim() === '' || unit === '')) {
-      issues.push({ code: 'blank', path: 'dose' });
-    }
+    const incomplete = hasDose && (amount.trim() === '' || unit === '');
+    // An incomplete dose is reported once as "incomplete", not as the domain's range error.
+    const issues = (r.ok ? [] : [...(r.issues ?? [])]).filter(
+      (i) => !(incomplete && i.path.includes('dose')),
+    );
+    if (incomplete) issues.push({ code: 'blank', path: 'dose' });
     if (issues.length > 0 || !r.ok) {
-      setLocal(errorsFor(issues));
+      const next = errorsFor(issues);
+      setLocal(next);
+      focusFirst(next);
       return;
     }
     setLocal({});
@@ -149,6 +180,7 @@ export function SupplementForm({
       <TextField
         label={t('screens.supplements.form.name')}
         hint={t('screens.supplements.form.nameHint')}
+        ref={nameRef}
         value={name}
         onChange={(e) => {
           setName(e.target.value);
@@ -161,6 +193,7 @@ export function SupplementForm({
           label={t('screens.supplements.form.dose')}
           hint={t('screens.supplements.form.doseHint')}
           inputMode="decimal"
+          ref={doseRef}
           value={amount}
           onChange={(e) => {
             setAmount(e.target.value);
@@ -201,6 +234,7 @@ export function SupplementForm({
       ) : null}
       <SelectField
         label={t('screens.supplements.form.frequency')}
+        ref={frequencyRef}
         value={kind}
         onChange={(e) => {
           setKind(e.target.value as (typeof FREQUENCIES)[number]);
@@ -214,7 +248,7 @@ export function SupplementForm({
           legend={t('screens.supplements.form.weekdays')}
           error={errors.frequency ? t(errors.frequency) : undefined}
         >
-          <div className="flex flex-wrap gap-2">
+          <div ref={weekdaysRef} className="flex flex-wrap gap-2">
             {[0, 1, 2, 3, 4, 5, 6].map((d) => (
               <ChoiceChip
                 key={d}
@@ -250,13 +284,16 @@ export function SupplementForm({
         label={t('screens.supplements.form.notes')}
         hint={t('screens.supplements.form.notesHint')}
         rows={2}
+        ref={notesRef}
         value={notes}
         onChange={(e) => {
           setNotes(e.target.value);
         }}
         error={errors.notes ? t(errors.notes) : undefined}
       />
-      <Notice tone="danger">{errors.form ? t(errors.form) : null}</Notice>
+      <div ref={noticeRef} tabIndex={-1} className="focus:outline-none">
+        <Notice tone="danger">{errors.form ? t(errors.form) : null}</Notice>
+      </div>
       <div className="flex flex-wrap gap-3">
         <Button type="submit" aria-disabled={saving || undefined}>
           {t(saving ? 'screens.supplements.form.saving' : 'screens.supplements.form.save')}

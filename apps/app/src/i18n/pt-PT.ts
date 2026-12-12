@@ -1057,7 +1057,9 @@ export const ptPT = {
       resume: 'Retomar',
       resumeNamed: 'Retomar {name}',
       delete: 'Apagar',
+      deleteNamed: 'Apagar {name}',
       deleteDialog: {
+        named: 'Apagar "{name}"?',
         title: 'Apagar este suplemento?',
         body: 'O suplemento e os registos dele são apagados e não dá para desfazer.',
         keep: 'Manter suplemento',
@@ -1107,6 +1109,7 @@ export const ptPT = {
         nameInvalid: 'Usa até 60 caracteres, numa só linha.',
         nameTaken: 'Já tens um suplemento ativo com este nome.',
         doseInvalid: 'Valor fora do intervalo aceite.',
+        doseIncomplete: 'Escolhe a quantidade e a unidade, ou deixa os dois vazios.',
         notesInvalid: 'Usa até 200 caracteres, numa só linha.',
         tooMany: 'Chegaste ao máximo de suplementos. Apaga algum que já não uses.',
         weekdaysRequired: 'Escolhe entre 1 e 6 dias. Para todos os dias, usa Todos os dias.',
