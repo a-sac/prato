@@ -27,7 +27,10 @@ test.describe('A', () => {
 
     await page.goto('/hoje');
     const card = page.getByRole('region', { name: s.today.title });
-    const taken = card.getByRole('button', { name: s.today.takenFor.replace('{name}', NAME) });
+    const taken = card.getByRole('button', {
+      name: s.today.takenFor.replace('{name}', NAME),
+      exact: true,
+    });
     expect((await taken.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     await taken.click();
     await expect(taken).toHaveAttribute('aria-pressed', 'true');
@@ -36,7 +39,7 @@ test.describe('A', () => {
     await page.reload();
     const again = page
       .getByRole('region', { name: s.today.title })
-      .getByRole('button', { name: s.today.takenFor.replace('{name}', NAME) });
+      .getByRole('button', { name: s.today.takenFor.replace('{name}', NAME), exact: true });
     await expect(again).toHaveAttribute('aria-pressed', 'true');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       page.viewportSize()?.width ?? 0,
