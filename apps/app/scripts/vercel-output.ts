@@ -113,6 +113,9 @@ export const ESM_REQUIRE_BANNER =
  */
 export const LEAK_MARKERS: readonly string[] = ['@electric-sql/pglite', SYNTHETIC_MARKER];
 
+/** Distinctive recipe-bank strings: must be in the API function, never in a client file (027 AC9). */
+export const BANK_MARKERS: readonly string[] = ['arroz-de-frango', 'Receita original Prato'];
+
 /** Pure. The markers found in `source`, case-insensitively, in `markers` order. */
 export function bundleLeaks(source: string, markers: readonly string[]): string[] {
   const haystack = source.toLowerCase();
