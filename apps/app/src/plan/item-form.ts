@@ -107,6 +107,8 @@ export function buildGroup(form: GroupForm, id: string): BuiltGroup {
 
 /** The field of the edited group for an issue path (`groups[i]…`); `null` outside it. */
 export function groupFieldFor(path: string, index: number): GroupFieldKey | null {
+  // The list cap (`tooMany`) sits on the list itself; show it on the name field.
+  if (path === 'groups') return 'name';
   const m = /^groups\[(\d+)\](?:\.(.+))?$/.exec(path);
   if (m?.[1] === undefined || Number(m[1]) !== index) return null;
   const rest = m[2];
@@ -191,6 +193,8 @@ export function buildRule(form: RuleForm, id: string): BuiltRule {
 }
 
 export function ruleFieldFor(path: string, index: number): RuleFieldKey | null {
+  // The list cap (`tooMany`) sits on the list itself; show it on the text field.
+  if (path === 'rules') return 'text';
   const m = /^rules\[(\d+)\](?:\.(.+))?$/.exec(path);
   if (m?.[1] === undefined || Number(m[1]) !== index) return null;
   switch (m[2]) {

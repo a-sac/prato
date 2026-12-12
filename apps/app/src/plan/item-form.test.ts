@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { applyPlanEdit, EMPTY_PLAN } from '@prato/domain';
+import { applyPlanEdit, EMPTY_PLAN, PLAN_BOUNDS } from '@prato/domain';
 import { syntheticContent } from '@/test/fake-plan';
+import { mapIssues } from './editor-issues';
 import {
   buildGroup,
   buildRule,
@@ -65,6 +66,7 @@ describe('group form', () => {
     expect(groupFieldFor('groups[2].equivalents', 2)).toBe('rows');
     expect(groupFieldFor('groups[2].equivalents[1].grams', 2)).toBe('rows.1.grams');
     expect(groupFieldFor('groups[3].name', 2)).toBeNull();
+    expect(groupFieldFor('groups', 2)).toBe('name');
     expect(groupFieldFor('slots[0].exchanges[0].groupId', 2)).toBeNull();
   });
   it('appends a new group the domain accepts', () => {
@@ -112,6 +114,44 @@ describe('rule form', () => {
     expect(ruleFieldFor('rules[1].subject.id', 1)).toBe('subject');
     expect(ruleFieldFor('rules[1].text', 1)).toBe('text');
     expect(ruleFieldFor('rules[0].text', 1)).toBeNull();
+    expect(ruleFieldFor('rules', 1)).toBe('text');
     expect(ruleFieldFor('rules[1].id', 1)).toBeNull();
+  });
+});
+
+describe('list caps', () => {
+  it('shows tooMany for a 21st group on the name field', () => {
+    const groups = Array.from({ length: PLAN_BOUNDS.maxGroups }, (_, i) => ({
+      id: `g${String(i)}`,
+      name: `Grupo ${String(i)}`,
+      equivalents: [{ food: 'Arroz', grams: 50 }],
+    }));
+    const r = applyPlanEdit(syntheticContent({ groups, slots: [], rules: [] }), {
+      kind: 'group',
+      index: null,
+      item: { id: 'extra', name: 'Extra', equivalents: [{ food: 'Pão', grams: 30 }] },
+    });
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    const m = mapIssues(r.issues ?? [], (p) => groupFieldFor(p, groups.length));
+    expect(m.form).toBe(false);
+    expect(m.fields.name).toBe('Chegaste ao máximo de 20.');
+  });
+  it('shows tooMany for a 41st rule on the text field', () => {
+    const rules = Array.from({ length: PLAN_BOUNDS.maxRules }, (_, i) => ({
+      kind: 'note' as const,
+      id: `r${String(i)}`,
+      text: 'Nota',
+    }));
+    const r = applyPlanEdit(syntheticContent({ rules }), {
+      kind: 'rule',
+      index: null,
+      item: buildRule({ ...newRuleForm(''), kind: 'note', text: 'Mais uma' }, 'extra').rule,
+    });
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    const m = mapIssues(r.issues ?? [], (p) => ruleFieldFor(p, rules.length));
+    expect(m.form).toBe(false);
+    expect(m.fields.text).toBe('Chegaste ao máximo de 40.');
   });
 });
