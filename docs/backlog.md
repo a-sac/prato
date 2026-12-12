@@ -39,7 +39,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 014b | Connections list: after a successful revoke, if the list refetch fails, drop the revoked row locally (or show the load-failed state) instead of keeping it with the success message (review follow-up, PR 65) | 014 | no | done | UX only; the server revoke already succeeded |
 | 014a | Install-to-home-screen step: one-time Hoje card after onboarding + Eu "Instalar a app" row; `beforeinstallprompt` on Chromium, Partilhar steps on iOS; hidden when standalone | 002b, 012c | no | done | split from 014; design decided in spec 014 |
 | 015 | Token-budget CI test live for MCP tools + per-user MCP usage logging | 013b | yes | specced | ADR-004 |
-| 015a | MCP usage domain (estimate, summary, retention) + `TOOL_ACTIONS`/`PROMPT_NAMES` registry + drift and calibration tests | 013b | no | specced | docs/specs/015-mcp-usage.md · ADR-089 |
+| 015a | MCP usage domain (estimate, summary, retention) + `TOOL_ACTIONS`/`PROMPT_NAMES` registry + drift and calibration tests | 013b | no | done | docs/specs/015-mcp-usage.md · ADR-089 |
 | 015b | `mcp_usage` table (create-only), content-free per-request recording via `sdb.own`, `GET /api/me/mcp-usage`, privacy tests | 015a | yes | awaiting-approval | docs/specs/015-mcp-usage.md · ADR-089 · 066 export/delete must include it |
 
 ## M2 — Plan rules, food data & recipes

@@ -898,7 +898,7 @@ The 031 servings and 030b personal meals become anonymous `Demand`s, keyed `food
 - **Date**: 2026-12-11 · **Status**: proposed (015b is critical: owner approval pending; 015a accepted as loop default)
 - **Decision**: one `mcp_usage` row per recorded MCP request: `rpc`, an allowlisted `tool` (or prompt) and `action`, request and response bytes, HTTP status and time. The row is person-scoped through `sdb.own` from the gate's capability, and is `'self'` for peers.
 - **Recording**: awaited after the response, never altering it; errors are logged by class only.
-- **Estimates and retention**: tokens are estimated in the domain at read time (`bytes / 3`, calibrated in CI against cl100k × 1.3) and shown as estimates. Retention is 90 days, pruned on `tools/list` and on read.
+- **Estimates and retention**: tokens are estimated in the domain at read time (`bytes / 2.5` after the 015a calibration, since 3 undercounted the recipes samples at 0.73x, calibrated in CI against cl100k × 1.3) and shown as estimates. Retention is 90 days, pruned on `tools/list` and on read.
 - **Registry**: `TOOL_ACTIONS` and `PROMPT_NAMES` are the single registry for logging, kept in sync with `tools/list` by a CI drift test.
 - **Why**:
   - 065 needs real per-person numbers, and the budget test only covers fixtures.
