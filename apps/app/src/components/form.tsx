@@ -61,7 +61,7 @@ export const noAutoFix = {
 } as const;
 
 const inputClass =
-  'min-h-11 w-full rounded-input border border-field-border bg-surface px-3 text-base text-ink aria-invalid:border-danger aria-invalid:border-2';
+  'min-h-11 w-full rounded-input border border-field-border bg-surface px-3 text-ink aria-invalid:border-danger aria-invalid:border-2';
 
 export function FieldError({ id, error }: { id: string; error?: string | undefined }) {
   if (!error) return null;

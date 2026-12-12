@@ -12,7 +12,7 @@ import { Minus, Plus, WifiOff } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
 import { Notice, NoticeBox } from '@/components/notice';
-import { EmptyState, LoadingState } from '@/components/states';
+import { DelayedLoadingState, EmptyState } from '@/components/states';
 import { t, type MessageKey } from '@/i18n';
 import { useNowMs } from '@/lib/use-now';
 import { useOnline } from '@/lib/use-online';
@@ -146,7 +146,7 @@ export function Recorrentes() {
             </button>
           </div>
         ) : loading ? (
-          <LoadingState />
+          <DelayedLoadingState />
         ) : (
           <div className="mt-4 flex flex-col gap-4">
             <h2 id={sectionId} className="sr-only">
@@ -256,7 +256,7 @@ function RecurringRow({
           <select
             value={everyWeeks}
             disabled={!online}
-            className="min-h-11 rounded-input border border-field-border bg-surface px-3 text-base font-normal text-ink"
+            className="min-h-11 rounded-input border border-field-border bg-surface px-3 font-normal text-ink"
             onChange={(e) => {
               onChange({ everyWeeks: Number(e.target.value) as Recurring['everyWeeks'], qty });
             }}

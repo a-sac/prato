@@ -63,7 +63,7 @@ export function InstallRow({ store }: { store?: InstallStore }) {
     return (
       <li className="mt-2 flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2">
         <Download aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
-        <span className="flex-1">
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <span className="block font-semibold">{t('install.row')}</span>
           <span className="block">{t('install.menuHint')}</span>
         </span>
@@ -83,7 +83,7 @@ export function InstallRow({ store }: { store?: InstallStore }) {
         className="flex min-h-11 w-full items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 text-left font-semibold"
       >
         <Download aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
-        <span className="flex-1">{t('install.row')}</span>
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{t('install.row')}</span>
       </button>
       {mode === 'ios' && open ? (
         <p id={stepsId} className="mt-2 px-3">

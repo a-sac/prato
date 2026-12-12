@@ -973,6 +973,7 @@ The 031 servings and 030b personal meals become anonymous `Demand`s, keyed `food
 - Fixed and sticky UI is positioned from `--prato-nav-offset`.
 - Route pending uses router `pendingMs` 300. Component pending uses `DelayedLoadingState` (300 ms) inside a persistent status region.
 - The offline banner is sticky at the top, with `:has()` scroll padding.
+- AC6 at 200% text also needed `min-w-0`/`overflow-wrap` fixes on Eu, Plano, Receita and InstallHint. This supersedes 002a AC7's 1000 ms (pending delay is now 300 ms).
 - Alternatives rejected: keeping px (ignores text settings); `env(preferred-text-scale)` (double-scaling risk with the meta); a JS-measured banner height (more code for little gain).
 
 ## ADR-098: Supplement review categories — public sourced content, pure matcher, info-tone notes for self-chosen items, never a dose verdict (spec 025i; split 025i/025i1/025i2)

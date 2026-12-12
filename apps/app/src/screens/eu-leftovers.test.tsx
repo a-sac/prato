@@ -174,7 +174,9 @@ describe('AC7 states', () => {
     api.get.mockImplementation(() => new Promise(() => undefined));
     await setup(api);
     expect(within(section()).getByRole('heading', { name: t('screens.me.leftovers.title') }));
-    expect(within(section()).getByRole('status')).toHaveTextContent(t('states.loading'));
+    await waitFor(() => {
+      expect(within(section()).getByRole('status')).toHaveTextContent(t('states.loading'));
+    });
     expect(within(section()).queryByRole('switch')).toBeNull();
   });
 
