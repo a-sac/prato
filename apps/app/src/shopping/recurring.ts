@@ -1,56 +1,22 @@
 /**
  * Recurring items on the client (spec 041e): pure quantity helpers on the kitchen grid and the
- * optimistic mutation over `ProductsApi.setRecurring` (rollback to the previous value on failure).
+ * optimistic mutation over `ProductsApi.setRecurring` (the server list is refetched after a failure).
  */
-import {
-  addDays,
-  daysBetween,
-  kitchenStep,
-  nextKitchenAmount,
-  validRecurringQty,
-  weekStart,
-} from '@prato/domain';
-import type { HouseholdProduct, IngredientUnit, IsoDate, Product, Recurring } from '@prato/domain';
+import { stepRecurringQty, weekStart } from '@prato/domain';
+import type { HouseholdProduct, IngredientUnit, IsoDate, Product } from '@prato/domain';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { meKey } from '@/auth/session';
 import type { ProductsApi, ProductsError, RecurringInput } from './api.ts';
 import { productListQuery, productsKey } from './query.ts';
 
-const MASS_MIN = 1;
-const MASS_MAX = 25_000;
-const UNIT_MIN = 1;
-const UNIT_MAX = 50;
-
-/** One stepper press up or down; stays on the grid and inside the bounds (never leaves them). */
-export function stepQty(qty: number, unit: IngredientUnit, dir: 1 | -1): number {
-  if (unit === 'unit') return Math.min(UNIT_MAX, Math.max(UNIT_MIN, Math.round(qty) + dir));
-  if (dir === 1) return Math.min(MASS_MAX, nextKitchenAmount(qty));
-  return Math.max(MASS_MIN, qty - kitchenStep(qty - 1));
-}
-
 export const canStep = (qty: number, unit: IngredientUnit, dir: 1 | -1): boolean =>
-  stepQty(qty, unit, dir) !== qty;
-
-/** The smallest pack when it is an allowed amount, else 1 for units or 500 for g/ml. */
-export function defaultQty(p: Pick<Product, 'unit' | 'packs'>): number {
-  const pack = p.packs && p.packs.length > 0 ? Math.min(...p.packs) : undefined;
-  if (pack !== undefined && validRecurringQty(pack, p.unit)) return pack;
-  return p.unit === 'unit' ? 1 : 500;
-}
-
-/** The Monday of the next week (this one included) in which the item is due. */
-export function nextDueWeek(r: Recurring, today: IsoDate): IsoDate {
-  const week = weekStart(today);
-  const weeks = daysBetween(weekStart(r.from), week) / 7;
-  if (weeks <= 0) return weekStart(r.from);
-  return addDays(week, (Math.ceil(weeks / r.everyWeeks) * r.everyWeeks - weeks) * 7);
-}
+  stepRecurringQty(qty, unit, dir) !== qty;
 
 interface Change {
   key: string;
   /** The new schedule, or `null` to stop repeating. */
   next: RecurringInput | null;
-  /** What the row looked like before (rolled back to on failure). */
+  /** What the row looked like before (the base for a row that left the cache). */
   prev: HouseholdProduct | undefined;
   /** A product that is not in the list cache yet (a fresh add). */
   product?: Product;
@@ -58,7 +24,7 @@ interface Change {
 
 export type RecurringResult = { ok: true } | { ok: false; error: ProductsError };
 
-/** Saves one recurring change with an optimistic cache update and a per-row rollback. */
+/** Saves one recurring change with an optimistic cache update and a refetch of the server rows on failure. */
 export function useSetRecurring(api: ProductsApi, today: IsoDate) {
   const client = useQueryClient();
   const listKey = productListQuery(api).queryKey;
@@ -74,9 +40,11 @@ export function useSetRecurring(api: ProductsApi, today: IsoDate) {
       return next ? list.map((r) => (r.key === key ? next : r)) : list.filter((r) => r.key !== key);
     });
   };
-  return useMutation<RecurringResult, never, Change, { prevRecurring: Recurring | null }>({
+  return useMutation<RecurringResult, never, Change>({
     networkMode: 'always',
-    // Same-row changes run one after another, so rollbacks never cross.
+    // Saves run one after another so the server applies them in tap order. A failure is not
+    // rolled back by hand (an optimistic cache value may never have been saved): the last
+    // settled save refetches the server rows, which are the only confirmed state.
     scope: { id: 'products-recurring' },
     mutationFn: async ({ key, next }) => {
       const res = await api.setRecurring(key, next);
@@ -84,8 +52,6 @@ export function useSetRecurring(api: ProductsApi, today: IsoDate) {
     },
     onMutate: async ({ key, next, prev, product }) => {
       await client.cancelQueries({ queryKey: listKey });
-      const before = client.getQueryData<HouseholdProduct[]>(listKey)?.find((r) => r.key === key);
-      const prevRecurring = before?.recurring ?? prev?.recurring ?? null;
       apply(key, (row) => {
         const base: HouseholdProduct = row ??
           prev ?? {
@@ -100,11 +66,9 @@ export function useSetRecurring(api: ProductsApi, today: IsoDate) {
         const from = old?.everyWeeks === next.everyWeeks ? old.from : weekStart(today);
         return { ...base, recurring: { ...next, from } };
       });
-      return { prevRecurring };
     },
-    onSuccess: (res, { key }, ctx) => {
+    onSuccess: (res) => {
       if (res.ok) return;
-      apply(key, (row) => (row ? { ...row, recurring: ctx.prevRecurring } : null));
       if (res.error !== 'network' && res.error.status === 401) {
         void client.invalidateQueries({ queryKey: meKey });
       }

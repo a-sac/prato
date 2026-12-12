@@ -140,6 +140,60 @@ describe('Recorrentes (041e)', () => {
     expect(screen.getByText(r('needsConnection'))).toBeInTheDocument();
   });
 
+  it('shows the loading skeleton until the list arrives, then the empty state', async () => {
+    let resolve: (rows: HouseholdProduct[]) => void = () => undefined;
+    const list = vi.fn<ProductsApi['list']>(
+      () =>
+        new Promise<HouseholdProduct[]>((res) => {
+          resolve = res;
+        }),
+    );
+    await setup([], { list });
+    expect(await screen.findByText(t('states.loading'))).toBeInTheDocument();
+    expect(screen.getByText(t('states.loading')).closest('[role="status"]')).not.toBeNull();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
+    resolve([]);
+    expect(await screen.findByText(r('emptyTitle'), {}, { timeout: 15_000 })).toBeInTheDocument();
+    expect(screen.queryByText(t('states.loading'))).not.toBeInTheDocument();
+  });
+
+  it('keeps the focus on "Desfazer" while the stop is saving, then on the restored row', async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => undefined;
+    const rows = [rec(LEITE, 2, 1000)];
+    const setRecurring = vi.fn<ProductsApi['setRecurring']>(
+      (_key, recurring) =>
+        new Promise<SetRecurringResult>((res) => {
+          release = () => {
+            const saved: HouseholdProduct = {
+              ...rec(LEITE, 2, 1000),
+              recurring: recurring ? { ...recurring, from: '2026-12-07' } : null,
+            };
+            rows[0] = saved;
+            res({ ok: true, row: saved });
+          };
+        }),
+    );
+    await setup(rows, { setRecurring });
+    const leite = await row('Leite meio-gordo');
+    await user.click(leite.getByRole('button', { name: new RegExp(r('stop')) }));
+    const undo = await screen.findByRole('button', { name: r('undo') });
+    expect(undo).toHaveFocus();
+    await waitFor(() => {
+      expect(setRecurring).toHaveBeenCalledTimes(1);
+    });
+    release();
+    await user.click(undo);
+    await waitFor(() => {
+      expect(setRecurring).toHaveBeenCalledTimes(2);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Leite meio-gordo' })).toHaveFocus();
+    });
+    release();
+  });
+
   it('a load failure shows an error with retry', async () => {
     const user = userEvent.setup();
     const list = vi

@@ -1,4 +1,10 @@
-import { RECURRING_EVERY, localIsoDate } from '@prato/domain';
+import {
+  RECURRING_EVERY,
+  defaultRecurringQty,
+  localIsoDate,
+  nextRecurringWeek,
+  stepRecurringQty,
+} from '@prato/domain';
 import type { HouseholdProduct, Product, Recurring } from '@prato/domain';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
@@ -15,7 +21,7 @@ import { BackLink } from '@/shell/BackLink';
 import { Screen } from '@/shell/Screen';
 import { aisleLabel, QuickAdd } from '@/shopping/QuickAdd';
 import { productListQuery } from '@/shopping/query';
-import { canStep, defaultQty, nextDueWeek, stepQty, useSetRecurring } from '@/shopping/recurring';
+import { canStep, useSetRecurring } from '@/shopping/recurring';
 import { useProductIndexState } from '@/shopping/use-product-index';
 
 const r = (key: string, vars?: Record<string, string | number>) =>
@@ -54,6 +60,17 @@ export function Recorrentes() {
   const undoRefs = useRef(new Map<string, HTMLButtonElement>());
   const lastRemoved = removed[removed.length - 1]?.key;
   const shownRemoved = useRef(0);
+  const focusRow = useRef<string | null>(null);
+  const rowRefs = useRef(new Map<string, HTMLElement>());
+
+  // After "Desfazer" the restored row's heading takes the focus (the button is gone).
+  useEffect(() => {
+    const key = focusRow.current;
+    if (key && rowRefs.current.has(key)) {
+      rowRefs.current.get(key)?.focus();
+      focusRow.current = null;
+    }
+  });
 
   // "Desfazer" takes the focus right after a removal (the row, and its button, are gone).
   useEffect(() => {
@@ -88,24 +105,27 @@ export function Recorrentes() {
 
   async function stop(item: Item) {
     const { everyWeeks, qty } = item.recurring;
+    const entry: Removed = {
+      key: item.product.key,
+      name: item.product.name,
+      prev: { everyWeeks, qty },
+    };
+    // "Desfazer" mounts (and takes the focus) in the same render that removes the row.
+    setRemoved((list) => [...list.filter((x) => x.key !== entry.key), entry]);
     const ok = await change(item.product.key, null);
-    if (ok) {
-      setRemoved((list) => [
-        ...list.filter((x) => x.key !== item.product.key),
-        { key: item.product.key, name: item.product.name, prev: { everyWeeks, qty } },
-      ]);
-    }
+    if (!ok) setRemoved((list) => list.filter((x) => x !== entry));
   }
 
   async function undo(entry: Removed) {
     setRemoved((list) => list.filter((x) => x.key !== entry.key));
+    focusRow.current = entry.key;
     const ok = await change(entry.key, entry.prev);
     if (!ok) setRemoved((list) => [...list, entry]);
   }
 
   function add(product: Product) {
     setRemoved((list) => list.filter((x) => x.key !== product.key));
-    void change(product.key, { everyWeeks: 1, qty: defaultQty(product) }, product);
+    void change(product.key, { everyWeeks: 1, qty: defaultRecurringQty(product) }, product);
   }
 
   const loadError = query.isError || (indexFailed && !index);
@@ -151,31 +171,33 @@ export function Recorrentes() {
               </NoticeBox>
             )}
             <Notice tone="danger">{error}</Notice>
-            {removed.length > 0 ? (
-              <ul className="flex flex-col gap-2">
-                {removed.map((entry) => (
-                  <li key={entry.key}>
-                    <NoticeBox tone="success" className="flex-wrap items-center">
-                      <span role="status">{r('stopped', { name: entry.name })}</span>{' '}
-                      <button
-                        type="button"
-                        ref={(el) => {
-                          if (el) undoRefs.current.set(entry.key, el);
-                          else undoRefs.current.delete(entry.key);
-                        }}
-                        className={`${buttonClass} ml-2`}
-                        aria-disabled={!online}
-                        onClick={() => {
-                          if (online) void undo(entry);
-                        }}
-                      >
-                        {r('undo')}
-                      </button>
-                    </NoticeBox>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
+            <div role="status">
+              {removed.length > 0 ? (
+                <ul className="flex flex-col gap-2">
+                  {removed.map((entry) => (
+                    <li key={entry.key}>
+                      <NoticeBox tone="success" className="flex-wrap items-center">
+                        <span>{r('stopped', { name: entry.name })}</span>{' '}
+                        <button
+                          type="button"
+                          ref={(el) => {
+                            if (el) undoRefs.current.set(entry.key, el);
+                            else undoRefs.current.delete(entry.key);
+                          }}
+                          className={`${buttonClass} ml-2`}
+                          aria-disabled={!online}
+                          onClick={() => {
+                            if (online) void undo(entry);
+                          }}
+                        >
+                          {r('undo')}
+                        </button>
+                      </NoticeBox>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
             {items.length === 0 ? (
               <EmptyState title={r('emptyTitle')} body={r('emptyBody')} />
             ) : (
@@ -184,6 +206,10 @@ export function Recorrentes() {
                   <RecurringRow
                     key={item.product.key}
                     item={item}
+                    headingRef={(el) => {
+                      if (el) rowRefs.current.set(item.product.key, el);
+                      else rowRefs.current.delete(item.product.key);
+                    }}
                     today={today}
                     online={online}
                     onChange={(next) => void change(item.product.key, next)}
@@ -201,12 +227,14 @@ export function Recorrentes() {
 
 function RecurringRow({
   item,
+  headingRef,
   today,
   online,
   onChange,
   onStop,
 }: {
   item: Item;
+  headingRef: (el: HTMLElement | null) => void;
   today: string;
   online: boolean;
   onChange: (next: Pick<Recurring, 'everyWeeks' | 'qty'>) => void;
@@ -217,14 +245,14 @@ function RecurringRow({
   const { everyWeeks, qty } = recurring;
   const press = (dir: 1 | -1) => {
     if (online && canStep(qty, product.unit, dir)) {
-      onChange({ everyWeeks, qty: stepQty(qty, product.unit, dir) });
+      onChange({ everyWeeks, qty: stepRecurringQty(qty, product.unit, dir) });
     }
   };
   return (
     <li className="rounded-input border border-line bg-surface p-3">
       <div role="group" aria-labelledby={`${id}-name`} className="flex flex-col gap-3">
         <div>
-          <h3 id={`${id}-name`} className="font-semibold">
+          <h3 id={`${id}-name`} ref={headingRef} tabIndex={-1} className="font-semibold">
             {product.name}
           </h3>
           <p className="text-sm text-ink-muted">{aisleLabel(product.aisle)}</p>
@@ -248,7 +276,7 @@ function RecurringRow({
         </label>
         {everyWeeks > 1 ? (
           <p className="text-sm text-ink-muted">
-            {r('next', { date: formatDay(nextDueWeek(recurring, today)) })}
+            {r('next', { date: formatDay(nextRecurringWeek(recurring, today)) })}
           </p>
         ) : null}
         <div role="group" aria-label={r('quantity')} className="flex items-center gap-2">
