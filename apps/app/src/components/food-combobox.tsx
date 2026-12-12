@@ -47,6 +47,8 @@ export function FoodCombobox({
   describedBy,
   className,
   dataField,
+  listLabel,
+  onPick,
 }: {
   label: string;
   value: string;
@@ -57,6 +59,10 @@ export function FoodCombobox({
   describedBy?: string | undefined;
   className?: string;
   dataField?: string;
+  /** Accessible name of the suggestion list; defaults to the recipe editor's. */
+  listLabel?: string;
+  /** When set, picking calls this with the option id instead of filling the text (spec 041d). */
+  onPick?: (id: string) => void;
 }) {
   const id = useId();
   // True from the user's typing until the menu is closed (Escape, pick, blur).
@@ -83,7 +89,8 @@ export function FoodCombobox({
           onChange={(key) => {
             const picked = options.find((o) => o.id === key);
             if (picked) {
-              onChange(picked.name);
+              if (onPick) onPick(picked.id);
+              else onChange(picked.name);
               setWantsOpen(false);
             }
           }}
@@ -109,7 +116,7 @@ export function FoodCombobox({
             className="w-(--trigger-width) overflow-auto rounded-card border border-line bg-surface text-ink shadow-soft"
           >
             <ListBox
-              aria-label={t('screens.recipes.editor.ingredients.suggestions')}
+              aria-label={listLabel ?? t('screens.recipes.editor.ingredients.suggestions')}
               className="outline-none"
             >
               {(o: ComboboxOption) => (

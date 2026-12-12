@@ -16,19 +16,31 @@ function sources(dir: string): string[] {
 const files = sources(SRC).map((p) => ({ file: relative(SRC, p), text: readFileSync(p, 'utf8') }));
 
 describe('lazy imports (026h)', () => {
-  it('only food-index.ts references content/foods/', () => {
+  it('only food-index.ts and product-index.ts reference content/foods/', () => {
     const hits = files.filter((f) => f.text.includes('content/foods/')).map((f) => f.file);
-    expect(hits).toEqual([join('recipes', 'food-index.ts')]);
+    expect(hits).toEqual([join('recipes', 'food-index.ts'), join('shopping', 'product-index.ts')]);
   });
 
-  it.each(['food-index', 'food-combobox'])('%s is only reached through import()', (name) => {
-    const bad: string[] = [];
-    for (const { file, text } of files) {
-      for (const line of text.split('\n')) {
-        if (!new RegExp(`['"][^'"]*/${name}(\\.tsx?)?['"]`).test(line)) continue;
-        if (!line.includes('import(')) bad.push(`${file}: ${line.trim()}`);
-      }
-    }
-    expect(bad).toEqual([]);
+  it('only shopping/product-index.ts references content/products/ and grocery.json (041d)', () => {
+    const hits = files
+      .filter((f) => f.text.includes('content/products/') || f.text.includes('grocery.json'))
+      .map((f) => f.file);
+    expect(hits).toEqual([join('shopping', 'product-index.ts')]);
   });
+
+  it.each(['food-index', 'food-combobox', 'product-index'])(
+    '%s is only reached through import()',
+    (name) => {
+      const bad: string[] = [];
+      for (const { file, text } of files) {
+        for (const line of text.split('\n')) {
+          if (!new RegExp(`['"][^'"]*/${name}(\\.tsx?)?['"]`).test(line)) continue;
+          // `import type` is erased at build time: it pulls nothing into the entry chunk.
+          if (!line.includes('import(') && !/^\s*import type\b/.test(line))
+            bad.push(`${file}: ${line.trim()}`);
+        }
+      }
+      expect(bad).toEqual([]);
+    },
+  );
 });

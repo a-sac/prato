@@ -152,7 +152,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 041a | Product catalog domain (pure): index, resolve, aisle guess, suggestions, fading frequency, recurring demand, `withProductAisles` | 040a | no | done | docs/specs/041-product-catalog.md · ADR-090 |
 | 041b | `content/products/reference.json` (~70 generic non-food items) + validation + completeness test | 041a | no | done | docs/specs/041-product-catalog.md |
 | 041c | `household_product` table (create-only) + `/api/products` CRUD + `recordBought` + household A/B privacy tests | 041a | no | done | docs/specs/041-product-catalog.md |
-| 041d | Lazy product index + `QuickAdd` component + aisle labels (pt-PT) | 041b, 041c, 040c | no | specced | docs/specs/041-product-catalog.md |
+| 041d | Lazy product index + `QuickAdd` component + aisle labels (pt-PT) | 041b, 041c, 040c | no | done | docs/specs/041-product-catalog.md |
 | 041e | "Itens recorrentes" screen `/compras/recorrentes` + two-user e2e | 041d | no | specced | docs/specs/041-product-catalog.md |
 | 042 | Compras screen: by aisle, origin badges, live check-off (polling), offline queue | 041 | yes | specced | ADR-007 · multi-select "já temos em casa" and delete; very fast add (ADR-041) · aisle labels and recurring model done in 041 |
 | 042a | Compras domain (pure): list item model, field LWW `applyListOps`, `mergeGenerated`, `buildWeekList`, `listSections`, `defaultListWeek`; privacy property tests | 040b, 041a | no | specced | docs/specs/042-compras.md · ADR-091 |
