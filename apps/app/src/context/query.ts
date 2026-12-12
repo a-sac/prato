@@ -16,7 +16,7 @@ import {
 } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
-import { meKey } from '@/auth/session';
+import { currentUserId, meKey } from '@/auth/session';
 import type { NoticeTone } from '@/components/notice';
 import type { MessageKey } from '@/i18n';
 import type { ContextApi, OpsResult, StoredContext } from './api';
@@ -38,11 +38,14 @@ export function householdContextQuery(api: ContextApi) {
   });
 }
 
-export type Section = 'week' | 'equipment' | 'rhythm' | 'cooking' | 'pattern' | 'away' | 'events';
+export type Section =
+  'week' | 'sick' | 'equipment' | 'rhythm' | 'cooking' | 'pattern' | 'away' | 'events';
 
 interface WriteVars {
   ops: HouseholdOp[];
   section: Section;
+  /** The identity that started the write; a response landing after a change is dropped. */
+  userId: string | undefined;
 }
 
 export type WriteNotice =
@@ -97,7 +100,8 @@ export function useHouseholdContextWrite(section: Section, stored: StoredContext
     scope: WRITE_SCOPE,
     networkMode: 'always',
     mutationFn: ({ ops }) => api.householdOps(ops),
-    onSuccess: (result) => {
+    onSuccess: (result, vars) => {
+      if (vars.userId === undefined || currentUserId(queryClient) !== vars.userId) return;
       if (result.ok) {
         // Keep the cached week start: a write response does not carry it.
         queryClient.setQueryData<StoredContext>(contextKey, (prev) =>
@@ -128,11 +132,48 @@ export function useHouseholdContextWrite(section: Section, stored: StoredContext
     },
   });
 
-  /** `false` when refused locally (offline or invalid); `onSaved` runs when the server accepted. */
-  function write(ops: HouseholdOp[], opts?: { onSaved?: () => void }): boolean {
+  /**
+   * `false` when refused locally (offline or invalid); `onSaved` runs when the server accepted,
+   * `onFailed` when it did not (or the request failed).
+   */
+  function write(
+    ops: HouseholdOp[],
+    opts?: { onSaved?: () => void; onFailed?: () => void },
+  ): boolean {
+    if (refused(ops)) return false;
+    mutation.mutate(
+      { ops, section, userId: currentUserId(queryClient) },
+      {
+        onSuccess: (result) => {
+          if (result.ok) opts?.onSaved?.();
+          else opts?.onFailed?.();
+        },
+        onError: () => {
+          opts?.onFailed?.();
+        },
+      },
+    );
+    return true;
+  }
+
+  /**
+   * Like `write`, but the outcome is a promise that settles even after the caller unmounts:
+   * `true` when the server accepted and the identity did not change meanwhile.
+   */
+  function save(ops: HouseholdOp[]): Promise<boolean> {
+    if (refused(ops)) return Promise.resolve(false);
+    const userId = currentUserId(queryClient);
+    return mutation.mutateAsync({ ops, section, userId }).then(
+      (result) => result.ok && userId !== undefined && currentUserId(queryClient) === userId,
+      () => false,
+    );
+  }
+
+  /** Offline or invalid: sets the notice and nothing is sent. Otherwise clears it. */
+  function refused(ops: HouseholdOp[]): boolean {
     if (!onlineManager.isOnline()) {
       setOutcome({ kind: 'failed', ...OFFLINE_FAILURE });
-      return false;
+      return true;
     }
     // Validate locally against what the user sees; nothing is sent when it cannot apply.
     const trial = applyHouseholdOps(context, ops, {
@@ -146,22 +187,14 @@ export function useHouseholdContextWrite(section: Section, stored: StoredContext
         tone: 'danger',
         key: first ? ISSUE_MESSAGE[first] : writeFailure('network').key,
       });
-      return false;
+      return true;
     }
     setOutcome({ kind: 'idle' });
-    mutation.mutate(
-      { ops, section },
-      {
-        onSuccess: (result) => {
-          if (result.ok) opts?.onSaved?.();
-        },
-      },
-    );
-    return true;
+    return false;
   }
 
   // A stored failure wins over "saving" so a later write never hides it.
   const notice: WriteNotice =
     outcome.kind === 'failed' ? outcome : saving ? { kind: 'saving' } : outcome;
-  return { context, write, notice, saving };
+  return { context, write, save, notice, saving };
 }

@@ -1,9 +1,20 @@
-import { applyHouseholdOps, defaultHouseholdContext } from '@prato/domain';
-import type { HouseholdContext, HouseholdOp } from '@prato/domain';
+import {
+  addDays,
+  applyHouseholdOps,
+  applyPersonOps,
+  defaultHouseholdContext,
+  defaultPersonContext,
+} from '@prato/domain';
+import type { HouseholdContext, HouseholdOp, PersonContext, PersonOp } from '@prato/domain';
 import { vi } from 'vitest';
-import { addDays } from '@prato/domain';
-import { parseHouseholdContextGet } from '@/context/api';
-import type { ContextApi, ContextAndRev, OpsResult } from '@/context/api';
+import { parseHouseholdContextGet, parsePersonContextResponse } from '@/context/api';
+import type {
+  ContextApi,
+  ContextAndRev,
+  OpsResult,
+  PersonContextAndRev,
+  PersonOpsResult,
+} from '@/context/api';
 
 export const MEMBER_A = 'm-a';
 export const MEMBER_B = 'm-b';
@@ -22,8 +33,13 @@ export function syntheticContext(memberIds: readonly string[] = [MEMBER_A, MEMBE
  * it cannot drift from 029b's rules. `week` is added to the body like the server does, to prove the
  * parser drops it.
  */
-export function fakeContext(initial: HouseholdContext = syntheticContext()) {
+export function fakeContext(
+  initial: HouseholdContext = syntheticContext(),
+  initialPerson: PersonContext = defaultPersonContext(),
+) {
   const state: ContextAndRev = { context: structuredClone(initial), rev: 0 };
+  const personState: PersonContextAndRev = { context: structuredClone(initialPerson), rev: 0 };
+  let minted = 0;
   const household = vi.fn<ContextApi['household']>(() =>
     Promise.resolve(
       parseHouseholdContextGet({
@@ -57,5 +73,38 @@ export function fakeContext(initial: HouseholdContext = syntheticContext()) {
       return Promise.resolve({ ok: true, context: structuredClone(next.value), rev: state.rev });
     },
   );
-  return { household, householdOps, state } satisfies ContextApi & { state: ContextAndRev };
+  const me = vi.fn<ContextApi['me']>(() =>
+    Promise.resolve(
+      parsePersonContextResponse({
+        context: structuredClone(personState.context),
+        rev: personState.rev,
+      }),
+    ),
+  );
+  const meOps = vi.fn<ContextApi['meOps']>((ops: PersonOp[]): Promise<PersonOpsResult> => {
+    const next = applyPersonOps(personState.context, ops, {
+      newId: () => `sick-${String(++minted)}`,
+    });
+    if (!next.ok) {
+      return Promise.resolve({
+        ok: false,
+        error: {
+          status: 400,
+          code: 'CONTEXT_INVALID',
+          issues: (next.issues ?? []).map((i) => i.code),
+        },
+      });
+    }
+    personState.context = next.value;
+    personState.rev += 1;
+    return Promise.resolve({
+      ok: true,
+      context: structuredClone(next.value),
+      rev: personState.rev,
+    });
+  });
+  return { household, householdOps, me, meOps, state, personState } satisfies ContextApi & {
+    state: ContextAndRev;
+    personState: PersonContextAndRev;
+  };
 }

@@ -50,7 +50,9 @@ import { ReceitaNova } from '@/screens/ReceitaNova';
 import { Rotina } from '@/screens/Rotina';
 import { Plano } from '@/screens/Plano';
 import { PlanoEditarGeral } from '@/screens/PlanoEditarGeral';
+import { PlanoEditarGrupo } from '@/screens/PlanoEditarGrupo';
 import { PlanoEditarMetas } from '@/screens/PlanoEditarMetas';
+import { PlanoEditarRegra } from '@/screens/PlanoEditarRegra';
 import { Receita } from '@/screens/Receita';
 import { Receitas } from '@/screens/Receitas';
 import { Semana } from '@/screens/Semana';
@@ -265,6 +267,8 @@ const routeTree = rootRoute.addChildren([
     tab('/eu/suplementos', Suplementos),
     tab('/eu/plano/editar/metas', PlanoEditarMetas),
     tab('/eu/plano/editar/geral', PlanoEditarGeral),
+    tab('/eu/plano/editar/grupo/$index', PlanoEditarGrupo),
+    tab('/eu/plano/editar/regra/$index', PlanoEditarRegra),
     // Receitas da casa (026b): reached from Semana and Eu, so no tab is current.
     tab('/receitas', Receitas),
     tab('/receitas/nova', ReceitaNova),

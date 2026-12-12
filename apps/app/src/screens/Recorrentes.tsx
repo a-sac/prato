@@ -16,6 +16,7 @@ import { DelayedLoadingState, EmptyState } from '@/components/states';
 import { t, type MessageKey } from '@/i18n';
 import { useNowMs } from '@/lib/use-now';
 import { useOnline } from '@/lib/use-online';
+import { formatLongDate } from '@/context/week';
 import { formatQty } from '@/recipes/format';
 import { BackLink } from '@/shell/BackLink';
 import { Screen } from '@/shell/Screen';
@@ -26,13 +27,6 @@ import { useProductIndexState } from '@/shopping/use-product-index';
 
 const r = (key: string, vars?: Record<string, string | number>) =>
   t(`screens.shopping.recurring.${key}` as MessageKey, vars);
-
-const dateFormat = new Intl.DateTimeFormat('pt-PT', {
-  day: 'numeric',
-  month: 'long',
-  timeZone: 'UTC',
-});
-const formatDay = (iso: string) => dateFormat.format(Date.parse(`${iso}T00:00:00Z`));
 
 interface Item {
   product: Product;
@@ -276,7 +270,7 @@ function RecurringRow({
         </label>
         {everyWeeks > 1 ? (
           <p className="text-sm text-ink-muted">
-            {r('next', { date: formatDay(nextRecurringWeek(recurring, today)) })}
+            {r('next', { date: formatLongDate(nextRecurringWeek(recurring, today)) })}
           </p>
         ) : null}
         <div role="group" aria-label={r('quantity')} className="flex items-center gap-2">

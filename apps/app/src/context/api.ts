@@ -1,18 +1,26 @@
 /**
- * Household context adapter (spec 029c): the only place that knows `GET /api/household/context`
- * and `POST /api/household/context/ops` (029b). The router context carries a `ContextApi`, so
- * tests pass a fake. The parser keeps `{ context, rev }` only: `week` (which carries the caller's
- * private modes) is dropped unread. Errors are `{ status, code, issues? }`: server text is never
- * rendered.
+ * Context adapter (specs 029c, 029g): the only place that knows `GET /api/household/context`,
+ * `POST /api/household/context/ops` and the caller's private `GET /api/me/context` and
+ * `POST /api/me/context/ops` (029b). The router context carries a `ContextApi`, so tests pass a
+ * fake. The household parser never reads `week.own`: private data reaches the client only through
+ * `me()`. Errors are `{ status, code, issues? }`: server text is never rendered.
  */
 import {
   CONTEXT_ISSUE_CODES,
   addDays,
   isIsoDate,
   validateHouseholdContext,
+  validatePersonContext,
   weekdayOf,
 } from '@prato/domain';
-import type { ContextIssueCode, HouseholdContext, HouseholdOp, IsoDate } from '@prato/domain';
+import type {
+  ContextIssueCode,
+  HouseholdContext,
+  HouseholdOp,
+  IsoDate,
+  PersonContext,
+  PersonOp,
+} from '@prato/domain';
 
 /** What a write returns: the document and its revision. */
 export interface ContextAndRev {
@@ -23,6 +31,12 @@ export interface ContextAndRev {
 /** The cached read (spec 029e): the document, its revision and the server's week start (a Monday). */
 export interface StoredContext extends ContextAndRev {
   weekStart: IsoDate;
+}
+
+/** The caller's private document (spec 029g): only from `GET /api/me/context`. */
+export interface PersonContextAndRev {
+  context: PersonContext;
+  rev: number;
 }
 
 export interface ContextHttpError {
@@ -36,11 +50,19 @@ export type OpsResult =
   | { ok: true; context: HouseholdContext; rev: number }
   | { ok: false; error: ContextHttpError | 'network' };
 
+export type PersonOpsResult =
+  | { ok: true; context: PersonContext; rev: number }
+  | { ok: false; error: ContextHttpError | 'network' };
+
 export interface ContextApi {
   /** `GET /api/household/context`; throws on a network failure, a non-200 or a malformed body. */
   household(): Promise<StoredContext>;
   /** `POST /api/household/context/ops`. */
   householdOps(ops: HouseholdOp[]): Promise<OpsResult>;
+  /** `GET /api/me/context` (the caller's own private modes); throws like `household()`. */
+  me(): Promise<PersonContextAndRev>;
+  /** `POST /api/me/context/ops`. */
+  meOps(ops: PersonOp[]): Promise<PersonOpsResult>;
 }
 
 export class ContextParseError extends Error {
@@ -98,6 +120,18 @@ export function parseHouseholdContextGet(body: unknown): StoredContext {
   return { context, rev, weekStart: first };
 }
 
+/**
+ * Strict parser for the private `{ context, rev }` (spec 029g): `rev` an integer >= 0 and a
+ * document `validatePersonContext` accepts. Returns a fresh object with exactly those two keys.
+ */
+export function parsePersonContextResponse(body: unknown): PersonContextAndRev {
+  if (!isRecord(body)) throw new ContextParseError();
+  const { context, rev } = body;
+  if (typeof rev !== 'number' || !Number.isInteger(rev) || rev < 0) throw new ContextParseError();
+  if (!validatePersonContext(context).ok) throw new ContextParseError();
+  return { context: context as PersonContext, rev };
+}
+
 const MAX_ISSUES = 5;
 
 function parseIssues(v: unknown): ContextIssueCode[] | undefined {
@@ -123,49 +157,61 @@ async function jsonOf(res: Response): Promise<unknown> {
 export function createContextApi(
   fetchImpl: FetchLike = (url, init) => fetch(url, init),
 ): ContextApi {
+  async function get<T>(url: string, parse: (body: unknown) => T): Promise<T> {
+    let res: Response;
+    try {
+      res = await fetchImpl(url, {
+        credentials: 'same-origin',
+        headers: { accept: 'application/json' },
+      });
+    } catch {
+      throw new ContextLoadError(0);
+    }
+    if (res.status !== 200) {
+      await res.text().catch(() => undefined);
+      throw new ContextLoadError(res.status);
+    }
+    return parse(await jsonOf(res));
+  }
+
+  async function post<C>(
+    url: string,
+    ops: readonly unknown[],
+    parse: (body: unknown) => { context: C; rev: number },
+  ): Promise<
+    { ok: true; context: C; rev: number } | { ok: false; error: ContextHttpError | 'network' }
+  > {
+    let res: Response;
+    try {
+      res = await fetchImpl(url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({ ops }),
+      });
+    } catch {
+      return { ok: false, error: 'network' };
+    }
+    const body = await jsonOf(res);
+    if (res.ok) {
+      try {
+        return { ok: true, ...parse(body) };
+      } catch {
+        return { ok: false, error: { status: res.status, code: undefined } };
+      }
+    }
+    const code = isRecord(body) && typeof body.code === 'string' ? body.code : undefined;
+    const issues = isRecord(body) ? parseIssues(body.issues) : undefined;
+    return {
+      ok: false,
+      error: { status: res.status, code, ...(issues ? { issues } : {}) },
+    };
+  }
+
   return {
-    async household() {
-      let res: Response;
-      try {
-        res = await fetchImpl('/api/household/context', {
-          credentials: 'same-origin',
-          headers: { accept: 'application/json' },
-        });
-      } catch {
-        throw new ContextLoadError(0);
-      }
-      if (res.status !== 200) {
-        await res.text().catch(() => undefined);
-        throw new ContextLoadError(res.status);
-      }
-      return parseHouseholdContextGet(await jsonOf(res));
-    },
-    async householdOps(ops) {
-      let res: Response;
-      try {
-        res = await fetchImpl('/api/household/context/ops', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { accept: 'application/json', 'content-type': 'application/json' },
-          body: JSON.stringify({ ops }),
-        });
-      } catch {
-        return { ok: false, error: 'network' };
-      }
-      const body = await jsonOf(res);
-      if (res.ok) {
-        try {
-          return { ok: true, ...parseHouseholdContextResponse(body) };
-        } catch {
-          return { ok: false, error: { status: res.status, code: undefined } };
-        }
-      }
-      const code = isRecord(body) && typeof body.code === 'string' ? body.code : undefined;
-      const issues = isRecord(body) ? parseIssues(body.issues) : undefined;
-      return {
-        ok: false,
-        error: { status: res.status, code, ...(issues ? { issues } : {}) },
-      };
-    },
+    household: () => get('/api/household/context', parseHouseholdContextGet),
+    householdOps: (ops) => post('/api/household/context/ops', ops, parseHouseholdContextResponse),
+    me: () => get('/api/me/context', parsePersonContextResponse),
+    meOps: (ops) => post('/api/me/context/ops', ops, parsePersonContextResponse),
   };
 }
