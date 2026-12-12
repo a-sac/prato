@@ -17,6 +17,8 @@ import type { ClaudeApi } from '@/claude/api';
 import { createContextApi } from '@/context/api';
 import type { ContextApi } from '@/context/api';
 import { createRecipesApi } from '@/recipes/api';
+import { createRecipeBankApi } from '@/recipes/bank-api';
+import type { RecipeBankApi } from '@/recipes/bank-api';
 import type { RecipesApi } from '@/recipes/api';
 import { createWeekApi } from '@/week/api';
 import type { WeekApi } from '@/week/api';
@@ -55,6 +57,8 @@ import { PlanoEditarMetas } from '@/screens/PlanoEditarMetas';
 import { PlanoEditarRegra } from '@/screens/PlanoEditarRegra';
 import { Receita } from '@/screens/Receita';
 import { Receitas } from '@/screens/Receitas';
+import { ReceitaIdeia } from '@/screens/ReceitaIdeia';
+import { ReceitasIdeias } from '@/screens/ReceitasIdeias';
 import { Semana } from '@/screens/Semana';
 import { Suplementos } from '@/screens/Suplementos';
 import { AppError, AppLayout, AppPending } from '@/shell/AppLayout';
@@ -82,6 +86,7 @@ export interface RouterContext {
   leftovers: LeftoversApi;
   claude: ClaudeApi;
   recipes: RecipesApi;
+  recipeBank: RecipeBankApi;
   products: ProductsApi;
   week: WeekApi;
   context: ContextApi;
@@ -272,6 +277,9 @@ const routeTree = rootRoute.addChildren([
     // Receitas da casa (026b): reached from Semana and Eu, so no tab is current.
     tab('/receitas', Receitas),
     tab('/receitas/nova', ReceitaNova),
+    // Ideias de receitas (027c): the read-only recipe bank, add-to-household.
+    tab('/receitas/ideias', ReceitasIdeias),
+    tab('/receitas/ideias/$bankId', ReceitaIdeia),
     tab('/receitas/$id', Receita),
     tab('/receitas/$id/editar', ReceitaEditar),
   ]),
@@ -299,6 +307,7 @@ export function createAppRouter({
   leftovers = createLeftoversApi(),
   claude = createClaudeApi(),
   recipes = createRecipesApi(),
+  recipeBank = createRecipeBankApi(),
   products = createProductsApi(),
   week = createWeekApi(),
   context = createContextApi(),
@@ -313,6 +322,7 @@ export function createAppRouter({
   leftovers?: LeftoversApi;
   claude?: ClaudeApi;
   recipes?: RecipesApi;
+  recipeBank?: RecipeBankApi;
   products?: ProductsApi;
   week?: WeekApi;
   context?: ContextApi;
@@ -330,6 +340,7 @@ export function createAppRouter({
       leftovers,
       claude,
       recipes,
+      recipeBank,
       products,
       week,
       context,
