@@ -574,6 +574,93 @@ test.describe('recipe details (026f)', () => {
   });
 });
 
+test.describe('recipe Bimby version (026g)', () => {
+  test('A adds, reorders and removes a Bimby version; the detail switch shows it', async ({
+    browser,
+    baseURL,
+    extraHTTPHeaders,
+  }, info) => {
+    test.skip(info.project.name !== 'mobile-360', 'one journey per server run');
+    const e = r.editor;
+    const suffix = Math.random().toString(36).slice(2, 8);
+    const name = `Sopa Bimby de teste ${suffix}`;
+    const a = await browser.newContext({
+      storageState: STATE.a,
+      ...(baseURL ? { baseURL } : {}),
+      ...(extraHTTPHeaders ? { extraHTTPHeaders } : {}),
+      viewport: { width: 360, height: 640 },
+    });
+    try {
+      const pa = await a.newPage();
+      await pa.goto('/receitas/nova');
+      await pa.getByLabel(e.name, { exact: true }).first().fill(name);
+      await pa.getByLabel(e.servings).fill('2');
+      await pa.getByLabel(e.totalMinutes, { exact: true }).fill('30');
+      await pa.getByLabel(e.activeMinutes, { exact: true }).fill('10');
+      await pa.getByRole('radio', { name: r.efforts.easy }).check();
+      await pa.getByLabel(e.protein).selectOption('none');
+      const row = pa.getByRole('group', { name: 'Ingrediente 1' });
+      await row.getByLabel(e.ingredients.name).fill('Arroz cozido');
+      await row.getByLabel(e.ingredients.qty).fill('200');
+      await pa.getByLabel('Passo 1', { exact: true }).fill('Servir.');
+
+      const sw = pa.getByRole('switch', { name: e.bimby.switch });
+      await sw.focus();
+      await pa.keyboard.press('Space');
+      await expect(sw).toBeChecked();
+      await pa.getByRole('button', { name: e.bimby.add }).click();
+      await pa.getByLabel('Passo Bimby 1', { exact: true }).fill('Picar.');
+      await pa.getByLabel('Passo Bimby 2', { exact: true }).fill('Cozer.');
+
+      // Blank times: errors on the Bimby fields, the first one focused
+      await pa.getByRole('button', { name: e.save }).click();
+      await expect(pa.getByLabel(e.bimby.totalMinutes)).toBeFocused();
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'dark' });
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'light' });
+      expect(await pa.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        360,
+      );
+      await pa.getByLabel(e.bimby.totalMinutes).fill('25');
+      await pa.getByLabel(e.bimby.activeMinutes).fill('5');
+
+      await pa.getByRole('button', { name: 'Subir passo Bimby 2' }).focus();
+      await pa.keyboard.press('Enter');
+      await expect(pa.getByRole('button', { name: 'Subir passo Bimby 1' })).toBeFocused();
+      await expect(pa.getByLabel('Passo Bimby 1', { exact: true })).toHaveValue('Cozer.');
+
+      await pa.getByRole('button', { name: e.save }).click();
+      await expect(pa).toHaveURL(/\/receitas\/[0-9a-f-]{36}$/);
+      const id = pa.url().split('/').pop() ?? '';
+      const read = async () =>
+        (await (await a.request.get(`/api/recipes/${id}`)).json()) as {
+          recipe: { content: { bimby?: unknown } };
+        };
+      expect((await read()).recipe.content.bimby).toEqual({
+        steps: ['Cozer.', 'Picar.'],
+        totalMinutes: 25,
+        activeMinutes: 5,
+      });
+      await pa.getByRole('switch', { name: r.steps.bimby }).check();
+      await expect(pa.getByText('Cozer.')).toBeVisible();
+
+      // Edit: prefilled, switched off, saved: the variant is gone
+      await pa.goto(`/receitas/${id}/editar`);
+      const edit = pa.getByRole('switch', { name: e.bimby.switch });
+      await expect(edit).toBeChecked();
+      await expect(pa.getByLabel('Passo Bimby 1', { exact: true })).toHaveValue('Cozer.');
+      await edit.uncheck();
+      await pa.getByRole('button', { name: e.save }).click();
+      await expect(pa).toHaveURL(new RegExp(`/receitas/${id}$`));
+      expect((await read()).recipe.content.bimby).toBeUndefined();
+      await expect(pa.getByRole('switch', { name: r.steps.bimby })).toHaveCount(0);
+    } finally {
+      await a.close();
+    }
+  });
+});
+
 test.describe('remove and restore (026d)', () => {
   test('A removes and undoes; B restores from the notice; a name clash is explained', async ({
     browser,

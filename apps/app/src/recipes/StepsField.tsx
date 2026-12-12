@@ -27,6 +27,7 @@ export function StepsField({
   downLabel,
   addLabel,
   removeLabel,
+  idPrefix = 's',
   onChange,
   onEdit,
   onRemoved,
@@ -42,7 +43,10 @@ export function StepsField({
   downLabel: (n: number) => string;
   addLabel: string;
   removeLabel: string;
-  onChange: (steps: StepRow[]) => void;
+  /** New step ids are `{idPrefix}N`: `s` for the main steps, `b` for Bimby (026g). */
+  idPrefix?: string;
+  /** An updater, so two quick edits never overwrite each other. */
+  onChange: (update: (prev: StepRow[]) => StepRow[]) => void;
   /** A step's text changed: the parent clears that field's error. */
   onEdit: (fieldId: string) => void;
   onRemoved: (fieldId: string) => void;
@@ -75,7 +79,10 @@ export function StepsField({
       t(`${S}moved` as MessageKey, { n: idx + dir + 1 }) +
         (announced.current % 2 === 0 ? '\u200b' : ''),
     );
-    onChange(moveStep(steps, idx, dir));
+    onChange((prev) => {
+      const at = prev.findIndex((x) => x.id === step.id);
+      return at < 0 ? prev : moveStep(prev, at, dir);
+    });
   };
 
   return (
@@ -91,7 +98,8 @@ export function StepsField({
             rows={3}
             value={s.text}
             onChange={(e) => {
-              onChange(steps.map((x) => (x.id === s.id ? { ...x, text: e.target.value } : x)));
+              const text = e.target.value;
+              onChange((prev) => prev.map((x) => (x.id === s.id ? { ...x, text } : x)));
               onEdit(fieldId(s.id));
             }}
             error={errors[fieldId(s.id)]}
@@ -128,7 +136,7 @@ export function StepsField({
                   const following = steps[idx + 1];
                   requestFocus(following ? fieldId(following.id) : `${prefix}-${ADD_STEP}`);
                   onRemoved(fieldId(s.id));
-                  onChange(steps.filter((_, i) => i !== idx));
+                  onChange((prev) => prev.filter((x) => x.id !== s.id));
                 }}
               >
                 {removeLabel}
@@ -141,9 +149,24 @@ export function StepsField({
         data-field={`${prefix}-${ADD_STEP}`}
         className={secondaryButton}
         onClick={() => {
-          const id = nextStepId(steps.map((s) => s.id));
-          requestFocus(fieldId(id));
-          onChange([...steps, { id, text: '' }]);
+          requestFocus(
+            fieldId(
+              nextStepId(
+                steps.map((s) => s.id),
+                idPrefix,
+              ),
+            ),
+          );
+          onChange((prev) => [
+            ...prev,
+            {
+              id: nextStepId(
+                prev.map((s) => s.id),
+                idPrefix,
+              ),
+              text: '',
+            },
+          ]);
         }}
       >
         {addLabel}
