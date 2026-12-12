@@ -45,6 +45,9 @@ test.describe('Itens recorrentes', () => {
       await saved;
       await expect(row.getByText(/^Próxima vez: semana de /)).toBeVisible();
       await expectNoAxeViolations(a);
+      await a.emulateMedia({ colorScheme: 'dark' });
+      await expectNoAxeViolations(a);
+      await a.emulateMedia({ colorScheme: 'light' });
 
       const b = await ctxB.newPage();
       await b.goto('/compras/recorrentes');
