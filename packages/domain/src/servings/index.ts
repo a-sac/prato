@@ -2,7 +2,7 @@
 // compliance are computed on read in the subject's own scope.
 export * from './types';
 export { DEFAULT_PORTION_PREF, MAX_COMPONENTS, PREF_SCALES, SERVING_BOUNDS } from './bounds';
-export { kitchenRound, kitchenStep, type RoundPurpose } from './round';
+export { kitchenRound, kitchenStep, nextKitchenAmount, type RoundPurpose } from './round';
 export { componentAvoid, fillGaps, type FilledComponent, type FillInput } from './components';
 export {
   cookQuantities,

@@ -59,7 +59,7 @@ Make it very fast to add anything to the household list, food or not (ADR-041). 
   - The "Adicionar" button resolves the typed text the same way.
   - A new product is POSTed first. Offline, it shows an error notice and keeps the text.
   - Below the field are up to 6 "Compras habituais" chips (`frequentProducts`), each one tap.
-  - The index is a lazy chunk (`shopping/product-index.ts`, the only module that imports `content/products/` and `grocery.json`), merged with the `GET /api/products` query. Budgets: chunk ≤ 14 kB gzip, entry chunk +≤ 1 kB. Until it loads, the field adds the typed text through the server's POST.
+  - The index is a lazy chunk (`shopping/product-index.ts`, the only module that imports `content/products/` and `grocery.json`), merged with the `GET /api/products` query. Budgets: chunk ≤ 14 kB gzip, entry chunk +≤ 1 kB for the loader (+≤ 2 kB with the 041e route, ADR-096). Until it loads, the field adds the typed text through the server's POST.
 - [ ] AC11 Recurring screen (041e). `/compras/recorrentes` is linked from the Compras placeholder ("Itens recorrentes").
   - It shows a `QuickAdd` (labelled "Adicionar item recorrente", excluding products already recurring) that adds weekly with a default qty: the smallest pack, else 1 for units or 500 for g/ml.
   - Each row has the name, the aisle, a frequency select, and a qty stepper (−/+ on the kitchen grid with `nextKitchenAmount`, display via `formatQty`).
