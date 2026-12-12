@@ -8,6 +8,7 @@ import {
   LIST_BOUNDS,
   applyListOps,
   buildWeekList,
+  cartExpired,
   defaultListWeek,
   listSections,
   lwwWins,
@@ -20,6 +21,9 @@ import {
 import { productIndex } from './products';
 import { NO_USAGE } from './usage';
 import { AISLES } from './aisles';
+import { localIsoDate } from '../dates';
+
+const TODAY = localIsoDate(1_800_000_000_000, 'Europe/Lisbon');
 
 const RUN = { numRuns: 200, seed: 42_001 } as const;
 const NOW = 1_800_000_000_000;
@@ -472,5 +476,73 @@ describe('buildWeekList', () => {
     );
     expect(m.get('food:f-a')).toEqual(['meal']);
     expect(m.get('name:sal')).toEqual(['recurring']);
+  });
+});
+
+describe('manual bounds on reopen', () => {
+  const m = (o: Partial<ListItem>) => item({ start: null, origins: ['manual'], ...o });
+  const opArb = fc.oneof(
+    fc.record({
+      op: fc.constant('add' as const),
+      id: fc.constantFrom('a', 'b', 'c', 'd', 'e'),
+      key: fc.constantFrom(...KEYS),
+      at: fc.integer({ min: NOW - 6 * DAY, max: NOW }),
+    }),
+    fc.record({
+      op: fc.constantFrom('check' as const, 'remove' as const),
+      id: fc.constantFrom('a', 'b', 'c', 'd', 'e'),
+      value: fc.boolean(),
+      at: fc.integer({ min: NOW - 6 * DAY, max: NOW }),
+    }),
+  );
+
+  it('never exceeds the cap or duplicates an open key', () => {
+    fc.assert(
+      fc.property(fc.array(fc.array(opArb, { maxLength: 30 }), { maxLength: 5 }), (batches) => {
+        let items: readonly ListItem[] = [];
+        for (const b of batches) items = applyListOps(items, b, opts).items;
+        const open = items.filter((i) => i.start === null && !i.removed && !cartExpired(i, TODAY));
+        expect(new Set(open.map((i) => i.key)).size).toBe(open.length);
+        expect(open.length).toBeLessThanOrEqual(LIST_BOUNDS.manualMax);
+      }),
+      RUN,
+    );
+  });
+
+  it('refuses to reopen over a duplicate open key or past the cap', () => {
+    const a = m({ id: 'a', key: 'food:f-a', removed: true, removedAt: 5 });
+    const b = m({ id: 'b', key: 'food:f-a' });
+    const r = applyListOps([a, b], [{ op: 'remove', id: 'a', value: false, at: NOW }], opts);
+    expect(r.items.find((i) => i.id === 'a')?.removed).toBe(true);
+    const full = Array.from({ length: LIST_BOUNDS.manualMax }, (_, n) =>
+      m({ id: `x${String(n)}`, key: `name:k${String(n)}` }),
+    );
+    const r2 = applyListOps(
+      [...full, m({ id: 'z', key: 'food:f-b', removed: true, removedAt: 5 })],
+      [{ op: 'remove', id: 'z', value: false, at: NOW }],
+      opts,
+    );
+    expect(r2.items.find((i) => i.id === 'z')?.removed).toBe(true);
+  });
+
+  it('caps stored manual rows', () => {
+    const rows = Array.from({ length: LIST_BOUNDS.manualRowsMax }, (_, n) =>
+      m({ id: `x${String(n)}`, key: `name:k${String(n)}`, removed: true, removedAt: 1 }),
+    );
+    const r = applyListOps(rows, [{ op: 'add', id: 'new', key: 'food:f-a', at: NOW }], opts);
+    expect(r.items).toHaveLength(rows.length);
+  });
+});
+
+describe('mergeGenerated other weeks', () => {
+  it('leaves other weeks untouched and still builds this week', () => {
+    const next = item({ id: 'n', start: '2027-01-11', key: 'food:f-a', unit: 'g', checked: false });
+    const r = mergeGenerated([next], [line({ key: 'food:f-a', unit: 'g' })], {
+      now: NOW,
+      start: '2027-01-04',
+      newId: () => 'new',
+    });
+    expect(r).toContainEqual(next);
+    expect(r.find((i) => i.id === 'new')?.start).toBe('2027-01-04');
   });
 });

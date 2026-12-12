@@ -15,6 +15,8 @@ export type Origin = (typeof ORIGINS)[number];
 export const LIST_BOUNDS = {
   opsMax: 100,
   manualMax: 300,
+  /** Hard cap on stored manual rows (tombstones and expired cart items included). */
+  manualRowsMax: 600,
   opMaxAgeDays: 7,
   cartDays: 3,
   purgeDays: 30,
@@ -75,6 +77,10 @@ export interface ApplyResult {
   readonly ignored: number;
 }
 
+function isOpenManual(i: ListItem, today: IsoDate): boolean {
+  return i.start === null && !i.removed && !cartExpired(i, today);
+}
+
 /** `(at, value)` strictly greater than the stored pair, with `true > false` on equal times. */
 export function lwwWins(
   next: { readonly at: number; readonly value: boolean },
@@ -110,6 +116,7 @@ export function applyListOps(
 ): ApplyResult {
   const state = new Map(items.map((i) => [i.id, i]));
   const horizon = opts.now - LIST_BOUNDS.opMaxAgeDays * DAY_MS;
+  const today = localIsoDate(opts.now, LISBON);
   let applied = 0;
 
   const live = ops
@@ -124,10 +131,9 @@ export function applyListOps(
   for (const a of adds) {
     if (state.has(a.id)) continue;
     // Expired cart items are hidden from the user, so they must not block adds or count to the cap.
-    const today = localIsoDate(opts.now, LISBON);
-    const open = [...state.values()].filter(
-      (i) => i.start === null && !i.removed && !cartExpired(i, today),
-    );
+    const manualRows = [...state.values()].filter((i) => i.start === null);
+    if (manualRows.length >= LIST_BOUNDS.manualRowsMax) continue;
+    const open = manualRows.filter((i) => isOpenManual(i, today));
     if (open.length >= LIST_BOUNDS.manualMax || open.some((i) => i.key === a.key)) continue;
     const p = opts.product(a.key);
     if (!p) continue;
@@ -154,8 +160,10 @@ export function applyListOps(
     applied += 1;
   }
 
-  for (const o of live) {
-    if (o.op === 'add') continue;
+  const regs = live
+    .filter((o): o is Exclude<ListOp, { op: 'add' }> => o.op !== 'add')
+    .sort((a, b) => a.at - b.at || cmp(a.id, b.id) || cmp(a.op, b.op) || +a.value - +b.value);
+  for (const o of regs) {
     const cur = state.get(o.id);
     if (!cur) continue;
     const [flag, at] =
@@ -165,7 +173,13 @@ export function applyListOps(
           ? (['atHome', 'atHomeAt'] as const)
           : (['removed', 'removedAt'] as const);
     if (!lwwWins({ at: o.at, value: o.value }, { at: cur[at], value: cur[flag] })) continue;
-    state.set(o.id, { ...cur, [flag]: o.value, [at]: o.at });
+    const next = { ...cur, [flag]: o.value, [at]: o.at };
+    // Reopening a manual item is an add: it must respect the cap and the open-key dedupe.
+    if (next.start === null && isOpenManual(next, today) && !isOpenManual(cur, today)) {
+      const others = [...state.values()].filter((i) => i.id !== cur.id && isOpenManual(i, today));
+      if (others.length >= LIST_BOUNDS.manualMax || others.some((i) => i.key === cur.key)) continue;
+    }
+    state.set(o.id, next);
     applied += 1;
   }
 
@@ -279,7 +293,7 @@ const qtyGrew = (old: number | null, next: number | null): boolean =>
  * Merges freshly generated lines into the week's existing generated items by `(key, unit)`.
  * Kept lines keep id, `atHome` and `removed`; `checked` only if the quantity did not grow.
  * Unchecked lines no longer needed are dropped; checked ones stay (unless removed).
- * Manual items (`start: null`) are not this function's business and are returned untouched.
+ * Manual items (`start: null`) and items of other weeks are returned untouched.
  */
 export function mergeGenerated(
   old: readonly ListItem[],
@@ -287,7 +301,8 @@ export function mergeGenerated(
   opts: MergeOptions,
 ): ListItem[] {
   const manual = old.filter((i) => i.start === null);
-  const mine = old.filter((i) => i.start !== null);
+  const mine = old.filter((i) => i.start === opts.start);
+  const others = old.filter((i) => i.start !== null && i.start !== opts.start);
   const byKey = new Map(mine.map((i) => [`${i.key}|${i.unit}`, i]));
   const used = new Set<string>();
   const out: ListItem[] = [];
@@ -333,7 +348,7 @@ export function mergeGenerated(
   for (const prev of mine)
     if (!used.has(`${prev.key}|${prev.unit}`) && prev.checked && !prev.removed) out.push(prev);
 
-  return [...manual, ...out];
+  return [...manual, ...others, ...out];
 }
 
 export interface ListSections {
