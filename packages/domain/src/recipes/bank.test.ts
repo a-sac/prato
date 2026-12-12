@@ -193,12 +193,34 @@ describe('validateBank', () => {
       ['Pães', ['gluten']],
       ['Amêijoas', ['molluscs']],
       ['Vinho branco', ['sulphites']],
+      ['Molho de peixe', ['fish']],
+      ['Anchovas', ['fish']],
+      ['Amêndoa laminada', ['nuts']],
+      ['Pinhões', ['nuts']],
+      ['Noz', ['nuts']],
+      ['Amendoim', ['peanuts']],
+      ['Polvo', ['molluscs']],
+      ['Choco', ['molluscs']],
+      ['Gambas', ['crustaceans']],
+      ['Iogurte', ['milk', 'lactose']],
+      ['Requeijão', ['milk', 'lactose']],
+      ['Cerveja', ['gluten']],
+      ['Cuscuz', ['gluten']],
+      ['Bolacha', ['gluten']],
     ];
     for (const [name, need] of hints) {
       const d = copy(base());
       set(d, 'content.ingredients[3]', { key: 'i4', name, qty: null, unit: 'g', contains: [] });
       expect(codes([d]), name).toEqual(['allergenHint@[0].content.ingredients[3].contains']);
       set(d, 'content.ingredients[3].contains', need);
+      expect(run([d]).ok, name).toBe(true);
+    }
+  });
+
+  it('B5: noz moscada and chocolate are not nut or mollusc hints', () => {
+    for (const name of ['Noz moscada', 'Chocolate negro']) {
+      const d = copy(base());
+      set(d, 'content.ingredients[3]', { key: 'i4', name, qty: null, unit: 'g', contains: [] });
       expect(run([d]).ok, name).toBe(true);
     }
   });

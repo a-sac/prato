@@ -49,7 +49,35 @@ export const BANK_ALLERGEN_HINTS: Readonly<Record<string, readonly Sensitivity[]
   camar: ['crustaceans'],
   tremoco: ['lupin'],
   vinho: ['sulphites'],
+  peixe: ['fish'],
+  anchov: ['fish'],
+  atum: ['fish'],
+  bacalhau: ['fish'],
+  sardinh: ['fish'],
+  amendoa: ['nuts'],
+  avel: ['nuts'],
+  caju: ['nuts'],
+  pinh: ['nuts'],
+  pistac: ['nuts'],
+  noz: ['nuts'],
+  amendoim: ['peanuts'],
+  polvo: ['molluscs'],
+  lula: ['molluscs'],
+  choco: ['molluscs'],
+  gamba: ['crustaceans'],
+  lagost: ['crustaceans'],
+  sapateir: ['crustaceans'],
+  iogurt: ['milk', 'lactose'],
+  requeij: ['milk', 'lactose'],
+  cerveja: ['gluten'],
+  massa: ['gluten'],
+  cuscuz: ['gluten'],
+  bolach: ['gluten'],
+  tosta: ['gluten'],
 };
+
+/** Phrases removed from a name before hint matching (they share a stem with an allergen but are not one). */
+const BANK_HINT_EXCEPTIONS = ['noz moscada', 'chocolate'] as const;
 
 /** Normalised, matched as whole words or phrases in names, steps and notes. */
 export const BANK_BANNED_TERMS = [
@@ -178,7 +206,12 @@ function ingredientLints(
       if (g / c.servings > BANK_RULES.unlinkedGramsPerServing)
         add('unlinkedTooMuch', `${ip}.qty`, { max: BANK_RULES.unlinkedGramsPerServing });
     }
-    const words = normaliseName(ing.name).split(' ');
+    const words = BANK_HINT_EXCEPTIONS.reduce(
+      (n, ex) => n.split(ex).join(' '),
+      normaliseName(ing.name),
+    )
+      .split(' ')
+      .filter((w) => w !== '');
     const have = new Set<string>(ing.contains ?? []);
     const hit = Object.entries(BANK_ALLERGEN_HINTS).some(
       ([stem, need]) => words.some((w) => w.startsWith(stem)) && need.some((s) => !have.has(s)),
