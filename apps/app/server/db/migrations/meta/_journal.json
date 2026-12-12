@@ -99,6 +99,13 @@
       "when": 1797022718989,
       "tag": "0013_household_product",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797036985886,
+      "tag": "0014_eats_leftovers",
+      "breakpoints": true
     }
   ]
 }

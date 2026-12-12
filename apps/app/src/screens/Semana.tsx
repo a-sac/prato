@@ -56,7 +56,7 @@ export function Semana() {
   const queryClient = useQueryClient();
   const online = useOnline();
   const [which, setWhich] = useState<Which>('this');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<null | 'generate' | 'approve' | 'undo'>(null);
   const [message, setMessage] = useState<MessageKey | null>(null);
   const [noRecipes, setNoRecipes] = useState(false);
   const nowMs = useNowMs();
@@ -75,15 +75,15 @@ export function Semana() {
     if (status === 401) void queryClient.invalidateQueries({ queryKey: meKey });
   }, [status, queryClient]);
 
-  async function run(action: () => Promise<WeekResult>) {
+  async function run(kind: 'generate' | 'approve' | 'undo', action: () => Promise<WeekResult>) {
     if (!online) {
       setMessage('screens.week.needsConnection');
       return;
     }
-    setBusy(true);
+    setBusy(kind);
     setMessage(null);
     const res = await action();
-    setBusy(false);
+    setBusy(null);
     if (res.ok) {
       // A poll still in flight would land after this and overwrite it with an older revision.
       await queryClient.cancelQueries({ queryKey: [...weekKey, start] });
@@ -101,10 +101,10 @@ export function Semana() {
   }
 
   const generate = () => {
-    void run(() => api.generate(start, week?.rev ?? null));
+    void run('generate', () => api.generate(start, week?.rev ?? null));
   };
   const approve = (approved: boolean) => {
-    if (week) void run(() => api.approve(start, week.rev, approved));
+    if (week) void run(approved ? 'approve' : 'undo', () => api.approve(start, week.rev, approved));
   };
 
   if (query.isError && week === undefined) {
@@ -157,7 +157,17 @@ export function Semana() {
       </p>
 
       <div role="status" aria-live="polite" className="mt-2 flex flex-col gap-2">
-        {busy ? <p>{t('screens.week.generating')}</p> : null}
+        {busy ? (
+          <p>
+            {t(
+              busy === 'generate'
+                ? 'screens.week.generating'
+                : busy === 'approve'
+                  ? 'screens.week.approving'
+                  : 'screens.week.undoing',
+            )}
+          </p>
+        ) : null}
         {week ? <ProposalBanner week={week} /> : null}
       </div>
       <Notice tone="danger">
@@ -183,7 +193,7 @@ export function Semana() {
             <EmptyState title={t('screens.week.emptyTitle')} body={t('screens.week.emptyBody')} />
             <div className={actionBar}>
               <Button
-                aria-disabled={busy}
+                aria-disabled={busy !== null}
                 className="w-full"
                 onClick={() => {
                   if (!busy) generate();
@@ -217,7 +227,7 @@ export function Semana() {
           <div className={cn(actionBar, 'flex flex-col gap-2')}>
             {self?.approved ? (
               <Button
-                aria-disabled={busy}
+                aria-disabled={busy !== null}
                 className={nativeNeutralButtonClass}
                 onClick={() => {
                   if (!busy) approve(false);
@@ -227,7 +237,7 @@ export function Semana() {
               </Button>
             ) : (
               <Button
-                aria-disabled={busy}
+                aria-disabled={busy !== null}
                 onClick={() => {
                   if (!busy) approve(true);
                 }}

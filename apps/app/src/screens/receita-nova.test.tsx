@@ -384,7 +384,7 @@ describe('offline (AC11)', () => {
 });
 
 describe('entry (AC1)', () => {
-  it('list with recipes has the sticky link; empty state has the link as action', async () => {
+  it('list with recipes ends with the link; empty state has the link as action', async () => {
     await setup({ path: '/receitas' });
     const link = await screen.findByRole('link', { name: 'Adicionar receita' });
     expect(link).toHaveAttribute('href', '/receitas/nova');
