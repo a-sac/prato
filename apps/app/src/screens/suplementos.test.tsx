@@ -54,7 +54,7 @@ describe('Eu → Suplementos', () => {
     expect(await screen.findByText(s('intro'))).toBeInTheDocument();
     expect(await screen.findByText(s('emptyTitle'))).toBeInTheDocument();
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
-  });
+  }, 15_000); // a full-screen axe pass; the 5s default is too tight under load
 
   it('lists in-plan items and puts the rest under "Fora do plano" with the neutral notes', async () => {
     await setup(fakeSupplements([A(), B()]));
@@ -67,7 +67,7 @@ describe('Eu → Suplementos', () => {
     expect(within(outside).getByText(s('notInPlan'))).toBeInTheDocument();
     expect(within(outside).getByText(s('badge.self'))).toBeInTheDocument();
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
-  });
+  }, 15_000); // a full-screen axe pass; the 5s default is too tight under load
 
   it('collapses stopped items under "Parados" and resumes one', async () => {
     const api = fakeSupplements([fakeItem('c', 'Suplemento C', 'self', {}, '2026-11-20')]);
@@ -225,7 +225,7 @@ describe('Hoje → Suplementos card', () => {
     });
     expect(api.setLog).toHaveBeenLastCalledWith('a', '2026-12-02', null);
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
-  });
+  }, 15_000); // a full-screen axe pass; the 5s default is too tight under load
 
   it('groups conditional and as-needed items and shows the source badge', async () => {
     await hoje(

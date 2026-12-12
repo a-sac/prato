@@ -3,10 +3,11 @@ import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures
 
 // Eu → Suplementos and the Hoje card (spec 025g). A adds an item, ticks it on Hoje, reloads and
 // clears it, then deletes it; B (second context) never sees A's item. Synthetic names only.
+// One journey per server run: the projects share A's data, so parallel runs would race on the
+// same item (one clears or deletes what another just ticked).
 test.skip(EXTERNAL, 'needs the stored synthetic sessions and writes state');
 
 const s = ptPT.screens.supplements;
-const NAME = 'Suplemento E2E';
 
 test.describe('A', () => {
   test.use({ storageState: STATE.a });
@@ -15,7 +16,12 @@ test.describe('A', () => {
     page,
     errors,
     browser,
-  }) => {
+    baseURL,
+    extraHTTPHeaders,
+  }, info) => {
+    test.skip(info.project.name !== 'mobile-360', 'one journey per server run');
+    // A unique name, so a CI retry never meets a leftover item from the failed attempt.
+    const NAME = `Suplemento E2E ${Math.random().toString(36).slice(2, 8)}`;
     await page.goto('/eu/suplementos');
     await expect(page.getByRole('heading', { level: 1, name: s.title })).toBeVisible();
     await page.getByRole('button', { name: s.add }).click();
@@ -51,7 +57,11 @@ test.describe('A', () => {
       (i) => i.name === NAME,
     )?.id;
     expect(id).toBeTruthy();
-    const ctxB = await browser.newContext({ storageState: STATE.b });
+    const ctxB = await browser.newContext({
+      storageState: STATE.b,
+      ...(baseURL ? { baseURL } : {}),
+      ...(extraHTTPHeaders ? { extraHTTPHeaders } : {}),
+    });
     try {
       const b = await ctxB.newPage();
       await b.goto('/hoje');
@@ -59,6 +69,7 @@ test.describe('A', () => {
       await b.goto('/eu/suplementos');
       await expect(b.getByText(NAME)).toHaveCount(0);
       const res = await ctxB.request.put(`/api/me/supplements/${id ?? ''}/log/2026-01-01`, {
+        headers: { origin: baseURL ?? '' },
         data: { status: 'taken' },
       });
       expect(res.status()).toBe(404);
