@@ -76,9 +76,10 @@ describe('shell', () => {
     expect(screen.getAllByRole('navigation')).toHaveLength(1);
     expect(document.title).toBe(t('shell.pageTitle', { page: t(key) }));
     expect(screen.getByRole('heading', { level: 1 })).not.toHaveFocus();
-    const k = path === '/semana' ? undefined : emptyKeys[path];
-    if (path === '/semana') {
-      // Semana loads asynchronously (033c): its states are covered by screens/semana.test.tsx.
+    const k = path === '/semana' || path === '/compras' ? undefined : emptyKeys[path];
+    if (path === '/semana' || path === '/compras') {
+      // Semana (033c) and Compras (042d) load asynchronously: see screens/semana.test.tsx and
+      // screens/compras.test.tsx.
     } else if (k) {
       expect(
         screen.getByRole('heading', { level: 2, name: t(`screens.${k}.emptyTitle`) }),

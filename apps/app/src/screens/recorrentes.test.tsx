@@ -10,6 +10,7 @@ import { createQueryClient } from '@/lib/query-client';
 import { createAppRouter } from '@/router';
 import type { ProductsApi, SetRecurringResult } from '@/shopping/api';
 import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
+import { fakeShopping } from '@/test/fake-shopping';
 
 // The product index and combobox are lazy chunks: a cold first load can exceed the 5 s default.
 vi.setConfig({ testTimeout: 30_000 });
@@ -227,6 +228,7 @@ describe('Recorrentes (041e)', () => {
       history: createMemoryHistory({ initialEntries: ['/compras'] }),
       queryClient,
       auth: fakeAuth(FAKE_ME),
+      shopping: fakeShopping(),
     });
     await router.load();
     render(
