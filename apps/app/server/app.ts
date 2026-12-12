@@ -23,6 +23,7 @@ import { claudeRoutes } from './routes/claude.ts';
 import { contextRoutes } from './routes/context.ts';
 import { householdRoutes } from './routes/household.ts';
 import { householdInviteRoutes, inviteAcceptRoutes } from './routes/invite.ts';
+import { measurementRoutes } from './routes/measurements.ts';
 import { meRoutes } from './routes/me.ts';
 import { oauthRoutes } from './routes/oauth.ts';
 import { planRoutes } from './routes/plan.ts';
@@ -170,6 +171,13 @@ export function createApp({
       today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
     }),
   );
+  const body = measurementRoutes({
+    requireScope: scoped,
+    today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+  });
+  app.route('/me/measurements', body.measurements);
+  app.route('/me/estimate-profile', body.estimateProfile);
+  app.route('/me/estimates', body.estimates);
   app.route(
     '/me/plan',
     planRoutes({

@@ -136,6 +136,34 @@ export const ROW_ARBITRARIES: { [N in ScopedTableName]: ArbitraryFor<N> } = {
       return { weekPlanId: row.id };
     },
   },
+  // 025b1: synthetic fixed-point values; one entry per person and day, so one row per scope.
+  body_measurement: {
+    insert: fc.record({
+      measuredOn: fc.constantFrom('2026-03-01', '2026-03-02'),
+      weightG: fc.integer({ min: 300, max: 2500 }).map((x) => x * 100),
+      bodyFatPermille: fc.option(fc.integer({ min: 30, max: 600 }), { nil: null }),
+      waistMm: fc.option(
+        fc.integer({ min: 80, max: 400 }).map((x) => x * 5),
+        { nil: null },
+      ),
+      source: fc.constantFrom('app', 'claude' as const),
+    }),
+    update: fc.integer({ min: 300, max: 2500 }).map((x) => ({ weightG: x * 100 })),
+    maxPerScope: 1,
+  },
+  // 025b1: one profile per person; the update leaves the training-day consistency alone.
+  estimate_profile: {
+    insert: fc.record({
+      sex: fc.constantFrom('female', 'male' as const),
+      birthYear: fc.integer({ min: 1930, max: 2005 }),
+      heightMm: fc.integer({ min: 240, max: 460 }).map((x) => x * 5),
+      dailyActivity: fc.constantFrom('seated', 'mixed', 'onFeet' as const),
+      trainingDaysPerWeek: fc.constant(0),
+      trainingDay: fc.constant([]),
+    }),
+    update: fc.integer({ min: 240, max: 460 }).map((x) => ({ heightMm: x * 5 })),
+    maxPerScope: 1,
+  },
   // 033: one week per household and Monday; the update leaves the unique columns alone.
   week_plan: {
     insert: fc.record({

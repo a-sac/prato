@@ -434,6 +434,108 @@ export const weekPlanPerson = pgTable(
 );
 
 /**
+ * One dated body measurement per person per day (spec 025b1). Fixed point: grams, tenths of a
+ * percent, millimetres; the CHECKs mirror 025b's `ESTIMATE_BOUNDS` (weight step 0.1 kg, waist step
+ * 0.5 cm). History is kept until the person deletes an entry. Person scope (`self`).
+ */
+export const bodyMeasurement = pgTable(
+  'body_measurement',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    measuredOn: date('measured_on', { mode: 'string' }).notNull(),
+    weightG: integer('weight_g'),
+    bodyFatPermille: smallint('body_fat_permille'),
+    waistMm: smallint('waist_mm'),
+    source: text('source', { enum: ['app', 'claude'] }).notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'body_measurement_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    unique('body_measurement_person_day_key').on(t.personId, t.measuredOn),
+    check(
+      'body_measurement_weight_check',
+      sql`${t.weightG} BETWEEN 30000 AND 250000 AND ${t.weightG} % 100 = 0`,
+    ),
+    check('body_measurement_body_fat_check', sql`${t.bodyFatPermille} BETWEEN 30 AND 600`),
+    check(
+      'body_measurement_waist_check',
+      sql`${t.waistMm} BETWEEN 400 AND 2000 AND ${t.waistMm} % 5 = 0`,
+    ),
+    check('body_measurement_source_check', sql`${t.source} IN ('app', 'claude')`),
+    check(
+      'body_measurement_value_check',
+      sql`num_nonnulls(${t.weightG}, ${t.bodyFatPermille}, ${t.waistMm}) >= 1`,
+    ),
+  ],
+);
+
+/**
+ * The person's inputs for estimated targets (spec 025b1, 025b AC2), 0..1 per person. `training_day`
+ * holds 025b's `TrainingSession[]`; `review` the `ReviewSnapshot` the person confirmed (app only).
+ * `goal`/`sport_context` are the stated goal (ADR-038 Q1), never an equation input. Age bounds
+ * depend on today, so the CHECK on `birth_year` is only a plausibility net; the domain validates.
+ */
+export const estimateProfile = pgTable(
+  'estimate_profile',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull().unique('estimate_profile_person_id_key'),
+    sex: text('sex', { enum: ['female', 'male'] }).notNull(),
+    birthYear: smallint('birth_year').notNull(),
+    heightMm: smallint('height_mm').notNull(),
+    dailyActivity: text('daily_activity', { enum: ['seated', 'mixed', 'onFeet'] }).notNull(),
+    trainingDaysPerWeek: smallint('training_days_per_week').notNull(),
+    trainingDay: jsonb('training_day')
+      .$type<unknown>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    review: jsonb('review').$type<unknown>(),
+    goal: text('goal', {
+      enum: ['muscleGain', 'recomposition', 'performance', 'maintenance'],
+    }),
+    sportContext: text('sport_context'),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'estimate_profile_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    check('estimate_profile_sex_check', sql`${t.sex} IN ('female', 'male')`),
+    check('estimate_profile_birth_year_check', sql`${t.birthYear} BETWEEN 1900 AND 2100`),
+    check(
+      'estimate_profile_height_check',
+      sql`${t.heightMm} BETWEEN 1200 AND 2300 AND ${t.heightMm} % 5 = 0`,
+    ),
+    check(
+      'estimate_profile_daily_activity_check',
+      sql`${t.dailyActivity} IN ('seated', 'mixed', 'onFeet')`,
+    ),
+    check('estimate_profile_training_days_check', sql`${t.trainingDaysPerWeek} BETWEEN 0 AND 7`),
+    // CASE, not AND: jsonb_array_length raises on a non-array, so it must only see arrays.
+    check(
+      'estimate_profile_training_day_check',
+      sql`CASE WHEN jsonb_typeof(${t.trainingDay}) = 'array' THEN jsonb_array_length(${t.trainingDay}) <= 3 AND (${t.trainingDaysPerWeek} = 0) = (jsonb_array_length(${t.trainingDay}) = 0) ELSE false END`,
+    ),
+    check('estimate_profile_review_check', sql`jsonb_typeof(${t.review}) = 'object'`),
+    check(
+      'estimate_profile_goal_check',
+      sql`${t.goal} IN ('muscleGain', 'recomposition', 'performance', 'maintenance')`,
+    ),
+    check(
+      'estimate_profile_sport_context_check',
+      sql`char_length(${t.sportContext}) BETWEEN 1 AND 60`,
+    ),
+  ],
+);
+
+/**
  * Deploy guard (spec 010a, `system` scope): which Vercel environment owns this database host. The
  * primary key ties one host hash to exactly one environment. Stores no plaintext host and no person
  * or household data; written only by `scripts/db-migrate.ts`.

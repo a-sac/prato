@@ -58,6 +58,8 @@ describe('TABLE_SCOPE registry', () => {
       supplement_log: 'person',
       week_plan: 'household',
       week_plan_person: 'person',
+      body_measurement: 'person',
+      estimate_profile: 'person',
       deploy_target: 'system',
       auth_user: 'system',
       auth_session: 'user',
@@ -189,6 +191,8 @@ describe('scoped table lists (012 AC6)', () => {
       | 'supplement'
       | 'supplement_log'
       | 'week_plan_person'
+      | 'body_measurement'
+      | 'estimate_profile'
     >();
     expectTypeOf<SharedTableName>().toEqualTypeOf<
       | 'recipe'

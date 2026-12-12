@@ -237,6 +237,8 @@ describe('AC6 registry', () => {
       | 'supplement'
       | 'supplement_log'
       | 'week_plan_person'
+      | 'body_measurement'
+      | 'estimate_profile'
     >();
     expectTypeOf<Parameters<ScopedDb['shared']['select']>[0]>().toEqualTypeOf<
       | 'recipe'

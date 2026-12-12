@@ -1,5 +1,5 @@
 {
-  "id": "c10ffa88-df53-44a1-a880-990f4172e603",
+  "id": "4dd3caae-b619-425f-b7eb-19bd8f91d665",
   "prevId": "9bcf8062-12a7-41bf-a9b2-bd6fb59815d6",
   "version": "7",
   "dialect": "postgresql",
@@ -465,6 +465,120 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.body_measurement": {
+      "name": "body_measurement",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "measured_on": {
+          "name": "measured_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "weight_g": {
+          "name": "weight_g",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "body_fat_permille": {
+          "name": "body_fat_permille",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "waist_mm": {
+          "name": "waist_mm",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "body_measurement_person_id_fkey": {
+          "name": "body_measurement_person_id_fkey",
+          "tableFrom": "body_measurement",
+          "tableTo": "person",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "body_measurement_person_day_key": {
+          "name": "body_measurement_person_day_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "person_id",
+            "measured_on"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "body_measurement_weight_check": {
+          "name": "body_measurement_weight_check",
+          "value": "\"body_measurement\".\"weight_g\" BETWEEN 30000 AND 250000 AND \"body_measurement\".\"weight_g\" % 100 = 0"
+        },
+        "body_measurement_body_fat_check": {
+          "name": "body_measurement_body_fat_check",
+          "value": "\"body_measurement\".\"body_fat_permille\" BETWEEN 30 AND 600"
+        },
+        "body_measurement_waist_check": {
+          "name": "body_measurement_waist_check",
+          "value": "\"body_measurement\".\"waist_mm\" BETWEEN 400 AND 2000 AND \"body_measurement\".\"waist_mm\" % 5 = 0"
+        },
+        "body_measurement_source_check": {
+          "name": "body_measurement_source_check",
+          "value": "\"body_measurement\".\"source\" IN ('app', 'claude')"
+        },
+        "body_measurement_value_check": {
+          "name": "body_measurement_value_check",
+          "value": "num_nonnulls(\"body_measurement\".\"weight_g\", \"body_measurement\".\"body_fat_permille\", \"body_measurement\".\"waist_mm\") >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.deploy_target": {
       "name": "deploy_target",
       "schema": "",
@@ -502,6 +616,160 @@
         "deploy_target_vercel_env_check": {
           "name": "deploy_target_vercel_env_check",
           "value": "\"deploy_target\".\"vercel_env\" IN ('production', 'preview')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.estimate_profile": {
+      "name": "estimate_profile",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sex": {
+          "name": "sex",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "birth_year": {
+          "name": "birth_year",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "height_mm": {
+          "name": "height_mm",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "daily_activity": {
+          "name": "daily_activity",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "training_days_per_week": {
+          "name": "training_days_per_week",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "training_day": {
+          "name": "training_day",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "review": {
+          "name": "review",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "goal": {
+          "name": "goal",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sport_context": {
+          "name": "sport_context",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "estimate_profile_person_id_fkey": {
+          "name": "estimate_profile_person_id_fkey",
+          "tableFrom": "estimate_profile",
+          "tableTo": "person",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "estimate_profile_person_id_key": {
+          "name": "estimate_profile_person_id_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "person_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "estimate_profile_sex_check": {
+          "name": "estimate_profile_sex_check",
+          "value": "\"estimate_profile\".\"sex\" IN ('female', 'male')"
+        },
+        "estimate_profile_birth_year_check": {
+          "name": "estimate_profile_birth_year_check",
+          "value": "\"estimate_profile\".\"birth_year\" BETWEEN 1900 AND 2100"
+        },
+        "estimate_profile_height_check": {
+          "name": "estimate_profile_height_check",
+          "value": "\"estimate_profile\".\"height_mm\" BETWEEN 1200 AND 2300 AND \"estimate_profile\".\"height_mm\" % 5 = 0"
+        },
+        "estimate_profile_daily_activity_check": {
+          "name": "estimate_profile_daily_activity_check",
+          "value": "\"estimate_profile\".\"daily_activity\" IN ('seated', 'mixed', 'onFeet')"
+        },
+        "estimate_profile_training_days_check": {
+          "name": "estimate_profile_training_days_check",
+          "value": "\"estimate_profile\".\"training_days_per_week\" BETWEEN 0 AND 7"
+        },
+        "estimate_profile_training_day_check": {
+          "name": "estimate_profile_training_day_check",
+          "value": "CASE WHEN jsonb_typeof(\"estimate_profile\".\"training_day\") = 'array' THEN jsonb_array_length(\"estimate_profile\".\"training_day\") <= 3 AND (\"estimate_profile\".\"training_days_per_week\" = 0) = (jsonb_array_length(\"estimate_profile\".\"training_day\") = 0) ELSE false END"
+        },
+        "estimate_profile_review_check": {
+          "name": "estimate_profile_review_check",
+          "value": "jsonb_typeof(\"estimate_profile\".\"review\") = 'object'"
+        },
+        "estimate_profile_goal_check": {
+          "name": "estimate_profile_goal_check",
+          "value": "\"estimate_profile\".\"goal\" IN ('muscleGain', 'recomposition', 'performance', 'maintenance')"
+        },
+        "estimate_profile_sport_context_check": {
+          "name": "estimate_profile_sport_context_check",
+          "value": "char_length(\"estimate_profile\".\"sport_context\") BETWEEN 1 AND 60"
         }
       },
       "isRLSEnabled": false
@@ -2702,348 +2970,6 @@
         "recipe_bank_id_check": {
           "name": "recipe_bank_id_check",
           "value": "\"recipe\".\"bank_id\" IS NULL OR \"recipe\".\"origin\" = 'bank'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.shopping_item": {
-      "name": "shopping_item",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "household_id": {
-          "name": "household_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "list_id": {
-          "name": "list_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "item_key": {
-          "name": "item_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "aisle": {
-          "name": "aisle",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "unit": {
-          "name": "unit",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "qty": {
-          "name": "qty",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "packs": {
-          "name": "packs",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "cooked": {
-          "name": "cooked",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "to_check": {
-          "name": "to_check",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "from_meal": {
-          "name": "from_meal",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "from_recurring": {
-          "name": "from_recurring",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "uses": {
-          "name": "uses",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "checked": {
-          "name": "checked",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "checked_at": {
-          "name": "checked_at",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "at_home": {
-          "name": "at_home",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "at_home_at": {
-          "name": "at_home_at",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "removed": {
-          "name": "removed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "removed_at": {
-          "name": "removed_at",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "shopping_item_list_key_unit_idx": {
-          "name": "shopping_item_list_key_unit_idx",
-          "columns": [
-            {
-              "expression": "list_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "item_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "unit",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"shopping_item\".\"list_id\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "shopping_item_household_id_fkey": {
-          "name": "shopping_item_household_id_fkey",
-          "tableFrom": "shopping_item",
-          "tableTo": "household",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "shopping_item_list_fkey": {
-          "name": "shopping_item_list_fkey",
-          "tableFrom": "shopping_item",
-          "tableTo": "shopping_list",
-          "columnsFrom": [
-            "list_id",
-            "household_id"
-          ],
-          "columnsTo": [
-            "id",
-            "household_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "shopping_item_item_key_check": {
-          "name": "shopping_item_item_key_check",
-          "value": "\"shopping_item\".\"item_key\" ~ '^(food|name):'"
-        },
-        "shopping_item_qty_check": {
-          "name": "shopping_item_qty_check",
-          "value": "\"shopping_item\".\"qty\" > 0"
-        },
-        "shopping_item_origin_check": {
-          "name": "shopping_item_origin_check",
-          "value": "(\"shopping_item\".\"list_id\" IS NULL) = (NOT \"shopping_item\".\"from_meal\" AND NOT \"shopping_item\".\"from_recurring\") AND (\"shopping_item\".\"list_id\" IS NOT NULL OR \"shopping_item\".\"qty\" IS NULL)"
-        },
-        "shopping_item_uses_check": {
-          "name": "shopping_item_uses_check",
-          "value": "cardinality(\"shopping_item\".\"uses\") <= 50 AND (cardinality(\"shopping_item\".\"uses\") = 0 OR \"shopping_item\".\"from_meal\")"
-        },
-        "shopping_item_register_check": {
-          "name": "shopping_item_register_check",
-          "value": "\"shopping_item\".\"checked_at\" >= 0 AND \"shopping_item\".\"at_home_at\" >= 0 AND \"shopping_item\".\"removed_at\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.shopping_list": {
-      "name": "shopping_list",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "household_id": {
-          "name": "household_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "start": {
-          "name": "start",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rev": {
-          "name": "rev",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "source_stamp": {
-          "name": "source_stamp",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "generated_at": {
-          "name": "generated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "shopping_list_household_id_fkey": {
-          "name": "shopping_list_household_id_fkey",
-          "tableFrom": "shopping_list",
-          "tableTo": "household",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "shopping_list_household_start_key": {
-          "name": "shopping_list_household_start_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "household_id",
-            "start"
-          ]
-        },
-        "shopping_list_id_household_key": {
-          "name": "shopping_list_id_household_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "household_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "shopping_list_rev_check": {
-          "name": "shopping_list_rev_check",
-          "value": "\"shopping_list\".\"rev\" >= 0"
         }
       },
       "isRLSEnabled": false

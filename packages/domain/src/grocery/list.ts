@@ -107,7 +107,10 @@ function sane(op: ListOp): boolean {
 /**
  * Applies ops to the list (ADR-091). Total and deterministic: the result of one batch does not
  * depend on the order or duplication of its ops. Adds go first, in `(at, id)` order; the register
- * ops are commutative. Items are never deleted: a removed item stays as a tombstone.
+ * ops are pure per-field last-write-wins, so any split into batches converges. Items are never
+ * deleted: a removed item stays as a tombstone. `ignored` counts ops that were rejected (bad shape,
+ * past the batch cap, too old, unknown id, refused add) or lost to a different value; replays and
+ * ops equal to the current state are not counted.
  */
 export function applyListOps(
   items: readonly ListItem[],
@@ -118,25 +121,32 @@ export function applyListOps(
   const horizon = opts.now - LIST_BOUNDS.opMaxAgeDays * DAY_MS;
   const today = localIsoDate(opts.now, LISBON);
   let applied = 0;
+  let ignored = Math.max(0, ops.length - LIST_BOUNDS.opsMax);
 
-  const live = ops
-    .slice(0, LIST_BOUNDS.opsMax)
-    .filter(sane)
+  const capped = ops.slice(0, LIST_BOUNDS.opsMax).filter(sane);
+  const live = capped
     .map((o): ListOp => ({ ...o, at: Math.min(o.at, opts.now) }))
     .filter((o) => o.at >= horizon);
+  ignored += Math.min(ops.length, LIST_BOUNDS.opsMax) - live.length;
 
   const adds = live
     .filter((o): o is Extract<ListOp, { op: 'add' }> => o.op === 'add')
     .sort((a, b) => a.at - b.at || cmp(a.id, b.id) || cmp(a.key, b.key));
   for (const a of adds) {
-    if (state.has(a.id)) continue;
+    if (state.has(a.id)) continue; // a replay of an applied add: harmless, not ignored
     // Expired cart items are hidden from the user, so they must not block adds or count to the cap.
     const manualRows = [...state.values()].filter((i) => i.start === null);
-    if (manualRows.length >= LIST_BOUNDS.manualRowsMax) continue;
     const open = manualRows.filter((i) => isOpenManual(i, today));
-    if (open.length >= LIST_BOUNDS.manualMax || open.some((i) => i.key === a.key)) continue;
     const p = opts.product(a.key);
-    if (!p) continue;
+    if (
+      manualRows.length >= LIST_BOUNDS.manualRowsMax ||
+      open.length >= LIST_BOUNDS.manualMax ||
+      open.some((i) => i.key === a.key) ||
+      !p
+    ) {
+      ignored += 1;
+      continue;
+    }
     state.set(a.id, {
       id: a.id,
       start: null,
@@ -165,25 +175,27 @@ export function applyListOps(
     .sort((a, b) => a.at - b.at || cmp(a.id, b.id) || cmp(a.op, b.op) || +a.value - +b.value);
   for (const o of regs) {
     const cur = state.get(o.id);
-    if (!cur) continue;
+    if (!cur) {
+      ignored += 1;
+      continue;
+    }
     const [flag, at] =
       o.op === 'check'
         ? (['checked', 'checkedAt'] as const)
         : o.op === 'atHome'
           ? (['atHome', 'atHomeAt'] as const)
           : (['removed', 'removedAt'] as const);
-    if (!lwwWins({ at: o.at, value: o.value }, { at: cur[at], value: cur[flag] })) continue;
-    const next = { ...cur, [flag]: o.value, [at]: o.at };
-    // Reopening a manual item is an add: it must respect the cap and the open-key dedupe.
-    if (next.start === null && isOpenManual(next, today) && !isOpenManual(cur, today)) {
-      const others = [...state.values()].filter((i) => i.id !== cur.id && isOpenManual(i, today));
-      if (others.length >= LIST_BOUNDS.manualMax || others.some((i) => i.key === cur.key)) continue;
+    if (!lwwWins({ at: o.at, value: o.value }, { at: cur[at], value: cur[flag] })) {
+      // Losing with the value the register already holds is a harmless no-op, not a rejection.
+      if (o.value !== cur[flag]) ignored += 1;
+      continue;
     }
+    const next = { ...cur, [flag]: o.value, [at]: o.at };
     state.set(o.id, next);
     applied += 1;
   }
 
-  return { items: [...state.values()], applied, ignored: ops.length - applied };
+  return { items: [...state.values()], applied, ignored };
 }
 
 /** Which origins each item key has: `meal` from the week's meals, `recurring` from the schedule. */
