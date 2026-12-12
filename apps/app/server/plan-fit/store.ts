@@ -22,6 +22,7 @@ import {
   type PlanFitView,
   planFitSummary,
   planFitView,
+  type PlanRulesVersion,
   recordObservation,
   validatePlanFitDoc,
 } from '@prato/domain';
@@ -139,14 +140,15 @@ const state = ({ enabled, view, summary }: PlanFitState): PlanFitState => ({
 
 /**
  * The caller's plan fit for `today`. Appends a changed observation with the CAS loop (after the
- * retries it serves the in-memory result without writing); `readOnly` never writes (MCP).
+ * retries it serves the in-memory result without writing); `readOnly` never writes (MCP). `current`
+ * is the caller's already-loaded plan versions, when the caller has them.
  */
 export async function readPlanFit(
   sdb: PlanFitTxDb,
   today: IsoDate,
-  { readOnly = false }: { readOnly?: boolean } = {},
+  { readOnly = false, current }: { readOnly?: boolean; current?: readonly PlanRulesVersion[] } = {},
 ): Promise<PlanFitRead> {
-  const inputs = await planFitInputs(sdb, today);
+  const inputs = await planFitInputs(sdb, today, current);
   let stored = await readDoc(sdb);
   let c = compute(stored, inputs, today);
   if (readOnly) return c;

@@ -11,6 +11,7 @@ import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { seedActivePlan } from '../db/test/plan-rules.ts';
 import { scopeForPerson } from '../db/test/scope.ts';
 import { putMeasurement, putProfile } from '../measurements/store.ts';
+import { loadCurrent } from '../plan-rules/store.ts';
 import { routineTraining, toPlanFitEstimate } from './inputs.ts';
 import {
   PLAN_FIT_WRITE_RETRIES,
@@ -92,6 +93,24 @@ describe('readPlanFit', () => {
     const later = await readPlanFit(a, addDays(DAY0, 20), { readOnly: true });
     expect(later.view.kinds).toEqual(['energyBelowEstimate', 'proteinBelowEstimate']);
     expect(JSON.stringify(await rows())).toBe(before);
+  });
+
+  it('reuses already-loaded plan versions instead of reading them again', async () => {
+    const current = await loadCurrent(a);
+    const tables: string[] = [];
+    const own = {
+      ...a.own,
+      select: ((name: string, opts?: unknown) => {
+        tables.push(name);
+        return (a.own.select as (n: string, o?: unknown) => unknown)(name, opts);
+      }) as ScopedDb['own']['select'],
+    } as ScopedDb['own'];
+    const r = await readPlanFit({ ...a, own }, DAY0, { readOnly: true, current });
+    expect(r.summary?.asOf).toBe(DAY0);
+    expect(tables).not.toContain('plan_rules_version');
+    tables.length = 0;
+    await readPlanFit({ ...a, own }, DAY0, { readOnly: true });
+    expect(tables).toContain('plan_rules_version');
   });
 
   it('a second change on the same day replaces that day’s entry', async () => {

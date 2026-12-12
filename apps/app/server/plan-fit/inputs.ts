@@ -16,6 +16,7 @@ import {
   type LoggedWeek,
   type ObserveInput,
   type PlanFitEstimate,
+  type PlanRulesVersion,
   type TrainingLoad,
 } from '@prato/domain';
 import { currentEstimate, type MeasurementTxDb, readProfile } from '../measurements/store.ts';
@@ -68,9 +69,16 @@ export interface PlanFitInputs {
   readonly logged: readonly LoggedWeek[];
 }
 
-/** The caller's observation for `today`, from their own active plan, estimate and routine. */
-export async function planFitInputs(sdb: PlanFitTxDb, today: IsoDate): Promise<PlanFitInputs> {
-  const current = await loadCurrent(sdb);
+/**
+ * The caller's observation for `today`, from their own active plan, estimate and routine. `current`
+ * is the caller's already-loaded `loadCurrent` list (MCP `context` has it), so it is not read twice.
+ */
+export async function planFitInputs(
+  sdb: PlanFitTxDb,
+  today: IsoDate,
+  current?: readonly PlanRulesVersion[],
+): Promise<PlanFitInputs> {
+  current ??= await loadCurrent(sdb);
   const active = current.find((v) => v.status === 'active');
   if (!active) return { observe: null, hasEstimate: false, logged: [] };
   const [estimate, profile] = await Promise.all([

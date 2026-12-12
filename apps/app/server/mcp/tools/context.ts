@@ -12,6 +12,7 @@ import {
   localIsoDate,
   type PlanFitDigest,
   type PlanReviewPending,
+  type PlanRulesVersion,
   planReviewPending,
   renderContextDigest,
   supplementDigest,
@@ -57,9 +58,10 @@ async function planFitPart(
   sdb: McpScopedDb,
   today: IsoDate,
   detail: 'brief' | 'full',
+  history: Promise<readonly PlanRulesVersion[]>,
 ): Promise<{ planReview: PlanReviewPending | null; planFit?: PlanFitDigest } | null> {
   try {
-    const r = await readPlanFit(sdb, today, { readOnly: true });
+    const r = await readPlanFit(sdb, today, { readOnly: true, current: await history });
     return {
       planReview: planReviewPending(r.status, r.view, today),
       ...(detail === 'full'
@@ -81,12 +83,14 @@ export async function contextResult(
   if (!sdb) return toolError('no_household');
   const now = clock().getTime();
   const today = localIsoDate(now, timeZone);
+  // Loaded once: the plan line and the plan fit both read the caller's current versions.
+  const current = loadCurrent(sdb);
   const [household, members, history, supplementLine, planFit] = await Promise.all([
     sdb.household(),
     sdb.members(),
-    loadCurrent(sdb),
+    current,
     supplementsPart(sdb, today, detail),
-    planFitPart(sdb, today, detail),
+    planFitPart(sdb, today, detail, current),
   ]);
   const me = members.find((m) => m.isSelf);
   if (!me) return toolError('no_household');
