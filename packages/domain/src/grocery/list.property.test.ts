@@ -6,6 +6,7 @@ import type { PersonalMeal } from '../planner/types';
 import type { RecipeContent } from '../recipes/types';
 import {
   LIST_BOUNDS,
+  ORIGINS,
   applyListOps,
   buildWeekList,
   cartExpired,
@@ -142,11 +143,11 @@ describe('applyListOps', () => {
     );
   });
 
-  it('never touches unaddressed items and counts applied plus ignored', () => {
+  it('never touches unaddressed items and never over-counts applied plus ignored', () => {
     fc.assert(
       fc.property(fc.array(opArb, { maxLength: 20 }), (ops) => {
         const r = applyListOps(generated, ops, opts);
-        expect(r.applied + r.ignored).toBe(ops.length);
+        expect(r.applied + r.ignored).toBeLessThanOrEqual(ops.length);
         for (const g of generated) {
           if (ops.some((o) => o.id === g.id && o.op !== 'add')) continue;
           expect(r.items.find((i) => i.id === g.id)).toEqual(g);
@@ -154,6 +155,76 @@ describe('applyListOps', () => {
       }),
       RUN,
     );
+  });
+
+  it('converges when the ops are split into any batches applied in any order', () => {
+    fc.assert(
+      fc.property(
+        fc.array(opArb, { maxLength: 24 }),
+        fc.array(fc.nat({ max: 3 }), { minLength: 24, maxLength: 24 }),
+        fc.nat(),
+        (all, cuts, seed) => {
+          // Adds compete for keys and the cap depending on state, so batches carry register ops.
+          const ops = all.filter((o) => o.op !== 'add');
+          const base = [...generated, ...ids.map((id) => item({ id, key: `food:f-${id}` }))];
+          const whole = applyListOps(base, ops, opts);
+          const batches: ListOp[][] = [[], [], [], []];
+          ops.forEach((o, n) => batches[cuts[n] ?? 0]?.push(o));
+          const order = [0, 1, 2, 3].sort(
+            (a, b) => (((a + 1) * (seed + 3)) % 5) - (((b + 1) * (seed + 3)) % 5),
+          );
+          let items: readonly ListItem[] = base;
+          for (const b of order) items = applyListOps(items, batches[b] ?? [], opts).items;
+          expect(canon({ items })).toBe(canon(whole));
+        },
+      ),
+      RUN,
+    );
+  });
+
+  it('a stale check or older value cannot reopen or override, but a newer one does, in any batch', () => {
+    const rm = (value: boolean, at: number): ListOp => ({ op: 'remove', id: 'g1', value, at });
+    const removed = applyListOps(generated, [rm(true, NOW - 5)], opts).items;
+    expect(applyListOps(removed, [rm(false, NOW - 9)], opts).items[0]?.removed).toBe(true);
+    expect(applyListOps(removed, [rm(false, NOW - 1)], opts).items[0]?.removed).toBe(false);
+  });
+
+  it('does not count harmless no-ops as ignored', () => {
+    const t = (value: boolean, at: number): ListOp => ({ op: 'check', id: 'g1', value, at });
+    const checked = applyListOps(generated, [t(true, NOW - 5)], opts).items;
+    // Equal to the current state, and older with the same value: nothing was rejected.
+    const same = applyListOps(checked, [t(true, NOW - 5), t(true, NOW - 9)], opts);
+    expect(same).toMatchObject({ applied: 0, ignored: 0 });
+    // Newer with the same value is applied, not ignored.
+    expect(applyListOps(checked, [t(true, NOW - 2)], opts)).toMatchObject({
+      applied: 1,
+      ignored: 0,
+    });
+    // Older with a different value is a real rejection.
+    expect(applyListOps(checked, [t(false, NOW - 9)], opts)).toMatchObject({
+      applied: 0,
+      ignored: 1,
+    });
+    // A replayed add of an existing id is idempotent, not a rejection.
+    const added = applyListOps([], [{ op: 'add', id: 'a', key: 'name:champo', at: NOW - 3 }], opts);
+    expect(
+      applyListOps(added.items, [{ op: 'add', id: 'a', key: 'name:champo', at: NOW - 3 }], opts),
+    ).toMatchObject({ applied: 0, ignored: 0 });
+  });
+
+  it('counts only real rejections: unknown ids, bad shape, too old, refused adds, past the cap', () => {
+    const bad = { op: 'nope', id: 'x', at: NOW } as unknown as ListOp;
+    const r = applyListOps(
+      generated,
+      [
+        { op: 'check', id: 'zz', value: true, at: NOW },
+        bad,
+        { op: 'check', id: 'g1', value: true, at: NOW - 8 * DAY },
+        { op: 'add', id: 'a', key: 'name:nope', at: NOW },
+      ],
+      opts,
+    );
+    expect(r).toMatchObject({ applied: 0, ignored: 4 });
   });
 
   it('ignores ops older than 7 days and clamps the future to now', () => {
@@ -241,7 +312,8 @@ describe('applyListOps', () => {
       value: true,
       at: NOW,
     }));
-    expect(applyListOps(generated, many, opts).ignored).toBe(101 - 1);
+    // Only the op past the cap is rejected; the 100 identical ones are one write plus harmless replays.
+    expect(applyListOps(generated, many, opts)).toMatchObject({ applied: 1, ignored: 1 });
     expect(
       applyListOps(generated, [{ op: 'check', id: 'zz', value: true, at: NOW }], opts).applied,
     ).toBe(0);
@@ -391,57 +463,143 @@ const RECIPE = (name: string, foodId: string): RecipeContent =>
   }) as unknown as RecipeContent;
 
 describe('buildWeekList', () => {
-  const recipes = new Map([
-    ['r-shared', RECIPE('Shared', 'f-a')],
-    ['r-personal', RECIPE('Personal', 'f-e')],
-  ]);
-  const personal = (o: Partial<PersonalMeal> = {}): PersonalMeal => ({
-    key: '2027-01-04:breakfast:m-a',
-    date: '2027-01-04',
-    slot: 'breakfast',
-    recipeId: 'r-personal',
-    scale: 1,
-    items: [],
-    gaps: [],
-    fit: null,
-    why: [],
-    ...o,
-  });
-  const week = (pm: PersonalMeal[], eaters = ['m-a', 'm-b']) => ({
-    meals: [plannedMeal({ recipeId: 'r-shared', eaters })],
-    servings: [],
-    personalMeals: pm,
-    recipes,
-  });
   const base = { index: IDX, foods: FOODS, from: '2027-01-04', start: '2027-01-04' } as const;
 
-  it('uses only shared recipes in `uses`; a personal-only line has none', () => {
-    const { lines } = buildWeekList({ ...base, week: week([personal()]) });
-    const a = lines.find((l) => l.key === 'food:f-a');
-    const e = lines.find((l) => l.key === 'food:f-e');
-    expect(a?.uses).toEqual(['r-shared']);
-    expect(e).toBeDefined();
-    expect(e?.uses).toEqual([]);
-    expect(e?.origins).toEqual(['meal']);
-    expect(JSON.stringify(lines)).not.toContain('r-personal');
+  // Sentinels that must never reach the output: personal recipe ids and names, member ids, plan text.
+  const FOOD_IDS = ['f-a', 'f-b', 'f-c', 'f-d', 'f-e'] as const;
+  const caseArb = fc.record({
+    shared: fc.uniqueArray(fc.constantFrom(...FOOD_IDS), { minLength: 1, maxLength: 4 }),
+    personal: fc.array(
+      fc.record({
+        food: fc.constantFrom(...FOOD_IDS),
+        owner: fc.constantFrom('a', 'b'),
+        scale: fc.double({ min: 0.5, max: 2, noNaN: true }),
+        grams: fc.integer({ min: 1, max: 500 }),
+        slot: fc.constantFrom('breakfast', 'snack'),
+      }),
+      { maxLength: 4 },
+    ),
+    members: fc.uniqueArray(
+      fc.string({
+        unit: fc.constantFrom('0', '1', '2', '3', 'a', 'b', 'c', 'd'),
+        minLength: 4,
+        maxLength: 6,
+      }),
+      {
+        minLength: 2,
+        maxLength: 2,
+      },
+    ),
+  });
+  function run(c: {
+    shared: readonly string[];
+    personal: readonly {
+      food: string;
+      owner: string;
+      scale: number;
+      grams: number;
+      slot: string;
+    }[];
+    members: readonly string[];
+  }) {
+    const [ma = 'ma', mb = 'mb'] = c.members.map((h) => `MEMBER-${h}`);
+    const rec = new Map<string, RecipeContent>();
+    const meals = c.shared.map((food, n) => {
+      rec.set(`shared-${food}`, RECIPE(`Shared ${food}`, food));
+      return plannedMeal({
+        key: `2027-01-0${String(4 + (n % 3))}:lunch`,
+        recipeId: `shared-${food}`,
+        eaters: [ma, mb],
+      });
+    });
+    const personalMeals = c.personal.map((p, n): PersonalMeal => {
+      const id = `PRIVREC-${String(n)}`;
+      rec.set(id, RECIPE(`PRIVNAME-${String(n)}`, p.food));
+      const owner = p.owner === 'a' ? ma : mb;
+      return {
+        key: `2027-01-04:${p.slot}:${owner}`,
+        date: '2027-01-04',
+        slot: p.slot as PersonalMeal['slot'],
+        recipeId: id,
+        scale: p.scale,
+        items: [{ foodId: null, grams: p.grams, text: `§PLANTEXT-${String(n)}` } as never],
+        gaps: [],
+        fit: 'within',
+        why: [],
+      };
+    });
+    const out = buildWeekList({
+      ...base,
+      week: { meals, servings: [], personalMeals, recipes: rec },
+    });
+    return { out, ma, mb, sharedIds: [...c.shared.map((f) => `shared-${f}`)] };
+  }
+
+  it('never leaks personal recipes, member ids, plan text or the need; shape invariants hold', () => {
+    fc.assert(
+      fc.property(caseArb, (c) => {
+        const { out, ma, mb, sharedIds } = run(c);
+        const json = JSON.stringify(out);
+        for (const banned of ['PRIVREC', 'PRIVNAME', 'PLANTEXT', '§', ma, mb])
+          expect(json).not.toContain(banned);
+        const seen = new Set<string>();
+        for (const l of out.lines) {
+          expect(Object.keys(l)).not.toContain('need');
+          expect(l.origins.length).toBeGreaterThan(0);
+          expect(l.origins.every((o) => ORIGINS.includes(o))).toBe(true);
+          expect(l.uses.length).toBeLessThanOrEqual(LIST_BOUNDS.usesMax);
+          expect(l.uses.every((u) => sharedIds.includes(u))).toBe(true);
+          if (!l.origins.includes('meal')) expect(l.uses).toEqual([]);
+          if (l.check) expect(l.qty).toBeNull();
+          if (l.qty !== null) expect(Number.isFinite(l.qty) && l.qty > 0).toBe(true);
+          const k = `${l.key}|${l.unit}`;
+          expect(seen.has(k)).toBe(false);
+          seen.add(k);
+        }
+        const sorted = [...out.lines].sort(
+          (a, b) =>
+            AISLES.indexOf(a.aisle) - AISLES.indexOf(b.aisle) ||
+            (a.name.toLowerCase() < b.name.toLowerCase()
+              ? -1
+              : a.name.toLowerCase() > b.name.toLowerCase()
+                ? 1
+                : 0),
+        );
+        expect(out.lines.map((l) => AISLES.indexOf(l.aisle))).toEqual(
+          sorted.map((l) => AISLES.indexOf(l.aisle)),
+        );
+      }),
+      RUN,
+    );
   });
 
   it('is invariant under member relabelling and personal-meal owner swaps', () => {
-    const a = buildWeekList({ ...base, week: week([personal()], ['m-a', 'm-b']) });
-    const b = buildWeekList({
-      ...base,
-      week: week([personal({ key: '2027-01-04:breakfast:m-b' })], ['m-x', 'm-y']),
-    });
-    expect(b).toEqual(a);
+    fc.assert(
+      fc.property(caseArb, (c) => {
+        const base = run(c).out;
+        const relabelled = run({ ...c, members: c.members.map((h) => `${h}z`) }).out;
+        const swapped = run({
+          ...c,
+          personal: c.personal.map((p) => ({ ...p, owner: p.owner === 'a' ? 'b' : 'a' })),
+        }).out;
+        expect(relabelled).toEqual(base);
+        expect(swapped).toEqual(base);
+      }),
+      RUN,
+    );
   });
 
-  it('never carries plan text, quantities beyond the rounded buy, or the need', () => {
-    const { lines } = buildWeekList({
-      ...base,
-      week: week([personal({ items: [{ foodId: null, grams: 50, text: '§secret' } as never] })]),
-    });
-    expect(JSON.stringify(lines)).not.toContain('§');
-    for (const l of lines) expect(Object.keys(l)).not.toContain('need');
+  it('personal-only demand adds lines with no uses and never changes shared `uses`', () => {
+    fc.assert(
+      fc.property(caseArb, (c) => {
+        const withP = run(c).out.lines;
+        const without = run({ ...c, personal: [] }).out.lines;
+        for (const l of without) expect(withP.find((w) => w.key === l.key)?.uses).toEqual(l.uses);
+        for (const l of withP)
+          if (!without.some((w) => w.key === l.key)) expect(l.uses).toEqual([]);
+      }),
+      RUN,
+    );
   });
 
   it('makes a recurring-only list when there is no week, with the recurring origin', () => {
@@ -464,7 +622,16 @@ describe('buildWeekList', () => {
         },
       ],
     });
-    const { lines } = buildWeekList({ ...base, index: idx, week: week([]) });
+    const { lines } = buildWeekList({
+      ...base,
+      index: idx,
+      week: {
+        meals: [plannedMeal({ recipeId: 'r-shared', eaters: ['m-a', 'm-b'] })],
+        servings: [],
+        personalMeals: [],
+        recipes: new Map([['r-shared', RECIPE('Shared', 'f-a')]]),
+      },
+    });
     expect(lines.find((l) => l.key === 'food:f-a')?.origins).toEqual(['meal', 'recurring']);
   });
 
@@ -479,26 +646,18 @@ describe('buildWeekList', () => {
   });
 });
 
-describe('manual bounds on reopen', () => {
+describe('manual bounds', () => {
   const m = (o: Partial<ListItem>) => item({ start: null, origins: ['manual'], ...o });
-  const opArb = fc.oneof(
-    fc.record({
-      op: fc.constant('add' as const),
-      id: fc.constantFrom('a', 'b', 'c', 'd', 'e'),
-      key: fc.constantFrom(...KEYS),
-      at: fc.integer({ min: NOW - 6 * DAY, max: NOW }),
-    }),
-    fc.record({
-      op: fc.constantFrom('check' as const, 'remove' as const),
-      id: fc.constantFrom('a', 'b', 'c', 'd', 'e'),
-      value: fc.boolean(),
-      at: fc.integer({ min: NOW - 6 * DAY, max: NOW }),
-    }),
-  );
+  const addArb = fc.record({
+    op: fc.constant('add' as const),
+    id: fc.constantFrom('a', 'b', 'c', 'd', 'e'),
+    key: fc.constantFrom(...KEYS),
+    at: fc.integer({ min: NOW - 6 * DAY, max: NOW }),
+  });
 
-  it('never exceeds the cap or duplicates an open key', () => {
+  it('adds never exceed the cap or duplicate an open key', () => {
     fc.assert(
-      fc.property(fc.array(fc.array(opArb, { maxLength: 30 }), { maxLength: 5 }), (batches) => {
+      fc.property(fc.array(fc.array(addArb, { maxLength: 30 }), { maxLength: 5 }), (batches) => {
         let items: readonly ListItem[] = [];
         for (const b of batches) items = applyListOps(items, b, opts).items;
         const open = items.filter((i) => i.start === null && !i.removed && !cartExpired(i, TODAY));
@@ -509,20 +668,11 @@ describe('manual bounds on reopen', () => {
     );
   });
 
-  it('refuses to reopen over a duplicate open key or past the cap', () => {
+  it('reopening is plain field last-write-wins, with no guard on other items', () => {
     const a = m({ id: 'a', key: 'food:f-a', removed: true, removedAt: 5 });
     const b = m({ id: 'b', key: 'food:f-a' });
     const r = applyListOps([a, b], [{ op: 'remove', id: 'a', value: false, at: NOW }], opts);
-    expect(r.items.find((i) => i.id === 'a')?.removed).toBe(true);
-    const full = Array.from({ length: LIST_BOUNDS.manualMax }, (_, n) =>
-      m({ id: `x${String(n)}`, key: `name:k${String(n)}` }),
-    );
-    const r2 = applyListOps(
-      [...full, m({ id: 'z', key: 'food:f-b', removed: true, removedAt: 5 })],
-      [{ op: 'remove', id: 'z', value: false, at: NOW }],
-      opts,
-    );
-    expect(r2.items.find((i) => i.id === 'z')?.removed).toBe(true);
+    expect(r.items.find((i) => i.id === 'a')?.removed).toBe(false);
   });
 
   it('caps stored manual rows', () => {
