@@ -229,22 +229,28 @@
   ],
   "ingredients": [
     {
-      "id": "fish",
-      "aliases": [
-        "oleo de peixe",
-        "fish oil",
-        "omega 3",
-        "oleo de figado de bacalhau",
-        "colagenio marinho"
-      ],
+      "id": "fishOmega",
+      "aliases": ["omega 3"],
       "unless": ["algas", "algae", "vegan", "vegano", "vegana"],
       "contains": ["fish"],
       "sources": ["eurFic"]
     },
     {
-      "id": "crustaceans",
-      "aliases": ["krill", "glucosamina", "quitosano"],
+      "id": "fish",
+      "aliases": ["oleo de peixe", "fish oil", "oleo de figado de bacalhau", "colagenio marinho"],
+      "contains": ["fish"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "crustaceansChitosan",
+      "aliases": ["glucosamina", "quitosano"],
       "unless": ["vegan", "vegano", "vegana"],
+      "contains": ["crustaceans"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "crustaceans",
+      "aliases": ["krill"],
       "contains": ["crustaceans"],
       "sources": ["eurFic"]
     },

@@ -122,6 +122,42 @@ describe('validateReviewContent', () => {
       (d: Doc) => set(d, 'categories[1].doseAbove[1].unit', 'mg'),
     ],
     ['badShape@categories[0]', (d: Doc) => set(d, 'categories[0]', 3)],
+    ['badShape@sources[0]', (d: Doc) => set(d, 'sources[0]', 3)],
+    ['badShape@ingredients[0]', (d: Doc) => set(d, 'ingredients[0]', 3)],
+    ['badShape@freeFrom[0]', (d: Doc) => set(d, 'freeFrom[0]', 3)],
+    ['badShape@categories[2].doseAbove[0]', (d: Doc) => set(d, 'categories[2].doseAbove[0]', 3)],
+    [
+      'badShape@categories[2].doseAbove[0].unit',
+      (d: Doc) => set(d, 'categories[2].doseAbove[0].unit', 3),
+    ],
+    [
+      'badShape@categories[2].doseAbove[0].amount',
+      (d: Doc) => set(d, 'categories[2].doseAbove[0].amount', 'x'),
+    ],
+    [
+      'outOfBounds@categories[2].doseAbove',
+      (d: Doc) =>
+        set(d, 'categories[2].doseAbove', [
+          { amount: 1, unit: 'mg' },
+          { amount: 1, unit: 'IU' },
+          { amount: 1, unit: 'g' },
+        ]),
+    ],
+    ['badShape@categories[0].sources[0]', (d: Doc) => set(d, 'categories[0].sources', [3])],
+    ['badShape@categories[0].unless', (d: Doc) => set(d, 'categories[0].unless', 'x')],
+    ['badShape@ingredients[0].unless', (d: Doc) => set(d, 'ingredients[0].unless', 'x')],
+    ['badShape@ingredients[0].contains', (d: Doc) => set(d, 'ingredients[0].contains', 'x')],
+    ['badShape@ingredients[0].contains[0]', (d: Doc) => set(d, 'ingredients[0].contains', [3])],
+    ['badShape@categories[0].name', (d: Doc) => set(d, 'categories[0].name', 3)],
+    ['badShape@categories[0].sources', (d: Doc) => set(d, 'categories[0].sources', 'x')],
+    ['blank@freeFrom[0].phrase', (d: Doc) => set(d, 'freeFrom[0].phrase', '-.-')],
+    ['badShape@sources[0].id', (d: Doc) => set(d, 'sources[0].id', 3)],
+    ['badShape@sources[0].url', (d: Doc) => set(d, 'sources[0].url', 3)],
+    ['badShape@ingredients[0].id', (d: Doc) => set(d, 'ingredients[0].id', 3)],
+    ['badShape@freeFrom[0].phrase', (d: Doc) => set(d, 'freeFrom[0].phrase', 3)],
+    ['badShape@categories[0].id', (d: Doc) => set(d, 'categories[0].id', 3)],
+    ['badShape@reviewedOn', (d: Doc) => set(d, 'reviewedOn', 3)],
+    ['outOfBounds@version', (d: Doc) => set(d, 'version', 1.5)],
     ['badShape@sources', (d: Doc) => set(d, 'sources', {})],
     ['unknownKey@categories[0]', (d: Doc) => set(d, 'categories[0].tip', 'x')],
   ] as [string, (d: Doc) => Doc][])('single fault gives %s', (expected, mutate) => {
@@ -217,6 +253,14 @@ describe('dose gate', () => {
     expect(z(0.025, 'g')).toEqual([]);
     expect(z(0.026, 'g')).toEqual(['zinc']);
   });
+  it('an IU-only threshold never matches a mass dose', () => {
+    const d2 = set(doc(), 'categories[2].doseAbove', [{ amount: 4000, unit: 'IU' }]);
+    const p2 = prepareReview(d2 as unknown as typeof MINI);
+    const r = (amount: number, unit: Dose['unit']) =>
+      reviewCategories(item('Vitamina D', { dose: { amount, unit } }), p2);
+    expect(r(5000, 'mcg')).toEqual([]);
+    expect(r(5000, 'IU')).toEqual(['vitaminD']);
+  });
   it('M4: equal masses in g/mg/mcg agree', () => {
     fc.assert(
       fc.property(fc.integer({ min: 1, max: 100000 }), (mg) => {
@@ -260,6 +304,17 @@ describe('conflicts', () => {
     expect(c('Ómega 3', 'fish')).toEqual(['fish']);
     expect(c('Ómega 3 de algas', 'fish')).toEqual([]);
     expect(c('Ómega 3', 'milk')).toEqual([]);
+  });
+  it('an exception scopes to the ambiguous alias only', () => {
+    const real2 = validateReviewContent(real);
+    const pr = real2.ok ? prepareReview(real2.value) : P;
+    const f = (n: string, id: Sensitivity) =>
+      sensitivityConflicts(item(n).spec, pr, sens(id)).map((x) => x.sensitivity);
+    expect(f('Óleo de peixe e algas', 'fish')).toEqual(['fish']);
+    expect(f('Ómega 3 óleo de peixe e algas', 'fish')).toEqual(['fish']);
+    expect(f('Ómega 3 de algas', 'fish')).toEqual([]);
+    expect(f('Krill vegan', 'crustaceans')).toEqual(['crustaceans']);
+    expect(f('Glucosamina vegan', 'crustaceans')).toEqual([]);
   });
   it('keeps the level, canonical order and the strictest duplicate', () => {
     const r = sensitivityConflicts(item('Whey').spec, P, [
