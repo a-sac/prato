@@ -69,7 +69,7 @@ export interface WeekDeps {
   reference: () => FoodReference;
 }
 
-/** A swap whose substituted week fails the gate on shared or own data: a server bug, 500. */
+/** A swap whose accepted recipe cannot be served or stored: a server bug, 500. */
 export class WeekSwapInvalid extends Error {
   override readonly name = 'WeekSwapInvalid';
   constructor() {
@@ -510,8 +510,8 @@ const SWAP_ERROR: Record<'notFound' | 'notAnOption' | 'othersCell', WeekError> =
 };
 
 /**
- * `PATCH /api/weeks/:start/meals/:key { recipeId, rev }` (spec 033d AC9): only a current option,
- * re-gated on `checkAll`; another member's single-eater cells and personal meals are
+ * `PATCH /api/weeks/:start/meals/:key { recipeId, rev }` (spec 033d AC9): only a candidate the
+ * options would consider, gated on `checkAll`; another member's single-eater cells and personal meals are
  * `MEAL_NOT_FOUND`, like an unknown key. An own personal meal writes only the caller's row.
  */
 export async function swap(

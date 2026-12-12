@@ -214,6 +214,30 @@ describe('AC9 options', () => {
 });
 
 describe('AC9 swap write and AC7 approvals', () => {
+  it('undo restores a dish that no longer ranks in the top options', async () => {
+    await seedRecipes();
+    const w = await generate();
+    const previous = w.meals.find((m) => m.key === dinnerKey)?.recipeId ?? '';
+    // Faster dishes added after the week was planned outrank the original.
+    for (let i = 0; i < 10; i++) {
+      const res = await api(a().app, 'POST', '/api/recipes', {
+        cookie: a().cookie,
+        body: {
+          content: recipe(`Arroz rápido ${String(i)}`, { totalMinutes: 5, activeMinutes: 5 }),
+        },
+      });
+      expect(res.status).toBe(201);
+    }
+    const [pick] = await optionIds(a(), dinnerKey);
+    const res = await patch(a(), dinnerKey, pick ?? '', w.rev);
+    expect(res.status).toBe(200);
+    const after = await view(res);
+    expect(await optionIds(a(), dinnerKey)).not.toContain(previous);
+    const undo = await patch(a(), dinnerKey, previous, after.rev);
+    expect(undo.status).toBe(200);
+    expect((await view(undo)).meals.find((m) => m.key === dinnerKey)?.recipeId).toBe(previous);
+  });
+
   it('a shared swap writes the option, bumps rev, clears the other approval, and undoes', async () => {
     await seedRecipes();
     const w = await generate();
@@ -313,6 +337,78 @@ describe('AC9/AC6 edit rule and privacy', () => {
     }
     // A, likewise, cannot touch B's lone lunch.
     expect(await answer(await optionsOf(a(), aloneB))).toEqual(baseOptions);
+    expect(await rows()).toEqual(before);
+  });
+
+  it("with B's personal meals hidden, A's options never depend on B's lone lunch", async () => {
+    await seedRecipes();
+    // More dishes than the week uses, so the ranking could tell a hidden dish apart.
+    for (let i = 0; i < 10; i++) {
+      const res = await api(a().app, 'POST', '/api/recipes', {
+        cookie: a().cookie,
+        body: { content: recipe(`Arroz extra ${String(i)}`, { totalMinutes: 25 + i }) },
+      });
+      expect(res.status).toBe(201);
+    }
+    await lunchboxRoutine();
+    const off = await api(b().app, 'PATCH', '/api/me/sharing', {
+      cookie: b().cookie,
+      body: { personalMeals: false },
+    });
+    expect(off.status).toBe(200);
+    const w = await generate();
+    const aloneB = `${TODAY}:lunch:individual:${hh.ids.personB}`;
+    const keys = [dinnerKey, `${TODAY}:lunch:lunchbox:${hh.ids.personA}`];
+    const answers = async () =>
+      Promise.all(keys.map(async (k) => (await optionsOf(a(), k)).text()));
+    const before = await answers();
+    const [pick] = await optionIds(b(), aloneB);
+    expect(pick).toBeDefined();
+    const res = await patch(b(), aloneB, pick ?? '', w.rev);
+    expect(res.status).toBe(200);
+    expect((await storedDoc()).meals.find((m) => m.key === aloneB)?.recipeId).toBe(pick);
+    expect(await answers()).toEqual(before);
+  });
+
+  it("another member's private plan alone blocks a swap: 409 { code: 'OTHERS_CELL' } only, nothing written", async () => {
+    const ids = await seedRecipes();
+    const w = await generate();
+    const current = w.meals.find((m) => m.key === dinnerKey)?.recipeId;
+    // B's plan now caps rice dishes at none a week; every dinner candidate breaks only B's plan.
+    const sdbB = scopedDb(t.db, await scopeForPerson(t.db, hh.ids.personB));
+    await seedActivePlan(
+      sdbB,
+      {
+        ...SYNTHETIC_PLAN,
+        rules: [
+          ...SYNTHETIC_PLAN.rules,
+          {
+            kind: 'count',
+            id: 'sem-arroz',
+            subject: { type: 'tag', id: 'rice' },
+            per: 'week',
+            max: 0,
+            text: 'Sem arroz',
+          },
+        ],
+      },
+      '2026-02-01',
+    );
+    expect(await optionIds(a(), dinnerKey)).toEqual([]);
+    const before = await rows();
+    const codes: unknown[] = [];
+    for (const id of ids.slice(0, 5).filter((id) => id !== current)) {
+      const res = await patch(a(), dinnerKey, id, w.rev);
+      expect(res.status).toBe(409);
+      const text = await res.text();
+      codes.push(JSON.parse(text));
+      expect(text).not.toContain(hh.ids.personB);
+      expect(text).not.toContain('sem-arroz');
+      expect(text).not.toContain(dinnerKey);
+    }
+    expect(codes).toContainEqual({ code: 'OTHERS_CELL' });
+    for (const c of codes)
+      expect([{ code: 'OTHERS_CELL' }, { code: 'NOT_AN_OPTION' }]).toContainEqual(c);
     expect(await rows()).toEqual(before);
   });
 

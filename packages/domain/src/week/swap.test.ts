@@ -164,7 +164,7 @@ describe('swapOptions offered (033d)', () => {
 });
 
 describe('applySwap (033d)', () => {
-  it('AC9: accepts only a current option', () => {
+  it('AC9: accepts only an eligible candidate, never the current dish', () => {
     const { inp, household, persons } = build();
     const current = meal(household, SHARED).recipeId ?? '';
     expect(applySwap(inp, household, persons, MEMBER_IDS, SHARED, A, current, {})).toEqual({
@@ -251,6 +251,51 @@ describe('applySwap (033d)', () => {
   });
 });
 
+describe('applySwap undo and othersCell (033d)', () => {
+  it('accepts a valid candidate beyond the top options, so undo back to a slow dish works', () => {
+    const quick = Array.from({ length: 12 }, (_, i) =>
+      recipe(`r-q${String(i).padStart(2, '0')}`, { totalMinutes: 5 }),
+    );
+    const inp = plannerInput({ recipes: [...MORE, ...quick] });
+    const { household, persons } = build(inp);
+    // The original dish is the slowest lunch/dinner recipe: it ranks after every quick one.
+    const original = 'r-002';
+    const start = {
+      ...household,
+      meals: household.meals.map((m) =>
+        m.key === SHARED ? { ...m, recipeId: original, leftoverOf: null } : m,
+      ),
+    };
+    expect(validWith(inp, start, persons, SHARED, original)).toBe(true);
+    const [pick] = swapOptions(inp, start, persons, SHARED, A) ?? [];
+    const swapped = applySwap(inp, start, persons, MEMBER_IDS, SHARED, A, pick ?? '', {});
+    if (!swapped.ok) throw new Error(swapped.error);
+    expect(swapOptions(inp, swapped.household, persons, SHARED, A)).not.toContain(original);
+    const undo = applySwap(inp, swapped.household, persons, MEMBER_IDS, SHARED, A, original, {});
+    if (!undo.ok) throw new Error(undo.error);
+    expect(meal(undo.household, SHARED).recipeId).toBe(original);
+  });
+
+  it("refuses with a neutral othersCell when only the other member's private data blocks", () => {
+    const capped = {
+      ...defaultEater(B, null),
+      sensitivities: [{ id: 'milk' as const, level: 'smallOk' as const }],
+      smallOkWeeklyCap: 0,
+    };
+    const inp = plannerInput({ recipes: [...MORE, recipe('r-milk', { contains: ['milk'] })] }, [
+      defaultEater(A, null),
+      capped,
+    ]);
+    const { household, persons } = build(inp);
+    expect(household.meals.some((m) => m.recipeId === 'r-milk')).toBe(false);
+    expect(swapOptions(inp, household, persons, SHARED, A)).not.toContain('r-milk');
+    expect(applySwap(inp, household, persons, MEMBER_IDS, SHARED, A, 'r-milk', {})).toEqual({
+      ok: false,
+      error: 'othersCell',
+    });
+  });
+});
+
 describe('swapGate (033d)', () => {
   const empty: WeekCheck = { shared: [], personal: {} };
   it("answers a neutral othersCell when only another member's violations block", () => {
@@ -286,6 +331,42 @@ describe('swapOptions properties (033d)', () => {
         expect(swapOptions(c.inp, c.household, c.persons, target.key, viewer)).toEqual(options);
       }),
       { numRuns: RUNS, seed: 33_004 },
+    );
+  });
+});
+
+describe('swapOptions privacy (033d AC6)', () => {
+  it("A's options never depend on the dish of B's single-eater cells", () => {
+    // More dishes than cells, so some are unused this week and the ranking can tell them apart.
+    const extra = Array.from({ length: 16 }, (_, i) =>
+      recipe(`r-x${String(i).padStart(2, '0')}`, { totalMinutes: 10 + i }),
+    );
+    const { inp, household, persons } = build(plannerInput({ recipes: [...MORE, ...extra] }));
+    const bCells = household.meals.filter((m) => m.kind !== 'shared' && m.eaters[0] === B);
+    expect(bCells.length).toBeGreaterThan(0);
+    const aKeys = household.meals
+      .filter((m) => m.kind === 'shared' || m.eaters[0] === A)
+      .map((m) => m.key);
+    const ids = inp.recipes.filter((r) => r.meals.length > 0).map((r) => r.id);
+    const before = aKeys.map((k) => swapOptions(inp, household, persons, k, A));
+    fc.assert(
+      fc.property(
+        fc.array(fc.constantFrom(...ids), { minLength: bCells.length, maxLength: bCells.length }),
+        (picks) => {
+          const changed: WeekDoc = {
+            ...household,
+            meals: household.meals.map((m) => {
+              const i = bCells.findIndex((c) => c.key === m.key);
+              return i < 0
+                ? m
+                : { ...m, recipeId: picks[i] ?? m.recipeId, leftoverOf: null, cooksFor: [m.key] };
+            }),
+          };
+          fc.pre(isWeekValid(checkAll(...forCheck(changed, persons), inp)));
+          expect(aKeys.map((k) => swapOptions(inp, changed, persons, k, A))).toEqual(before);
+        },
+      ),
+      { numRuns: RUNS, seed: 33_005 },
     );
   });
 });

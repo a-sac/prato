@@ -179,8 +179,13 @@ export function swapOptions(
   const target = swapTarget(doc, persons, key, viewer);
   if (!target) return null;
   const prepared = prepareEaters(input);
+  // Only dishes the viewer may see: shared cells and their own single-eater cells. Another
+  // member's individual or lunch-box dish may be hidden from them (AC6), and ranking on it would
+  // reveal it through the order of the list.
   const used = new Set<string>();
-  for (const m of doc.meals) if (m.key !== key && m.recipeId !== null) used.add(m.recipeId);
+  for (const m of doc.meals)
+    if (m.key !== key && m.recipeId !== null && (m.kind === 'shared' || m.eaters[0] === viewer))
+      used.add(m.recipeId);
   for (const m of own(persons, viewer)?.meals ?? [])
     if (m.key !== key && m.recipeId !== null) used.add(m.recipeId);
   const recent = new Set(input.recent.map((r) => r.recipeId));
@@ -227,9 +232,12 @@ export type SwapResult =
   | { readonly ok: false; readonly error: 'notFound' | 'notAnOption' | 'othersCell' | 'invalid' };
 
 /**
- * `viewer` puts `recipeId` under `key` (spec 033d AC9): only a current `swapOptions` id is accepted;
- * the substituted week is re-gated on the full `checkAll`; a cell's household servings (and the
- * private `Serving` of each eater with a plan) are recomputed; approvals follow `afterEdit` (AC7).
+ * `viewer` puts `recipeId` under `key` (spec 033d AC9): any candidate `swapOptions` would consider
+ * (eligible, offered, not the current dish) is accepted, not only the displayed top
+ * `SWAP_LIMITS.options`, so "Desfazer" back to a dish that ranks lower still works; the substituted
+ * week is then gated on the full `checkAll`: another member's personal violations alone are
+ * `othersCell`, shared or own ones `notAnOption`. A cell's household servings (and the private
+ * `Serving` of each eater with a plan) are recomputed; approvals follow `afterEdit` (AC7).
  * `memberIds` is the household membership, `prefs` each member's usual portion (031b).
  */
 export function applySwap(
@@ -245,14 +253,14 @@ export function applySwap(
 ): SwapResult {
   const target = swapTarget(doc, persons, key, viewer);
   if (!target) return { ok: false, error: 'notFound' };
-  if (
-    !swapOptions(input, doc, persons, key, viewer, SWAP_LIMITS.options, offered)?.includes(recipeId)
-  )
-    return { ok: false, error: 'notAnOption' };
-  const recipe = input.recipes.find((r) => r.id === recipeId);
+  const prepared = prepareEaters(input);
+  const recipe = offered(recipeId)
+    ? candidates(input, prepared, target, viewer).find((r) => r.id === recipeId)
+    : undefined;
   if (!recipe) return { ok: false, error: 'notAnOption' };
   const next = substituted(input, doc, persons, target, viewer, recipe, prefs);
   const gate = swapGate(checkAll(...forCheck({ meals: next.meals }, next.persons), input), viewer);
+  if (gate === 'invalid') return { ok: false, error: 'notAnOption' };
   if (gate !== 'ok') return { ok: false, error: gate };
 
   if (target.kind === 'personal') {
@@ -262,7 +270,6 @@ export function applySwap(
   }
 
   const cell = next.meals.find((m) => m.key === key) ?? target.meal;
-  const prepared = prepareEaters(input);
   const changed: Record<PersonId, PersonWeekDoc> = {};
   const profiles: EaterProfile[] = [];
   for (const memberId of cell.eaters) {

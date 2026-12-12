@@ -81,6 +81,43 @@ describe('swap (033d AC9)', () => {
     expect(main().getAllByRole('link', { name: 'Feijoada teste' }).length).toBeGreaterThan(0);
   }, 20_000); // a full-screen axe pass with the sheet open
 
+  it('offers no undo where re-picking the previous recipe would not restore the meal', async () => {
+    const base = weekFor(starts.this);
+    const snack = `${day0}:afternoonSnack:p-a`;
+    const lunchKey = `${day0}:lunch:shared:all`;
+    const cases: { week: WeekView; meal: string; key: string }[] = [
+      // A personal meal measured against the viewer's plan.
+      {
+        week: { ...base, mine: { ...base.mine, fits: { [snack]: 'within' } } },
+        meal: t('screens.week.slots.afternoonSnack'),
+        key: snack,
+      },
+      // A leftover: it would come back as a fresh cook.
+      {
+        week: {
+          ...base,
+          meals: base.meals.map((m) =>
+            m.key === lunchKey ? { ...m, leftoverOf: `${day0}:dinner:shared:all` } : m,
+          ),
+        },
+        meal: lunch(),
+        key: lunchKey,
+      },
+    ];
+    for (const c of cases) {
+      const week = fakeWeek({ [starts.this]: c.week });
+      await setup(week);
+      await userEvent.click(await main().findByRole('button', { name: swapLabel(c.meal, day0) }));
+      await userEvent.click(
+        await screen.findByRole('button', { name: new RegExp(FAKE_OPTION.name) }),
+      );
+      expect(week.swap).toHaveBeenCalledWith(starts.this, c.key, FAKE_OPTION.id, 1);
+      expect(await main().findByText(t('screens.week.swap.swapped'))).toBeVisible();
+      expect(main().queryByRole('button', { name: t('screens.week.swap.undo') })).toBeNull();
+      cleanup();
+    }
+  });
+
   it("offers swap on shared and own cells and own personal meals, never on the other member's", async () => {
     await setup(fakeWeek({ [starts.this]: weekFor(starts.this) }));
     await main().findByRole('button', { name: swapLabel(lunch(), day0) });

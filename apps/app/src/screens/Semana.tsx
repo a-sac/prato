@@ -60,10 +60,10 @@ const WARNINGS: Partial<Record<string, MessageKey>> = {
   OTHERS_CELL: 'screens.week.swap.othersCell',
 };
 
-/** The last swap, for "Desfazer" (DR-30): the meal and the recipe it had before. */
+/** The last swap, for "Desfazer" (DR-30): the meal and the recipe it had before, when restorable. */
 interface LastSwap {
   key: string;
-  previous: string;
+  previous: string | null;
 }
 
 const isCode = (error: WeekError, code: string) => typeof error === 'object' && error.code === code;
@@ -134,7 +134,7 @@ export function Semana() {
 
   const loadOptions = useCallback((key: string) => api.options(start, key), [api, start]);
 
-  function swapTo(key: string, recipeId: string, previous: string | null) {
+  function swapTo(key: string, recipeId: string, previous: string | null, undo = false) {
     const rev = queryClient.getQueryData<WeekView | null>([...weekKey, start])?.rev;
     if (rev === undefined) return;
     void run(
@@ -142,17 +142,25 @@ export function Semana() {
       () => api.swap(start, key, recipeId, rev),
       'screens.week.swap.needsConnection',
     ).then((ok) => {
-      if (ok && previous !== null) setLastSwap({ key, previous });
+      if (ok && !undo) setLastSwap({ key, previous });
     });
   }
 
   const pick = (option: SwapOption) => {
     if (!swapping || !week) return;
     const key = swapping.key;
-    const previous =
-      week.meals.find((m) => m.key === key)?.recipeId ??
-      week.mine.meals.find((m) => m.key === key)?.recipeId ??
-      null;
+    // "Desfazer" only where re-picking the previous recipe restores the meal exactly: not a
+    // leftover (it would come back as a fresh cook) and not a personal meal measured against the
+    // viewer's plan (its equivalents and fit are not restored), ADR-067.
+    const cell = week.meals.find((m) => m.key === key);
+    const personal = week.mine.meals.find((m) => m.key === key);
+    const previous = cell
+      ? cell.leftoverOf === null
+        ? cell.recipeId
+        : null
+      : personal && !(key in week.mine.fits)
+        ? personal.recipeId
+        : null;
     swapTo(key, option.id, previous);
   };
 
@@ -218,14 +226,17 @@ export function Semana() {
         {lastSwap && !busy ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-input border border-line bg-surface-2 px-3 py-1">
             <p>{t('screens.week.swap.swapped')}</p>
-            <Button
-              className={nativeNeutralButtonClass}
-              onClick={() => {
-                swapTo(lastSwap.key, lastSwap.previous, null);
-              }}
-            >
-              {t('screens.week.swap.undo')}
-            </Button>
+            {lastSwap.previous !== null ? (
+              <Button
+                className={nativeNeutralButtonClass}
+                onClick={() => {
+                  if (lastSwap.previous !== null)
+                    swapTo(lastSwap.key, lastSwap.previous, null, true);
+                }}
+              >
+                {t('screens.week.swap.undo')}
+              </Button>
+            ) : null}
           </div>
         ) : null}
         {week ? <ProposalBanner week={week} /> : null}
