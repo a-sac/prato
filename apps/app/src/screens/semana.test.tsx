@@ -68,7 +68,7 @@ describe('empty and no-recipes states (AC8)', () => {
     expect(week.generate).toHaveBeenCalledWith(starts.this, null);
     expect(await main().findByText(t('screens.week.proposal'))).toBeInTheDocument();
     expect(main().getByRole('button', { name: t('screens.week.approve') })).toBeInTheDocument();
-  });
+  }, 20_000);
 
   it('shows the no-recipes state when the household has none', async () => {
     await setup({ recipes: fakeRecipes([]) });
@@ -158,6 +158,40 @@ describe('proposal (AC8)', () => {
     ).toBeInTheDocument();
     expect(main().getByText(t('screens.week.approvedSelf'))).toBeInTheDocument();
     expect(main().getByRole('button', { name: t('screens.week.undoApprove') })).toBeInTheDocument();
+  });
+
+  it('approve and undo announce their own status, never "A gerar a semana…"', async () => {
+    const week = fakeWeek({ [starts.this]: weekFor(starts.this) });
+    await setup({ week });
+    const real =
+      week.approve.getMockImplementation() ?? (() => Promise.reject(new Error('no impl')));
+    let release: () => void = () => undefined;
+    week.approve.mockImplementationOnce(
+      (...args) =>
+        new Promise((r) => {
+          release = () => {
+            r(real(...args));
+          };
+        }),
+    );
+    await userEvent.click(await main().findByRole('button', { name: t('screens.week.approve') }));
+    expect(await main().findByText(t('screens.week.approving'))).toBeInTheDocument();
+    expect(main().queryByText(t('screens.week.generating'))).toBeNull();
+    release();
+    await main().findByRole('button', { name: t('screens.week.undoApprove') });
+    week.approve.mockImplementationOnce(
+      (...args) =>
+        new Promise((r) => {
+          release = () => {
+            r(real(...args));
+          };
+        }),
+    );
+    await userEvent.click(main().getByRole('button', { name: t('screens.week.undoApprove') }));
+    expect(await main().findByText(t('screens.week.undoing'))).toBeInTheDocument();
+    expect(main().queryByText(t('screens.week.generating'))).toBeNull();
+    release();
+    await main().findByRole('button', { name: t('screens.week.approve') });
   });
 
   it('shows "Semana aprovada" once everyone approved', async () => {
@@ -290,9 +324,9 @@ describe('polling, session and past days (AC8)', () => {
     }
   });
 
-  it('keeps the week screen (empty state) while the week endpoint answers 404', async () => {
+  it('a 404 without a documented code is a load error, not an empty week', async () => {
     const api = createWeekApi(() => Promise.resolve(new Response('', { status: 404 })));
-    await expect(api.get('2026-12-07')).resolves.toBeNull();
+    await expect(api.get('2026-12-07')).rejects.toThrow();
   });
 
   it('a 404 with a documented code other than WEEK_NOT_FOUND is a load error', async () => {

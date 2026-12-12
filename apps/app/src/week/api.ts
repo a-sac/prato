@@ -185,13 +185,6 @@ export function parseWeekBody(body: unknown): WeekView | null {
   };
 }
 
-/**
- * TEMPORARY (033b): until the endpoint exists, a 404 without a documented error code reads as
- * "no week yet". Remove this flag and the `/api/weeks/:start` e2e allowlist entry in fixtures.ts
- * in 033c1, with the Semana e2e (tracked in the 033c1 backlog row).
- */
-const ENDPOINT_NOT_DEPLOYED_READS_EMPTY = Boolean(1);
-
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 export function createWeekApi(fetchImpl: FetchLike = (url, init) => fetch(url, init)): WeekApi {
@@ -256,12 +249,6 @@ export function createWeekApi(fetchImpl: FetchLike = (url, init) => fetch(url, i
           code = undefined;
         }
         if (code === 'WEEK_NOT_FOUND') return null;
-        // Only a body without a documented code (endpoint not deployed yet) reads as "no week yet".
-        if (
-          ENDPOINT_NOT_DEPLOYED_READS_EMPTY &&
-          !(WEEK_ERROR_CODES as readonly unknown[]).includes(code)
-        )
-          return null;
         throw new WeekLoadError(404);
       }
       if (res.status !== 200) {

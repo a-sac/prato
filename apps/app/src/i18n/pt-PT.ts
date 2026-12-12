@@ -186,6 +186,8 @@ export const ptPT = {
       emptyBody: 'Gera uma proposta com as receitas da casa. Depois revejam e aprovem.',
       generate: 'Gerar semana',
       generating: 'A gerar a semana…',
+      approving: 'A guardar a aprovação…',
+      undoing: 'A desfazer a aprovação…',
       noRecipesTitle: 'Ainda não há receitas da casa',
       noRecipesBody: 'Adiciona os pratos que costumam fazer para gerar a semana.',
       addRecipe: 'Adicionar receita',
