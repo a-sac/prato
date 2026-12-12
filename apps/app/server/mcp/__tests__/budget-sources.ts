@@ -1,5 +1,19 @@
+import {
+  fromDraftInput,
+  SENSITIVITIES,
+  SLOT_ORDER,
+  type DraftMacroTargets,
+  type PlanDraftInput,
+} from '@prato/domain';
+import { scopedDb } from '../../db/scoped.ts';
 import { createTestDb } from '../../db/test/pglite.ts';
-import { connectMcp, seedMcpWorld, type McpWorld } from '../test/mcp-client.ts';
+import { seedActivePlan } from '../../db/test/plan-rules.ts';
+import { scopeForPerson } from '../../db/test/scope.ts';
+import { saveDraftFor } from '../../plan-rules/store.ts';
+import { createSupplement } from '../../supplements/store.ts';
+import { connectMcp, seedMcpWorld, textOf, type McpWorld } from '../test/mcp-client.ts';
+import { MAX_TOOL_ISSUES } from '../tools/plan-rules.ts';
+import { MAX_BATCH } from '../tools/recipes.ts';
 import type { BriefSample, ToolDefinition } from './tokens.ts';
 
 /**
@@ -27,22 +41,142 @@ const WORST_HOUSEHOLD = '漢<'.repeat(40);
 const MARKUP_NAME = '<'.repeat(60);
 const MARKUP_HOUSEHOLD = '<'.repeat(80);
 
-async function seedNames(names: [string, string, string]): Promise<{ w: McpWorld }> {
+/** An 80-character plan string (the name and food cap). */
+const TEXT_80 = 'Pão de mistura com sementes de girassol, linhaça e aveia, fatia média sem côdeas';
+if (Array.from(TEXT_80).length !== 80) throw new Error('fixture size');
+
+/**
+ * A synthetic plan at the 020 caps that matter to the brief digests: 20 groups, 12 slots of 20
+ * exchanges, 40 rules, 500-character notes, every macro stated (daily and per slot), and numbers
+ * chosen so every targets block warns (`lowDailyEnergy`, `macroEnergyMismatch`): the most
+ * warnings a plan can carry.
+ */
+export function maxCapDraft(): PlanDraftInput {
+  const macros = (
+    kcal: number,
+    protein: number,
+    carbs: number,
+    fat: number,
+  ): DraftMacroTargets => ({
+    kcal: { min: kcal, max: kcal + 100, estimated: true },
+    proteinG: { min: protein, max: protein },
+    carbsG: { min: carbs, max: carbs },
+    fatG: { min: fat, max: fat },
+    fibreG: { min: 30, max: 40, estimated: true },
+  });
+  const groups = Array.from({ length: 20 }, (_, i) => ({
+    id: `grupo-${String(i).padStart(2, '0')}-${'x'.repeat(28)}`,
+    name: TEXT_80,
+    equivalents: Array.from({ length: 3 }, (_, j) => ({
+      food: `${String(j)}${TEXT_80.slice(1)}`,
+      grams: 999.5,
+      measure: TEXT_80,
+    })),
+  }));
+  const slots = Array.from({ length: 12 }, (_, i) => ({
+    kind: SLOT_ORDER[i % SLOT_ORDER.length] ?? 'lunch',
+    dayTypes: [i < SLOT_ORDER.length ? ('rest' as const) : ('training' as const)],
+    exchanges: groups.map((g) => ({ groupId: g.id, portions: 19.75 })),
+    targets: macros(100, 200, 500, 150),
+    notes: `${TEXT_80}\n`.repeat(6).slice(0, 500),
+  }));
+  const rules = Array.from({ length: 40 }, (_, i) =>
+    i % 2 === 0
+      ? {
+          kind: 'count' as const,
+          id: `regra-${String(i).padStart(2, '0')}`,
+          subject: { type: 'group' as const, id: groups[i % 20]?.id ?? '' },
+          per: 'week' as const,
+          min: 1,
+          max: 70,
+          text: TEXT_80,
+        }
+      : { kind: 'note' as const, id: `nota-${String(i).padStart(2, '0')}`, text: TEXT_80 },
+  );
+  return {
+    groups,
+    slots,
+    daily: { rest: macros(900, 400, 1000, 300), training: macros(1000, 400, 1000, 300) },
+    rules,
+    tolerance: { pct: 0.25 },
+    notes: `${TEXT_80}\n`.repeat(6).slice(0, 500),
+  };
+}
+
+/** A draft whose every exchange has a string `portions`: far more than 25 `badShape` issues. */
+export function badShapeDraft(): unknown {
+  const d = maxCapDraft();
+  return {
+    ...d,
+    slots: d.slots.map((s) => ({
+      ...s,
+      exchanges: s.exchanges.map((x) => ({ ...x, portions: 'x' })),
+    })),
+  };
+}
+
+/** A well-shaped draft whose every equivalent is out of bounds: 60 issues with min and max. */
+export function outOfBoundsDraft(): PlanDraftInput {
+  const d = maxCapDraft();
+  return {
+    ...d,
+    groups: d.groups.map((g) => ({
+      ...g,
+      equivalents: g.equivalents.map((e) => ({ ...e, grams: 1001 })),
+    })),
+  };
+}
+
+async function seedNames(names: [string, string, string], plans = false): Promise<{ w: McpWorld }> {
   const t = await createTestDb();
   const w = await seedMcpWorld(t.db, {}, async (ids) => {
     await t.query(`update person set display_name = '${names[0]}' where id = '${ids.personA}'`);
     await t.query(`update person set display_name = '${names[1]}' where id = '${ids.personB}'`);
     await t.query(`update household set name = '${names[2]}' where id = '${ids.h1}'`);
   });
+  if (plans) {
+    // A has a max-cap active version (v2, on top of a superseded v1) and a max-cap open draft (v3).
+    const sdb = scopedDb(t.db, await scopeForPerson(t.db, w.ids.personA));
+    const content = fromDraftInput(maxCapDraft());
+    await seedActivePlan(sdb, content, '2026-11-30');
+    await seedActivePlan(sdb, content, '2026-12-07');
+    const saved = await saveDraftFor(sdb, () => new Date('2026-12-08T09:00:00Z'), {
+      content,
+      source: 'images',
+    });
+    if (!saved.ok) throw new Error(`budget seed: ${saved.error}`);
+    // 29 daily items with a dose; the `create` sample adds the 30th (the active cap).
+    for (const name of SUPPLEMENT_NAMES.slice(0, 29)) {
+      const r = await createSupplement(
+        sdb,
+        {
+          name,
+          dose: { amount: 9999.99, unit: 'mcg' },
+          timing: { at: 'withMeal', slot: 'midMorning' },
+          frequency: { kind: 'daily' },
+        },
+        'otherProfessional',
+      );
+      if (!r.ok) throw new Error('budget seed: supplement');
+    }
+  }
   return { w };
 }
+
+/** 30 distinct 60-character synthetic supplement names (the active-list cap, spec 025h). */
+export const SUPPLEMENT_NAMES = Array.from({ length: 30 }, (_, i) =>
+  `Suplemento sintético de teste número ${String(i + 1).padStart(2, '0')} com nome muito longo`
+    .padEnd(60, 'x')
+    .slice(0, 60),
+);
+for (const n of SUPPLEMENT_NAMES) if (Array.from(n).length !== 60) throw new Error('fixture size');
 
 let world: Promise<{ w: McpWorld }> | undefined;
 let worstWorld: Promise<{ w: McpWorld }> | undefined;
 let markupWorld: Promise<{ w: McpWorld }> | undefined;
 
 function maxSizeWorld(): Promise<{ w: McpWorld }> {
-  return (world ??= seedNames([NAME, OTHER, HOUSEHOLD]));
+  return (world ??= seedNames([NAME, OTHER, HOUSEHOLD], true));
 }
 
 async function client(kind: 'max' | 'worst' | 'markup' = 'max') {
@@ -64,7 +198,13 @@ async function contextText(kind: 'max' | 'worst' | 'markup'): Promise<string> {
   }
 }
 
-export async function listToolDefinitions(): Promise<ToolDefinition[]> {
+let toolDefinitions: Promise<ToolDefinition[]> | undefined;
+/** Cached: every connection counts against the per-user rate limit (60/min). */
+export function listToolDefinitions(): Promise<ToolDefinition[]> {
+  return (toolDefinitions ??= fetchToolDefinitions());
+}
+
+async function fetchToolDefinitions(): Promise<ToolDefinition[]> {
   const c = await client();
   try {
     const { tools } = await c.listTools();
@@ -80,14 +220,289 @@ export async function listToolDefinitions(): Promise<ToolDefinition[]> {
   }
 }
 
-export async function briefSamples(): Promise<BriefSample[]> {
+export async function listPromptNames(): Promise<string[]> {
+  const c = await client();
+  try {
+    const { prompts } = await c.listPrompts();
+    return prompts.map((p) => p.name);
+  } finally {
+    await c.close();
+  }
+}
+
+async function planRulesTexts(): Promise<{
+  get: string;
+  saved: string;
+  invalid: string;
+  bounds: string;
+}> {
+  const c = await client();
+  const text = (r: { content: { type: string; text?: string }[] }) =>
+    r.content.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join('');
+  try {
+    const get = text(await c.callTool({ name: 'plan_rules', arguments: { action: 'get' } }));
+    const digest = JSON.parse(get) as { active: unknown; draft: unknown };
+    if (!digest.active || !digest.draft) throw new Error('plan fixture not applied');
+    const savedRes = await c.callTool({
+      name: 'plan_rules',
+      arguments: { action: 'save_draft', source: 'images', draft: maxCapDraft() },
+    });
+    const saved = text(savedRes);
+    const warnings = (textOf(savedRes) as { warnings?: unknown[] }).warnings ?? [];
+    if (warnings.length < 16) throw new Error('max warnings fixture not applied');
+    const invalidRes = await c.callTool({
+      name: 'plan_rules',
+      arguments: { action: 'save_draft', draft: badShapeDraft() },
+    });
+    const invalid = text(invalidRes);
+    const body = textOf(invalidRes) as { issues?: unknown[]; shape?: string };
+    if (body.issues?.length !== MAX_TOOL_ISSUES || !body.shape)
+      throw new Error('invalid fixture not applied');
+    const boundsRes = await c.callTool({
+      name: 'plan_rules',
+      arguments: { action: 'save_draft', draft: outOfBoundsDraft() },
+    });
+    const b = textOf(boundsRes) as { issues?: unknown[]; more?: number };
+    if (b.issues?.length !== MAX_TOOL_ISSUES || !b.more)
+      throw new Error('bounds fixture not applied');
+    return { get, saved, invalid, bounds: text(boundsRes) };
+  } finally {
+    await c.close();
+  }
+}
+
+let logSamples: Promise<BriefSample[]> | undefined;
+
+/** `log` samples (memoised: the `create` call must create once): logged, created, unknown. */
+function logTexts(): Promise<BriefSample[]> {
+  return (logSamples ??= (async () => {
+    const c = await client();
+    const text = (r: { content: { type: string; text?: string }[] }) =>
+      r.content.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join('');
+    const call = (args: Record<string, unknown>) =>
+      c.callTool({ name: 'log', arguments: { action: 'supplement', ...args } });
+    try {
+      const logged = text(await call({ name: SUPPLEMENT_NAMES[0], status: 'skipped' }));
+      const created = text(
+        await call({
+          name: SUPPLEMENT_NAMES[29],
+          create: true,
+          dose: { amount: 9999.99, unit: 'mcg' },
+        }),
+      );
+      if (!created.includes('"created":true')) throw new Error('log create fixture not applied');
+      const unknownRes = await call({ name: 'Nome que não existe' });
+      const known = (textOf(unknownRes) as { known?: unknown[] }).known ?? [];
+      if (known.length !== 30) throw new Error('log unknown fixture not applied');
+      return [
+        { label: 'log.supplement', text: logged },
+        { label: 'log.supplement.create', text: created },
+        { label: 'log.supplement.unknown', text: text(unknownRes) },
+      ];
+    } finally {
+      await c.close();
+    }
+  })());
+}
+
+/**
+ * Worst-case `known` lists (025h): A, B and C each hold 30 active 60-character names made of `<`/`>`
+ * (6 emitted bytes each), astral CJK and emoji, with a two-digit suffix so the name keys differ.
+ */
+const worstLogNames = (unit: string): string[] =>
+  Array.from({ length: 30 }, (_, i) => `${unit.repeat(29)}${String(i).padStart(2, '0')}`);
+export const WORST_LOG_NAMES = {
+  a: worstLogNames('<>'),
+  b: worstLogNames('𠮷'.repeat(2)),
+  c: worstLogNames('😀'.repeat(2)),
+} as const;
+
+let worstLogSamples: Promise<BriefSample[]> | undefined;
+
+function logWorstTexts(): Promise<BriefSample[]> {
+  return (worstLogSamples ??= (async () => {
+    const t = await createTestDb();
+    const w = await seedMcpWorld(t.db);
+    const samples: BriefSample[] = [];
+    for (const [who, person, app] of [
+      ['a', w.ids.personA, w.h.app],
+      ['b', w.ids.personB, w.h.app],
+      ['c', w.ids.personC, w.hc.app],
+    ] as const) {
+      const sdb = scopedDb(t.db, await scopeForPerson(t.db, person));
+      for (const name of WORST_LOG_NAMES[who]) {
+        const r = await createSupplement(
+          sdb,
+          { name, timing: { at: 'anytime' }, frequency: { kind: 'daily' } },
+          'self',
+        );
+        if (!r.ok) throw new Error('budget seed: worst supplement');
+      }
+      const c = await connectMcp(app, w.tokens[who]);
+      try {
+        const res = await c.callTool({
+          name: 'log',
+          arguments: { action: 'supplement', name: 'Nome que não existe' },
+        });
+        const text = res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+        if (!text.includes('unknownSupplement')) throw new Error('log worst fixture not applied');
+        samples.push({ label: `log.supplement.unknown.worst-case-${who}`, text });
+      } finally {
+        await c.close();
+      }
+    }
+    return samples;
+  })());
+}
+
+/** An 80-character synthetic pt dish name (the 026 name cap), distinct per `n`. */
+const dishName = (n: number): string =>
+  `Arroz de pato à moda antiga com chouriço, laranja e salsa fresca, travessa ${String(n).padStart(2, '0')}`
+    .padEnd(80, 'x')
+    .slice(0, 80);
+
+/** A synthetic recipe in model input form with 60 unlinked ingredients (the 026 cap). */
+function maxDish(n: number, ing: (k: number) => Record<string, unknown> = () => ({})) {
+  return {
+    name: dishName(n),
+    servings: 4,
+    meals: ['lunch', 'dinner'],
+    totalMinutes: 90,
+    activeMinutes: 40,
+    effort: 'medium',
+    protein: 'none',
+    ingredients: Array.from({ length: 60 }, (_, k) => ({
+      name: `Ingrediente sintético ${String(k)}`,
+      qty: 1,
+      unit: 'unit',
+      contains: [],
+      ...ing(k),
+    })),
+    steps: ['Cozinhar.'],
+  };
+}
+
+let recipeSamples: Promise<BriefSample[]> | undefined;
+
+/**
+ * `recipes` add samples (035a2, memoised: the success call adds once): 8 successes each declaring
+ * all 15 allergens; 8 failures with 16 max-path `outOfBounds` issues and `more`; 8 `unknownKey`
+ * issues plus the shape.
+ */
+function recipesTexts(): Promise<BriefSample[]> {
+  return (recipeSamples ??= (async () => {
+    const c = await client();
+    const callWith = async (args: Record<string, unknown>) => {
+      const res = await c.callTool({ name: 'recipes', arguments: args });
+      return {
+        text: res.content.map((b) => (b.type === 'text' ? b.text : '')).join(''),
+        json: textOf(res) as { added?: number; results?: { more?: number }[]; shape?: string },
+      };
+    };
+    const call = (recipes: unknown[]) => callWith({ action: 'add', recipes });
+    try {
+      const all = Array.from({ length: MAX_BATCH }, (_, n) => ({
+        ...maxDish(n),
+        ingredients: [
+          { name: 'Ingrediente sintético', qty: 1, unit: 'unit', contains: [...SENSITIVITIES] },
+        ],
+      }));
+      const added = await call(all);
+      if (added.json.added !== MAX_BATCH || !added.text.includes('"lactose"'))
+        throw new Error('recipes add fixture not applied');
+      const bounds = Array.from({ length: MAX_BATCH }, (_, n) =>
+        maxDish(10 + n, (k) => (k >= 44 ? { gramsEach: 2001 } : {})),
+      );
+      const invalid = await call(bounds);
+      if (invalid.json.added !== 0 || !invalid.text.includes('ingredients[59].gramsEach'))
+        throw new Error('recipes invalid fixture not applied');
+      if (invalid.json.results?.[1]?.more !== 16) throw new Error('recipes more not applied');
+      const keyed = Array.from({ length: MAX_BATCH }, (_, n) =>
+        maxDish(20 + n, (k) => (k >= 56 ? { key: 'x', foodId: 'arroz-cozido' } : {})),
+      );
+      const shape = await call(keyed);
+      if (!shape.json.shape || !shape.text.includes('ingredients[59].foodId'))
+        throw new Error('recipes shape fixture not applied');
+      // Search and get (035a3): the 8 max pt names above, then names of the worst scripts. The
+      // emoji and `<` names sort first (their normalised keys are short).
+      const worstNames = ['😀'.repeat(39) + 'a', '<'.repeat(77) + 'aab', '𠮷'.repeat(40)];
+      const worst = await call(
+        worstNames.map((name) => ({
+          ...maxDish(30),
+          name,
+          ingredients: [{ name: 'Ingrediente sintético', qty: 1, unit: 'unit', contains: [] }],
+        })),
+      );
+      if (worst.json.added !== worstNames.length)
+        throw new Error('recipes worst fixture not applied');
+      const maxName = dishName(0);
+      const page = await callWith({ action: 'search', query: 'arroz' });
+      if (!page.text.includes('"next"')) throw new Error('recipes search fixture not applied');
+      const worstPage = await callWith({ action: 'search', offset: 1 });
+      if (!worstPage.text.includes('\\u003c')) throw new Error('recipes worst search not applied');
+      const got = await callWith({ action: 'get', name: maxName });
+      if (!got.text.includes('"counts"')) throw new Error('recipes get fixture not applied');
+      const gotWorst = await callWith({ action: 'get', name: worstNames[2] });
+      if (!gotWorst.text.includes('"counts"')) throw new Error('recipes get worst not applied');
+      return [
+        { label: 'recipes.search', text: page.text },
+        { label: 'recipes.search.worst-case', text: worstPage.text },
+        { label: 'recipes.get', text: got.text },
+        { label: 'recipes.get.worst-case', text: gotWorst.text },
+        { label: 'recipes.add', text: added.text },
+        { label: 'recipes.add.invalid', text: invalid.text },
+        { label: 'recipes.add.invalid-shape', text: shape.text },
+      ];
+    } finally {
+      await c.close();
+    }
+  })());
+}
+
+/**
+ * `context` with `detail: "full"` (025h) at max fixture sizes: 30 entries of 60-character names
+ * with a dose and a slot. Not a brief sample; it has its own looser cap.
+ */
+export async function fullSamples(): Promise<BriefSample[]> {
+  await logTexts(); // creates the 30th active item
+  const c = await client();
+  try {
+    const res = await c.callTool({ name: 'context', arguments: { detail: 'full' } });
+    const text = res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+    const entries =
+      (textOf(res) as { supplements?: { entries?: unknown[] } }).supplements?.entries ?? [];
+    if (entries.length !== 30) throw new Error('context full fixture not applied');
+    return [{ label: 'context.full', text }];
+  } finally {
+    await c.close();
+  }
+}
+
+let briefs: Promise<BriefSample[]> | undefined;
+/** Cached: each sample set costs many connections against the per-user rate limit (60/min). */
+export function briefSamples(): Promise<BriefSample[]> {
+  return (briefs ??= buildBriefSamples());
+}
+
+async function buildBriefSamples(): Promise<BriefSample[]> {
   const text = await contextText('max');
   if (!text.includes(NAME) || !text.includes(HOUSEHOLD)) throw new Error('fixture not applied');
   const worst = await contextText('worst');
   if (!worst.includes('𠮷') || !worst.includes('😀')) throw new Error('fixture not applied');
   const markup = await contextText('markup');
   if (!markup.includes('&lt;') || markup.includes('<')) throw new Error('fixture not applied');
+  if (!text.includes('"draft":{"version":3}')) throw new Error('plan fixture not applied');
+  const plan = await planRulesTexts();
+  const log = [...(await logTexts()), ...(await logWorstTexts())];
+  const recipes = await recipesTexts();
+  if (!text.includes('"supplements":{"due":')) throw new Error('supplement fixture not applied');
   return [
+    ...log,
+    ...recipes,
+    { label: 'plan_rules.get', text: plan.get },
+    { label: 'plan_rules.save_draft', text: plan.saved },
+    { label: 'plan_rules.save_draft.invalid', text: plan.invalid },
+    { label: 'plan_rules.save_draft.invalid-bounds', text: plan.bounds },
     { label: 'context', text },
     { label: 'context.worst-case', text: worst },
     { label: 'context.worst-case-markup', text: markup },

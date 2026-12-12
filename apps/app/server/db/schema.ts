@@ -2,10 +2,14 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  date,
+  doublePrecision,
   foreignKey,
   integer,
   jsonb,
   pgTable,
+  real,
+  smallint,
   text,
   timestamp,
   unique,
@@ -62,6 +66,17 @@ export const person = pgTable(
     shareSupplements: boolean('share_supplements').notNull().default(false),
     shareTraining: boolean('share_training').notNull().default(false),
     shareMeasurements: text('share_measurements').notNull().default('off'),
+    /**
+     * Usual portion (spec 031b, facet `portion`): the subject's own row only, never in `members()`.
+     * Read only through `toPortionPref` (fail closed); validated on write by `parsePortionPref`
+     * (no CHECK, expand-only lint). Quarter steps are exact in binary floating point.
+     */
+    portionScale: doublePrecision('portion_scale').notNull().default(1),
+    /**
+     * Reheated leftovers (spec 032b): the subject's own row only, never in `members()`, `peer` or
+     * MCP. Read through `toLeftoverPref` (a non-boolean reads as `true`); no CHECK (expand-only).
+     */
+    eatsLeftovers: boolean('eats_leftovers').notNull().default(true),
     ...timestamps(),
   },
   (t) => [
@@ -97,6 +112,124 @@ export const nutritionProfile = pgTable(
       foreignColumns: [person.id],
     }).onDelete('cascade'),
     unique('nutrition_profile_person_id_key').on(t.personId),
+  ],
+);
+
+/**
+ * A person's dietitian plan versions (spec 022, ADR-027/037). `content` is 020's
+ * `PlanRulesContent`, always `validatePlanRules`-clean before any write. One open draft and one
+ * active version per person are enforced here, not only in the domain. Written only by
+ * `server/plan-rules/store.ts` through `sdb.own` (drafts); activation is app-only (023).
+ */
+export const planRulesVersion = pgTable(
+  'plan_rules_version',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    version: integer('version').notNull(),
+    status: text('status', { enum: ['draft', 'active', 'superseded'] }).notNull(),
+    basedOn: integer('based_on'),
+    source: text('source', { enum: ['pdf', 'images', 'manual', 'claude'] }).notNull(),
+    effectiveFrom: date('effective_from', { mode: 'string' }),
+    activatedAt: timestamp('activated_at', { withTimezone: true }),
+    content: jsonb('content').$type<unknown>().notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'plan_rules_version_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    unique('plan_rules_version_person_version_key').on(t.personId, t.version),
+    uniqueIndex('plan_rules_version_one_draft_key')
+      .on(t.personId)
+      .where(sql`${t.status} = 'draft'`),
+    uniqueIndex('plan_rules_version_one_active_key')
+      .on(t.personId)
+      .where(sql`${t.status} = 'active'`),
+    check('plan_rules_version_version_check', sql`${t.version} >= 1`),
+    check('plan_rules_version_status_check', sql`${t.status} IN ('draft', 'active', 'superseded')`),
+    check(
+      'plan_rules_version_source_check',
+      sql`${t.source} IN ('pdf', 'images', 'manual', 'claude')`,
+    ),
+    check(
+      'plan_rules_version_active_check',
+      sql`${t.status} <> 'active' OR (${t.activatedAt} IS NOT NULL AND ${t.effectiveFrom} IS NOT NULL)`,
+    ),
+    check(
+      'plan_rules_version_draft_check',
+      sql`${t.status} <> 'draft' OR ${t.activatedAt} IS NULL`,
+    ),
+  ],
+);
+
+/**
+ * A person's supplements (spec 025f, ADR-039). `spec` is 025's `SupplementSpec`, always
+ * `validateSupplementSpec`-clean before any write and re-validated on read; `name_key` is
+ * `supplementKey(name)`, unique among active items. `source` is set only by the app. Stopped items
+ * stay for history. Reached only through `sdb.own` by `server/supplements/store.ts`.
+ */
+export const supplement = pgTable(
+  'supplement',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    spec: jsonb('spec').$type<unknown>().notNull(),
+    nameKey: text('name_key').notNull(),
+    source: text('source', { enum: ['dietitian', 'otherProfessional', 'self'] }).notNull(),
+    stoppedOn: date('stopped_on', { mode: 'string' }),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'supplement_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    // The target of supplement_log's composite FK: a log can only point at its own person's item.
+    unique('supplement_id_person_id_key').on(t.id, t.personId),
+    uniqueIndex('supplement_person_active_name_key')
+      .on(t.personId, t.nameKey)
+      .where(sql`${t.stoppedOn} IS NULL`),
+    check('supplement_spec_check', sql`jsonb_typeof(${t.spec}) = 'object'`),
+    check(
+      'supplement_source_check',
+      sql`${t.source} IN ('dietitian', 'otherProfessional', 'self')`,
+    ),
+  ],
+);
+
+/**
+ * One log per supplement per day (spec 025f): taken or skipped; no row means unlogged, never
+ * "missed". The composite FK makes a log pointing at another person's item impossible.
+ */
+export const supplementLog = pgTable(
+  'supplement_log',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    supplementId: uuid('supplement_id').notNull(),
+    takenOn: date('taken_on', { mode: 'string' }).notNull(),
+    status: text('status', { enum: ['taken', 'skipped'] }).notNull(),
+    source: text('source', { enum: ['app', 'claude'] }).notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'supplement_log_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'supplement_log_supplement_person_fkey',
+      columns: [t.supplementId, t.personId],
+      foreignColumns: [supplement.id, supplement.personId],
+    }).onDelete('cascade'),
+    unique('supplement_log_supplement_day_key').on(t.supplementId, t.takenOn),
+    check('supplement_log_status_check', sql`${t.status} IN ('taken', 'skipped')`),
+    check('supplement_log_source_check', sql`${t.source} IN ('app', 'claude')`),
   ],
 );
 
@@ -242,10 +375,309 @@ export const recipe = pgTable(
 );
 
 /**
+ * A stored week proposal (spec 033, ADR-067): the household part (`WeekDoc`: resolved days, 030
+ * cells, household servings, approvals), one row per household and Monday. Untrusted jsonb read
+ * through `loadWeekDoc`; writes are compare-and-swap on `rev`. Household scope, via `sdb.shared`.
+ */
+export const weekPlan = pgTable(
+  'week_plan',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    start: date('start', { mode: 'string' }).notNull(),
+    doc: jsonb('doc').$type<unknown>().notNull(),
+    rev: integer('rev').notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'week_plan_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    unique('week_plan_household_start_key').on(t.householdId, t.start),
+    check('week_plan_rev_check', sql`${t.rev} >= 0`),
+    check('week_plan_doc_check', sql`jsonb_typeof(${t.doc}) = 'object'`),
+  ],
+);
+
+/**
+ * One member's private part of a stored week (`PersonWeekDoc`: personal meals, private servings,
+ * `ruleShort`; spec 033). Person scope (`self`): the owner reads it through `sdb.own`; only the
+ * trusted `sdb.weekPlanning` writes every member's rows of a generated week.
+ */
+export const weekPlanPerson = pgTable(
+  'week_plan_person',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    weekPlanId: uuid('week_plan_id').notNull(),
+    doc: jsonb('doc').$type<unknown>().notNull(),
+    rev: integer('rev').notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'week_plan_person_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'week_plan_person_week_plan_id_fkey',
+      columns: [t.weekPlanId],
+      foreignColumns: [weekPlan.id],
+    }).onDelete('cascade'),
+    unique('week_plan_person_week_person_key').on(t.weekPlanId, t.personId),
+    check('week_plan_person_rev_check', sql`${t.rev} >= 0`),
+    check('week_plan_person_doc_check', sql`jsonb_typeof(${t.doc}) = 'object'`),
+  ],
+);
+
+/**
+ * One dated body measurement per person per day (spec 025b1). Fixed point: grams, tenths of a
+ * percent, millimetres; the CHECKs mirror 025b's `ESTIMATE_BOUNDS` (weight step 0.1 kg, waist step
+ * 0.5 cm). History is kept until the person deletes an entry. Person scope (`self`).
+ */
+export const bodyMeasurement = pgTable(
+  'body_measurement',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    measuredOn: date('measured_on', { mode: 'string' }).notNull(),
+    weightG: integer('weight_g'),
+    bodyFatPermille: smallint('body_fat_permille'),
+    waistMm: smallint('waist_mm'),
+    source: text('source', { enum: ['app', 'claude'] }).notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'body_measurement_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    unique('body_measurement_person_day_key').on(t.personId, t.measuredOn),
+    check(
+      'body_measurement_weight_check',
+      sql`${t.weightG} BETWEEN 30000 AND 250000 AND ${t.weightG} % 100 = 0`,
+    ),
+    check('body_measurement_body_fat_check', sql`${t.bodyFatPermille} BETWEEN 30 AND 600`),
+    check(
+      'body_measurement_waist_check',
+      sql`${t.waistMm} BETWEEN 400 AND 2000 AND ${t.waistMm} % 5 = 0`,
+    ),
+    check('body_measurement_source_check', sql`${t.source} IN ('app', 'claude')`),
+    check(
+      'body_measurement_value_check',
+      sql`num_nonnulls(${t.weightG}, ${t.bodyFatPermille}, ${t.waistMm}) >= 1`,
+    ),
+  ],
+);
+
+/**
+ * The person's inputs for estimated targets (spec 025b1, 025b AC2), 0..1 per person. `training_day`
+ * holds 025b's `TrainingSession[]`; `review` the `ReviewSnapshot` the person confirmed (app only).
+ * `goal`/`sport_context` are the stated goal (ADR-038 Q1), never an equation input. Age bounds
+ * depend on today, so the CHECK on `birth_year` is only a plausibility net; the domain validates.
+ */
+export const estimateProfile = pgTable(
+  'estimate_profile',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull().unique('estimate_profile_person_id_key'),
+    sex: text('sex', { enum: ['female', 'male'] }).notNull(),
+    birthYear: smallint('birth_year').notNull(),
+    heightMm: smallint('height_mm').notNull(),
+    dailyActivity: text('daily_activity', { enum: ['seated', 'mixed', 'onFeet'] }).notNull(),
+    trainingDaysPerWeek: smallint('training_days_per_week').notNull(),
+    trainingDay: jsonb('training_day')
+      .$type<unknown>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    review: jsonb('review').$type<unknown>(),
+    goal: text('goal', {
+      enum: ['muscleGain', 'recomposition', 'performance', 'maintenance'],
+    }),
+    sportContext: text('sport_context'),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'estimate_profile_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    check('estimate_profile_sex_check', sql`${t.sex} IN ('female', 'male')`),
+    check('estimate_profile_birth_year_check', sql`${t.birthYear} BETWEEN 1900 AND 2100`),
+    check(
+      'estimate_profile_height_check',
+      sql`${t.heightMm} BETWEEN 1200 AND 2300 AND ${t.heightMm} % 5 = 0`,
+    ),
+    check(
+      'estimate_profile_daily_activity_check',
+      sql`${t.dailyActivity} IN ('seated', 'mixed', 'onFeet')`,
+    ),
+    check('estimate_profile_training_days_check', sql`${t.trainingDaysPerWeek} BETWEEN 0 AND 7`),
+    // CASE, not AND: jsonb_array_length raises on a non-array, so it must only see arrays.
+    check(
+      'estimate_profile_training_day_check',
+      sql`CASE WHEN jsonb_typeof(${t.trainingDay}) = 'array' THEN jsonb_array_length(${t.trainingDay}) <= 3 AND (${t.trainingDaysPerWeek} = 0) = (jsonb_array_length(${t.trainingDay}) = 0) ELSE false END`,
+    ),
+    check('estimate_profile_review_check', sql`jsonb_typeof(${t.review}) = 'object'`),
+    check(
+      'estimate_profile_goal_check',
+      sql`${t.goal} IN ('muscleGain', 'recomposition', 'performance', 'maintenance')`,
+    ),
+    check(
+      'estimate_profile_sport_context_check',
+      sql`char_length(${t.sportContext}) BETWEEN 1 AND 60`,
+    ),
+  ],
+);
+
+/**
  * Deploy guard (spec 010a, `system` scope): which Vercel environment owns this database host. The
  * primary key ties one host hash to exactly one environment. Stores no plaintext host and no person
  * or household data; written only by `scripts/db-migrate.ts`.
  */
+/**
+ * 041c: the household's own products and its usage and recurring fields per item key. Household
+ * logistics only (no `person_id`, no diet data). `name` and `aisle` are set only for custom
+ * `name:` products; a row with neither is just usage/recurring for a food or reference key.
+ */
+export const householdProduct = pgTable(
+  'household_product',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    itemKey: text('item_key').notNull(),
+    name: text('name'),
+    aisle: text('aisle'),
+    freq: real('freq').notNull().default(0),
+    lastWeek: date('last_week', { mode: 'string' }),
+    everyWeeks: smallint('every_weeks'),
+    recurringQty: real('recurring_qty'),
+    recurringFrom: date('recurring_from', { mode: 'string' }),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'household_product_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    unique('household_product_household_key').on(t.householdId, t.itemKey),
+    check('household_product_item_key_check', sql`${t.itemKey} ~ '^(food|name):'`),
+    check(
+      'household_product_custom_check',
+      sql`(${t.name} IS NULL) = (${t.aisle} IS NULL) AND (${t.name} IS NULL OR ${t.itemKey} LIKE 'name:%')`,
+    ),
+    check('household_product_freq_check', sql`${t.freq} >= 0`),
+    check(
+      'household_product_recurring_check',
+      sql`(${t.everyWeeks} IS NULL) = (${t.recurringQty} IS NULL) AND (${t.everyWeeks} IS NULL) = (${t.recurringFrom} IS NULL)`,
+    ),
+    check('household_product_every_weeks_check', sql`${t.everyWeeks} IN (1, 2, 4)`),
+    check('household_product_recurring_qty_check', sql`${t.recurringQty} > 0`),
+  ],
+);
+
+/**
+ * 042b: the household's shopping list of one week (shared logistics, no person column). `rev` is the
+ * compare-and-swap counter of generation (042c); `source_stamp` is a server-side hash of the week's
+ * sources, never read by a client.
+ */
+export const shoppingList = pgTable(
+  'shopping_list',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    start: date('start', { mode: 'string' }).notNull(),
+    rev: integer('rev').notNull().default(0),
+    sourceStamp: text('source_stamp').notNull().default(''),
+    generatedAt: timestamp('generated_at', { withTimezone: true }).notNull().defaultNow(),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'shopping_list_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    unique('shopping_list_household_start_key').on(t.householdId, t.start),
+    unique('shopping_list_id_household_key').on(t.id, t.householdId),
+    check('shopping_list_rev_check', sql`${t.rev} >= 0`),
+  ],
+);
+
+/**
+ * 042b: one line of the shared list. `list_id` null is a manual item (shown in both weeks). The
+ * `checked`, `at_home` and `removed` flags are last-write-wins registers with the client time (epoch
+ * ms, 0 = never written) of the write that set them (ADR-091). `qty` is the rounded buy, never need.
+ */
+export const shoppingItem = pgTable(
+  'shopping_item',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    listId: uuid('list_id'),
+    itemKey: text('item_key').notNull(),
+    name: text('name').notNull(),
+    aisle: text('aisle').notNull(),
+    unit: text('unit').notNull(),
+    qty: real('qty'),
+    packs: jsonb('packs')
+      .$type<unknown>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    cooked: boolean('cooked').notNull().default(false),
+    toCheck: boolean('to_check').notNull().default(false),
+    fromMeal: boolean('from_meal').notNull().default(false),
+    fromRecurring: boolean('from_recurring').notNull().default(false),
+    uses: text('uses')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    checked: boolean('checked').notNull().default(false),
+    checkedAt: doublePrecision('checked_at').notNull().default(0),
+    atHome: boolean('at_home').notNull().default(false),
+    atHomeAt: doublePrecision('at_home_at').notNull().default(0),
+    removed: boolean('removed').notNull().default(false),
+    removedAt: doublePrecision('removed_at').notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'shopping_item_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'shopping_item_list_fkey',
+      columns: [t.listId, t.householdId],
+      foreignColumns: [shoppingList.id, shoppingList.householdId],
+    }).onDelete('cascade'),
+    check('shopping_item_item_key_check', sql`${t.itemKey} ~ '^(food|name):'`),
+    check('shopping_item_qty_check', sql`${t.qty} > 0`),
+    check(
+      'shopping_item_origin_check',
+      sql`(${t.listId} IS NULL) = (NOT ${t.fromMeal} AND NOT ${t.fromRecurring}) AND (${t.listId} IS NOT NULL OR ${t.qty} IS NULL)`,
+    ),
+    check(
+      'shopping_item_uses_check',
+      sql`cardinality(${t.uses}) <= 50 AND (cardinality(${t.uses}) = 0 OR ${t.fromMeal})`,
+    ),
+    check(
+      'shopping_item_register_check',
+      sql`${t.checkedAt} >= 0 AND ${t.atHomeAt} >= 0 AND ${t.removedAt} >= 0`,
+    ),
+    uniqueIndex('shopping_item_list_key_unit_idx')
+      .on(t.listId, t.itemKey, t.unit)
+      .where(sql`${t.listId} IS NOT NULL`),
+  ],
+);
+
 export const deployTarget = pgTable(
   'deploy_target',
   {

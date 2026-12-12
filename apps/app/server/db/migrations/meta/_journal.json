@@ -64,6 +64,62 @@
       "when": 1796178582875,
       "tag": "0008_oauth",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796704882053,
+      "tag": "0009_plan_rules_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796730934326,
+      "tag": "0010_portion_scale",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796741763073,
+      "tag": "0011_supplements",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797003087689,
+      "tag": "0012_week_plan",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797022718989,
+      "tag": "0013_household_product",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797036985886,
+      "tag": "0014_eats_leftovers",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797065866386,
+      "tag": "0015_measurements",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797089637736,
+      "tag": "0016_shopping",
+      "breakpoints": true
     }
   ]
 }

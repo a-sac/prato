@@ -10,13 +10,13 @@ export function OnboardingLayout() {
   useSessionWatch();
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="mx-auto flex w-full max-w-md items-center px-4 pt-6">
+      <header className="mx-auto flex w-full max-w-md items-center pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-6">
         <p className="font-display text-xl text-ink">{t('app.name')}</p>
       </header>
       <main
         id="conteudo"
         tabIndex={-1}
-        className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 p-4 focus:outline-none"
+        className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 p-4 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] focus:outline-none"
       >
         <Outlet />
       </main>

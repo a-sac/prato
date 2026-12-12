@@ -64,8 +64,12 @@ A living catalogue lives at the `/dev/ui` route (dev builds only). A first HTML 
 
 ## PWA
 - **Icon mark**: a cream plate on a herb background (`apps/app/public/favicon.svg`, paths only). PNG/ICO variants are generated once with `pnpm --filter @prato/app icons` and committed; the maskable and Apple icons use the light `--prato-bg` background and keep content inside the safe zone.
-- **UpdateBanner**: non-modal, inside a persistent `role="status"` region, fixed above the bottom nav at `bottom: calc(env(safe-area-inset-bottom) + var(--prato-nav-h, 0px) + 8px)`. Two ≥ 44px buttons ("Atualizar", "Agora não"); it never takes focus.
+- **UpdateBanner**: non-modal, inside a persistent `role="status"` region, fixed above the bottom nav at `bottom: calc(var(--prato-nav-offset, 0px) + 0.5rem)`, with side insets `max(0.5rem, env(safe-area-inset-left/right))`. Two ≥ 44px buttons ("Atualizar", "Agora não"); it never takes focus.
 - **`--prato-nav-h`**: CSS variable for the BottomNav height, set to `4rem` on `:root` in `apps/app/src/index.css`; BottomNav's inner row consumes it as its height (`h-[var(--prato-nav-h)]`), so it is the single source; the banner sits above it.
+- **`--prato-nav-offset`**: `calc(var(--prato-nav-h) + env(safe-area-inset-bottom))`, beside `--prato-nav-h`. `main` padding-bottom, SectionStatus, Semana's action bar, UpdateBanner and `scroll-padding-bottom` read it; no literal nav height anywhere (enforced by a source scan).
+- **OfflineBanner**: its persistent region is `sticky top-0 z-30` with `padding-top: env(safe-area-inset-top)`, below dialogs, SkipLink (z-50) and UpdateBanner (z-40). It takes no focus. While the banner box (`data-offline-banner`) renders, `html` gets a `scroll-padding-top` so a focused field is not left under it (DR-43).
+- **Type scale**: rem (`0.75 / 0.875 / 1 / 1.125 / 1.375 / 1.75 / 2.125`), so text follows the user's setting. Android/Chromium follows via `<meta name="text-scale" content="scale">`; iOS installed PWAs via `font: -apple-system-body` (touch WebKit only). Inputs stay at `max(1rem, 16px)` to avoid iOS focus zoom. Nav labels use `min(0.875rem, 5.5vw)`.
+- **Skeleton delay**: routes use the router's `defaultPendingMs` (300 ms); components use `DelayedLoadingState` (persistent empty status region, skeleton after 300 ms), never `LoadingState` directly.
 
 ## Design rules (checklist)
 

@@ -5,15 +5,32 @@ import {
   redirect,
 } from '@tanstack/react-router';
 import type { RouterHistory } from '@tanstack/react-router';
+import { Suspense, lazy } from 'react';
 import type { ReactElement } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
 import type { AuthApi, Me } from '@/auth/api';
 import { HOME, afterAuth, entrarRedirect } from '@/auth/continuation';
 import { meQuery } from '@/auth/session';
-import { LoadingState, RouteError } from '@/components/states';
+import { DelayedLoadingState, LoadingState, RouteError } from '@/components/states';
 import { createClaudeApi } from '@/claude/api';
 import type { ClaudeApi } from '@/claude/api';
+import { createContextApi } from '@/context/api';
+import type { ContextApi } from '@/context/api';
+import { createRecipesApi } from '@/recipes/api';
+import { createRecipeBankApi } from '@/recipes/bank-api';
+import type { RecipeBankApi } from '@/recipes/bank-api';
+import type { RecipesApi } from '@/recipes/api';
+import { createWeekApi } from '@/week/api';
+import type { WeekApi } from '@/week/api';
+import { createPlanApi } from '@/plan/api';
+import type { PlanApi } from '@/plan/api';
 import { createHouseholdApi } from '@/household/api';
+import { createPortionApi } from '@/me/portion';
+import type { PortionApi } from '@/me/portion';
+import { createLeftoversApi } from '@/me/leftovers';
+import { createSupplementsApi } from '@/supplements/api';
+import type { SupplementsApi } from '@/supplements/api';
+import type { LeftoversApi } from '@/me/leftovers';
 import type { HouseholdApi } from '@/household/api';
 import { captureInviteToken, pendingInvite, sessionTokenStorage } from '@/household/invite-token';
 import { Convite } from '@/screens/Convite';
@@ -25,20 +42,56 @@ import { Casa } from '@/screens/Casa';
 import { CriarConta } from '@/screens/CriarConta';
 import { Entrar } from '@/screens/Entrar';
 import { Compras } from '@/screens/Compras';
+import { createProductsApi } from '@/shopping/api';
+import type { ProductsApi } from '@/shopping/api';
 import { Eu } from '@/screens/Eu';
 import { Hoje } from '@/screens/Hoje';
 import { NotFound } from '@/screens/NotFound';
+import { ReceitaEditar } from '@/screens/ReceitaEditar';
+import { ReceitaNova } from '@/screens/ReceitaNova';
+import { Rotina } from '@/screens/Rotina';
+import { Plano } from '@/screens/Plano';
+import { PlanoEditarGeral } from '@/screens/PlanoEditarGeral';
+import { PlanoEditarGrupo } from '@/screens/PlanoEditarGrupo';
+import { PlanoEditarMetas } from '@/screens/PlanoEditarMetas';
+import { PlanoEditarRegra } from '@/screens/PlanoEditarRegra';
+import { Receita } from '@/screens/Receita';
+import { Receitas } from '@/screens/Receitas';
+import { ReceitaIdeia } from '@/screens/ReceitaIdeia';
+import { ReceitasIdeias } from '@/screens/ReceitasIdeias';
 import { Semana } from '@/screens/Semana';
+import { Suplementos } from '@/screens/Suplementos';
 import { AppError, AppLayout, AppPending } from '@/shell/AppLayout';
 import { AuthLayout } from '@/shell/AuthLayout';
 import { OnboardingLayout } from '@/shell/OnboardingLayout';
 import { RootLayout } from '@/shell/RootLayout';
 
+// Itens recorrentes pulls QuickAdd and the product code: keep them out of the entry chunk (AC10).
+const RecorrentesLazy = lazy(() =>
+  import('@/screens/Recorrentes').then((m) => ({ default: m.Recorrentes })),
+);
+function RecorrentesRoute() {
+  return (
+    <Suspense fallback={<DelayedLoadingState />}>
+      <RecorrentesLazy />
+    </Suspense>
+  );
+}
+
 export interface RouterContext {
   queryClient: QueryClient;
   auth: AuthApi;
   household: HouseholdApi;
+  portion: PortionApi;
+  leftovers: LeftoversApi;
   claude: ClaudeApi;
+  recipes: RecipesApi;
+  recipeBank: RecipeBankApi;
+  products: ProductsApi;
+  week: WeekApi;
+  context: ContextApi;
+  plan: PlanApi;
+  supplements: SupplementsApi;
 }
 
 export const CRIAR_CASA = '/casa/nova';
@@ -204,17 +257,38 @@ const routeTree = rootRoute.addChildren([
     tab('/hoje', Hoje),
     tab('/semana', Semana),
     tab('/compras', Compras),
+    // Itens recorrentes (041e): under the Compras tab, which stays current.
+    tab('/compras/recorrentes', RecorrentesRoute),
     tab('/eu', Eu),
     // Eu → Casa (012e): under the Eu tab, which stays current (`aria-current="page"`).
     tab('/eu/casa', Casa),
     tab('/eu/claude', LigarClaude),
+    // Rotina da casa (029c): the shared household context; the Eu tab stays current.
+    tab('/eu/rotina', Rotina),
+    // Plano alimentar (023c): the person's own plan, read-only review; the Eu tab stays current.
+    tab('/eu/plano', Plano),
+    // Editor do plano (023e): one part per screen, under the Eu tab.
+    // Suplementos (025g): the person's own list; the Eu tab stays current.
+    tab('/eu/suplementos', Suplementos),
+    tab('/eu/plano/editar/metas', PlanoEditarMetas),
+    tab('/eu/plano/editar/geral', PlanoEditarGeral),
+    tab('/eu/plano/editar/grupo/$index', PlanoEditarGrupo),
+    tab('/eu/plano/editar/regra/$index', PlanoEditarRegra),
+    // Receitas da casa (026b): reached from Semana and Eu, so no tab is current.
+    tab('/receitas', Receitas),
+    tab('/receitas/nova', ReceitaNova),
+    // Ideias de receitas (027c): the read-only recipe bank, add-to-household.
+    tab('/receitas/ideias', ReceitasIdeias),
+    tab('/receitas/ideias/$bankId', ReceitaIdeia),
+    tab('/receitas/$id', Receita),
+    tab('/receitas/$id/editar', ReceitaEditar),
   ]),
 ]);
 
 export const routerDefaults = {
   defaultPendingComponent: LoadingState,
   defaultErrorComponent: RouteError,
-  defaultPendingMs: 1000,
+  defaultPendingMs: 300,
   defaultPendingMinMs: 300,
   defaultPreload: 'intent',
   defaultPreloadStaleTime: 0,
@@ -229,18 +303,50 @@ export function createAppRouter({
   queryClient,
   auth,
   household = createHouseholdApi(),
+  portion = createPortionApi(),
+  leftovers = createLeftoversApi(),
   claude = createClaudeApi(),
+  recipes = createRecipesApi(),
+  recipeBank = createRecipeBankApi(),
+  products = createProductsApi(),
+  week = createWeekApi(),
+  context = createContextApi(),
+  plan = createPlanApi(),
+  supplements = createSupplementsApi(),
 }: {
   history?: RouterHistory;
   queryClient: QueryClient;
   auth: AuthApi;
   household?: HouseholdApi;
+  portion?: PortionApi;
+  leftovers?: LeftoversApi;
   claude?: ClaudeApi;
+  recipes?: RecipesApi;
+  recipeBank?: RecipeBankApi;
+  products?: ProductsApi;
+  week?: WeekApi;
+  context?: ContextApi;
+  plan?: PlanApi;
+  supplements?: SupplementsApi;
 }) {
   return createRouter({
     routeTree,
     ...(history ? { history } : {}),
-    context: { queryClient, auth, household, claude },
+    context: {
+      queryClient,
+      auth,
+      household,
+      portion,
+      leftovers,
+      claude,
+      recipes,
+      recipeBank,
+      products,
+      week,
+      context,
+      plan,
+      supplements,
+    },
     ...routerDefaults,
   });
 }

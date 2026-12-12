@@ -117,6 +117,10 @@ describe('migrations (AC3)', () => {
       const people = await db.select().from(schema.person);
       expect(people).toHaveLength(3);
       expect(people.every((p) => p.userId === null)).toBe(true);
+      // 032b: persons created before `eats_leftovers` read `true`.
+      for (const p of people) expect(p.eatsLeftovers).toBe(true);
+      // 031b: persons created before `portion_scale` read the default portion.
+      for (const p of people) expect(p.portionScale).toBe(1);
       // 012b: persons created before `sharing_prefs` read the defaults.
       for (const p of people) expect(sharingFromRow(p)).toEqual(DEFAULT_SHARING);
       // An unknown measurement level (set by raw SQL; there is no CHECK) reads as 'off'.
@@ -126,6 +130,130 @@ describe('migrations (AC3)', () => {
     } finally {
       await pg.close();
     }
+  });
+
+  it('0015_measurements is create-only: two person tables and their foreign keys (025b1)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_measurements'));
+    if (!entry) throw new Error('measurements migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    expect(stmts.map((x) => x.split(/\s+/).slice(0, 3).join(' '))).toEqual([
+      'CREATE TABLE "body_measurement"',
+      'CREATE TABLE "estimate_profile"',
+      'ALTER TABLE "body_measurement"',
+      'ALTER TABLE "estimate_profile"',
+    ]);
+    expect(file.replace(/ON (DELETE|UPDATE) [a-z ]+/g, '')).not.toMatch(
+      /\b(DROP|RENAME|UPDATE|DELETE)\b/i,
+    );
+  });
+
+  it('0016_shopping is create-only: two household tables, their keys and one partial index (042b)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_shopping'));
+    if (!entry) throw new Error('shopping migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    expect(stmts.map((x) => x.split(/\s+/).slice(0, 3).join(' '))).toEqual([
+      'CREATE TABLE "shopping_item"',
+      'CREATE TABLE "shopping_list"',
+      'ALTER TABLE "shopping_item"',
+      'ALTER TABLE "shopping_item"',
+      'ALTER TABLE "shopping_list"',
+      'CREATE UNIQUE INDEX',
+    ]);
+    expect(file.replace(/ON (DELETE|UPDATE) [a-z ]+/g, '')).not.toMatch(
+      /\b(DROP|RENAME|UPDATE|DELETE)\b/i,
+    );
+  });
+
+  it('0013_household_product is create-only: one household table and its foreign key (041c)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_household_product'));
+    if (!entry) throw new Error('household_product migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    expect(stmts.map((x) => x.split(/\s+/).slice(0, 3).join(' '))).toEqual([
+      'CREATE TABLE "household_product"',
+      'ALTER TABLE "household_product"',
+    ]);
+    expect(file.replace(/ON (DELETE|UPDATE) [a-z ]+/g, '')).not.toMatch(
+      /\b(DROP|RENAME|UPDATE|DELETE)\b/i,
+    );
+  });
+
+  it('0012_week_plan is create-only: a household and a person week table (033b)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_week_plan'));
+    if (!entry) throw new Error('week_plan migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    expect(stmts.map((x) => x.split(/\s+/).slice(0, 3).join(' '))).toEqual([
+      'CREATE TABLE "week_plan"',
+      'CREATE TABLE "week_plan_person"',
+      'ALTER TABLE "week_plan"',
+      'ALTER TABLE "week_plan_person"',
+      'ALTER TABLE "week_plan_person"',
+    ]);
+    expect(file.replace(/ON (DELETE|UPDATE) [a-z ]+/g, '')).not.toMatch(
+      /\b(DROP|RENAME|UPDATE|DELETE)\b/i,
+    );
+  });
+
+  it('0011_supplements is create-only: two new person tables and their constraints (025f)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_supplements'));
+    if (!entry) throw new Error('supplements migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    expect(stmts.map((x) => x.split(/\s+/).slice(0, 3).join(' '))).toEqual([
+      'CREATE TABLE "supplement"',
+      'CREATE TABLE "supplement_log"',
+      'ALTER TABLE "supplement"',
+      'ALTER TABLE "supplement_log"',
+      'ALTER TABLE "supplement_log"',
+      'CREATE UNIQUE INDEX',
+    ]);
+    expect(file.replace(/ON (DELETE|UPDATE) [a-z ]+/g, '')).not.toMatch(
+      /\b(DROP|RENAME|UPDATE|DELETE)\b/i,
+    );
+  });
+
+  it('0014_eats_leftovers adds exactly one column to person (032b AC6)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_eats_leftovers'));
+    if (!entry) throw new Error('eats_leftovers migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim().replace(/;$/, ''))
+      .filter(Boolean);
+    expect(stmts).toEqual([
+      'ALTER TABLE "person" ADD COLUMN "eats_leftovers" boolean DEFAULT true NOT NULL',
+    ]);
+  });
+
+  it('0010_portion_scale adds exactly one column to person (031b AC1)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_portion_scale'));
+    if (!entry) throw new Error('portion_scale migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim().replace(/;$/, ''))
+      .filter(Boolean);
+    expect(stmts).toEqual([
+      'ALTER TABLE "person" ADD COLUMN "portion_scale" double precision DEFAULT 1 NOT NULL',
+    ]);
   });
 
   it('0005_sharing_prefs adds the eight sharing columns to person and nothing else (012b AC5)', () => {

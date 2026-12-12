@@ -396,7 +396,11 @@ describe('P7 every production scoped table', () => {
             for (const [i, values] of perOwner.entries()) {
               const owner = owners[i];
               if (owner && values.length > 0) {
-                await generic(owner, kind).insert(name, values);
+                const parent = (await arb.parentFor?.(t, keyOf(kind, owner))) ?? {};
+                await generic(owner, kind).insert(
+                  name,
+                  values.map((v) => ({ ...v, ...parent })),
+                );
               }
             }
             const before = await snapshot();
@@ -581,6 +585,65 @@ describe('P8 own switches only', () => {
       ),
       RUNS,
     );
+  });
+});
+
+describe('031b own portion only', () => {
+  const PREFS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+  it('setPortionPref changes only the actor row, only portion_scale and updated_at', async () => {
+    await fc.assert(
+      fc.asyncProperty(arbWho, fc.constantFrom(...PREFS), async (who, scale) => {
+        await resetSharing();
+        const before = await personAndHousehold();
+        const sdb = scopedDb(t.db, scopes[who]);
+        expect(await sdb.setPortionPref({ scale })).toEqual({ scale });
+        expect(await sdb.portionPref()).toEqual({ scale });
+        const changed = changedCols(before, await personAndHousehold());
+        for (const [id, cols] of Object.entries(changed)) {
+          expect(id).toBe(scopes[who].personId);
+          for (const c of cols) expect(['portion_scale', 'updated_at']).toContain(c);
+        }
+      }),
+      RUNS,
+    );
+  });
+
+  it('setPortionPref rejects an invalid pref before any SQL', async () => {
+    const sdb = scopedDb(t.db, scopes.a);
+    const before = await personAndHousehold();
+    for (const bad of [{ scale: 3 }, { scale: 1.1 }, { scale: Number.NaN }, {}, { scale: '1' }]) {
+      await expect(sdb.setPortionPref(bad as never)).rejects.toBeInstanceOf(ScopeViolation);
+    }
+    expect(changedCols(before, await personAndHousehold())).toEqual({});
+  });
+});
+
+describe('032b own leftover preference only', () => {
+  it('setLeftoverPref changes only the actor row, only eats_leftovers and updated_at', async () => {
+    await fc.assert(
+      fc.asyncProperty(arbWho, fc.boolean(), async (who, eatsLeftovers) => {
+        await resetSharing();
+        const before = await personAndHousehold();
+        const sdb = scopedDb(t.db, scopes[who]);
+        expect(await sdb.setLeftoverPref({ eatsLeftovers })).toEqual({ eatsLeftovers });
+        expect(await sdb.leftoverPref()).toEqual({ eatsLeftovers });
+        const changed = changedCols(before, await personAndHousehold());
+        for (const [id, cols] of Object.entries(changed)) {
+          expect(id).toBe(scopes[who].personId);
+          for (const c of cols) expect(['eats_leftovers', 'updated_at']).toContain(c);
+        }
+      }),
+      RUNS,
+    );
+  });
+
+  it('setLeftoverPref rejects an invalid pref before any SQL', async () => {
+    const sdb = scopedDb(t.db, scopes.a);
+    const before = await personAndHousehold();
+    for (const bad of [{ eatsLeftovers: 1 }, {}, { eatsLeftovers: 'true' }, { x: true }]) {
+      await expect(sdb.setLeftoverPref(bad as never)).rejects.toBeInstanceOf(ScopeViolation);
+    }
+    expect(changedCols(before, await personAndHousehold())).toEqual({});
   });
 });
 

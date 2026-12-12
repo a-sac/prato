@@ -104,7 +104,7 @@ describe('013b privacy: each digest is its caller’s', () => {
     await t.query(
       `update person set share_personal_meals = true, share_portions = true, share_plan = true,
          share_goals = true, share_logs = true, share_supplements = true, share_training = true,
-         share_measurements = 'full' where id = '${w.ids.personB}'`,
+         share_measurements = 'full', portion_scale = 2, eats_leftovers = false where id = '${w.ids.personB}'`,
     );
     try {
       const after = await digest(w.h.app, w.tokens.a);
@@ -112,12 +112,17 @@ describe('013b privacy: each digest is its caller’s', () => {
       const parsed = JSON.parse(after) as { me: object; household: object };
       expect(Object.keys(parsed.me).sort()).toEqual(['name', 'role']);
       expect(Object.keys(parsed.household).sort()).toEqual(['name', 'others']);
-      expect(after).not.toMatch(/share|measure|weight|goal|supplement|training|portion|log/i);
+      // `supplements` is A's own line (025h): null here, as A has none; B's never appears.
+      expect((JSON.parse(after) as { supplements: unknown }).supplements).toBeNull();
+      expect(after.replace('"supplements":null', '')).not.toMatch(
+        /share|measure|weight|goal|supplement|training|portion|log/i,
+      );
       expect(after).not.toContain(w.ids.personB);
     } finally {
       await t.query(
         `update person set share_plan = false, share_goals = false, share_logs = false,
-           share_supplements = false, share_training = false, share_measurements = 'off'
+           share_supplements = false, share_training = false, share_measurements = 'off',
+           portion_scale = 1, eats_leftovers = true
          where id = '${w.ids.personB}'`,
       );
     }
@@ -133,11 +138,18 @@ describe('013b privacy: each digest is its caller’s', () => {
       'own',
       'scope',
       'shared',
+      'transaction',
     ]);
-    for (const k of ['peer', 'transaction', 'setSharing', 'renameHousehold', 'invites']) {
+    // 033b: the trusted planner capability is not on MCP until 035.
+    for (const k of ['peer', 'setSharing', 'renameHousehold', 'invites', 'weekPlanning']) {
       expect(k in (sdb ?? {}), k).toBe(false);
     }
     expect(Object.isFrozen(sdb)).toBe(true);
+    // ADR-074: the transaction callback gets only scope/own/shared, frozen, for the same person.
+    const tx = await sdb?.transaction((inner) => Promise.resolve(inner));
+    expect(Object.keys(tx ?? {}).sort()).toEqual(['own', 'scope', 'shared']);
+    expect(Object.isFrozen(tx)).toBe(true);
+    expect(tx?.scope.personId).toBe(w.ids.personA);
     expect(await mcpScopeResolver(t.db)('00000000-0000-4000-8000-000000000000')).toBeNull();
   });
 

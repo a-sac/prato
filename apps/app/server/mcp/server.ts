@@ -5,7 +5,15 @@
  */
 import { McpServer } from '@modelcontextprotocol/server';
 import type { McpScopedDb } from '../db/scoped.ts';
+import { registerAdicionarReceitasPrompt } from './prompts/adicionar-receitas.ts';
+import { registerImportarPlanoPrompt } from './prompts/importar-plano.ts';
+import { LOG_ACTIONS } from './tools/log.ts';
+import { PLAN_RULES_ACTIONS } from './tools/plan-rules.ts';
+import { RECIPES_ACTIONS } from './tools/recipes.ts';
 import { registerContextTool } from './tools/context.ts';
+import { registerLogTool } from './tools/log.ts';
+import { registerPlanRulesTool } from './tools/plan-rules.ts';
+import { registerRecipesTool } from './tools/recipes.ts';
 
 export interface ToolDeps {
   /**
@@ -20,14 +28,33 @@ export interface ToolDeps {
 
 export const SERVER_INFO = { name: 'prato', version: '1.0.0' } as const;
 
+/**
+ * Every tool and its `action` enum (empty when the tool has no `action`). New tools register here;
+ * the drift test in the token-budget suite compares it with the live `tools/list` (spec 015a).
+ */
+export const TOOL_ACTIONS: Readonly<Record<string, readonly string[]>> = {
+  context: [],
+  plan_rules: PLAN_RULES_ACTIONS,
+  log: LOG_ACTIONS,
+  recipes: RECIPES_ACTIONS,
+};
+
 /** Every tool name, for content-free logging (`tool` is logged only if it is one of these). */
-export const TOOL_NAMES: readonly string[] = ['context'];
+export const TOOL_NAMES: readonly string[] = Object.keys(TOOL_ACTIONS);
+
+/** Every prompt name; compared with the live `prompts/list` by the drift test. */
+export const PROMPT_NAMES: readonly string[] = ['importar-plano', 'adicionar-receitas'];
 
 export function buildMcpServer(deps: ToolDeps): McpServer {
   const server = new McpServer(SERVER_INFO, {
     // Stateless with no event bus: never invite `subscriptions/listen` (an open SSE stream).
-    capabilities: { tools: { listChanged: false } },
+    capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
   });
   registerContextTool(server, deps);
+  registerPlanRulesTool(server, deps);
+  registerLogTool(server, deps);
+  registerRecipesTool(server, deps);
+  registerImportarPlanoPrompt(server);
+  registerAdicionarReceitasPrompt(server);
   return server;
 }

@@ -102,7 +102,7 @@ export const NO_NETWORK: ClientMetadataFetch = () =>
 export function createTestAuthApp(
   db: Db,
   overrides: Partial<AuthConfig> = {},
-  appOptions: Pick<AppOptions, 'clock' | 'newId' | 'recipeReference'> & {
+  appOptions: Pick<AppOptions, 'clock' | 'newId' | 'recipeReference' | 'newSeed'> & {
     fetchClientMetadata?: ClientMetadataFetch;
   } = {},
 ) {

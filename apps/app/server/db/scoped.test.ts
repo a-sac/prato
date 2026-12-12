@@ -231,10 +231,22 @@ describe('AC6 registry', () => {
 
   it('table names outside the registry do not typecheck', () => {
     expectTypeOf<Parameters<ScopedDb['own']['select']>[0]>().toEqualTypeOf<
-      'nutrition_profile' | 'person_context'
+      | 'nutrition_profile'
+      | 'person_context'
+      | 'plan_rules_version'
+      | 'supplement'
+      | 'supplement_log'
+      | 'week_plan_person'
+      | 'body_measurement'
+      | 'estimate_profile'
     >();
     expectTypeOf<Parameters<ScopedDb['shared']['select']>[0]>().toEqualTypeOf<
-      'recipe' | 'household_context'
+      | 'recipe'
+      | 'household_context'
+      | 'week_plan'
+      | 'household_product'
+      | 'shopping_list'
+      | 'shopping_item'
     >();
   });
 });

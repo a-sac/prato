@@ -66,11 +66,25 @@ describe('AC10 errors on scoped routes', () => {
         household: () => Promise.reject(make()),
         members: () => Promise.reject(make()),
         setSharing: () => Promise.reject(make()),
+        portionPref: () => Promise.reject(make()),
+        setPortionPref: () => Promise.reject(make()),
+        leftoverPref: () => Promise.reject(make()),
+        setLeftoverPref: () => Promise.reject(make()),
         renameHousehold: () => Promise.reject(make()),
         invites: {
           create: () => Promise.reject(make()),
           revoke: () => Promise.reject(make()),
           current: () => Promise.reject(make()),
+        },
+        weekPlanning: {
+          constraints: () => Promise.reject(make()),
+          saveGenerated: () => Promise.reject(make()),
+          storedPersons: () => Promise.reject(make()),
+          saveCell: () => Promise.reject(make()),
+        },
+        shopping: {
+          read: () => Promise.reject(make()),
+          apply: () => Promise.reject(make()),
         },
         transaction: () => Promise.reject(make()),
       }));
@@ -119,11 +133,25 @@ describe('AC10 errors on scoped routes', () => {
         },
         members: () => Promise.resolve([]),
         setSharing: () => Promise.reject(new Error('unused')),
+        portionPref: () => Promise.reject(new Error('unused')),
+        setPortionPref: () => Promise.reject(new Error('unused')),
+        leftoverPref: () => Promise.reject(new Error('unused')),
+        setLeftoverPref: () => Promise.reject(new Error('unused')),
         renameHousehold: () => Promise.reject(new Error('unused')),
         invites: {
           create: () => Promise.reject(new Error('unused')),
           revoke: () => Promise.reject(new Error('unused')),
           current: () => Promise.resolve(null),
+        },
+        weekPlanning: {
+          constraints: () => Promise.reject(new Error('unused')),
+          saveGenerated: () => Promise.reject(new Error('unused')),
+          storedPersons: () => Promise.reject(new Error('unused')),
+          saveCell: () => Promise.reject(new Error('unused')),
+        },
+        shopping: {
+          read: () => Promise.reject(new Error('unused')),
+          apply: () => Promise.reject(new Error('unused')),
         },
         transaction: () => Promise.reject(new Error('unused')),
       };

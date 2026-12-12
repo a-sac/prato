@@ -73,7 +73,7 @@ export interface Household {
 
 export interface LinkedOptions {
   /** Injected into both app instances (clock, newId, a stub CIMD transport). */
-  app?: Pick<AppOptions, 'clock' | 'newId' | 'recipeReference'> & {
+  app?: Pick<AppOptions, 'clock' | 'newId' | 'recipeReference' | 'newSeed'> & {
     fetchClientMetadata?: ClientMetadataFetch;
   };
   fixedIds?: SeedOptions['fixedIds'];

@@ -81,6 +81,14 @@ describe('AC5 deny by default', () => {
     const registered = h.app.routes.map((r) => `${r.method} ${r.path}`);
     for (const p of PUBLIC_ROUTES) expect(registered).toContain(`${p.method} ${p.path}`);
     expect(registered).toContain('GET /api/me');
+    // Spec 023b: the plan review routes are protected like every other app route.
+    for (const r of [
+      'GET /api/me/plan',
+      'POST /api/me/plan/draft/edits',
+      'POST /api/me/plan/draft/activate',
+      'POST /api/me/plan/draft/discard',
+    ])
+      expect(registered).toContain(r);
   });
 
   it('every non-public /api route requires a session and a trusted Origin', async () => {

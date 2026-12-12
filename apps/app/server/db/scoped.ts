@@ -38,11 +38,17 @@ import {
   type DietCategory,
   type Facet,
   type FacetMap,
+  type LeftoverPref,
   localIsoDate,
+  parseLeftoverPref,
+  parsePortionPref,
   parseSharingPatch,
+  type PortionPref,
   projectForViewer,
   type SharingPrefs,
+  toLeftoverPref,
   toMeasurementLevel,
+  toPortionPref,
   type Trend,
   trendOf,
   visibleFacets,
@@ -50,13 +56,25 @@ import {
 } from '@prato/domain';
 import { type Clock, inviteOps, type InviteOps } from './invites.ts';
 import { parseHouseholdName } from './onboarding.ts';
+import { type ShoppingStore, shoppingOps } from './shopping.ts';
+import { type WeekPlanning, weekPlanningOps } from './weeks.ts';
 import {
+  bodyMeasurement,
+  estimateProfile,
   household,
   householdContext,
+  householdProduct,
   nutritionProfile,
   person,
   personContext,
+  planRulesVersion,
   recipe,
+  shoppingItem,
+  shoppingList,
+  supplement,
+  supplementLog,
+  weekPlan,
+  weekPlanPerson,
 } from './schema.ts';
 import {
   PEER_CATEGORY,
@@ -140,8 +158,24 @@ type TablesNamed<N extends string> = Readonly<Record<N, PgTable>> &
 
 /** Production tables by name; `scope.test.ts` asserts the keys equal PERSON/SHARED_TABLES. */
 export const PROD_REGISTRY = {
-  person: { nutrition_profile: nutritionProfile, person_context: personContext },
-  shared: { recipe, household_context: householdContext },
+  person: {
+    nutrition_profile: nutritionProfile,
+    person_context: personContext,
+    plan_rules_version: planRulesVersion,
+    supplement,
+    supplement_log: supplementLog,
+    week_plan_person: weekPlanPerson,
+    body_measurement: bodyMeasurement,
+    estimate_profile: estimateProfile,
+  },
+  shared: {
+    recipe,
+    household_context: householdContext,
+    week_plan: weekPlan,
+    household_product: householdProduct,
+    shopping_list: shoppingList,
+    shopping_item: shoppingItem,
+  },
   peer: PEER_CATEGORY,
 } as const satisfies {
   person: TablesNamed<PersonTableName>;
@@ -301,10 +335,28 @@ export interface ScopedDb<R extends Registry = typeof PROD_REGISTRY> {
    * the full prefs after the write. Re-validated here; an invalid patch throws before any SQL.
    */
   setSharing(patch: Partial<SharingPrefs>): Promise<SharingPrefs>;
+  /** The caller's own usual portion (031b), read through `toPortionPref` (fail closed). */
+  portionPref(): Promise<PortionPref>;
+  /**
+   * Updates only the caller's `portion_scale` (and `updated_at`). Re-validated here; an invalid pref
+   * throws before any SQL.
+   */
+  setPortionPref(pref: PortionPref): Promise<PortionPref>;
+  /** The caller's own "eats reheated leftovers" preference (032b), read through `toLeftoverPref`. */
+  leftoverPref(): Promise<LeftoverPref>;
+  /** Updates only the caller's `eats_leftovers`. Re-validated here; invalid throws before any SQL. */
+  setLeftoverPref(pref: LeftoverPref): Promise<LeftoverPref>;
   /** Renames the scope's household. Owner only, checked here before any SQL. */
   renameHousehold(name: string | null): Promise<RenameHouseholdResult>;
   /** Household invites (012a), owner-gated by `can(role, 'invite')`; never via `shared`. */
   readonly invites: InviteOps;
+  /**
+   * The trusted planner capability (033b, ADR-067): every member's planning constraints and the
+   * write of a generated week. Server-only; never on `McpScopedDb`.
+   */
+  readonly weekPlanning: WeekPlanning;
+  /** The household's shopping list (042b): rows of this household only, no person data. */
+  readonly shopping: ShoppingStore;
   /** Runs `fn` with a `ScopedDb` of the same scope on one transaction. */
   transaction<T>(fn: (sdb: ScopedDb<R>) => Promise<T>): Promise<T>;
 }
@@ -785,6 +837,8 @@ export function createScopedDb<R extends Registry>(
   const sdb: ScopedDb<R> = {
     scope,
     invites: inviteOps(db, scope, clock),
+    weekPlanning: weekPlanningOps(db, scope),
+    shopping: shoppingOps(db, scope),
     own: access(db, registry.person, 'personId', scope.personId),
     shared: access(db, registry.shared, 'householdId', scope.householdId),
     peer: peerAccess(db, scope, registry.person, registry.peer, clock),
@@ -831,6 +885,42 @@ export function createScopedDb<R extends Registry>(
       if (!row) throw new ScopeViolation('unknown_table', 'person');
       return sharingFromRow(row);
     },
+    async portionPref() {
+      const [row] = await db
+        .select({ portionScale: person.portionScale })
+        .from(person)
+        .where(eq(person.id, scope.personId));
+      return toPortionPref(row?.portionScale);
+    },
+    async setPortionPref(pref) {
+      const parsed = parsePortionPref(pref);
+      if (!parsed.ok) throw new ScopeViolation('invalid_query', 'person');
+      const [row] = await db
+        .update(person)
+        .set({ portionScale: parsed.value.scale })
+        .where(eq(person.id, scope.personId))
+        .returning({ portionScale: person.portionScale });
+      if (!row) throw new ScopeViolation('unknown_table', 'person');
+      return toPortionPref(row.portionScale);
+    },
+    async leftoverPref() {
+      const [row] = await db
+        .select({ eatsLeftovers: person.eatsLeftovers })
+        .from(person)
+        .where(eq(person.id, scope.personId));
+      return toLeftoverPref(row?.eatsLeftovers);
+    },
+    async setLeftoverPref(pref) {
+      const parsed = parseLeftoverPref(pref);
+      if (!parsed.ok) throw new ScopeViolation('invalid_query', 'person');
+      const [row] = await db
+        .update(person)
+        .set({ eatsLeftovers: parsed.value.eatsLeftovers })
+        .where(eq(person.id, scope.personId))
+        .returning({ eatsLeftovers: person.eatsLeftovers });
+      if (!row) throw new ScopeViolation('unknown_table', 'person');
+      return toLeftoverPref(row.eatsLeftovers);
+    },
     async renameHousehold(name) {
       if (!can(scope.role, 'renameHousehold')) return { ok: false, code: 'FORBIDDEN_ROLE' };
       const parsed = parseHouseholdName({ name });
@@ -876,14 +966,23 @@ export interface McpMember {
 }
 
 /**
+ * What an MCP transaction callback gets (spec 022b, ADR-074): the caller's own and shared data on
+ * one transaction, nothing else.
+ */
+export type McpTxDb = Pick<ScopedDb, 'scope' | 'own' | 'shared'>;
+
+/**
  * The capability MCP tools get (spec 013b): an ALLOW-LIST of the caller's own data, household-shared
- * data, the household and a reduced member list. Nothing else of `ScopedDb` (no `peer`, the other
- * member's data is never shared with Claude, 013a; no `transaction`, `setSharing`,
- * `renameHousehold` or `invites`). A new `ScopedDb` method is never exposed by default.
+ * data, the household, a reduced member list and a narrowed `transaction` (022b). Nothing else of
+ * `ScopedDb` (no `peer`, the other member's data is never shared with Claude, 013a; no
+ * `setSharing`, `renameHousehold` or `invites`). A new `ScopedDb` method is never exposed by
+ * default.
  */
 export type McpScopedDb = Pick<ScopedDb, 'scope' | 'own' | 'shared' | 'household'> & {
   /** The scope's household members, owner first: display name, role and `isSelf` only. */
   members(): Promise<McpMember[]>;
+  /** Runs `fn` on one transaction with only `scope`, `own` and `shared` (ADR-074). */
+  transaction<T>(fn: (tx: McpTxDb) => Promise<T>): Promise<T>;
 };
 
 /** The one key list the MCP capability is built from (and tested against). */
@@ -893,6 +992,7 @@ export const MCP_CAPABILITY_KEYS = [
   'shared',
   'household',
   'members',
+  'transaction',
 ] as const satisfies readonly (keyof McpScopedDb)[];
 
 export type McpScopeResolver = (userId: string) => Promise<McpScopedDb | null>;
@@ -920,6 +1020,10 @@ export function mcpScopeResolver(db: Db, clock: Clock = systemClock): McpScopeRe
             isSelf: r.id === scope.personId,
           }));
       },
+      transaction: <T>(fn: (tx: McpTxDb) => Promise<T>) =>
+        full.transaction((tx) =>
+          fn(Object.freeze({ scope: tx.scope, own: tx.own, shared: tx.shared })),
+        ),
     } satisfies McpScopedDb;
     return Object.freeze(
       Object.fromEntries(MCP_CAPABILITY_KEYS.map((k) => [k, source[k]])) as McpScopedDb,

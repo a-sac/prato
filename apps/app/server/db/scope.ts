@@ -22,9 +22,19 @@ export const TABLE_SCOPE = {
   person: 'household',
   household_invite: 'household',
   recipe: 'household',
+  household_product: 'household',
+  shopping_list: 'household',
+  shopping_item: 'household',
   nutrition_profile: 'person',
   household_context: 'household',
   person_context: 'person',
+  plan_rules_version: 'person',
+  supplement: 'person',
+  supplement_log: 'person',
+  week_plan: 'household',
+  week_plan_person: 'person',
+  body_measurement: 'person',
+  estimate_profile: 'person',
   deploy_target: 'system',
   auth_user: 'system',
   auth_session: 'user',
@@ -121,6 +131,22 @@ type SchemaTable<N extends string> = Extract<
 export const PEER_CATEGORY = {
   nutrition_profile: 'self', // fixed by spec 012b
   person_context: 'self', // 029 private modes (sick, freeMeal), ADR-016
+  // 022: `content` mixes plan structure (`plan`) and targets (`goals`) in one jsonb column, which a
+  // column facet cannot split; drafts are work in progress. Opened only by a spec that adds a
+  // projection (ADR-033), so private for now (fail closed).
+  plan_rules_version: 'self',
+  // 025f: supplements are diet data under the `supplements` switch (ADR-033), but no route reads
+  // them for the other member yet, so they stay private (fail closed) until a spec adds a peer view.
+  supplement: 'self',
+  supplement_log: 'self',
+  // 033 (ADR-067): personal meals, private servings and `ruleShort` of one member's week. The other
+  // member never reads them (Semana shows only their projected 030 cells, from `week_plan`).
+  week_plan_person: 'self',
+  // 025b1: measurements are `measurements` data and the profile mixes `measurements` (sex, birth
+  // year, height), `training` and `goals` (ADR-033), but no route reads them for the other member
+  // yet, so both stay private (fail closed) until 025b2 adds a peer view with its facet map.
+  body_measurement: 'self',
+  estimate_profile: 'self',
 } as const satisfies { readonly [N in PersonTableName]: PeerSpec<SchemaTable<N>> };
 
 /** Household-shared tables: `sdb.shared` filters and forces `household_id` (012). */

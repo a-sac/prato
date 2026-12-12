@@ -10,7 +10,7 @@ import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
 import { useOnline } from '@/lib/use-online';
 import { ClaudeLoadError } from './api.ts';
-import type { ConnectionClient } from './api.ts';
+import type { Connection, ConnectionClient } from './api.ts';
 import { connectionsKey, connectionsQuery } from './query.ts';
 
 const dateFormat = new Intl.DateTimeFormat('pt-PT', {
@@ -77,7 +77,7 @@ export function ConnectionList() {
     setPending(id ?? 'all');
     claude
       .revoke(id)
-      .then(async (res) => {
+      .then((res) => {
         if (!res.ok && res.error !== 'network' && res.error.status === 401) {
           void queryClient.invalidateQueries({ queryKey: meKey });
         }
@@ -87,13 +87,18 @@ export function ConnectionList() {
           setDanger('screens.claude.list.revokeFailed');
           return;
         }
-        await queryClient.invalidateQueries({ queryKey: connectionsKey });
+        // The server says it is gone: drop it locally so a failed refetch cannot show it again.
+        queryClient.setQueryData<Connection[]>(connectionsKey, (old) =>
+          old && id !== undefined ? old.filter((c) => c.id !== id) : [],
+        );
         setStatus(
           id === undefined
             ? 'screens.claude.list.disconnectedAll'
             : 'screens.claude.list.disconnected',
         );
         headingRef.current?.focus();
+        // Not awaited: a slow or failing refetch must not delay the status (the cache is right).
+        void queryClient.invalidateQueries({ queryKey: connectionsKey });
       })
       .catch(() => {
         setDanger('screens.claude.list.revokeFailed');

@@ -26,11 +26,23 @@ function covers(m: { from: IsoDate; to: IsoDate }, date: IsoDate): boolean {
   return m.from <= date && date <= m.to;
 }
 
-function occurs(e: RecurringEvent, date: IsoDate, meal: Meal): boolean {
-  if (e.meal !== meal) return false;
+/** Whether the event falls on `date` (any meal): on or after the anchor, every 1 or 2 weeks, until. */
+export function occursOn(e: RecurringEvent, date: IsoDate): boolean {
   const diff = daysBetween(e.anchor, date);
   if (diff < 0 || diff % (7 * e.every) !== 0) return false;
   return e.until === undefined || date <= e.until;
+}
+
+/** The first date on or after `from` the event occurs on, or `null` when it has ended. */
+export function nextOccurrence(e: RecurringEvent, from: IsoDate): IsoDate | null {
+  const period = 7 * e.every;
+  const diff = daysBetween(e.anchor, from);
+  const date = diff <= 0 ? e.anchor : addDays(e.anchor, Math.ceil(diff / period) * period);
+  return e.until === undefined || date <= e.until ? date : null;
+}
+
+function occurs(e: RecurringEvent, date: IsoDate, meal: Meal): boolean {
+  return e.meal === meal && occursOn(e, date);
 }
 
 function resolveMeal(

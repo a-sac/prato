@@ -3,6 +3,12 @@ import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { api, seedLinkedHouseholds, type Household } from '../http/test/api.ts';
 import { SENSITIVITIES } from '@prato/domain';
 import { foodReference } from '../foods/catalog.ts';
+import {
+  editIngredientName,
+  emptyRecipeForm,
+  fromRecipeContent,
+  toRecipeContent,
+} from '../../src/recipes/editor-form.ts';
 import { MAX_BODY_BYTES, MAX_RECIPES } from './recipes.ts';
 
 let t: TestDb;
@@ -113,6 +119,175 @@ describe('create and read', () => {
       await api(a().app, 'GET', '/api/recipes', { cookie: a().cookie }),
     );
     expect(list.items.map((i) => i.name)).toEqual(['Alface', 'Zebra']);
+  });
+});
+
+describe('026c: documents built by the create form', () => {
+  it('accepts the form output: linked row without a choice, free-text row with one', async () => {
+    const { content, issues } = toRecipeContent({
+      ...emptyRecipeForm(),
+      name: 'Prato do formulário',
+      servings: '2',
+      totalMinutes: '30',
+      activeMinutes: '10',
+      effort: 'easy',
+      protein: 'none',
+      ingredients: [
+        {
+          key: 'i1',
+          name: 'Arroz cozido',
+          qty: '200',
+          unit: 'g',
+          choice: 'unset',
+          contains: [],
+          gramsEach: '',
+        },
+        {
+          key: 'i2',
+          name: 'Molho sintético',
+          qty: '',
+          unit: 'qb',
+          choice: 'some',
+          contains: ['soy'],
+          gramsEach: '',
+        },
+      ],
+      steps: [{ id: 's1', text: 'Misturar.\r\nServir.' }],
+    });
+    expect(issues).toEqual([]);
+    const res = await create(a(), content);
+    expect(res.status).toBe(201);
+    const { id } = await json<{ id: string }>(res);
+    const got = await json<{ recipe: { derived: { contains: string[] } } }>(
+      await api(a().app, 'GET', `/api/recipes/${id}`, { cookie: a().cookie }),
+    );
+    expect(got.recipe.derived.contains).toContain('soy');
+  });
+
+  it('an unlinkable free-text row with no allergen choice is 400 missingContains at its path', async () => {
+    const { content } = toRecipeContent({
+      ...emptyRecipeForm(),
+      name: 'Prato sem alergénios',
+      servings: '2',
+      totalMinutes: '30',
+      activeMinutes: '10',
+      effort: 'easy',
+      protein: 'none',
+      ingredients: [
+        {
+          key: 'i1',
+          name: 'Arroz cozido',
+          qty: '200',
+          unit: 'g',
+          choice: 'unset',
+          contains: [],
+          gramsEach: '',
+        },
+        {
+          key: 'i2',
+          name: 'Molho sintético',
+          qty: '1',
+          unit: 'g',
+          choice: 'unset',
+          contains: [],
+          gramsEach: '',
+        },
+      ],
+      steps: [{ id: 's1', text: 'Misturar.' }],
+    });
+    const res = await create(a(), content);
+    expect(res.status).toBe(400);
+    const body = await json<{ code: string; issues: { code: string; path: string }[] }>(res);
+    expect(body.code).toBe('INVALID_RECIPE');
+    expect(body.issues).toContainEqual({
+      code: 'missingContains',
+      path: 'ingredients[1].contains',
+    });
+  });
+});
+
+describe('026e: documents built by the edit form', () => {
+  interface Stored {
+    recipe: { rev: number; content: Parameters<typeof fromRecipeContent>[0] };
+  }
+  const read = async (id: string) =>
+    (await json<Stored>(await api(a().app, 'GET', `/api/recipes/${id}`, { cookie: a().cookie })))
+      .recipe;
+  const put = (id: string, content: unknown, rev: number) =>
+    api(a().app, 'PUT', `/api/recipes/${id}`, { cookie: a().cookie, body: { content, rev } });
+
+  const rich = () =>
+    recipe('Prato completo', {
+      equipment: ['oven', 'bimby'],
+      tags: ['rice', 'stewed'],
+      bimby: { steps: ['Programar 20 min.'], totalMinutes: 25, activeMinutes: 5 },
+      notes: 'Melhor no dia seguinte.',
+      source: { label: 'Caderno', url: 'https://example.com/x' },
+      ingredients: [
+        { key: 'arroz', name: 'Arroz cozido', qty: 200, unit: 'g' },
+        { key: 'raiz', name: 'Raiz sintética', qty: 2, unit: 'unit', gramsEach: 100, contains: [] },
+        { key: 'molho', name: 'Molho sintético', qty: null, unit: 'g', contains: ['soy'] },
+      ],
+    });
+
+  it('saving without touching anything keeps every carried field', async () => {
+    const created = await create(a(), rich());
+    expect(created.status).toBe(201);
+    const { id } = await json<{ id: string }>(created);
+    const before = await read(id);
+    const built = toRecipeContent(fromRecipeContent(before.content));
+    expect(built.issues).toEqual([]);
+    expect((await put(id, built.content, before.rev)).status).toBe(200);
+    const after = await read(id);
+    expect(after.content).toEqual(before.content);
+    expect(after.rev).toBe(before.rev + 1);
+  });
+
+  it('a linked row renamed to an unlinkable name with no choice is 400 missingContains', async () => {
+    const { id } = await json<{ id: string }>(await create(a(), rich()));
+    const before = await read(id);
+    const form = fromRecipeContent(before.content);
+    const [first, ...rest] = form.ingredients;
+    if (!first) throw new Error('no row');
+    const renamed = { ...editIngredientName(first, 'Algo sem catálogo'), choice: 'unset' as const };
+    const built = toRecipeContent({ ...form, ingredients: [renamed, ...rest] });
+    const res = await put(id, built.content, before.rev);
+    expect(res.status).toBe(400);
+    const body = await json<{ issues: { code: string; path: string }[] }>(res);
+    expect(body.issues).toContainEqual({
+      code: 'missingContains',
+      path: 'ingredients[0].contains',
+    });
+  });
+
+  it('a row renamed to a catalog food keeps that food allergens despite "none"', async () => {
+    const { id } = await json<{ id: string }>(await create(a(), rich()));
+    const before = await read(id);
+    const form = fromRecipeContent(before.content);
+    const [first, ...rest] = form.ingredients;
+    if (!first) throw new Error('no row');
+    const renamed = { ...editIngredientName(first, 'Massa cozida'), choice: 'none' as const };
+    const built = toRecipeContent({ ...form, ingredients: [renamed, ...rest] });
+    expect((await put(id, built.content, before.rev)).status).toBe(200);
+    const got = await json<{ recipe: { derived: { contains: string[] } } }>(
+      await api(a().app, 'GET', `/api/recipes/${id}`, { cookie: a().cookie }),
+    );
+    expect(got.recipe.derived.contains).toContain('gluten');
+  });
+
+  it('a stored foodId missing from the catalog is 400 unknownFoodId at its foodId path', async () => {
+    const { id } = await json<{ id: string }>(await create(a(), rich()));
+    const before = await read(id);
+    const [first, ...others] = before.content.ingredients;
+    if (!first) throw new Error('no row');
+    const content = {
+      ...before.content,
+      ingredients: [{ ...first, foodId: 'nao-existe-no-catalogo' }, ...others],
+    };
+    const res = await put(id, toRecipeContent(fromRecipeContent(content)).content, before.rev);
+    expect(res.status).toBe(400);
+    const body = await json<{ issues: { code: string; path: string }[] }>(res);
+    expect(body.issues).toContainEqual({ code: 'unknownFoodId', path: 'ingredients[0].foodId' });
   });
 });
 
@@ -428,6 +603,21 @@ describe('allergens', () => {
     );
     expect(got.recipe.derived.contains).toContain('gluten');
   });
+
+  it('AC9: the catalog wins over an explicit "none" (contains: [])', async () => {
+    const res = await create(
+      a(),
+      recipe('Massa sem alergénios?', {
+        ingredients: [{ key: 'massa', name: 'Massa cozida', qty: 150, unit: 'g', contains: [] }],
+      }),
+    );
+    expect(res.status).toBe(201);
+    const { id } = await json<{ id: string }>(res);
+    const got = await json<{ recipe: { derived: { contains: string[] } } }>(
+      await api(a().app, 'GET', `/api/recipes/${id}`, { cookie: a().cookie }),
+    );
+    expect(got.recipe.derived.contains).toContain('gluten');
+  });
 });
 
 describe('derived fields and Bimby', () => {
@@ -479,5 +669,178 @@ describe('derived fields and Bimby', () => {
     const got = await json<{ recipe: { derived: { contains: string[] } } }>(res);
     expect(got.recipe.derived.contains).toEqual([...SENSITIVITIES]);
     await t2.close();
+  });
+});
+
+describe('026f: details built by the form', () => {
+  const detailed = () => ({
+    ...emptyRecipeForm(),
+    name: 'Prato com detalhes',
+    servings: '2',
+    lunch: false,
+    dinner: false,
+    totalMinutes: '30',
+    activeMinutes: '10',
+    effort: 'easy' as const,
+    protein: 'none' as const,
+    equipment: ['bimby' as const, 'oven' as const],
+    tags: ['packable' as const, 'breakfast' as const],
+    notes: 'Dá para levar.\nGuardar no frio.',
+    sourceLabel: 'Caderno',
+    sourceUrl: 'https://example.com/x',
+    ingredients: [
+      {
+        key: 'i1',
+        name: 'Arroz cozido',
+        qty: '2',
+        unit: 'unit' as const,
+        choice: 'unset' as const,
+        contains: [],
+        gramsEach: '120',
+      },
+    ],
+    steps: [{ id: 's1', text: 'Servir.' }],
+  });
+  const grams = () => ({
+    key: 'i1',
+    name: 'Arroz cozido',
+    qty: '200',
+    unit: 'g' as const,
+    choice: 'unset' as const,
+    contains: [],
+    gramsEach: '',
+  });
+  const readRecipe = async (id: string) =>
+    (
+      await json<{ recipe: { rev: number; content: Parameters<typeof fromRecipeContent>[0] } }>(
+        await api(a().app, 'GET', `/api/recipes/${id}`, { cookie: a().cookie }),
+      )
+    ).recipe;
+
+  it('stores exactly what the form sent: breakfast without meals, equipment, tags, notes, source, weight', async () => {
+    const { content, issues } = toRecipeContent(detailed());
+    expect(issues).toEqual([]);
+    const res = await create(a(), content);
+    expect(res.status).toBe(201);
+    const { id } = await json<{ id: string }>(res);
+    const stored = await readRecipe(id);
+    // foodId is the only server-derived field (the name resolves to a catalogue food)
+    const { foodId, ...rest } = stored.content.ingredients[0] ?? {};
+    expect(foodId).toBeDefined();
+    expect({ ...stored.content, ingredients: [rest] }).toEqual(content);
+    expect(stored.content).toMatchObject({ meals: [], equipment: ['oven', 'bimby'] });
+  });
+
+  it('a linked row switched to "un." with no weight is 400 notConvertible at its unit path', async () => {
+    const { id } = await json<{ id: string }>(
+      await create(a(), toRecipeContent({ ...detailed(), ingredients: [grams()] }).content),
+    );
+    const before = await readRecipe(id);
+    const form = fromRecipeContent(before.content);
+    const [first] = form.ingredients;
+    if (!first) throw new Error('no row');
+    expect(first.foodId).toBeDefined();
+    const built = toRecipeContent({
+      ...form,
+      ingredients: [{ ...first, unit: 'unit', qty: '2', gramsEach: '' }],
+    });
+    const res = await api(a().app, 'PUT', `/api/recipes/${id}`, {
+      cookie: a().cookie,
+      body: { content: built.content, rev: before.rev },
+    });
+    expect(res.status).toBe(400);
+    const body = await json<{ issues: { code: string; path: string }[] }>(res);
+    expect(body.issues).toContainEqual({ code: 'notConvertible', path: 'ingredients[0].unit' });
+  });
+
+  it('an edit through fromRecipeContent/toRecipeContent leaves the content unchanged', async () => {
+    const { id } = await json<{ id: string }>(
+      await create(a(), toRecipeContent(detailed()).content),
+    );
+    const before = await readRecipe(id);
+    const built = toRecipeContent(fromRecipeContent(before.content));
+    expect(built.issues).toEqual([]);
+    const res = await api(a().app, 'PUT', `/api/recipes/${id}`, {
+      cookie: a().cookie,
+      body: { content: built.content, rev: before.rev },
+    });
+    expect(res.status).toBe(200);
+    expect((await readRecipe(id)).content).toEqual(before.content);
+  });
+});
+
+describe('026g: Bimby version built by the form', () => {
+  const base = () => ({
+    ...emptyRecipeForm(),
+    name: 'Prato com Bimby',
+    servings: '2',
+    totalMinutes: '30',
+    activeMinutes: '10',
+    effort: 'easy' as const,
+    protein: 'none' as const,
+    ingredients: [
+      {
+        key: 'i1',
+        name: 'Arroz cozido',
+        qty: '200',
+        unit: 'g' as const,
+        choice: 'unset' as const,
+        contains: [],
+        gramsEach: '',
+      },
+    ],
+    steps: [{ id: 's1', text: 'Servir.' }],
+  });
+  const readRecipe = async (id: string) =>
+    (
+      await json<{ recipe: { rev: number; content: Parameters<typeof fromRecipeContent>[0] } }>(
+        await api(a().app, 'GET', `/api/recipes/${id}`, { cookie: a().cookie }),
+      )
+    ).recipe;
+
+  it('stores the Bimby steps in the form order, then removes the variant when switched off', async () => {
+    const on = {
+      ...base(),
+      bimbyOn: true,
+      bimbyTotal: '25',
+      bimbyActive: '5',
+      bimbySteps: [
+        { id: 'b1', text: 'Cozer.' },
+        { id: 'b2', text: 'Picar.' },
+      ],
+    };
+    const { content, issues } = toRecipeContent(on);
+    expect(issues).toEqual([]);
+    const { id } = await json<{ id: string }>(await create(a(), content));
+    const before = await readRecipe(id);
+    expect(before.content.bimby).toEqual({
+      steps: ['Cozer.', 'Picar.'],
+      totalMinutes: 25,
+      activeMinutes: 5,
+    });
+    const off = toRecipeContent({ ...fromRecipeContent(before.content), bimbyOn: false });
+    expect('bimby' in off.content).toBe(false);
+    const res = await api(a().app, 'PUT', `/api/recipes/${id}`, {
+      cookie: a().cookie,
+      body: { content: off.content, rev: before.rev },
+    });
+    expect(res.status).toBe(200);
+    expect((await readRecipe(id)).content.bimby).toBeUndefined();
+  });
+
+  it('active over total is 400 at bimby.activeMinutes, the path the form maps', async () => {
+    const { content } = toRecipeContent({
+      ...base(),
+      bimbyOn: true,
+      bimbyTotal: '5',
+      bimbyActive: '9',
+      bimbySteps: [{ id: 'b1', text: 'Cozer.' }],
+    });
+    const res = await create(a(), content);
+    expect(res.status).toBe(400);
+    const body = await json<{ issues: { code: string; path: string }[] }>(res);
+    expect(body.issues).toContainEqual(
+      expect.objectContaining({ code: 'activeOverTotal', path: 'bimby.activeMinutes' }),
+    );
   });
 });

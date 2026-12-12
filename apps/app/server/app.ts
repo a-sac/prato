@@ -8,7 +8,7 @@ import { mountAuth } from './auth/http.ts';
 import { mcpGate } from './auth/mcp-gate.ts';
 import { wellKnownRoutes } from './auth/well-known.ts';
 import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './db/health.ts';
-import { hitMcpRateLimit, resolveMcpPrincipal } from './db/mcp-principal.ts';
+import { hitMcpRateLimit, hitShoppingRateLimit, resolveMcpPrincipal } from './db/mcp-principal.ts';
 import { type Me, readMe } from './db/me.ts';
 import { findConsentClient } from './db/oauth-clients.ts';
 import { grantsFor, refreshGrantAllowed } from './db/oauth-grants.ts';
@@ -23,9 +23,17 @@ import { claudeRoutes } from './routes/claude.ts';
 import { contextRoutes } from './routes/context.ts';
 import { householdRoutes } from './routes/household.ts';
 import { householdInviteRoutes, inviteAcceptRoutes } from './routes/invite.ts';
+import { measurementRoutes } from './routes/measurements.ts';
 import { meRoutes } from './routes/me.ts';
 import { oauthRoutes } from './routes/oauth.ts';
+import { planRoutes } from './routes/plan.ts';
+import { productRoutes } from './routes/products.ts';
+import { recipeBankRoutes } from './routes/recipe-bank.ts';
+import { shoppingRoutes } from './routes/shopping.ts';
 import { recipeRoutes } from './routes/recipes.ts';
+import { weekRoutes } from './routes/weeks.ts';
+import { foodReference } from './foods/catalog.ts';
+import { supplementRoutes } from './routes/supplements.ts';
 import { mcpRoutes } from './mcp/routes.ts';
 
 import type { FoodReference } from './foods/catalog.ts';
@@ -49,8 +57,14 @@ export interface AppOptions {
   clock?: () => Date;
   /** Id source for new context entries (029b); defaults to `crypto.randomUUID`. */
   newId?: () => string;
-  /** Test seam: the food catalog and allergen map for `/api/recipes`. */
+  /** Test seam: the food catalog and allergen map for `/api/recipes` and `/api/weeks`. */
   recipeReference?: () => FoodReference;
+  /** Seed source for week generation (033b); defaults to a random uint32. */
+  newSeed?: () => number;
+}
+
+function randomSeed(): number {
+  return crypto.getRandomValues(new Uint32Array(1))[0] ?? 0;
 }
 
 export { HOUSEHOLD_TIME_ZONE };
@@ -74,6 +88,7 @@ export function createApp({
   clock = () => new Date(),
   newId = () => crypto.randomUUID(),
   recipeReference,
+  newSeed = randomSeed,
 }: AppOptions) {
   const app = new Hono<SessionEnv>().basePath('/api');
   const root = new Hono();
@@ -151,6 +166,28 @@ export function createApp({
     claudeRoutes({ provideGrants: provideGrants(db ? grantsFor(db) : null) }),
   );
   app.route(
+    '/me/supplements',
+    supplementRoutes({
+      requireScope: scoped,
+      today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+    }),
+  );
+  const body = measurementRoutes({
+    requireScope: scoped,
+    today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+  });
+  app.route('/me/measurements', body.measurements);
+  app.route('/me/estimate-profile', body.estimateProfile);
+  app.route('/me/estimates', body.estimates);
+  app.route(
+    '/me/plan',
+    planRoutes({
+      requireScope: scoped,
+      today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+      clock,
+    }),
+  );
+  app.route(
     '/me',
     meRoutes({
       readMe: (userId): Promise<Me> =>
@@ -188,10 +225,42 @@ export function createApp({
     }),
   );
   app.route(
+    '/products',
+    productRoutes({
+      requireScope: scoped,
+      today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+    }),
+  );
+  app.route(
+    '/shopping',
+    shoppingRoutes({
+      requireScope: scoped,
+      today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+      now: () => clock().getTime(),
+      limit: db ? (personId, nowMs) => hitShoppingRateLimit(db, personId, nowMs) : null,
+    }),
+  );
+  app.route(
     '/recipes',
     recipeRoutes({
       requireScope: scoped,
       ...(recipeReference ? { reference: recipeReference } : {}),
+    }),
+  );
+  app.route(
+    '/recipe-bank',
+    recipeBankRoutes({
+      requireScope: scoped,
+      ...(recipeReference ? { reference: recipeReference } : {}),
+    }),
+  );
+  app.route(
+    '/weeks',
+    weekRoutes({
+      requireScope: scoped,
+      today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+      newSeed,
+      reference: recipeReference ?? foodReference,
     }),
   );
 

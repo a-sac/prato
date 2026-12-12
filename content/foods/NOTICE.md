@@ -13,6 +13,10 @@
 
 `allergens.json` maps every catalog id to the EU 1169/2011 Annex II allergens (plus `lactose`) the food normally contains. It is Prato's own curation, MIT-licensed. When in doubt a food is tagged; an empty list means reviewed, none. Recipes derive their allergens from it on every read.
 
+## Grocery reference
+
+`grocery.json` gives every catalog id its supermarket aisle and, where useful, the unit it is bought in, a typical weight per unit, typical Portuguese pack sizes and, for cooked foods, the raw food to buy and a yield factor (`buyAs`). It is Prato's own curation, MIT-licensed. Factors (for example cooked rice and pasta about 0.4 raw per cooked gram, grilled chicken about 1.33, cooked fish about 1.3) are rounded estimates from common cooking yields. Weights per unit and pack sizes are typical values seen on Portuguese supermarket shelves, rounded. Real store pack sizes replace them in 061. `cookedWeight` marks cooked foods with no raw catalog entry whose weight differs from the raw one by more than 20%. No data from `data/` is used.
+
 ## Ciqual 2025 attribution and transformations
 
 `sources/ciqual-2025.json` contains values derived from the Ciqual French food composition table.
@@ -34,3 +38,11 @@ Transformations applied by `apps/app/scripts/foods/`:
 - Unqualified meat and fish entries (for example `lombo-de-porco`, `coxa-de-frango`) mean raw weight, because recipes and shopping use raw weights. Cooked variants carry an explicit state in the id and name (`-cozido`, `-grelhado`).
 - `refNotes.<source>` records proxy uncertainty: `{ match: 'exact' | 'approx', note }`. No note means exact. `approx` means the source row is a stand-in (another species, a sweetened variant, an average row), and consumers must present the values as an estimate ("estimativa"). The type is exported from the domain (`RefNote`) and is available on every built `Food`.
 - `bacalhau-cru` is dried salted cod as sold, before soaking (Ciqual 26098); soaked cod is not a catalog entry.
+
+## Product reference
+
+`content/products/reference.json` lists generic non-food and pantry extras (cleaning, paper goods, personal care, drinks and dry goods that are not in the food catalog) with their supermarket aisle. It is Prato's own curation, MIT-licensed. It has no brands, prices or data from `data/`.
+
+## Recipe bank
+
+The recipe bank in `content/recipes/` links to this catalog by `foodId`. Its provenance and review checklist are in `content/recipes/NOTICE.md`.

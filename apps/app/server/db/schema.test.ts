@@ -41,10 +41,12 @@ describe('core schema defaults', () => {
        where table_schema = 'public' and column_name in ('id', 'created_at', 'updated_at')
          and table_name <> 'deploy_target'`,
     );
-    // 19 core (12 + recipe, household_context, person_context) + 13 Better Auth (auth_rate_limit
+    // 43 core (12 + recipe, household_context, person_context, plan_rules_version, supplement,
+    // supplement_log, week_plan, week_plan_person, household_product, body_measurement,
+    // estimate_profile, shopping_list, shopping_item) + 13 Better Auth (auth_rate_limit
     // has an id only) + 18 OAuth/JWKS (013: jwks 2, client 3, resource 3, client_resource 2,
     // refresh 2, access 2, consent 3, assertion 1).
-    expect(cols).toHaveLength(52);
+    expect(cols).toHaveLength(82);
     for (const c of cols) {
       expect(c.data_type).toBe(c.column_name === 'id' ? 'uuid' : 'timestamp with time zone');
     }
