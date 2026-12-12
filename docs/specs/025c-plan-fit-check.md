@@ -19,6 +19,7 @@ Assumptions: 020's `PlanRulesContent`, `Target`, `DayType`, `SlotKind` and `dail
 
 - [ ] AC1 Observe. `observe({ at, plan: { version, effectiveFrom, content }, estimate, training })` returns an `Observation`.
   - Plan values per day type are the midpoint of `dailyTargetsFor(content, dt).kcal / .proteinG`, but only when that target's `source` is `dietitian` or `derived`. An `estimated` or missing target gives `null`, so an estimate is never compared with itself.
+  - (Amended in review, stricter.) A `derived` target counts only when `plan.derivedComplete[block][macro] === true` (025a `partial: false`; `block` is the stored daily block, so training falls back to rest). Otherwise it is not comparable: `null`, with source `derivedPartial`, because a partial derived target undercounts the plan.
   - `estimate: null | { training, rest: { kcal: [lo, hi], proteinG: [lo, hi] }, method: { energy: 'mifflinStJeor', activityFactor, proteinGPerKg: [lo, hi] } }`.
   - `training: { daysPerWeek (integer 0–7), minutesPerWeek (0–2100), source: 'routine' | 'week' }`.
   - Values are rounded (kcal to 10, protein to 1 g, minutes to 15), so jitter does not create new observations.
@@ -31,6 +32,7 @@ Assumptions: 020's `PlanRulesContent`, `Target`, `DayType`, `SlotKind` and `dail
   - A plan version change or an `unknown` day sets the kind off and resets both runs: a new plan gets its own 21 days, and there is no claim without data.
 - [ ] AC5 Logged hysteresis (051). The input is `logged: { weekStart, slot, logged, skipped }[]` for complete weeks only.
   - A week counts only when `logged ≥ 4`. Otherwise it, or a missing week, is `unknown`: both runs reset and the state stays.
+  - (Amended in review, stricter.) A week counts only when all seven days are under one observed plan version (lazy observations: each holds until the next). A week that starts before the first observation, or with a plan change inside it, is not counted; a change still resets.
   - `slotOftenSkipped` (per slot in the active plan) raises after 3 consecutive counted weeks with `skipped / logged ≥ 0.6` and clears after 2 consecutive weeks below 0.4.
   - Only `skipped` counts; swapped and eaten-out meals do not. A plan version change resets it.
 - [ ] AC6 One direction (safety 3). No signal exists for a plan *above* the estimate, and nothing can nudge toward eating less. For any input where each day type's plan value is ≥ its estimated lower bound, the energy and protein kinds are never raised.
@@ -54,7 +56,7 @@ Assumptions: 020's `PlanRulesContent`, `Target`, `DayType`, `SlotKind` and `dail
   - `questions: QuestionCode[]` (`trainingLoadAccounted`, `energyForTraining`, `proteinRange`, `slotTiming`), one per raised kind, plus `trainingLoadAccounted` whenever an energy signal is raised;
   - `uncertainty: { energyPct: 10 }`.
 
-  Percentages are floored to multiples of 5, so they never overstate. Every kcal and protein number in the summary is a plan value or an estimate bound taken from the inputs: the domain never computes or proposes a target. The summary has no ids, names, foods, free text, body weight or individual logs.
+  Percentages are floored to multiples of 5, so they never overstate. Every kcal and protein number in the summary is a plan value or an estimate bound taken from the inputs: the domain never computes or proposes a target. The summary has no ids, names, foods, free text or individual logs, and no body-weight field; it is still measurement-grade data, because `estProteinG` gives the weight back (alone, through the public g/kg bands, or ÷ `method.proteinGPerKg`), so the summary is `self`-only (ADR-099).
 - [ ] AC9 Validation and purity. `validatePlanFitDoc(doc)` covers `{ v: 1, timeline, prefs }` against `PLAN_FIT_BOUNDS`, with ADR-017 issue codes (`badDate`, `outOfBounds`, `notFinite`, `badShape`, `tooMany`, `outOfOrder`). Deep-frozen inputs never throw; two calls give deep-equal results; there is no clock or randomness, and `today` is injected.
 - [ ] Privacy: every function takes one person's inputs only; nothing accepts or returns a member id. Cross-member isolation is proven in 025d.
 - [ ] pt-PT copy / a11y: N/A here. The domain emits English codes, and 025e maps them to catalog strings.
@@ -70,7 +72,7 @@ Assumptions: 020's `PlanRulesContent`, `Target`, `DayType`, `SlotKind` and `dail
 
 ### Decided for 025d (storage, API, MCP field; critical; deps 025c, 022, 013b)
 - **Migration** (create-only): `plan_fit` (`person` scope), with `person_id uuid NOT NULL UNIQUE FK → person ON DELETE CASCADE`, `doc jsonb NOT NULL`, `rev integer NOT NULL DEFAULT 0`, timestamps, and the `CHECK`s from 029b. It is added to `TABLE_SCOPE` and `ROW_ARBITRARIES`. Access is only through `sdb.own`.
-- **Builder**: `server/plan-fit/inputs.ts` builds `observe` input from the caller's active plan version (022), the 025b estimate and training routine (039 week override when present), and `logged` from 051 when present.
+- **Builder**: `server/plan-fit/inputs.ts` builds `observe` input from the caller's active plan version (022), `derivedComplete` from 025a's `partial` flags (omitted means no derived target is compared), the 025b estimate and training routine (039 week override when present), and `logged` from 051 when present.
   - A person with no active plan or no estimate gets `{ visible: false }` and no row.
   - `today` is the Lisbon date (029b `localIsoDate`).
 - **Routes** (session, `requireScope`, `no-store`; POST behind the origin guard):
@@ -89,6 +91,7 @@ Assumptions: 020's `PlanRulesContent`, `Target`, `DayType`, `SlotKind` and `dail
   - A logger spy shows no summary number or date in any log line.
   - B's GET never creates a row.
   - A twin run (029b P2 style) shows B's responses are byte-identical whether or not A's plan fit is raised.
+  - When A shares `goals`, B's projection of A's plan fit (`projectPlanFitForPeer`) holds at most the raised energy and protein kinds (`kind`, `since`). It never carries `slotOftenSkipped` or `slot`, with any switches on: those come from A's meal logs, which `goals` does not cover (amended in review, stricter). It also carries no `estProteinG`, `estKcal`, `method`, plan value or gap/trend percentage, because `estProteinG` alone gives A's weight back through the public g/kg bands (the summary is `self`-only, ADR-099).
 
 ### Decided for 025e (card, summary screen, share; not critical; deps 025d, 023)
 - **`PlanFitCard`** is mounted at the top of Eu, and 034 mounts it on Hoje.
@@ -139,10 +142,10 @@ Editing or drafting PlanRules from the check, and any suggested target or portio
 4. The check is on by default, with a switch to turn it off. **Default: on.**
 
 ## Proposed ADR
-**ADR-0NN: Plan-fit check — signals, hysteresis and surfaces** (spec 025c; implemented by 025c–e).
+**ADR-099: Plan-fit check — signals, hysteresis and surfaces** (spec 025c; implemented by 025c–e).
 - **Signals and thresholds**: the energy and protein signals compare the plan (dietitian or derived targets only) with the estimate's *lower* bound, weekly-weighted by training days. They raise at ≥ 10% for 21 days and clear below 5% for 14 days. A plan change or missing data resets them. A skipped-slot signal comes from 051 (≥ 60% for 3 weeks, clears below 40% for 2). Nothing ever signals a plan above the estimate.
 - **Storage and computation**: a lazy observation timeline of change points is stored per person in a single `plan_fit` jsonb document (the ADR-016 pattern). The MCP path never writes.
-- **Surfaces**: a card in Eu (and Hoje from 034), and a plain-text summary shared through Web Share or the clipboard, with no server link and no body weight. MCP gets only a `pending.planReview` entry and the full-detail summary in `context`, with no new tool. Snoozing lasts 4 weeks; "reviewed" holds until the plan version or the kinds change.
+- **Surfaces**: a card in Eu (and Hoje from 034), and a plain-text summary shared through Web Share or the clipboard, with no server link and no body-weight field (still measurement-grade: g/kg and the protein range give the weight back). MCP gets only a `pending.planReview` entry and the full-detail summary in `context`, with no new tool. Snoozing lasts 4 weeks; "reviewed" holds until the plan version or the kinds change.
 - **Why**: conservative and explainable, with no flapping. It defers to the dietitian (safety 2, 3b), keeps the token cost near zero, and nothing is shared without an explicit action by the user.
 - **Alternatives**: stateless reconstruction from dated inputs (rejected: the 025b routine isn't versioned); a new MCP tool or action (rejected: token budget); comparing against the estimate midpoint (rejected: too many false prompts); flagging plans above the estimate (rejected: it could nudge toward deficits).
 
