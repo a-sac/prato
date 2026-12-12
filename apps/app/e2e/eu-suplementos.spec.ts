@@ -81,12 +81,15 @@ test.describe('A', () => {
     await expect(again).toHaveAttribute('aria-pressed', 'false');
 
     await page.goto('/eu/suplementos');
+    // Exact names: the trigger reads "Apagar <name>", so a substring match on the dialog's
+    // "Apagar suplemento" would also hit every "Suplemento E2E …" trigger left on the shared server.
     await page
-      .getByRole('listitem')
-      .filter({ hasText: NAME })
-      .getByRole('button', { name: s.delete })
+      .getByRole('button', { name: s.deleteNamed.replace('{name}', NAME), exact: true })
       .click();
-    await page.getByRole('button', { name: s.deleteDialog.confirm }).click();
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: s.deleteDialog.confirm, exact: true })
+      .click();
     await expect(page.getByText(NAME)).toHaveCount(0);
     expect(errors).toEqual([]);
   });
