@@ -27,6 +27,7 @@ export class ListSync {
   private readonly listeners = new Set<() => void>();
   private readonly products = new Map<string, ListProduct>();
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private disposed = false;
 
   constructor(
     private readonly api: ShoppingApi,
@@ -49,6 +50,9 @@ export class ListSync {
 
   /** Lays ops over the view and starts sending them. `known` are the products the adds name. */
   enqueue(ops: readonly ListOp[], known: readonly Product[] = []): void {
+    if (this.disposed) return;
+    // A poll already in flight must not land over this write with a stale snapshot.
+    void this.client.cancelQueries({ queryKey: shoppingKey });
     for (const p of known) this.products.set(p.key, { name: p.name, aisle: p.aisle, unit: p.unit });
     this.set({ pending: [...this.state.pending, ...ops], ignored: false });
     void this.flush();
@@ -77,9 +81,24 @@ export class ListSync {
     this.set({ ignored: false });
   }
 
+  /** Ends this queue for good (identity change): nothing more is sent, cached or retried. */
   dispose(): void {
+    this.disposed = true;
     clearTimeout(this.timer);
     this.timer = undefined;
+    this.products.clear();
+    this.state = { ...this.state, pending: [], inFlight: false, failed: false };
+    for (const fn of this.listeners) fn();
+  }
+
+  /** A method, so a check after an await is not narrowed away by the earlier one. */
+  private isDisposed(): boolean {
+    return this.disposed;
+  }
+
+  /** A screen mounted again: send what a failed request left waiting. */
+  resume(): void {
+    void this.flush();
   }
 
   private set(patch: Partial<ListSyncState>): void {
@@ -88,12 +107,13 @@ export class ListSync {
   }
 
   private async flush(): Promise<void> {
-    if (this.state.inFlight || this.state.pending.length === 0) return;
+    if (this.disposed || this.state.inFlight || this.state.pending.length === 0) return;
     clearTimeout(this.timer);
     this.timer = undefined;
     const batch = this.state.pending.slice(0, LIST_BOUNDS.opsMax);
     this.set({ inFlight: true });
     const res = await this.api.ops(batch);
+    if (this.isDisposed()) return;
     if (res.ok) {
       this.client.setQueryData(shoppingKey, res.body);
       this.set({
@@ -119,14 +139,28 @@ export class ListSync {
   }
 }
 
+// One queue per query client, alive across screen changes so a failed write is still retried
+// after the shopper leaves Compras. It ends only with the identity (`endListSync`).
+const syncs = new WeakMap<QueryClient, ListSync>();
+
+/** Ends the queue of the previous identity: its ops are dropped, never sent under another session. */
+export function endListSync(client: QueryClient): void {
+  syncs.get(client)?.dispose();
+  syncs.delete(client);
+}
+
 export function useListSync(api: ShoppingApi, client: QueryClient): ListSync {
-  const [sync] = useState(() => new ListSync(api, client));
-  useEffect(
-    () => () => {
-      sync.dispose();
-    },
-    [sync],
-  );
+  const [sync] = useState(() => {
+    let s = syncs.get(client);
+    if (!s) {
+      s = new ListSync(api, client);
+      syncs.set(client, s);
+    }
+    return s;
+  });
+  useEffect(() => {
+    sync.resume();
+  }, [sync]);
   return sync;
 }
 

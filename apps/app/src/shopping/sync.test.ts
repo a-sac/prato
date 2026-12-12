@@ -99,4 +99,76 @@ describe('ListSync', () => {
     await flushAll();
     expect(sync.getState().ignored).toBe(true);
   });
+
+  it('after dispose a pending request neither fills the cache nor sends or retries more', async () => {
+    vi.useFakeTimers();
+    try {
+      let answer: (r: Awaited<ReturnType<ShoppingApi['ops']>>) => void = () => undefined;
+      const ops = vi.fn<ShoppingApi['ops']>(
+        () =>
+          new Promise((r) => {
+            answer = r;
+          }),
+      );
+      const { sync, client } = setup({ get: vi.fn(), ops, generate: vi.fn() });
+      sync.enqueue([{ op: 'check', id: 'a', value: true, at: Date.now() }]);
+      sync.enqueue([{ op: 'check', id: 'b', value: true, at: Date.now() }]);
+      sync.dispose();
+      answer({ ok: true, body: shoppingBody(), ignored: 0 });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(client.getQueryData(shoppingKey)).toBeUndefined();
+      expect(ops).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+      sync.enqueue([{ op: 'check', id: 'c', value: true, at: Date.now() }]);
+      expect(sync.getState().pending).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a retry still fires with no screen subscribed', async () => {
+    vi.useFakeTimers();
+    try {
+      const ops = vi
+        .fn<ShoppingApi['ops']>()
+        .mockResolvedValueOnce({ ok: false, error: { status: 503, code: 'X' } })
+        .mockResolvedValue({ ok: true, body: shoppingBody(), ignored: 0 });
+      const { sync } = setup({ get: vi.fn(), ops, generate: vi.fn() });
+      const off = sync.subscribe(() => undefined);
+      sync.enqueue([{ op: 'check', id: 'a', value: true, at: Date.now() }]);
+      await vi.advanceTimersByTimeAsync(0);
+      off();
+      await vi.advanceTimersByTimeAsync(3_100);
+      expect(ops).toHaveBeenCalledTimes(2);
+      expect(sync.getState().pending).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a write cancels a poll in flight so its stale snapshot cannot land', async () => {
+    const stale = shoppingBody({ items: [itemBody('a')] });
+    const fresh = shoppingBody({ items: [itemBody('a', { checked: true })] });
+    const ops = vi.fn<ShoppingApi['ops']>(() =>
+      Promise.resolve({ ok: true, body: fresh, ignored: 0 }),
+    );
+    const { sync, client } = setup({ get: vi.fn(), ops, generate: vi.fn() });
+    let slowDone = false;
+    void client
+      .query({
+        queryKey: shoppingKey,
+        queryFn: ({ signal }) =>
+          new Promise((resolve) => {
+            setTimeout(() => {
+              slowDone = true;
+              if (!signal.aborted) resolve(stale);
+            }, 20);
+          }),
+      })
+      .catch(() => undefined);
+    sync.enqueue([{ op: 'check', id: 'a', value: true, at: Date.now() }]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(slowDone).toBe(true);
+    expect(client.getQueryData(shoppingKey)).toEqual(fresh);
+  });
 });

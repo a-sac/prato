@@ -8,6 +8,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { clearPendingInvite, sessionTokenStorage } from '../household/invite-token.ts';
+import { endListSync } from '../shopping/sync.ts';
 import { entrarRedirect } from './continuation.ts';
 import { meKey, meQuery } from './session.ts';
 
@@ -16,6 +17,7 @@ import { meKey, meQuery } from './session.ts';
  * mutation, so no pending write of the previous identity is overlaid on the new one's screens.
  */
 function clearOtherQueries(queryClient: QueryClient) {
+  endListSync(queryClient);
   queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== meKey[0] });
   queryClient.getMutationCache().clear();
 }

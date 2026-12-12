@@ -3,7 +3,7 @@ import type { IsoDate, ListItem, Product } from '@prato/domain';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@tanstack/react-router';
 import { ChevronRight, Repeat } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/form';
 import { Notice, NoticeBox } from '@/components/notice';
 import { DelayedLoadingState, EmptyState, ErrorState } from '@/components/states';
@@ -35,6 +35,13 @@ export function Compras() {
   const syncState = useListSyncState(sync);
   const query = useQuery(shoppingQuery(api, sync.busy));
   const nowMs = useNowMs();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [chosen, setChosen] = useState<IsoDate | null>(null);
   const [making, setMaking] = useState(false);
   const [status, setStatus] = useState<Status>(null);
@@ -87,8 +94,11 @@ export function Compras() {
     setMaking(true);
     setStatus({ tone: 'info', text: s('making') });
     const res = await api.generate(start, rev);
+    // Gone (screen left or identity changed): the answer belongs to a screen that no longer exists.
+    if (!mounted.current) return;
     setMaking(false);
     if (res.ok) {
+      void client.cancelQueries({ queryKey: shoppingKey });
       client.setQueryData(shoppingKey, res.body);
       setStatus({ tone: 'info', text: rev === null ? '' : s('refreshed') });
     } else if (res.error === 'network') {

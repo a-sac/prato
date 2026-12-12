@@ -1,6 +1,6 @@
 import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -279,6 +279,84 @@ describe('Compras (042d)', () => {
     await setup(withList([]));
     expect(await screen.findByText(s('emptyTitle'))).toBeInTheDocument();
     expect(screen.getByRole('link', { name: t('screens.shopping.recurring.link') })).toBeVisible();
+  });
+
+  it('a rejected load shows the error state and "Tentar de novo" loads again', async () => {
+    const user = userEvent.setup();
+    const ok = withList([itemBody('a', { name: 'Arroz' })]);
+    const get = vi
+      .fn<ShoppingApi['get']>()
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValue(ok);
+    await setup(ok, { get });
+    await user.click(await screen.findByRole('button', { name: t('states.error.retry') }));
+    expect(await screen.findByRole('checkbox', { name: /Arroz/ })).toBeInTheDocument();
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the loading skeleton only after 300 ms', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await setup(withList([]), { get: () => new Promise(() => undefined) });
+      expect(screen.queryByText(t('states.loading'))).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(350));
+      expect(screen.getByText(t('states.loading'))).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('polls every 3 s, and a poll during a write does not undo the tick', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+      const body = withList([itemBody('a', { name: 'Arroz' })]);
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      const fake = fakeShopping(body);
+      const ops: ShoppingApi['ops'] = async (list) => {
+        await gate;
+        return fake.ops(list);
+      };
+      await setup(body, { get: fake.get, ops });
+      await screen.findByRole('checkbox', { name: /Arroz/ });
+      const before = fake.get.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(3_100));
+      expect(fake.get.mock.calls.length).toBeGreaterThan(before);
+      await user.click(screen.getByRole('checkbox', { name: /Arroz/ }));
+      const during = fake.get.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(9_000));
+      expect(fake.get.mock.calls.length).toBe(during);
+      expect(screen.getByRole('checkbox', { name: /Arroz/ })).toBeChecked();
+      release();
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(screen.getByRole('checkbox', { name: /Arroz/ })).toBeChecked();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('announces the changed-week notice once, even after a refetch', async () => {
+    const body = shoppingBody({
+      weeks: [
+        week(THIS_START, { status: 'aprovada', list: { ...LIST, rev: 4, weekChanged: true } }),
+        week(NEXT_START),
+      ],
+      items: [itemBody('a')],
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { get } = await setup(body);
+      expect(await screen.findAllByText(s('weekChanged'))).toHaveLength(1);
+      const before = get.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(3_100));
+      expect(get.mock.calls.length).toBeGreaterThan(before);
+      expect(screen.getAllByText(s('weekChanged'))).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('has no axe violations', async () => {
