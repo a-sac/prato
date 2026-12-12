@@ -50,7 +50,7 @@ Make it very fast to add anything to the household list, food or not (ADR-041). 
     - `aisle` applies to custom products only. On any other product it returns 400 `PRODUCT_NOT_CUSTOM`.
     - `recurring` upserts the row. `from` is set by the server to `weekStart(today)` whenever `everyWeeks` changes or recurring is turned on.
     - An unknown key returns 404 `PRODUCT_NOT_FOUND`, and a bad body returns 400 `INVALID_BODY` with issues.
-  - `DELETE /api/products/:key` archives a custom product (`404` otherwise). A later POST with the same name restores it. The UI for this comes in 042.
+  - `DELETE /api/products/:key` archives a custom product (`404` otherwise). A later POST with the same name restores it. The UI for this comes in 042. If an archived custom's key later becomes a food or reference key, the reference product wins identity and aisle and the row stays as the household's usage/recurring overlay (listed once, PATCH recurring works, never a 500).
   - `recordBought(sdb, keys, today)` (in `server/products/usage.ts`, called by 042 on check-off) applies `bumpUsage` for each known key in one transaction and ignores unknown keys.
 - [ ] Privacy (041c): the table has `household_id` and no `person_id`, and it is registered as `household` in `TABLE_SCOPE`. Both members can read and write it, like recipes. A member of household A gets 404 or an empty list for B's products on every route. No response contains a member id or name, a meal, a recipe or plan data. Usage counts come only from check-offs on the shared list, which both members already see (ADR-020). Contract tests cover A/B households and both members of one household.
 - [ ] AC10 QuickAdd (041d). `apps/app/src/shopping/QuickAdd.tsx` takes `{ label, exclude, onAdd(product) }`.

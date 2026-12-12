@@ -397,3 +397,37 @@ describe('sessions, size and member writes', () => {
     expect(encodedColon.status).toBe(200);
   });
 });
+
+describe('archived custom row whose key became a reference key', () => {
+  const KEY = 'name:amaciador';
+  const seed = () =>
+    t.query(
+      `insert into household_product (household_id, item_key, name, aisle, archived_at, freq, last_week)
+       values ('${hh.ids.h1}', '${KEY}', 'Amaciador', 'other', now(), 2, '2026-11-23')`,
+    );
+
+  it('PATCH operates on the household overlay (no 500) and GET lists one product', async () => {
+    await seed();
+    const res = await patch(a(), KEY, { recurring: { everyWeeks: 2, qty: 1 } });
+    expect(res.status).toBe(200);
+    const body = await json<{ custom: unknown; usage: unknown; recurring: unknown }>(res);
+    expect(body.custom).toBeNull();
+    expect(body.usage).toEqual({ freq: 2, lastWeek: '2026-11-23' });
+    const rows = (await list(a())).filter((r) => r.key === KEY);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.recurring).toMatchObject({ everyWeeks: 2, qty: 1 });
+    // The aisle stays the reference product's.
+    expect((await patch(a(), KEY, { aisle: 'dairy' })).status).toBe(400);
+  });
+
+  it('recordBought credits the usage, which GET shows', async () => {
+    await seed();
+    const sdb = scopedDb(t.db, await scopeForPerson(t.db, hh.ids.personA));
+    expect(await recordBought(sdb, [KEY], '2026-12-02')).toBe(1);
+    const rows = (await list(a())).filter((r) => r.key === KEY);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.usage).toMatchObject({ lastWeek: '2026-11-30' });
+    expect(rows[0]?.custom).toBeNull();
+    expect((await list(c())).filter((r) => r.key === KEY)).toEqual([]);
+  });
+});

@@ -9,6 +9,7 @@ import {
   type HouseholdProduct,
   type IsoDate,
   type ProductIndex,
+  resolveProduct,
 } from '@prato/domain';
 import { retryOnUnique } from '../db/errors.ts';
 import type { PROD_REGISTRY, Row, ScopedDb } from '../db/scoped.ts';
@@ -44,8 +45,36 @@ export async function loadRows(db: ProductTxDb): Promise<ProductRow[]> {
   return db.shared.select('household_product', {});
 }
 
+/**
+ * An archived custom row whose name now resolves to a food or reference product (the lists grew
+ * after it was archived) stops being "archived": the reference product wins identity and aisle, and
+ * the row stays as the household's overlay for usage and recurring. Archive only ever hides a custom.
+ */
+function overlayIds(rows: readonly ProductRow[]): Set<string> {
+  const archived = rows.filter((r) => r.archivedAt !== null && r.name !== null);
+  const out = new Set<string>();
+  if (archived.length === 0) return out;
+  const first = buildIndex(rows.map(toHousehold));
+  for (const r of archived) {
+    const hit = r.name === null ? undefined : resolveProduct(first, r.name);
+    if (hit && 'existing' in hit && hit.existing.source !== 'custom') out.add(r.id);
+  }
+  return out;
+}
+
+/** Rows that count: live ones, plus archived customs shadowed by a reference product. */
+export function liveRows(rows: readonly ProductRow[]): ProductRow[] {
+  const overlay = overlayIds(rows);
+  return rows.filter((r) => r.archivedAt === null || overlay.has(r.id));
+}
+
 export function indexOf(rows: readonly ProductRow[]): ProductIndex {
-  return buildIndex(rows.map(toHousehold));
+  const overlay = overlayIds(rows);
+  return buildIndex(
+    rows.map((r) =>
+      overlay.has(r.id) ? { ...toHousehold(r), custom: null, archived: false } : toHousehold(r),
+    ),
+  );
 }
 
 /**

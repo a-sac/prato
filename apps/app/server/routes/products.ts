@@ -11,6 +11,7 @@ import {
   type IsoDate,
   PRODUCT_BOUNDS,
   type Product,
+  type ProductIndex,
   RECURRING_EVERY,
   resolveProduct,
   validRecurringQty,
@@ -20,7 +21,7 @@ import { Hono, type MiddlewareHandler } from 'hono';
 import { retryOnUnique } from '../db/errors.ts';
 import { jsonBodyLimit, readJsonObject as readBody } from '../http/body.ts';
 import type { ScopeEnv } from '../http/scope.ts';
-import { indexOf, loadRows, type ProductRow, toHousehold } from '../products/usage.ts';
+import { indexOf, liveRows, loadRows, type ProductRow, toHousehold } from '../products/usage.ts';
 
 export const MAX_BODY_BYTES = 4 * 1024;
 
@@ -46,9 +47,11 @@ function publicProduct(p: Product) {
   };
 }
 
-function publicRow(r: ProductRow) {
+function publicRow(r: ProductRow, index: ProductIndex) {
   const h = toHousehold(r);
-  return { key: h.key, custom: h.custom, usage: h.usage, recurring: h.recurring };
+  // A food or reference product with the same key wins: the row is only its usage/recurring overlay.
+  const custom = index.products.get(h.key)?.source === 'custom' ? h.custom : null;
+  return { key: h.key, custom, usage: h.usage, recurring: h.recurring };
 }
 
 const liveCustom = (rows: readonly ProductRow[]): number =>
@@ -67,10 +70,11 @@ export function productRoutes({ requireScope, today }: ProductsDeps) {
 
   app.get('/', async (c) => {
     const rows = await loadRows(c.var.sdb);
-    const live = rows
-      .filter((r) => r.archivedAt === null)
-      .sort((a, b) => (a.itemKey < b.itemKey ? -1 : a.itemKey > b.itemKey ? 1 : 0));
-    return c.json({ products: live.map(publicRow) });
+    const index = indexOf(rows);
+    const live = liveRows(rows).sort((a, b) =>
+      a.itemKey < b.itemKey ? -1 : a.itemKey > b.itemKey ? 1 : 0,
+    );
+    return c.json({ products: live.map((r) => publicRow(r, index)) });
   });
 
   app.post('/', limit, async (c) => {
@@ -166,7 +170,7 @@ export function productRoutes({ requireScope, today }: ProductsDeps) {
         if ('aisle' in body && product.source !== 'custom') {
           return { status: 400 as const, body: { code: 'PRODUCT_NOT_CUSTOM' } };
         }
-        const row = rows.find((x) => x.itemKey === key && x.archivedAt === null);
+        const row = liveRows(rows).find((x) => x.itemKey === key);
         const set: Partial<
           Pick<ProductRow, 'aisle' | 'everyWeeks' | 'recurringQty' | 'recurringFrom'>
         > = {};
@@ -202,7 +206,7 @@ export function productRoutes({ requireScope, today }: ProductsDeps) {
           [saved] = await tx.shared.insert('household_product', { itemKey: key, ...set });
         }
         if (!saved) throw new Error('write_failed');
-        return { status: 200 as const, body: publicRow(saved) };
+        return { status: 200 as const, body: publicRow(saved, index) };
       }),
     );
     return c.json(out.body, out.status);
