@@ -7,7 +7,7 @@ import { ENTRAR, HOME, hasSignedOAuthQuery, markSignedOut } from '@/auth/continu
 import { meKey, meQuery } from '@/auth/session';
 import { Button } from '@/components/form';
 import { Notice, NoticeBox } from '@/components/notice';
-import { ErrorState, LoadingState } from '@/components/states';
+import { ErrorState, DelayedLoadingState } from '@/components/states';
 import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
 import { leavePage } from '@/lib/location';
@@ -90,7 +90,7 @@ function ConsentRequest({ query }: { query: string }) {
     if (signedOut) void router.navigate({ href: entrarHref(query), replace: true });
   }, [signedOut, query, router]);
 
-  if (info.isPending || me.isPending || signedOut) return <LoadingState />;
+  if (info.isPending || me.isPending || signedOut) return <DelayedLoadingState />;
   // A failed focus refetch of `me` keeps its data: only a missing person is an error here.
   const person = me.data;
   if (info.isError || !person) {
