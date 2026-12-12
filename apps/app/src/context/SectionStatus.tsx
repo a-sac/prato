@@ -49,9 +49,7 @@ export function SectionStatus({
           : null;
   return (
     <div
-      className={
-        sticky ? 'sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10' : undefined
-      }
+      className={sticky ? 'sticky bottom-[calc(var(--prato-nav-offset)+0.5rem)] z-10' : undefined}
     >
       <Notice tone={polite?.tone ?? 'info'}>{polite?.text}</Notice>
       <Notice tone="danger">

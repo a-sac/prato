@@ -39,7 +39,7 @@ const q = (key: string, vars?: Record<string, string | number>) =>
 export const aisleLabel = (a: Aisle): string => t(`screens.shopping.aisles.${a}` as MessageKey);
 
 const fieldClass =
-  'min-h-11 w-full rounded-input border border-field-border bg-surface px-3 text-base text-ink';
+  'min-h-11 w-full rounded-input border border-field-border bg-surface px-3 text-ink';
 
 export function QuickAdd({
   label,
