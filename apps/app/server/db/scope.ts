@@ -35,6 +35,7 @@ export const TABLE_SCOPE = {
   week_plan_person: 'person',
   body_measurement: 'person',
   estimate_profile: 'person',
+  plan_fit: 'person',
   deploy_target: 'system',
   auth_user: 'system',
   auth_session: 'user',
@@ -147,6 +148,9 @@ export const PEER_CATEGORY = {
   // yet, so both stay private (fail closed) until 025b2 adds a peer view with its facet map.
   body_measurement: 'self',
   estimate_profile: 'self',
+  // 025d (ADR-099): the plan-fit timeline and summary are measurement-grade (the protein range gives
+  // the weight back). The other member sees at most `projectPlanFitForPeer`, never this row.
+  plan_fit: 'self',
 } as const satisfies { readonly [N in PersonTableName]: PeerSpec<SchemaTable<N>> };
 
 /** Household-shared tables: `sdb.shared` filters and forces `household_id` (012). */

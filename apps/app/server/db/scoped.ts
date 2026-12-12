@@ -67,6 +67,7 @@ import {
   nutritionProfile,
   person,
   personContext,
+  planFit,
   planRulesVersion,
   recipe,
   shoppingItem,
@@ -167,6 +168,7 @@ export const PROD_REGISTRY = {
     week_plan_person: weekPlanPerson,
     body_measurement: bodyMeasurement,
     estimate_profile: estimateProfile,
+    plan_fit: planFit,
   },
   shared: {
     recipe,
