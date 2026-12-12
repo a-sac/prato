@@ -5,7 +5,7 @@ import { useRouter } from '@tanstack/react-router';
 import { Lock } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { SyntheticEvent } from 'react';
-import { currentUserId, meKey } from '@/auth/session';
+import { currentUserId, meKey, meQuery } from '@/auth/session';
 import { Button, TextField } from '@/components/form';
 import { Notice } from '@/components/notice';
 import { DelayedLoadingState } from '@/components/states';
@@ -36,9 +36,10 @@ export function SickSection({
   stored: StoredContext;
   members: readonly HouseholdMember[];
 }) {
-  const { context: api } = useRouter().options.context;
+  const { context: api, auth } = useRouter().options.context;
   const queryClient = useQueryClient();
-  const me = useQuery(personContextQuery(api));
+  const userId = useQuery({ ...meQuery(auth), select: (m) => m?.userId }).data;
+  const me = useQuery(personContextQuery(api, userId));
   const unauthorised = me.error instanceof ContextLoadError && me.error.status === 401;
   useEffect(() => {
     if (unauthorised) void queryClient.invalidateQueries({ queryKey: meKey });
@@ -56,7 +57,7 @@ export function SickSection({
       <h3 className="text-lg">{t('screens.routine.sick.heading')}</h3>
       <p className="text-ink-muted">{t('screens.routine.sick.hint')}</p>
       {me.data ? (
-        <SickBody person={me.data} household={stored} members={members} />
+        <SickBody person={me.data} household={stored} members={members} userId={userId} />
       ) : me.isError ? (
         <div className="flex flex-col items-start gap-2">
           <Notice tone="danger">{t('screens.routine.sick.loadError')}</Notice>
@@ -84,19 +85,22 @@ const PARTIAL: WriteNotice = {
 
 /**
  * The partial-share flag lives in the query cache, not component state: the save chain may finish
- * after the section unmounted, and the message must still show on return. The key starts with
- * `context`, so the session watch drops it on any identity change.
+ * after the section unmounted, and the message must still show on return. The key carries the user
+ * id, so another identity never reads it back (ADR-072), and starts with `context`, so the session
+ * watch also drops it.
  */
-const PARTIAL_KEY = ['context', 'sickPartial'] as const;
+const partialKey = (userId: string | undefined) => ['context', 'sickPartial', userId ?? null];
 
 function SickBody({
   person,
   household,
   members,
+  userId: ownerId,
 }: {
   person: PersonContextAndRev;
   household: StoredContext;
   members: readonly HouseholdMember[];
+  userId: string | undefined;
 }) {
   const queryClient = useQueryClient();
   const { context, save, notice, saving } = usePersonContextWrite(person);
@@ -116,9 +120,11 @@ function SickBody({
   const [errors, setErrors] = useState<ModeFormErrors>({});
   const [sectionIssue, setSectionIssue] = useState<MessageKey | null>(null);
   const [removed, setRemoved] = useState<SickMode | null>(null);
-  const [partial, setPartialState] = useState(() => queryClient.getQueryData(PARTIAL_KEY) === true);
+  const [partial, setPartialState] = useState(
+    () => queryClient.getQueryData(partialKey(ownerId)) === true,
+  );
   function setPartial(value: boolean) {
-    queryClient.setQueryData(PARTIAL_KEY, value);
+    queryClient.setQueryData(partialKey(ownerId), value);
     setPartialState(value);
   }
 

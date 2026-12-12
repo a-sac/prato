@@ -398,10 +398,9 @@ describe('Só para ti: privacy, cache and load (029g)', () => {
     });
     const { queryClient } = await setup(ctx);
     await mine().findByRole('listitem');
-    expect(Object.keys(queryClient.getQueryData(personContextKey) ?? {}).sort()).toEqual([
-      'context',
-      'rev',
-    ]);
+    expect(
+      Object.keys(queryClient.getQueryData(personContextKey(FAKE_ME.userId)) ?? {}).sort(),
+    ).toEqual(['context', 'rev']);
     await user.click(submit());
     await waitFor(() => {
       expect(ctx.householdOps).toHaveBeenCalled();
@@ -417,13 +416,45 @@ describe('Só para ti: privacy, cache and load (029g)', () => {
   it('an identity change drops the private cache', async () => {
     const { queryClient } = await setup();
     await ready();
-    expect(queryClient.getQueryData(personContextKey)).toBeDefined();
+    expect(queryClient.getQueryData(personContextKey(FAKE_ME.userId))).toBeDefined();
     act(() => {
       queryClient.setQueryData(meKey, { ...FAKE_ME, userId: `${FAKE_ME.userId}-other` });
     });
     await waitFor(() => {
-      expect(queryClient.getQueryData(personContextKey)).toBeUndefined();
+      expect(queryClient.getQueryData(personContextKey(FAKE_ME.userId))).toBeUndefined();
     });
+  });
+
+  it('an identity change while outside the app layout never shows the previous identity', async () => {
+    const period = 'De 11 de dezembro a 12 de dezembro';
+    const ctx = fakeContext(syntheticContext(), {
+      v: 1,
+      modes: [sick('s-1', '2025-12-11', '2025-12-12')],
+    });
+    let who = FAKE_ME;
+    const { queryClient, router } = await setup(
+      ctx,
+      fakeAuth(() => Promise.resolve(who)),
+    );
+    expect(await mine().findByText(period)).toBeVisible();
+    const fetches = ctx.me.mock.calls.length;
+    // Leave to an auth route (no session watch mounted there); another member signs in meanwhile.
+    await act(async () => {
+      await router.navigate({ to: '/autorizar' });
+    });
+    expect(screen.queryByRole('region', { name: t('screens.routine.sick.title') })).toBeNull();
+    ctx.personState.context = { v: 1, modes: [] };
+    who = { ...FAKE_ME, userId: `${FAKE_ME.userId}-other` };
+    act(() => {
+      queryClient.setQueryData(meKey, who);
+    });
+    await act(async () => {
+      await router.navigate({ to: '/eu/rotina' });
+    });
+    await ready();
+    expect(await mine().findByText(t('screens.routine.sick.empty'))).toBeVisible();
+    expect(screen.queryByText(period)).toBeNull();
+    expect(ctx.me.mock.calls.length).toBeGreaterThan(fetches);
   });
 
   it('a write in flight across an identity change never reaches the new identity', async () => {
@@ -465,8 +496,9 @@ describe('Só para ti: privacy, cache and load (029g)', () => {
     await act(async () => {
       await (ctx.meOps.mock.results[1]?.value as Promise<PersonOpsResult>);
     });
-    const cached = queryClient.getQueryData<PersonContextAndRev>(personContextKey);
+    const cached = queryClient.getQueryData<PersonContextAndRev>(personContextKey(who.userId));
     expect(cached?.context.modes ?? []).toEqual([]);
+    expect(queryClient.getQueryData(personContextKey(FAKE_ME.userId))).toBeUndefined();
     expect(mine().queryByText(period)).toBeNull();
     expect(ctx.householdOps).not.toHaveBeenCalled();
   });

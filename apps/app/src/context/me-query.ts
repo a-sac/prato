@@ -1,7 +1,9 @@
 /**
- * The caller's private context (spec 029g) as one Query entry plus its write path. The key starts
- * with `context`, not `me`, so the session watch drops it on any identity change, and it is not a
- * prefix of the household key, so household refetches never touch it. Writes are serialised like
+ * The caller's private context (spec 029g) as one Query entry plus its write path. The key carries
+ * the user id, so an entry is only ever read back by the identity it was fetched for, even when the
+ * identity changed while no session watch was mounted (ADR-072); it starts with `context`, not
+ * `me`, so the session watch also drops it, and it is not a prefix of the household key, so
+ * household refetches never touch it. Writes are serialised like
  * the household ones (their own mutation `scope`); pending removals and re-puts are overlaid with
  * the domain's `applyPersonOps`. A create without an id is not overlaid: the server mints the id.
  * Every write is bound to the identity that started it: the mutation key carries the user id (no
@@ -24,13 +26,15 @@ import type { ContextApi, PersonContextAndRev, PersonOpsResult } from './api';
 import { OFFLINE_FAILURE, writeFailure } from './errors';
 import type { WriteNotice } from './query';
 
-export const personContextKey = ['context', 'me'] as const;
+export const personContextKey = (userId: string | undefined) =>
+  ['context', 'me', userId ?? null] as const;
 const writeKey = (userId: string | undefined) => ['context', 'me', userId ?? null, 'write'];
 const WRITE_SCOPE = { id: 'person-context' } as const;
 
-export function personContextQuery(api: ContextApi) {
+export function personContextQuery(api: ContextApi, userId: string | undefined) {
   return queryOptions({
-    queryKey: personContextKey,
+    queryKey: personContextKey(userId),
+    enabled: userId !== undefined,
     queryFn: () => api.me(),
     networkMode: 'always',
     staleTime: 30_000,
@@ -87,13 +91,16 @@ export function usePersonContextWrite(stored: PersonContextAndRev) {
       // Another identity (or none) now owns the cache: never write this response into it.
       if (vars.userId === undefined || currentUserId(queryClient) !== vars.userId) return;
       if (result.ok) {
-        queryClient.setQueryData<PersonContextAndRev>(personContextKey, {
+        queryClient.setQueryData<PersonContextAndRev>(personContextKey(vars.userId), {
           context: result.context,
           rev: result.rev,
         });
         setOutcome((prev) => (prev.kind === 'failed' ? prev : { kind: 'saved' }));
         if (queryClient.isMutating({ mutationKey: writeKey(vars.userId) }) <= 1) {
-          void queryClient.invalidateQueries({ queryKey: personContextKey, exact: true });
+          void queryClient.invalidateQueries({
+            queryKey: personContextKey(vars.userId),
+            exact: true,
+          });
         }
         return;
       }
@@ -102,12 +109,15 @@ export function usePersonContextWrite(stored: PersonContextAndRev) {
         void queryClient.invalidateQueries({ queryKey: meKey });
       }
       if (error === 'network' || (error.status !== 400 && error.status !== 401)) {
-        void queryClient.invalidateQueries({ queryKey: personContextKey, exact: true });
+        void queryClient.invalidateQueries({
+          queryKey: personContextKey(vars.userId),
+          exact: true,
+        });
       }
       setOutcome({ kind: 'failed', ...writeFailure(error) });
     },
-    onError: () => {
-      void queryClient.invalidateQueries({ queryKey: personContextKey, exact: true });
+    onError: (_error, vars) => {
+      void queryClient.invalidateQueries({ queryKey: personContextKey(vars.userId), exact: true });
       setOutcome({ kind: 'failed', ...writeFailure('network') });
     },
   });

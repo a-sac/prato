@@ -567,9 +567,11 @@ describe('private context (029g)', () => {
     await expect(down.me()).rejects.toBeInstanceOf(ContextLoadError);
   });
 
-  it('the cache key starts with "context", so an identity change drops it', () => {
-    expect(personContextKey).toEqual(['context', 'me']);
-    expect(personContextKey[0]).not.toBe(meKey[0]);
+  it('the cache key is bound to the user id and starts with "context", not "me"', () => {
+    expect(personContextKey('u-1')).toEqual(['context', 'me', 'u-1']);
+    expect(personContextKey('u-1')).not.toEqual(personContextKey('u-2'));
+    expect(personContextKey(undefined)).toEqual(['context', 'me', null]);
+    expect(personContextKey('u-1')[0]).not.toBe(meKey[0]);
   });
 
   it('upcomingSick keeps sick modes not ended, sorted; freeMeal never shows', () => {

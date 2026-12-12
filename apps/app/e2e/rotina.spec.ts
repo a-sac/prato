@@ -488,7 +488,12 @@ test.describe('Rotina da casa', () => {
       expect(await textOutsideOwn(b)).not.toContain(r.sick.heading);
       expect(await b.locator('body').innerHTML()).not.toContain(id1);
       // Removing keeps shared entries; the notice says so.
-      const period = r.away.period.replace('{de}', long(from)).replace('{ate}', long(to));
+      // The period shows the year on both ends when either is outside this year (as 029f's test);
+      // the Week group names never do, so they keep the year-less `long()`.
+      const year = String(new Date().getUTCFullYear());
+      const withYear = from.slice(0, 4) !== year || to.slice(0, 4) !== year;
+      const dated = (d: string) => (withYear ? `${long(d)} de ${d.slice(0, 4)}` : long(d));
+      const period = r.away.period.replace('{de}', dated(from)).replace('{ate}', dated(to));
       await mine
         .getByRole('button', { name: r.removeName.replace('{entrada}', period), exact: true })
         .click();
