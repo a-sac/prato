@@ -60,6 +60,7 @@ import { type WeekPlanning, weekPlanningOps } from './weeks.ts';
 import {
   household,
   householdContext,
+  householdProduct,
   nutritionProfile,
   person,
   personContext,
@@ -160,7 +161,12 @@ export const PROD_REGISTRY = {
     supplement_log: supplementLog,
     week_plan_person: weekPlanPerson,
   },
-  shared: { recipe, household_context: householdContext, week_plan: weekPlan },
+  shared: {
+    recipe,
+    household_context: householdContext,
+    week_plan: weekPlan,
+    household_product: householdProduct,
+  },
   peer: PEER_CATEGORY,
 } as const satisfies {
   person: TablesNamed<PersonTableName>;

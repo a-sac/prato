@@ -8,6 +8,8 @@ import {
   integer,
   jsonb,
   pgTable,
+  real,
+  smallint,
   text,
   timestamp,
   unique,
@@ -436,6 +438,49 @@ export const weekPlanPerson = pgTable(
  * primary key ties one host hash to exactly one environment. Stores no plaintext host and no person
  * or household data; written only by `scripts/db-migrate.ts`.
  */
+/**
+ * 041c: the household's own products and its usage and recurring fields per item key. Household
+ * logistics only (no `person_id`, no diet data). `name` and `aisle` are set only for custom
+ * `name:` products; a row with neither is just usage/recurring for a food or reference key.
+ */
+export const householdProduct = pgTable(
+  'household_product',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    itemKey: text('item_key').notNull(),
+    name: text('name'),
+    aisle: text('aisle'),
+    freq: real('freq').notNull().default(0),
+    lastWeek: date('last_week', { mode: 'string' }),
+    everyWeeks: smallint('every_weeks'),
+    recurringQty: real('recurring_qty'),
+    recurringFrom: date('recurring_from', { mode: 'string' }),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'household_product_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    unique('household_product_household_key').on(t.householdId, t.itemKey),
+    check('household_product_item_key_check', sql`${t.itemKey} ~ '^(food|name):'`),
+    check(
+      'household_product_custom_check',
+      sql`(${t.name} IS NULL) = (${t.aisle} IS NULL) AND (${t.name} IS NULL OR ${t.itemKey} LIKE 'name:%')`,
+    ),
+    check('household_product_freq_check', sql`${t.freq} >= 0`),
+    check(
+      'household_product_recurring_check',
+      sql`(${t.everyWeeks} IS NULL) = (${t.recurringQty} IS NULL) AND (${t.everyWeeks} IS NULL) = (${t.recurringFrom} IS NULL)`,
+    ),
+    check('household_product_every_weeks_check', sql`${t.everyWeeks} IN (1, 2, 4)`),
+    check('household_product_recurring_qty_check', sql`${t.recurringQty} > 0`),
+  ],
+);
+
 export const deployTarget = pgTable(
   'deploy_target',
   {
