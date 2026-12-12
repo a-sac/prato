@@ -3,7 +3,7 @@ import { daysBetween, type IsoDate } from '../dates';
 import type { ExchangeCategory } from '../foods/types';
 import { DAY_TYPES, type DayType } from '../plan-rules/types';
 import { PACKABLE_TAG, type PlannerRecipe } from '../recipes/types';
-import type { Sensitivity } from '../sensitivities';
+import { matchedBy, type Sensitivity } from '../sensitivities';
 import { fitRecipe, type Fit } from './fit';
 import {
   planBuckets,
@@ -51,15 +51,6 @@ interface Memo {
 }
 
 export type HardHit = 'sensitivity' | 'blocked' | 'excluded';
-
-/**
- * Recipe `contains` values that hit a sensitivity. The EU `milk` allergen implies lactose (there is
- * no lactose-free recipe tag), so a lactose sensitivity also matches recipes containing `milk`.
- * A milk allergy does not match a lactose-only mark.
- */
-export function matchedBy(s: Sensitivity): readonly Sensitivity[] {
-  return s === 'lactose' ? ['lactose', 'milk'] : [s];
-}
 
 const matchSet = (ids: readonly Sensitivity[]): ReadonlySet<Sensitivity> =>
   new Set(ids.flatMap(matchedBy));
