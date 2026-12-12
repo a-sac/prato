@@ -235,7 +235,7 @@ describe('026e: documents built by the edit form', () => {
     expect(created.status).toBe(201);
     const { id } = await json<{ id: string }>(created);
     const before = await read(id);
-    const built = toRecipeContent(fromRecipeContent(before.content), before.content);
+    const built = toRecipeContent(fromRecipeContent(before.content));
     expect(built.issues).toEqual([]);
     expect((await put(id, built.content, before.rev)).status).toBe(200);
     const after = await read(id);
@@ -250,7 +250,7 @@ describe('026e: documents built by the edit form', () => {
     const [first, ...rest] = form.ingredients;
     if (!first) throw new Error('no row');
     const renamed = { ...editIngredientName(first, 'Algo sem catálogo'), choice: 'unset' as const };
-    const built = toRecipeContent({ ...form, ingredients: [renamed, ...rest] }, before.content);
+    const built = toRecipeContent({ ...form, ingredients: [renamed, ...rest] });
     const res = await put(id, built.content, before.rev);
     expect(res.status).toBe(400);
     const body = await json<{ issues: { code: string; path: string }[] }>(res);
@@ -267,7 +267,7 @@ describe('026e: documents built by the edit form', () => {
     const [first, ...rest] = form.ingredients;
     if (!first) throw new Error('no row');
     const renamed = { ...editIngredientName(first, 'Massa cozida'), choice: 'none' as const };
-    const built = toRecipeContent({ ...form, ingredients: [renamed, ...rest] }, before.content);
+    const built = toRecipeContent({ ...form, ingredients: [renamed, ...rest] });
     expect((await put(id, built.content, before.rev)).status).toBe(200);
     const got = await json<{ recipe: { derived: { contains: string[] } } }>(
       await api(a().app, 'GET', `/api/recipes/${id}`, { cookie: a().cookie }),
@@ -284,11 +284,7 @@ describe('026e: documents built by the edit form', () => {
       ...before.content,
       ingredients: [{ ...first, foodId: 'nao-existe-no-catalogo' }, ...others],
     };
-    const res = await put(
-      id,
-      toRecipeContent(fromRecipeContent(content), content).content,
-      before.rev,
-    );
+    const res = await put(id, toRecipeContent(fromRecipeContent(content)).content, before.rev);
     expect(res.status).toBe(400);
     const body = await json<{ issues: { code: string; path: string }[] }>(res);
     expect(body.issues).toContainEqual({ code: 'unknownFoodId', path: 'ingredients[0].foodId' });
@@ -744,10 +740,10 @@ describe('026f: details built by the form', () => {
     const [first] = form.ingredients;
     if (!first) throw new Error('no row');
     expect(first.foodId).toBeDefined();
-    const built = toRecipeContent(
-      { ...form, ingredients: [{ ...first, unit: 'unit', qty: '2', gramsEach: '' }] },
-      before.content,
-    );
+    const built = toRecipeContent({
+      ...form,
+      ingredients: [{ ...first, unit: 'unit', qty: '2', gramsEach: '' }],
+    });
     const res = await api(a().app, 'PUT', `/api/recipes/${id}`, {
       cookie: a().cookie,
       body: { content: built.content, rev: before.rev },
@@ -762,7 +758,7 @@ describe('026f: details built by the form', () => {
       await create(a(), toRecipeContent(detailed()).content),
     );
     const before = await readRecipe(id);
-    const built = toRecipeContent(fromRecipeContent(before.content), before.content);
+    const built = toRecipeContent(fromRecipeContent(before.content));
     expect(built.issues).toEqual([]);
     const res = await api(a().app, 'PUT', `/api/recipes/${id}`, {
       cookie: a().cookie,
@@ -770,5 +766,81 @@ describe('026f: details built by the form', () => {
     });
     expect(res.status).toBe(200);
     expect((await readRecipe(id)).content).toEqual(before.content);
+  });
+});
+
+describe('026g: Bimby version built by the form', () => {
+  const base = () => ({
+    ...emptyRecipeForm(),
+    name: 'Prato com Bimby',
+    servings: '2',
+    totalMinutes: '30',
+    activeMinutes: '10',
+    effort: 'easy' as const,
+    protein: 'none' as const,
+    ingredients: [
+      {
+        key: 'i1',
+        name: 'Arroz cozido',
+        qty: '200',
+        unit: 'g' as const,
+        choice: 'unset' as const,
+        contains: [],
+        gramsEach: '',
+      },
+    ],
+    steps: [{ id: 's1', text: 'Servir.' }],
+  });
+  const readRecipe = async (id: string) =>
+    (
+      await json<{ recipe: { rev: number; content: Parameters<typeof fromRecipeContent>[0] } }>(
+        await api(a().app, 'GET', `/api/recipes/${id}`, { cookie: a().cookie }),
+      )
+    ).recipe;
+
+  it('stores the Bimby steps in the form order, then removes the variant when switched off', async () => {
+    const on = {
+      ...base(),
+      bimbyOn: true,
+      bimbyTotal: '25',
+      bimbyActive: '5',
+      bimbySteps: [
+        { id: 'b1', text: 'Cozer.' },
+        { id: 'b2', text: 'Picar.' },
+      ],
+    };
+    const { content, issues } = toRecipeContent(on);
+    expect(issues).toEqual([]);
+    const { id } = await json<{ id: string }>(await create(a(), content));
+    const before = await readRecipe(id);
+    expect(before.content.bimby).toEqual({
+      steps: ['Cozer.', 'Picar.'],
+      totalMinutes: 25,
+      activeMinutes: 5,
+    });
+    const off = toRecipeContent({ ...fromRecipeContent(before.content), bimbyOn: false });
+    expect('bimby' in off.content).toBe(false);
+    const res = await api(a().app, 'PUT', `/api/recipes/${id}`, {
+      cookie: a().cookie,
+      body: { content: off.content, rev: before.rev },
+    });
+    expect(res.status).toBe(200);
+    expect((await readRecipe(id)).content.bimby).toBeUndefined();
+  });
+
+  it('active over total is 400 at bimby.activeMinutes, the path the form maps', async () => {
+    const { content } = toRecipeContent({
+      ...base(),
+      bimbyOn: true,
+      bimbyTotal: '5',
+      bimbyActive: '9',
+      bimbySteps: [{ id: 'b1', text: 'Cozer.' }],
+    });
+    const res = await create(a(), content);
+    expect(res.status).toBe(400);
+    const body = await json<{ issues: { code: string; path: string }[] }>(res);
+    expect(body.issues).toContainEqual(
+      expect.objectContaining({ code: 'activeOverTotal', path: 'bimby.activeMinutes' }),
+    );
   });
 });

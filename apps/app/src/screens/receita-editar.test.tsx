@@ -303,7 +303,7 @@ describe('outcomes (AC9-AC11)', () => {
       error: {
         status: 400,
         code: 'INVALID_RECIPE',
-        issues: [{ code: 'badShape', path: 'bimby.steps[0]' }],
+        issues: [{ code: 'badShape', path: 'equipment[0]' }],
       },
     });
     await u.click(save());

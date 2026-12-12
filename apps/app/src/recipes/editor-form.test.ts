@@ -16,6 +16,7 @@ import {
   fromRecipeContent,
   moveStep,
   nextIngredientKey,
+  nextStepId,
   parseNumber,
   toRecipeContent,
 } from './editor-form.ts';
@@ -129,7 +130,7 @@ describe('toRecipeContent', () => {
     expect(toRecipeContent(form).issues).toEqual([
       { code: 'blank', path: 'ingredients[0].contains' },
     ]);
-    const { content, issues } = toRecipeContent(form, undefined, () => true);
+    const { content, issues } = toRecipeContent(form, () => true);
     expect(issues).toEqual([]);
     expect(content.ingredients).toEqual([
       { key: 'i1', name: 'Ingrediente sintético', qty: 100, unit: 'g' },
@@ -141,7 +142,7 @@ describe('toRecipeContent', () => {
     fc.assert(
       fc.property(choice, fc.subarray([...SENSITIVITIES]), (c, contains) => {
         const form = complete({ ingredients: [row({ choice: c, contains, name: 'Massa crua' })] });
-        const linked = toRecipeContent(form, undefined, () => true).content.ingredients as Record<
+        const linked = toRecipeContent(form, () => true).content.ingredients as Record<
           string,
           unknown
         >[];
@@ -170,7 +171,7 @@ describe('toRecipeContent', () => {
     } as unknown as RecipeContent;
     const form = fromRecipeContent(stored);
     expect(form.ingredients[0]?.ask).toBe(true);
-    const { content } = toRecipeContent(form, stored, () => false);
+    const { content } = toRecipeContent(form, () => false);
     expect((content.ingredients as { contains?: string[] }[])[0]?.contains).toEqual(['eggs']);
   });
 
@@ -418,10 +419,10 @@ describe('026e: editing', () => {
     );
   });
 
-  it('toRecipeContent(fromRecipeContent(c), c) is c (026f AC10)', () => {
+  it('toRecipeContent(fromRecipeContent(c)) is c (026f AC10, 026g)', () => {
     fc.assert(
       fc.property(recipeArb, (c) => {
-        const out = toRecipeContent(fromRecipeContent(c), c);
+        const out = toRecipeContent(fromRecipeContent(c));
         expect(out.issues).toEqual([]);
         expect(out.content).toEqual(c);
         expect(validateRecipe(out.content, new Map()).errors.map((e) => e.code)).not.toContain(
@@ -621,7 +622,57 @@ describe('stored allergens survive a rename to a catalog name (026h)', () => {
     const [r] = form.ingredients;
     if (!r) throw new Error('no row');
     form.ingredients[0] = editIngredientName(r, 'Massa crua ');
-    const { content } = toRecipeContent(form, stored, () => true);
+    const { content } = toRecipeContent(form, () => true);
     expect((content.ingredients as { contains?: string[] }[])[0]?.contains).toEqual(['eggs']);
+  });
+});
+
+describe('026g: Bimby version', () => {
+  const on = (over: Partial<RecipeForm> = {}) =>
+    complete({
+      bimbyOn: true,
+      bimbyTotal: '30',
+      bimbyActive: '5',
+      bimbySteps: [
+        { id: 'b1', text: ' Picar. ' },
+        { id: 'b2', text: '' },
+        { id: 'b3', text: 'Cozer.' },
+      ],
+      ...over,
+    });
+
+  it('on: blank steps are dropped and the ids follow the document; off omits bimby', () => {
+    const r = toRecipeContent(on());
+    expect(r.issues).toEqual([]);
+    expect(r.content.bimby).toEqual({
+      steps: ['Picar.', 'Cozer.'],
+      totalMinutes: 30,
+      activeMinutes: 5,
+    });
+    expect(r.bimbyStepRow).toEqual(['b1', 'b3']);
+    const off = toRecipeContent(on({ bimbyOn: false }));
+    expect('bimby' in off.content).toBe(false);
+    expect(off.bimbyStepRow).toEqual([]);
+  });
+
+  it('unreadable or blank times: notFinite client-side, or left out for the server', () => {
+    expect(toRecipeContent(on({ bimbyTotal: 'x' })).issues).toEqual([
+      { code: 'notFinite', path: 'bimby.totalMinutes' },
+    ]);
+    const blank = toRecipeContent(on({ bimbyActive: '' }));
+    expect(blank.issues).toEqual([]);
+    expect(blank.content.bimby).not.toHaveProperty('activeMinutes');
+  });
+
+  it('a recipe without a Bimby version loads off and empty, and typed values are kept off', () => {
+    const form = fromRecipeContent(toRecipeContent(complete()).content as unknown as RecipeContent);
+    expect(form).toMatchObject({
+      bimbyOn: false,
+      bimbyTotal: '',
+      bimbyActive: '',
+      bimbySteps: [{ id: 'b1', text: '' }],
+    });
+    expect(nextStepId(['b1', 'b2'], 'b')).toBe('b3');
+    expect(nextStepId(['s1', 'b1'])).toBe('s2');
   });
 });

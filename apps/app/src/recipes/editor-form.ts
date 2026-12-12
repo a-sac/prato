@@ -56,6 +56,12 @@ export interface RecipeForm {
   notes: string;
   sourceLabel: string;
   sourceUrl: string;
+  /** 026g: "Tem versão Bimby". Off keeps the typed values below but omits `bimby` from the document. */
+  bimbyOn: boolean;
+  bimbyTotal: string;
+  bimbyActive: string;
+  /** Step ids `b1…` (field ids `bstep:{id}`). */
+  bimbySteps: StepRow[];
 }
 
 /** First `iN` not in `used`. */
@@ -66,11 +72,12 @@ export function nextIngredientKey(used: readonly string[]): string {
   return `i${String(n)}`;
 }
 
-export function nextStepId(used: readonly string[]): string {
+/** First `{prefix}N` not in `used`; `s` for the main steps, `b` for the Bimby ones. */
+export function nextStepId(used: readonly string[], prefix = 's'): string {
   const taken = new Set(used);
   let n = 1;
-  while (taken.has(`s${String(n)}`)) n += 1;
-  return `s${String(n)}`;
+  while (taken.has(`${prefix}${String(n)}`)) n += 1;
+  return `${prefix}${String(n)}`;
 }
 
 export function emptyIngredientRow(used: readonly string[]): IngredientRow {
@@ -102,6 +109,10 @@ export function emptyRecipeForm(): RecipeForm {
     notes: '',
     sourceLabel: '',
     sourceUrl: '',
+    bimbyOn: false,
+    bimbyTotal: '',
+    bimbyActive: '',
+    bimbySteps: [{ id: 'b1', text: '' }],
   };
 }
 
@@ -142,6 +153,12 @@ export function fromRecipeContent(content: RecipeContent): RecipeForm {
     notes: content.notes ?? '',
     sourceLabel: content.source?.label ?? '',
     sourceUrl: content.source?.url ?? '',
+    bimbyOn: content.bimby !== undefined,
+    bimbyTotal: content.bimby ? formatEditNumber(content.bimby.totalMinutes) : '',
+    bimbyActive: content.bimby ? formatEditNumber(content.bimby.activeMinutes) : '',
+    bimbySteps: content.bimby
+      ? content.bimby.steps.map((text, i) => ({ id: `b${String(i + 1)}`, text }))
+      : [{ id: 'b1', text: '' }],
   };
 }
 
@@ -186,15 +203,16 @@ export interface ContentResult {
   ingredientUnit: UnitChoice[];
   /** Step id of `content.steps[i]`. */
   stepRow: string[];
+  /** Step id of `content.bimby.steps[i]` (empty without a Bimby version). */
+  bimbyStepRow: string[];
 }
 
 const isBlank = (s: string) => s.trim() === '';
 const URL_MAX = 300;
 
-/** Drops blank rows and steps, keeps order, and normalises text like the server will. `base` only supplies `bimby`. */
+/** Drops blank rows and steps, keeps order, and normalises text like the server will. */
 export function toRecipeContent(
   form: RecipeForm,
-  base?: RecipeContent,
   /** 026h: rows the catalog answers for; they send only the row's own declared `contains` (non-empty); the catalog adds on the server, never removes. */
   fromCatalog: (row: IngredientRow) => boolean = () => false,
 ): ContentResult {
@@ -252,6 +270,16 @@ export function toRecipeContent(
     steps.push(s.text);
   }
 
+  const bimbyStepRow: string[] = [];
+  const bimbySteps: string[] = [];
+  if (form.bimbyOn) {
+    for (const s of form.bimbySteps) {
+      if (isBlank(s.text)) continue;
+      bimbyStepRow.push(s.id);
+      bimbySteps.push(s.text);
+    }
+  }
+
   const raw: Record<string, unknown> = { v: 1, name: form.name };
   const servings = num(form.servings, 'servings');
   if (servings !== undefined) raw.servings = servings;
@@ -266,7 +294,14 @@ export function toRecipeContent(
   raw.tags = RECIPE_TAGS.filter((x) => form.tags.includes(x));
   raw.ingredients = ingredients;
   raw.steps = steps;
-  if (base?.bimby) raw.bimby = structuredClone(base.bimby);
+  if (form.bimbyOn) {
+    const bimby: Record<string, unknown> = { steps: bimbySteps };
+    const bTotal = num(form.bimbyTotal, 'bimby.totalMinutes');
+    if (bTotal !== undefined) bimby.totalMinutes = bTotal;
+    const bActive = num(form.bimbyActive, 'bimby.activeMinutes');
+    if (bActive !== undefined) bimby.activeMinutes = bActive;
+    raw.bimby = bimby;
+  }
   if (!isBlank(form.notes)) raw.notes = form.notes;
   if (!isBlank(form.sourceLabel) || !isBlank(form.sourceUrl)) {
     const source: Record<string, unknown> = { label: form.sourceLabel };
@@ -280,5 +315,5 @@ export function toRecipeContent(
   }
 
   const content = normaliseRecipeInput(raw) as Record<string, unknown>;
-  return { content, issues, ingredientRow, ingredientUnit, stepRow };
+  return { content, issues, ingredientRow, ingredientUnit, stepRow, bimbyStepRow };
 }
