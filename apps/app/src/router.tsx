@@ -43,6 +43,7 @@ import { ReceitaNova } from '@/screens/ReceitaNova';
 import { Rotina } from '@/screens/Rotina';
 import { Plano } from '@/screens/Plano';
 import { PlanoEditarGeral } from '@/screens/PlanoEditarGeral';
+import { PlanoEditarRefeicao } from '@/screens/PlanoEditarRefeicao';
 import { PlanoEditarMetas } from '@/screens/PlanoEditarMetas';
 import { Receita } from '@/screens/Receita';
 import { Receitas } from '@/screens/Receitas';
@@ -238,6 +239,7 @@ const routeTree = rootRoute.addChildren([
     // Editor do plano (023e): one part per screen, under the Eu tab.
     tab('/eu/plano/editar/metas', PlanoEditarMetas),
     tab('/eu/plano/editar/geral', PlanoEditarGeral),
+    tab('/eu/plano/editar/refeicao/$index', PlanoEditarRefeicao),
     // Receitas da casa (026b): reached from Semana and Eu, so no tab is current.
     tab('/receitas', Receitas),
     tab('/receitas/nova', ReceitaNova),

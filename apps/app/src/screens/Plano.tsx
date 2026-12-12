@@ -3,6 +3,7 @@ import { Link, useRouter } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { diffPlanRules, validatePlanRules } from '@prato/domain';
+import type { PlanRulesContent, Slot } from '@prato/domain';
 import { meKey } from '@/auth/session';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
 import { Button } from '@/components/form';
@@ -21,7 +22,7 @@ import { planQuery } from '@/plan/query';
 import { BackToEu } from '@/shell/BackToEu';
 import { Screen } from '@/shell/Screen';
 
-function EditLinks({ title }: { title: string }) {
+function EditLinks({ title, content }: { title: string; content: PlanRulesContent }) {
   const linkClass =
     'flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold';
   return (
@@ -41,8 +42,47 @@ function EditLinks({ title }: { title: string }) {
           </Link>
         </li>
       </ul>
+      <h3 className="mt-2 text-lg">{t('screens.plan.edit.slots')}</h3>
+      <ul className="flex flex-col gap-2">
+        {content.slots.map((slot, i) => {
+          const label = slotLabel(slot);
+          return (
+            <li key={i}>
+              <Link
+                to="/eu/plano/editar/refeicao/$index"
+                params={{ index: String(i) }}
+                aria-label={t('screens.plan.edit.slotEdit', { refeicao: label })}
+                className={linkClass}
+              >
+                <span className="flex-1">{label}</span>
+                <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+              </Link>
+            </li>
+          );
+        })}
+        <li>
+          <Link
+            to="/eu/plano/editar/refeicao/$index"
+            params={{ index: 'nova' }}
+            className={linkClass}
+          >
+            <span className="flex-1">{t('screens.plan.edit.addSlot')}</span>
+            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+          </Link>
+        </li>
+      </ul>
     </section>
   );
+}
+
+function slotLabel(slot: Slot): string {
+  const days =
+    slot.dayTypes.length === 2
+      ? ''
+      : slot.dayTypes[0] === 'rest'
+        ? ` · ${t('screens.plan.editor.restDay')}`
+        : ` · ${t('screens.plan.editor.trainingDay')}`;
+  return `${t(`screens.plan.kinds.${slot.kind}`)}${days}`;
 }
 
 function ActiveView({ active }: { active: PlanVersionView }) {
@@ -53,7 +93,7 @@ function ActiveView({ active }: { active: PlanVersionView }) {
       <h2 className="text-xl">{t('screens.plan.activeTitle')}</h2>
       {since ? <p>{t('screens.plan.inForce', { date: since })}</p> : null}
       <PlanDiffView diff={diff} base={null} next={active.content} badges={false} />
-      <EditLinks title={t('screens.plan.edit.planTitle')} />
+      <EditLinks title={t('screens.plan.edit.planTitle')} content={active.content} />
     </section>
   );
 }
@@ -108,7 +148,7 @@ function DraftView({
         {active ? t('screens.plan.diff.titleChange') : t('screens.plan.diff.titleFirst')}
       </h2>
       <PlanDiffView diff={diff} base={base} next={draft.content} badges />
-      <EditLinks title={t('screens.plan.edit.draftTitle')} />
+      <EditLinks title={t('screens.plan.edit.draftTitle')} content={draft.content} />
       <ActivateSection {...actions} draft={draft} active={active} problems={problems} />
       <DiscardSection {...actions} draft={draft} active={active} />
     </div>
