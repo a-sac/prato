@@ -4,7 +4,13 @@
  * name is POSTed first and `onAdd` gets the product the server returns (the server is the
  * authority). Until the lazy index is in, the typed text goes straight to the server.
  */
-import { frequentProducts, localIsoDate, resolveProduct, suggestProducts } from '@prato/domain';
+import {
+  frequentProducts,
+  localIsoDate,
+  nameKey,
+  resolveProduct,
+  suggestProducts,
+} from '@prato/domain';
 import type { Aisle, Product } from '@prato/domain';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -135,12 +141,13 @@ export function QuickAdd({
   function submit() {
     const name = text.trim();
     if (!name || busy) return;
-    if (resolved && 'existing' in resolved) {
-      if (exclude.includes(resolved.existing.key)) {
-        setText('');
-        setError(q('alreadyThere'));
-      } else added(resolved.existing);
-    } else void create(name);
+    // Without the index the typed name can still be an excluded `name:` key.
+    const key = resolved && 'existing' in resolved ? resolved.existing.key : nameKey(name);
+    if (exclude.includes(key)) {
+      setText('');
+      setError(q('alreadyThere'));
+    } else if (resolved && 'existing' in resolved) added(resolved.existing);
+    else void create(name);
   }
 
   function pick(key: string) {
@@ -192,6 +199,7 @@ export function QuickAdd({
                 options={options}
                 listLabel={q('suggestions')}
                 onPick={pick}
+                onEnter={submit}
               />
             </Suspense>
           ) : (

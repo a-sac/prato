@@ -49,6 +49,7 @@ export function FoodCombobox({
   dataField,
   listLabel,
   onPick,
+  onEnter,
 }: {
   label: string;
   value: string;
@@ -63,6 +64,11 @@ export function FoodCombobox({
   listLabel?: string;
   /** When set, picking calls this with the option id instead of filling the text (spec 041d). */
   onPick?: (id: string) => void;
+  /**
+   * Enter with the menu open and no option focused (React Aria swallows it then, so the form
+   * would not submit): lets a keyboard-only user commit the typed text (spec 041d).
+   */
+  onEnter?: () => void;
 }) {
   const id = useId();
   // True from the user's typing until the menu is closed (Escape, pick, blur).
@@ -102,6 +108,17 @@ export function FoodCombobox({
             autoComplete="off"
             aria-invalid={error ? true : undefined}
             aria-describedby={described}
+            onKeyDown={(e) => {
+              const input = e.currentTarget;
+              if (
+                onEnter &&
+                e.key === 'Enter' &&
+                input.getAttribute('aria-expanded') === 'true' &&
+                !input.getAttribute('aria-activedescendant')
+              ) {
+                onEnter();
+              }
+            }}
             className="min-h-11 w-full rounded-input border border-field-border bg-surface px-3 text-base text-ink aria-invalid:border-2 aria-invalid:border-danger"
           />
           {error ? (
