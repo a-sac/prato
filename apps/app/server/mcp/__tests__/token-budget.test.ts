@@ -65,6 +65,18 @@ describe('MCP token budget (CLAUDE.md rule 3)', () => {
     expect(estimateTokens(JSON.stringify(def))).toBeLessThanOrEqual(280);
   });
 
+  it('the body definition stays within 260 tokens (025b3, ADR-105)', async () => {
+    const def = (await listToolDefinitions()).find((d) => d.name === 'body');
+    expect(def).toBeDefined();
+    expect(estimateTokens(JSON.stringify(def))).toBeLessThanOrEqual(260);
+  });
+
+  it('the body status brief stays within 250 tokens with every flag (025b3)', async () => {
+    const samples = (await briefSamples()).filter((s) => s.label.startsWith('body.status'));
+    expect(samples.map((s) => s.label)).toEqual(['body.status', 'body.status.max']);
+    for (const s of samples) expect(estimateTokens(s.text), s.label).toBeLessThanOrEqual(250);
+  });
+
   it('every brief sample stays within budget', async () => {
     for (const s of await briefSamples()) {
       expect(estimateTokens(s.text), s.label).toBeLessThanOrEqual(BRIEF_BUDGET);
