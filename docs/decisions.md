@@ -1047,7 +1047,13 @@ Decision: ~150 recipes as `BankEntry { id, content: RecipeContent }` in `content
 - **Why**: the same pure decision serves the app and Claude; an unchanged read never writes; Claude can never change the card state; nothing of one member's plan fit reaches the other except the ADR-099 projection.
 - **Alternatives**: trimming the summary for MCP to hit 450 tokens (rejected: Claude would answer from a different summary than the one the person shares); `outOfOrder` on a same-day change (rejected: a plan activated mid-day would be missed until tomorrow); always creating a row on GET (rejected: the spec wants no row without a plan or estimate).
 
-## ADR-105: Body data over MCP — `body` tool with `status` and `measure` (spec 025b3, designed in 025b)
+## ADR-105: Body-composition CSV import — parsed on device, never uploaded, person-only `body_composition` table, refuse rather than guess (spec 025b4; split 025b4/025b4a/025b4b)
+- **Date**: 2026-12-13 · **Status**: proposed (critical: owner approval pending)
+- **Decision**: pure `body-import/` module (exact-match sourced alias table, year-first dates, one decimal grammar, refusals instead of guesses); new person table `body_composition` (`self`, composite FK to the day's `body_measurement`); `import` provenance on that table because the existing `source` CHECK cannot change; on-device parsing, batch route with `dryRun`, stored values win, 3 kg merge gate; device values are reference only.
+- **Why**: health data must not be guessed or silently overwritten; the expand-only lint stays untouched; one validation path serves preview and save; the file never leaves the device (safety 10, 12).
+- **Alternatives**: columns on `body_measurement` (no CHECKs possible on an existing table); a contract migration to widen `source` (needs a lint change for a label); file wins on conflict (destroys manual corrections on cumulative re-imports); server-side parsing (uploads unknown columns); fuzzy header matching or unit conversion (guessing on health data).
+
+## ADR-106: Body data over MCP — `body` tool with `status` and `measure` (spec 025b3, designed in 025b)
 - **Date**: 2026-12-13 · **Status**: accepted (implements the 025b design; replaces the planned `athlete` tool)
 - **Decision**:
   - One per-person `body` tool with `status` (estimate ranges, review status, last entry date) and `measure` (dated values and/or the estimate profile), reusing 025b1's store on the MCP capability (`sdb.own`), so app and Claude writes share validation. Measurements carry source `claude`. The tool never calls `setReview`; review stays the person's claim in the app (ADR-038).
