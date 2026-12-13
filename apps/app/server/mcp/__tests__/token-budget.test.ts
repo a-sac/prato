@@ -27,7 +27,7 @@ const CONTEXT_FULL_BUDGET = 2500;
 /**
  * 025d: the full-detail `planFit` part on its own (a max-size summary). The spec estimated 450;
  * the summary's 1,400-character cap (025c) measures about 620 tokens, as its digits and dates
- * tokenize densely (ADR-103). Full detail is on request only.
+ * tokenize densely (ADR-104). Full detail is on request only.
  */
 const PLAN_FIT_FULL_BUDGET = 650;
 

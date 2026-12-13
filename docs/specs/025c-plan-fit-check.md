@@ -72,7 +72,7 @@ Assumptions: 020's `PlanRulesContent`, `Target`, `DayType`, `SlotKind` and `dail
 
 ### Decided for 025d (storage, API, MCP field; critical; deps 025c, 022, 013b)
 - **Migration** (create-only): `plan_fit` (`person` scope), with `person_id uuid NOT NULL UNIQUE FK → person ON DELETE CASCADE`, `doc jsonb NOT NULL`, `rev integer NOT NULL DEFAULT 0`, timestamps, and the `CHECK`s from 029b. It is added to `TABLE_SCOPE` and `ROW_ARBITRARIES`. Access is only through `sdb.own`.
-- **Builder**: `server/plan-fit/inputs.ts` builds `observe` input from the caller's active plan version (022), `derivedComplete` from 025a's `partial` flags (omitted means no derived target is compared), the 025b estimate and training routine (039 week override when present), and `logged` from 051 when present.
+- **Builder**: `server/plan-fit/inputs.ts` builds `observe` input from the caller's active plan version (022), `derivedComplete` from 025a's `partial` flags (omitted means no derived target is compared; amended in 025d review, stricter: a flag is `true` only when the derivation, computed on read, also rounds to the stored range, ADR-104), the 025b estimate and training routine (039 week override when present), and `logged` from 051 when present.
   - A person with no active plan or no estimate gets `{ visible: false }` and no row.
   - `today` is the Lisbon date (029b `localIsoDate`).
 - **Routes** (session, `requireScope`, `no-store`; POST behind the origin guard):

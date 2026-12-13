@@ -3,22 +3,31 @@
  * version (022), the 025b estimate and the 025b1 training routine. Every read goes through
  * `sdb.own`; nothing here takes or returns a person id, and nothing logs a value.
  *
- * - `derivedComplete` is omitted until the server derives 025a targets from food composition: a
- *   `derived` daily target is then never compared (fail closed, 025c AC1).
+ * - `derivedComplete` comes from 025a's `partial` flags, derived on read from the committed food
+ *   catalog: a stored `derived` daily target counts only when today's derivation for its block is
+ *   complete and gives the same stored range; anything else leaves the flag `false` (fail closed,
+ *   ADR-099).
  * - Training is the 025b1 routine (`source: 'routine'`); 039 adds the week override later.
  * - 051 (logged weeks) is not built yet, so `logged` is always empty.
  */
 import {
   type BmrMethod,
+  type DayType,
+  type DerivedCompleteness,
+  deriveTargets,
   type EnergyMethod,
   type Estimate,
+  type Food,
   type IsoDate,
   type LoggedWeek,
   type ObserveInput,
   type PlanFitEstimate,
+  type PlanRulesContent,
   type PlanRulesVersion,
   type TrainingLoad,
+  toDerivedTarget,
 } from '@prato/domain';
+import { nutritionFoods } from '../foods/catalog.ts';
 import { currentEstimate, type MeasurementTxDb, readProfile } from '../measurements/store.ts';
 import { loadCurrent } from '../plan-rules/store.ts';
 
@@ -61,6 +70,38 @@ export function routineTraining(
   };
 }
 
+const MACROS = ['kcal', 'proteinG'] as const;
+
+/**
+ * Per stored daily block (`rest`, and `training` only when the plan stores it) and macro: `true`
+ * only when the stored target is `derived`, the 025a derivation of that block succeeds with a
+ * non-partial value (a `training` block needs its own training slots, not the rest fallback) and
+ * that value rounds to the stored range. Any doubt is `false`, so the target is not compared.
+ */
+export function derivedCompleteFor(
+  content: PlanRulesContent,
+  foods: readonly Food[],
+): DerivedCompleteness {
+  const derived = deriveTargets(content, foods);
+  const block = (dt: DayType) => {
+    const stored = content.daily[dt];
+    const day = derived.ok ? derived.value.days[dt] : null;
+    return Object.fromEntries(
+      MACROS.map((m) => {
+        const t = stored?.[m];
+        const v = day?.fallback === false ? day.daily[m] : null;
+        if (t?.source !== 'derived' || !v || v.partial) return [m, false];
+        const d = toDerivedTarget(v, m);
+        return [m, d.min === t.min && d.max === t.max];
+      }),
+    );
+  };
+  return {
+    rest: block('rest'),
+    ...(content.daily.training ? { training: block('training') } : {}),
+  };
+}
+
 export interface PlanFitInputs {
   /** `null` without an active plan. */
   readonly observe: ObserveInput | null;
@@ -77,6 +118,7 @@ export async function planFitInputs(
   sdb: PlanFitTxDb,
   today: IsoDate,
   current?: readonly PlanRulesVersion[],
+  foods: () => readonly Food[] = nutritionFoods,
 ): Promise<PlanFitInputs> {
   current ??= await loadCurrent(sdb);
   const active = current.find((v) => v.status === 'active');
@@ -93,6 +135,7 @@ export async function planFitInputs(
         version: active.version,
         effectiveFrom: active.effectiveFrom,
         content: active.content,
+        derivedComplete: derivedCompleteFor(active.content, foods()),
       },
       estimate: est,
       training: routineTraining(profile),
