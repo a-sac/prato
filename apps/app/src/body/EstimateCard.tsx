@@ -14,6 +14,13 @@ const range = (tg: Target, key: 'kcal' | 'protein') =>
     max: tg.max,
   });
 
+const bodyFatAge = (days: number) =>
+  days === 0
+    ? t('screens.body.estimates.card.bodyFatToday')
+    : days === 1
+      ? t('screens.body.estimates.card.bodyFatYesterday')
+      : t('screens.body.estimates.card.bodyFat', { days });
+
 function Day({ title, kcal, protein }: { title: string; kcal: Target; protein: Target }) {
   return (
     <div className="flex flex-col gap-0.5">
@@ -66,7 +73,7 @@ export function EstimateCard({
       ) : null}
       {view.status === 'ok' ? (
         <>
-          <p className="text-sm font-semibold text-ink-muted">
+          <p className="self-start rounded-input border border-line bg-info-soft px-2 py-1 text-sm font-semibold text-ink">
             {t('screens.body.estimates.card.label')}
           </p>
           <Day
@@ -88,7 +95,7 @@ export function EstimateCard({
               age: Math.floor(view.estimate.basis.ageYears),
             })}
             {view.estimate.basis.bodyFatUsed
-              ? ` ${t('screens.body.estimates.card.bodyFat', { days: Math.max(0, daysBetween(view.estimate.basis.bodyFatUsed.date, today)) })}`
+              ? ` ${bodyFatAge(Math.max(0, daysBetween(view.estimate.basis.bodyFatUsed.date, today)))}`
               : ''}
           </p>
           <details>

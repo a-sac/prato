@@ -10,7 +10,7 @@ import {
 } from '@prato/domain';
 import type { DailyActivity, EstimateGoal, IsoDate, Sex } from '@prato/domain';
 import { Plus, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
 import { Button, FieldGroup, SelectField, TextField } from '@/components/form';
 import { t } from '@/i18n';
@@ -86,6 +86,14 @@ export function ProfileForm({
   const [context, setContext] = useState(profile?.sportContext ?? '');
   const [local, setLocal] = useState<readonly ApiIssue[]>([]);
   const issues = [...local, ...serverIssues];
+  const formRef = useRef<HTMLFormElement>(null);
+
+  // Failed validation (local or server) moves focus to the first invalid field, in form order.
+  useEffect(() => {
+    if (local.length > 0 || serverIssues.length > 0) {
+      formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    }
+  }, [local, serverIssues]);
 
   function submit() {
     const draft = {
@@ -123,6 +131,7 @@ export function ProfileForm({
 
   return (
     <form
+      ref={formRef}
       noValidate
       aria-label={t('screens.body.estimates.form.title')}
       onSubmit={(e) => {

@@ -4,7 +4,7 @@ import { Link, useRouter } from '@tanstack/react-router';
 import { ChevronRight, Plus } from 'lucide-react';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { measurementsKey, estimateKey } from '@/body/api';
-import type { ApiIssue, BodyEntry } from '@/body/api';
+import type { ApiIssue, BodyEntry, MeasurementInput } from '@/body/api';
 import { decimal } from '@/body/issues';
 import { MeasurementForm } from '@/body/MeasurementForm';
 import type { MeasurementValue } from '@/body/MeasurementForm';
@@ -87,7 +87,17 @@ export function Medicoes() {
     setIssues([]);
     setNotice(null);
     setSaveFailed(false);
-    const res = await api.save(v.date, v.input).catch(() => null);
+    // The API replaces the whole day, so a new entry on a day that already has values keeps them.
+    const ex = mode?.kind === 'new' ? query.data?.find((e) => e.date === v.date) : undefined;
+    const input: MeasurementInput = ex
+      ? {
+          ...(ex.weightKg !== null ? { weightKg: ex.weightKg } : {}),
+          ...(ex.bodyFatPct !== null ? { bodyFatPct: ex.bodyFatPct } : {}),
+          ...(ex.waistCm !== null ? { waistCm: ex.waistCm } : {}),
+          ...v.input,
+        }
+      : v.input;
+    const res = await api.save(v.date, input).catch(() => null);
     setSaving(false);
     if (res?.ok) {
       restoreFocus.current = true;

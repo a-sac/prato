@@ -1272,6 +1272,8 @@ export const ptPT = {
             'Energia: metabolismo basal pelos métodos {methods}, vezes a atividade diária, mais as sessões de treino. Proteína: {low}–{high} g por kg de peso.',
           basis: 'Com base em {weight} kg de {date}, idade {age} anos.',
           bodyFat: 'Composição corporal de há {days} dias.',
+          bodyFatToday: 'Composição corporal de hoje.',
+          bodyFatYesterday: 'Composição corporal de ontem.',
           method: {
             msj: 'Mifflin-St Jeor',
             tenHaaf: 'ten Haaf e Weijs',

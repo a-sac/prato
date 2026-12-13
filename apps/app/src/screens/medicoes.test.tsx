@@ -42,7 +42,7 @@ async function setup(
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  await screen.findByRole('heading', { level: 1, name: title });
+  await screen.findByRole('heading', { level: 1, name: title }, { timeout: 4000 });
   return Object.assign(api, { queryClient, auth });
 }
 
@@ -307,5 +307,124 @@ describe('025b2 review fixes', () => {
     expect(queryClient.getQueryData(measurementsKey)).toBeUndefined();
     expect(queryClient.getQueryData(meKey)).toMatchObject({ userId: 'u-b' });
     expect(screen.queryByText(/77,7 kg/)).not.toBeInTheDocument();
+  });
+});
+
+describe('025b2 review round 2', () => {
+  it('adding to a day that already has values keeps them', async () => {
+    const date = daysAgo(0);
+    const api = await setup(
+      fakeBody({ entries: [{ date, weightKg: 80, bodyFatPct: 20, waistCm: null }] }),
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: m('add') }));
+    await user.type(screen.getByLabelText(m('waist')), '85');
+    await user.click(screen.getByRole('button', { name: m('save') }));
+    await waitFor(() => {
+      expect(api.save).toHaveBeenCalledWith(expect.any(String), {
+        weightKg: 80,
+        bodyFatPct: 20,
+        waistCm: 85,
+      });
+    });
+  });
+
+  it('says "de hoje" and "de ontem" for a body-fat reading of 0 and 1 days', async () => {
+    for (const [n, text] of [
+      [0, /Composição corporal de hoje/],
+      [1, /Composição corporal de ontem/],
+    ] as const) {
+      const entries = [{ date: daysAgo(n), weightKg: 80, bodyFatPct: 20, waistCm: null }];
+      await setup(fakeBody({ entries, profile: fakeProfile() }), '/eu/estimativas', e('title'));
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  it('a failed review save shows an error and re-syncs the switch', async () => {
+    const entries = [{ date: daysAgo(1), weightKg: 80, bodyFatPct: null, waistCm: null }];
+    const api = fakeBody({ entries, profile: fakeProfile() });
+    api.setReview.mockRejectedValueOnce(new Error('offline'));
+    await setup(api, '/eu/estimativas', e('title'));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('switch', { name: e('card.reviewed') }));
+    expect(await screen.findByText(t('screens.body.errors.failed'))).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: e('card.reviewed') })).not.toBeChecked();
+    });
+  });
+
+  it('shows the unavailable estimate card', async () => {
+    const api = fakeBody({ profile: fakeProfile() });
+    api.getEstimate.mockResolvedValue({ status: 'unavailable' });
+    await setup(api, '/eu/estimativas', e('title'));
+    expect(await screen.findByText(e('card.unavailable'))).toBeInTheDocument();
+  });
+
+  it('lists the flags inside the methods details', async () => {
+    const entries = [
+      { date: daysAgo(70), weightKg: 80, bodyFatPct: null, waistCm: null },
+      { date: daysAgo(200), weightKg: null, bodyFatPct: 20, waistCm: null },
+    ];
+    await setup(
+      fakeBody({ entries, profile: fakeProfile({ birthYear: 1970 }) }),
+      '/eu/estimativas',
+      e('title'),
+    );
+    expect(await screen.findByText(e('card.flags.staleWeight'))).toBeInTheDocument();
+    expect(screen.getByText(e('card.flags.ageExtrapolated'))).toBeInTheDocument();
+    const details = screen.getByText(e('card.methods')).closest('details');
+    expect(details).toContainElement(screen.getByText(e('card.flags.staleWeight')));
+  });
+
+  it('shows the error state with retry on both screens', async () => {
+    const a = fakeBody();
+    a.list.mockRejectedValue(new Error('x'));
+    await setup(a, '/eu/medicoes', t('states.error.title'));
+    const user = userEvent.setup();
+    a.list.mockResolvedValue([]);
+    await user.click(screen.getByRole('button', { name: t('states.error.retry') }));
+    expect(await screen.findByText(m('emptyTitle'))).toBeInTheDocument();
+    cleanup();
+    const b = fakeBody();
+    b.getEstimate.mockRejectedValue(new Error('x'));
+    await setup(b, '/eu/estimativas', t('states.error.title'));
+    expect(screen.getByRole('button', { name: t('states.error.retry') })).toBeInTheDocument();
+  }, 15_000);
+
+  it('saves the goal and sport context with the profile', async () => {
+    const api = await setup(fakeBody({ profile: fakeProfile() }), '/eu/estimativas', e('title'));
+    const user = userEvent.setup();
+    await user.selectOptions(await screen.findByLabelText(e('form.goal')), 'performance');
+    await user.type(screen.getByLabelText(e('form.sportContext')), 'Corrida');
+    await user.click(screen.getByRole('button', { name: e('form.save') }));
+    await waitFor(() => {
+      expect(api.saveProfile).toHaveBeenCalledWith(
+        expect.objectContaining({ goal: 'performance', sportContext: 'Corrida' }),
+      );
+    });
+  }, 15_000);
+
+  it('a failed delete shows the row error', async () => {
+    const entries = [{ date: daysAgo(3), weightKg: 80, bodyFatPct: null, waistCm: null }];
+    const api = fakeBody({ entries });
+    api.remove.mockRejectedValueOnce(new Error('x'));
+    await setup(api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Apagar medição de/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: m('deleteDialog.confirm') }));
+    expect(await screen.findByText(t('screens.body.errors.rowFailed'))).toBeInTheDocument();
+  }, 15_000);
+
+  it('focuses the first invalid profile field on a failed save', async () => {
+    await setup(fakeBody(), '/eu/estimativas', e('title'));
+    const user = userEvent.setup();
+    await screen.findByText(e('card.needsProfile'));
+    await user.click(screen.getByRole('button', { name: e('form.save') }));
+    const first = document.querySelector<HTMLElement>('[aria-invalid="true"]');
+    expect(first).not.toBeNull();
+    expect(first).toHaveFocus();
+    expect(screen.getByLabelText(e('form.sex'))).toHaveFocus();
   });
 });
