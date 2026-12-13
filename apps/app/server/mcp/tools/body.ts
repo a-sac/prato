@@ -25,11 +25,10 @@ import { errorLogLine } from '../../http/errors.ts';
 import {
   currentEstimate,
   type EstimateView,
-  getMeasurement,
   listMeasurements,
   type MeasurementStoreDb,
-  putMeasurement,
-  putProfile,
+  patchMeasurement,
+  patchProfile,
   readProfile,
   type StoreIssue,
 } from '../../measurements/store.ts';
@@ -189,9 +188,9 @@ async function measureResult(
       };
       return invalid([flat(issue, 'profile')], true);
     }
-    // Merged over the stored profile: a partial update keeps the other fields and the goal.
-    const prev = await readProfile(sdb, today);
-    const p = await putProfile(sdb, { ...prev, ...args.profile }, today);
+    // Merged over the stored profile in the store's write (atomic): a partial update keeps the
+    // other fields and the goal.
+    const p = await patchProfile(sdb, args.profile, today);
     if (!p.ok)
       return invalid(
         p.issues.map((i) => flat(i, 'profile')),
@@ -200,12 +199,8 @@ async function measureResult(
   }
   let saved = null;
   if (hasValues) {
-    // Merged per value over the day's entry: a value not sent (say, an app-entered body fat) stays.
-    const prev = await getMeasurement(sdb, date);
-    const kept = prev
-      ? Object.fromEntries(VALUE_KEYS.filter((k) => prev[k] !== null).map((k) => [k, prev[k]]))
-      : {};
-    const m = await putMeasurement(sdb, date, { ...kept, ...values }, today, 'claude');
+    // Only the sent values are written: a value not sent (say, an app-entered body fat) stays.
+    const m = await patchMeasurement(sdb, date, values, today, 'claude');
     if (!m.ok) return invalid(m.issues.map((i) => flat(i)));
     saved = m.value;
   }

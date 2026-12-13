@@ -11,6 +11,7 @@ import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { scopeForPerson } from '../db/test/scope.ts';
 import { putMeasurement, putProfile, setReview } from '../measurements/store.ts';
 import { estimateTokens } from './__tests__/tokens.ts';
+import { bodyResult } from './tools/body.ts';
 import { connectMcp, seedMcpWorld, textOf, type McpWorld } from './test/mcp-client.ts';
 
 /**
@@ -248,6 +249,33 @@ describe('025b3 measure', () => {
     expect(
       await t.query('select weight_g, body_fat_permille, waist_mm from body_measurement'),
     ).toEqual([{ weight_g: 80000, body_fat_permille: 200, waist_mm: 860 }]);
+  });
+
+  it('keeps both values when two measures of the same day run in parallel', async () => {
+    const a = await sdbOf('a');
+    const deps = { sdb: () => Promise.resolve(a), clock, timeZone: 'Europe/Lisbon' };
+    const date = '2026-12-01';
+    const [r1, r2] = await Promise.all([
+      bodyResult(deps, { action: 'measure', date, weightKg: 80 }),
+      bodyResult(deps, { action: 'measure', date, bodyFatPct: 20 }),
+    ]);
+    expect([r1.isError, r2.isError]).toEqual([undefined, undefined]);
+    expect(await t.query('select weight_g, body_fat_permille from body_measurement')).toEqual([
+      { weight_g: 80000, body_fat_permille: 200 },
+    ]);
+  });
+
+  it('keeps both fields when two profile measures run in parallel', async () => {
+    const a = await sdbOf('a');
+    await putProfile(a, G1, TODAY);
+    const deps = { sdb: () => Promise.resolve(a), clock, timeZone: 'Europe/Lisbon' };
+    await Promise.all([
+      bodyResult(deps, { action: 'measure', profile: { dailyActivity: 'mixed' } }),
+      bodyResult(deps, { action: 'measure', profile: { heightCm: 181 } }),
+    ]);
+    expect(await t.query('select daily_activity, height_mm from estimate_profile')).toEqual([
+      { daily_activity: 'mixed', height_mm: 1810 },
+    ]);
   });
 
   it('saves the profile, keeping the stored goal and fields not sent', async () => {
