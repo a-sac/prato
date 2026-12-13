@@ -121,3 +121,4 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-13 | 042d Compras screen: week switch, aisles, origin badges, QuickAdd, "Fazer lista", 3 s polling, "Atualizar lista"; two-context e2e | done | PR #148 | 1 | ADR-091 |
 | 2026-12-13 | 042e Compras select mode ("Selecionar", action bar, "Já temos em casa", "Apagar"), "Limpar carrinho", persistent focused "Desfazer" re-sending inverse ops with strictly newer times; offline queue stays in 042f | done | pending PR | 1 | ADR-091 |
 | 2026-12-13 | 025d Plan-fit persistence + API + MCP: person-only `plan_fit`, `/api/me/plan-fit`, `context` digest; `derivedComplete` from 025a, fail-closed (critical, owner-approved) | done | PR #151 | 3 | ADR-104 |
+| 2026-12-13 | 042e Compras multi-select ("Já temos em casa", "Apagar"), "Limpar carrinho", persistent Desfazer | done | PR #153 | 1 | ADR-091 |
