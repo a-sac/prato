@@ -76,29 +76,38 @@ const MACROS = ['kcal', 'proteinG'] as const;
  * Per stored daily block (`rest`, and `training` only when the plan stores it) and macro: `true`
  * only when the stored target is `derived`, the 025a derivation of that block succeeds with a
  * non-partial value (a `training` block needs its own training slots, not the rest fallback) and
- * that value rounds to the stored range. Any doubt is `false`, so the target is not compared.
+ * that value rounds to the stored range. Without a stored `training` block, training days read
+ * `rest`, so `rest` is also `false` unless the plan's training derivation falls back to rest or
+ * rounds to the same range. Any doubt is `false`, so the target is not compared.
  */
 export function derivedCompleteFor(
   content: PlanRulesContent,
   foods: readonly Food[],
 ): DerivedCompleteness {
   const derived = deriveTargets(content, foods);
-  const block = (dt: DayType) => {
-    const stored = content.daily[dt];
-    const day = derived.ok ? derived.value.days[dt] : null;
-    return Object.fromEntries(
-      MACROS.map((m) => {
-        const t = stored?.[m];
-        const v = day?.fallback === false ? day.daily[m] : null;
-        if (t?.source !== 'derived' || !v || v.partial) return [m, false];
-        const d = toDerivedTarget(v, m);
-        return [m, d.min === t.min && d.max === t.max];
-      }),
-    );
+  const days = derived.ok ? derived.value.days : null;
+  const matches = (dt: DayType, m: (typeof MACROS)[number]) => {
+    const t = content.daily[dt]?.[m];
+    const day = days?.[dt];
+    const v = day?.fallback === false ? day.daily[m] : null;
+    if (t?.source !== 'derived' || !v || v.partial) return false;
+    const d = toDerivedTarget(v, m);
+    return d.min === t.min && d.max === t.max;
+  };
+  const block = (dt: DayType) => Object.fromEntries(MACROS.map((m) => [m, matches(dt, m)]));
+  if (content.daily.training) return { rest: block('rest'), training: block('training') };
+  // Training days read the stored rest block, so it vouches for them only when the plan has no
+  // training slots of its own or their derivation rounds to the same stored rest range.
+  const restCoversTraining = (m: (typeof MACROS)[number]) => {
+    if (days?.training.fallback) return true;
+    const t = content.daily.rest[m];
+    const v = days?.training.daily[m];
+    if (!t || !v || v.partial) return false;
+    const d = toDerivedTarget(v, m);
+    return d.min === t.min && d.max === t.max;
   };
   return {
-    rest: block('rest'),
-    ...(content.daily.training ? { training: block('training') } : {}),
+    rest: Object.fromEntries(MACROS.map((m) => [m, matches('rest', m) && restCoversTraining(m)])),
   };
 }
 

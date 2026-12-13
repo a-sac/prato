@@ -36,6 +36,9 @@ export function planFitRoutes({ requireScope, today }: PlanFitDeps) {
     await next();
   });
 
+  // The GET may write, but skips originGuard (which guards unsafe methods only): it records just
+  // the caller's own deterministic observation for today, the same for any origin, as the spec
+  // requires; it takes no input and cannot change the card state.
   app.get('/', async (c) => {
     const { enabled, view, summary } = await readPlanFit(c.var.sdb, today());
     return c.json({ enabled, view, summary });

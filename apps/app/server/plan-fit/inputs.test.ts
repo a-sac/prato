@@ -147,11 +147,53 @@ describe('derivedCompleteFor', () => {
     });
   });
 
-  it('omits the training block when the plan stores none', () => {
+  it('omits the training block when the plan stores none; rest fails closed over training slots', () => {
+    // BASE has a training-only slot, so its training derivation is higher than the stored rest.
     const daily = { rest: COMPLETE.daily.rest };
     expect(derivedCompleteFor({ ...COMPLETE, daily }, SYNTHETIC_FOODS)).toEqual({
+      rest: { kcal: false, proteinG: false },
+    });
+  });
+
+  it('rest-only storage vouches for training days only when they derive the same range', () => {
+    const daily = { rest: COMPLETE.daily.rest };
+    const restOnlySlots = {
+      ...COMPLETE,
+      daily,
+      slots: COMPLETE.slots.filter((s) => s.dayTypes.includes('rest')),
+    };
+    expect(derivedCompleteFor(restOnlySlots, SYNTHETIC_FOODS)).toEqual({
       rest: { kcal: true, proteinG: true },
     });
+    const noRestSlots = {
+      ...restOnlySlots,
+      slots: restOnlySlots.slots.map((s) => ({ ...s, dayTypes: ['rest' as const] })),
+    };
+    expect(derivedCompleteFor(noRestSlots, SYNTHETIC_FOODS)).toEqual({
+      rest: { kcal: true, proteinG: true },
+    });
+  });
+
+  it('a rest-only derived plan with higher training slots is never compared on training days', () => {
+    const daily = { rest: COMPLETE.daily.rest };
+    const content = { ...COMPLETE, daily };
+    const d = deriveTargets(content, SYNTHETIC_FOODS);
+    if (!d.ok) throw new Error('derive failed');
+    const restK = d.value.days.rest.daily.kcal?.mid ?? 0;
+    const trainK = d.value.days.training.daily.kcal?.mid ?? 0;
+    expect(trainK).toBeGreaterThan(restK);
+    const o = observe({
+      at: DAY0,
+      plan: {
+        version: 1,
+        effectiveFrom: '2026-11-01',
+        content,
+        derivedComplete: derivedCompleteFor(content, SYNTHETIC_FOODS),
+      },
+      estimate: null,
+      training: { daysPerWeek: 4, minutesPerWeek: 240, source: 'routine' },
+    });
+    expect(o.plan.training).toEqual({ kcal: null, proteinG: null });
   });
 
   it('is false for the 025a synthetic plan with a partial derivation', () => {
