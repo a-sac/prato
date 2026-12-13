@@ -50,6 +50,20 @@ export function Compras() {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [undo, setUndo] = useState<{ text: string; run: () => void } | null>(null);
   const undoRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const selectRef = useRef<HTMLButtonElement>(null);
+  const restoreSelectFocus = useRef(false);
+  // Keep keyboard focus on a live element across select-mode transitions.
+  useEffect(() => {
+    if (selecting) {
+      const first = listRef.current?.querySelector<HTMLElement>('input[type="checkbox"]');
+      (first ?? barRef.current)?.focus();
+    } else if (restoreSelectFocus.current) {
+      restoreSelectFocus.current = false;
+      selectRef.current?.focus();
+    }
+  }, [selecting]);
   useEffect(() => {
     if (undo) undoRef.current?.focus();
   }, [undo]);
@@ -282,6 +296,7 @@ export function Compras() {
 
       {visible && !selecting && selectable.length > 0 ? (
         <button
+          ref={selectRef}
           type="button"
           onClick={() => {
             setSelecting(true);
@@ -295,7 +310,7 @@ export function Compras() {
       {!visible ? (
         <EmptyState title={s('emptyTitle')} body={s('emptyBody')} />
       ) : (
-        <div className="flex flex-col gap-4">
+        <div ref={listRef} className="flex flex-col gap-4">
           {view.aisles.map((a) => (
             <AisleSection
               key={a.aisle}
@@ -366,9 +381,11 @@ export function Compras() {
 
       {selecting ? (
         <div
+          ref={barRef}
+          tabIndex={-1}
           role="group"
           aria-label={s('actionBar')}
-          className="sticky bottom-[calc(var(--prato-nav-offset)+0.5rem)] z-10 flex flex-col gap-2 rounded-input border border-line bg-surface p-3 shadow-lg"
+          className="sticky outline-none bottom-[calc(var(--prato-nav-offset)+0.5rem)] z-10 flex flex-col gap-2 rounded-input border border-line bg-surface p-3 shadow-lg"
         >
           <p role="status" className="font-semibold">
             {s(chosenItems.length === 1 ? 'selected.one' : 'selected.other', {
@@ -401,7 +418,13 @@ export function Compras() {
             >
               {s('delete')}
             </Button>
-            <Button className="border border-line bg-surface text-ink" onClick={endSelecting}>
+            <Button
+              className="border border-line bg-surface text-ink"
+              onClick={() => {
+                restoreSelectFocus.current = true;
+                endSelecting();
+              }}
+            >
               {s('cancel')}
             </Button>
           </div>

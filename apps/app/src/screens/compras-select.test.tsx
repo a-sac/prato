@@ -205,8 +205,9 @@ describe('Compras select, cart, undo (042e)', () => {
     const select = await screen.findByRole('button', { name: s('select') });
     await user.click(select);
     const seen: string[] = [];
+    // Focus lands on the first row on entering, so it is the first stop.
     for (let i = 0; i < 25; i++) {
-      await user.tab();
+      if (i > 0) await user.tab();
       const el = document.activeElement;
       seen.push(el?.getAttribute('aria-label') ?? el?.textContent ?? '');
     }
@@ -233,6 +234,15 @@ describe('Compras select, cart, undo (042e)', () => {
       expect(ops).toHaveBeenCalledTimes(1);
     });
     expect(ops.mock.calls[0]?.[0]).toMatchObject([{ op: 'atHome', id: 'b', value: true }]);
+  });
+
+  it('moves focus to the first row checkbox and back to Selecionar on cancel', async () => {
+    const user = userEvent.setup();
+    await setup(three());
+    await user.click(await screen.findByRole('button', { name: s('select') }));
+    expect(document.activeElement).toBe(screen.getAllByRole('checkbox')[0]);
+    await user.click(screen.getByRole('button', { name: s('cancel') }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: s('select') }));
   });
 
   it('has no axe violations in selection mode', async () => {
