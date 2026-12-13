@@ -228,10 +228,26 @@ describe('025b3 measure', () => {
     ]);
   });
 
-  it('replaces the entry of the same day (one per day)', async () => {
+  it('updates the entry of the same day (one per day)', async () => {
     await measure('a', { date: '2026-11-30', weightKg: 80 });
     await measure('a', { date: '2026-11-30', weightKg: 79.5 });
     expect(await t.query('select weight_g from body_measurement')).toEqual([{ weight_g: 79500 }]);
+  });
+
+  it('merges per value: a one-value measure keeps the day’s other app-entered values', async () => {
+    const a = await sdbOf('a');
+    await putProfile(a, G1, TODAY);
+    const app = { weightKg: 80, bodyFatPct: 20, waistCm: 85 };
+    expect((await putMeasurement(a, '2026-12-01', app, TODAY, 'app')).ok).toBe(true);
+    const r = await measure('a', { date: '2026-12-01', waistCm: 86 });
+    expect(r.json).toMatchObject({
+      ok: true,
+      saved: { date: '2026-12-01', weightKg: 80, bodyFatPct: 20, waistCm: 86 },
+      estimate: { status: 'ok' },
+    });
+    expect(
+      await t.query('select weight_g, body_fat_permille, waist_mm from body_measurement'),
+    ).toEqual([{ weight_g: 80000, body_fat_permille: 200, waist_mm: 860 }]);
   });
 
   it('saves the profile, keeping the stored goal and fields not sent', async () => {
@@ -285,10 +301,25 @@ describe('025b3 measure', () => {
     expect(await rows()).toBe('[]');
   });
 
-  it('rejects unknown profile keys (a smuggled review) as badShape', async () => {
+  it('rejects unknown profile keys (a smuggled review) as badShape at profile', async () => {
     const r = await measure('a', { profile: { ...G1, review: { key: 'x', weightKg: 80 } } });
     expect(r.isError).toBe(true);
-    expect(r.json.issues).toEqual([{ code: 'badShape', path: 'profile.review' }]);
+    expect(r.json.issues).toEqual([{ code: 'badShape', path: 'profile' }]);
+    expect(await rows()).toBe('[]');
+  });
+
+  it('an oversized profile gives one small error within the brief budget', async () => {
+    const huge = { ...G1, trainingDay: Array.from({ length: 1000 }, () => ({})) };
+    const many = Object.fromEntries(
+      Array.from({ length: 500 }, (_, i) => [`k${'x'.repeat(50)}${String(i)}`, 1]),
+    );
+    for (const profile of [huge, { ...G1, ...many }]) {
+      const r = await measure('a', { profile });
+      expect(r.isError).toBe(true);
+      expect((r.json.issues as unknown[]).length).toBe(1);
+      expect(r.text).not.toContain('xxxxx');
+      expect(estimateTokens(r.text)).toBeLessThanOrEqual(800);
+    }
     expect(await rows()).toBe('[]');
   });
 });

@@ -10,6 +10,7 @@
 import {
   DAILY_ACTIVITIES,
   type DayEstimate,
+  ESTIMATE_BOUNDS,
   ESTIMATE_GOALS,
   escapeTags,
   INTENSITIES,
@@ -24,6 +25,7 @@ import { errorLogLine } from '../../http/errors.ts';
 import {
   currentEstimate,
   type EstimateView,
+  getMeasurement,
   listMeasurements,
   type MeasurementStoreDb,
   putMeasurement,
@@ -92,9 +94,18 @@ const flat = (i: StoreIssue, prefix = '') => ({
   ...i.params,
 });
 
+/** Issues returned at most; the rest are only counted, so an error stays within the brief budget. */
+const MAX_ISSUES = 20;
+
 const invalid = (issues: readonly ReturnType<typeof flat>[], shape = false) =>
   render(
-    { ok: false, error: 'invalid', issues, ...(shape ? { shape: BODY_PROFILE_SHAPE } : {}) },
+    {
+      ok: false,
+      error: 'invalid',
+      issues: issues.slice(0, MAX_ISSUES),
+      ...(issues.length > MAX_ISSUES ? { moreIssues: issues.length - MAX_ISSUES } : {}),
+      ...(shape ? { shape: BODY_PROFILE_SHAPE } : {}),
+    },
     true,
   );
 
@@ -162,14 +173,21 @@ async function measureResult(
     if (!v.ok) return invalid((v.issues ?? []).map((i) => flat(i)));
   }
   if (args.profile) {
-    const stray = Object.keys(args.profile).filter(
-      (k) => !(PROFILE_KEYS as readonly string[]).includes(k),
-    );
-    if (stray.length > 0) {
-      return invalid(
-        stray.map((k) => ({ code: 'badShape', path: `profile.${k}` })),
-        true,
-      );
+    // Bounded here, before the domain: an unknown key is one `badShape` at `profile` (its name is
+    // never echoed) and an oversized `trainingDay` is one `tooMany`, so the error stays small.
+    const keys = Object.keys(args.profile);
+    if (keys.some((k) => !(PROFILE_KEYS as readonly string[]).includes(k))) {
+      return invalid([{ code: 'badShape', path: 'profile' }], true);
+    }
+    const sessions: unknown = args.profile.trainingDay;
+    const maxSessions = ESTIMATE_BOUNDS.session.maxSessions;
+    if (Array.isArray(sessions) && sessions.length > maxSessions) {
+      const issue: StoreIssue = {
+        code: 'tooMany',
+        path: 'trainingDay',
+        params: { max: maxSessions },
+      };
+      return invalid([flat(issue, 'profile')], true);
     }
     // Merged over the stored profile: a partial update keeps the other fields and the goal.
     const prev = await readProfile(sdb, today);
@@ -182,7 +200,12 @@ async function measureResult(
   }
   let saved = null;
   if (hasValues) {
-    const m = await putMeasurement(sdb, date, values, today, 'claude');
+    // Merged per value over the day's entry: a value not sent (say, an app-entered body fat) stays.
+    const prev = await getMeasurement(sdb, date);
+    const kept = prev
+      ? Object.fromEntries(VALUE_KEYS.filter((k) => prev[k] !== null).map((k) => [k, prev[k]]))
+      : {};
+    const m = await putMeasurement(sdb, date, { ...kept, ...values }, today, 'claude');
     if (!m.ok) return invalid(m.issues.map((i) => flat(i)));
     saved = m.value;
   }
