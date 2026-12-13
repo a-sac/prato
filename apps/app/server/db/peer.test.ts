@@ -240,6 +240,8 @@ describe('PEER_CATEGORY registry', () => {
     // 025b1: measurements and the estimate profile stay private until 025b2 adds a peer view.
     expect(PEER_CATEGORY.body_measurement).toBe('self');
     expect(PEER_CATEGORY.estimate_profile).toBe('self');
+    // 025d (ADR-099): the plan-fit document is measurement-grade; peers get only the projection.
+    expect(PEER_CATEGORY.plan_fit).toBe('self');
   });
 
   it('production peer reads of every current person table return { shared: false }', async () => {

@@ -1,5 +1,14 @@
 import {
+  addDays,
   fromDraftInput,
+  type LoggedWeek,
+  type Observation,
+  PLAN_FIT_KINDS,
+  PLAN_REVIEW_MAX_WEEKS,
+  type PlanFitDigest,
+  type PlanFitStatus,
+  planFitSummary,
+  type PlanReviewPending,
   SENSITIVITIES,
   SLOT_ORDER,
   type DraftMacroTargets,
@@ -478,6 +487,74 @@ export async function fullSamples(): Promise<BriefSample[]> {
   }
 }
 
+/** `pending.planReview` at its max size (025d): every kind, the max weeks. */
+export const MAX_PLAN_REVIEW: PlanReviewPending = {
+  k: 'planReview',
+  why: [...PLAN_FIT_KINDS],
+  weeks: PLAN_REVIEW_MAX_WEEKS,
+};
+
+/**
+ * A synthetic max-size plan fit (025d full detail): every kind raised (a skipped-slot signal per
+ * slot), the largest numbers in `PLAN_FIT_BOUNDS`, six trend weeks of alternating loads.
+ */
+export function maxPlanFit(): PlanFitDigest {
+  const start = '2026-01-05';
+  const at = (n: number) => addDays(start, n);
+  const slots = [...SLOT_ORDER];
+  const big = (n: number): Observation => ({
+    at: at(7 * n),
+    plan: {
+      version: 99999,
+      effectiveFrom: '2026-12-31',
+      sources: { kcal: 'dietitian', proteinG: 'derivedPartial' },
+      slots,
+      training: { kcal: 1000, proteinG: 0 },
+      rest: { kcal: 1000, proteinG: 0 },
+    },
+    estimate: {
+      training: { kcal: [9980, 9990], proteinG: [980, 990] },
+      rest: { kcal: [9980, 9990], proteinG: [980, 990] },
+      method: { energy: 'tenHaafWeijs', activityFactor: [1.55, 1.85], proteinGPerKg: [1.6, 2.2] },
+    },
+    training: { daysPerWeek: 7, minutesPerWeek: 2100 - 15 * (n % 2), source: 'routine' },
+  });
+  const timeline = Array.from({ length: 31 }, (_, n) => big(n));
+  const logged: LoggedWeek[] = slots.flatMap((slot) =>
+    Array.from({ length: 30 }, (_, w) => ({ weekStart: at(7 * w), slot, logged: 7, skipped: 6 })),
+  );
+  const status: PlanFitStatus = {
+    kinds: [
+      { kind: 'energyBelowEstimate', since: at(20) },
+      { kind: 'proteinBelowEstimate', since: at(20) },
+      ...slots.map((slot) => ({ kind: 'slotOftenSkipped' as const, slot, since: at(14) })),
+    ],
+    planVersion: 99999,
+  };
+  const summary = planFitSummary({ status, timeline, logged, today: at(213) });
+  if (!summary || summary.signals.length < 3) throw new Error('plan-fit fixture not applied');
+  return { kinds: [...PLAN_FIT_KINDS], muted: 'reviewed', summary };
+}
+
+/**
+ * The live max `context` brief with `pending.planReview` at its max size, and the live full
+ * `context` with a max `planFit` (025d). The fields go where `contextDigest` renders them.
+ */
+export async function planFitSamples(): Promise<{ brief: BriefSample; full: BriefSample }> {
+  const text = await contextText('max');
+  const d = JSON.parse(text) as Record<string, unknown>;
+  const brief = JSON.stringify({ ...d, pending: [MAX_PLAN_REVIEW] });
+  const [full] = await fullSamples();
+  const f = JSON.parse(full?.text ?? '{}') as Record<string, unknown>;
+  return {
+    brief: { label: 'context.planReview', text: brief },
+    full: {
+      label: 'context.full.planFit',
+      text: JSON.stringify({ ...f, pending: [MAX_PLAN_REVIEW], planFit: maxPlanFit() }),
+    },
+  };
+}
+
 let briefs: Promise<BriefSample[]> | undefined;
 /** Cached: each sample set costs many connections against the per-user rate limit (60/min). */
 export function briefSamples(): Promise<BriefSample[]> {
@@ -506,5 +583,6 @@ async function buildBriefSamples(): Promise<BriefSample[]> {
     { label: 'context', text },
     { label: 'context.worst-case', text: worst },
     { label: 'context.worst-case-markup', text: markup },
+    (await planFitSamples()).brief,
   ];
 }
