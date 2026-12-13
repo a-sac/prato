@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { BodyLoadError, createBodyApi, parseEntries, parseEstimateView, parseProfile } from './api';
+import {
+  BodyLoadError,
+  createBodyApi,
+  parseEntries,
+  parseEntryOrNull,
+  parseEstimateView,
+  parseProfile,
+  parseTargets,
+} from './api';
 
 const reply = (status: number, body: unknown) => () =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
@@ -77,5 +85,61 @@ describe('createBodyApi', () => {
     });
     expect(await api.setReview(true)).toEqual({ ok: true });
     expect(body).toBe('{"confirmed":true}');
+  });
+});
+
+describe('025b2 review: day read, paging and targets', () => {
+  it('reads one day, pages with before= and parses the targets view', async () => {
+    const urls: string[] = [];
+    const bodies: Record<string, unknown> = {
+      '/api/me/measurements/2026-01-01': {
+        entry: { date: '2026-01-01', weightKg: 80, bodyFatPct: null, waistCm: null },
+      },
+      '/api/me/measurements?before=2026-03-01': { entries: [] },
+      '/api/me/estimates/targets': {
+        plan: true,
+        days: {
+          rest: {
+            kcal: {
+              plan: { min: 1900, max: 2100, source: 'dietitian', reviewStatus: 'pending' },
+              derived: null,
+              derivedPartial: false,
+            },
+            proteinG: { plan: null, derived: null, derivedPartial: false },
+          },
+        },
+      },
+    };
+    const api = createBodyApi((url) => {
+      urls.push(url);
+      return reply(200, bodies[url])();
+    });
+    expect(await api.get('2026-01-01')).toMatchObject({ date: '2026-01-01', weightKg: 80 });
+    expect(await api.list('2026-03-01')).toEqual([]);
+    const v = await api.getTargets();
+    expect(v.plan && v.days.rest.kcal.plan?.min).toBe(1900);
+    expect(urls).toEqual(Object.keys(bodies));
+  });
+
+  it('fails closed on malformed day and targets bodies', () => {
+    expect(parseEntryOrNull({ entry: null })).toBeNull();
+    expect(() => parseEntryOrNull({})).toThrow(BodyLoadError);
+    expect(parseTargets({ plan: false })).toEqual({ plan: false });
+    expect(() => parseTargets({ plan: true })).toThrow(BodyLoadError);
+    const pair = (plan: unknown) => ({
+      plan: true,
+      days: {
+        rest: {
+          kcal: { plan, derived: null, derivedPartial: false },
+          proteinG: { plan: null, derived: null, derivedPartial: false },
+        },
+      },
+    });
+    expect(() =>
+      parseTargets(pair({ min: 2, max: 1, source: 'dietitian', reviewStatus: 'pending' })),
+    ).toThrow(BodyLoadError);
+    expect(() =>
+      parseTargets(pair({ min: 1, max: 2, source: 'guess', reviewStatus: 'pending' })),
+    ).toThrow(BodyLoadError);
   });
 });

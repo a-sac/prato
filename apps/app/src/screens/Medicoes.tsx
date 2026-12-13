@@ -1,9 +1,9 @@
 import { localIsoDate } from '@prato/domain';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@tanstack/react-router';
 import { ChevronRight, Plus } from 'lucide-react';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { measurementsKey, estimateKey } from '@/body/api';
+import { MEASUREMENTS_PAGE, measurementsKey, estimateKey } from '@/body/api';
 import type { ApiIssue, BodyEntry, MeasurementInput } from '@/body/api';
 import { decimal } from '@/body/issues';
 import { MeasurementForm } from '@/body/MeasurementForm';
@@ -24,7 +24,7 @@ const AlertDialog = lazy(() =>
   import('@/components/alert-dialog').then((m) => ({ default: m.AlertDialog })),
 );
 
-type Mode = { kind: 'new' } | { kind: 'edit'; date: string } | null;
+type Mode = { kind: 'new' } | { kind: 'edit'; entry: BodyEntry } | null;
 
 function summary(e: BodyEntry): string {
   return [
@@ -45,16 +45,20 @@ function summary(e: BodyEntry): string {
 /**
  * Eu → Medições (spec 025b2): the caller's own dated entries and a plain weight line. No goal
  * weight, no up/down colours, no streaks. Only `/api/me/measurements*` is read, so nothing about
- * another member can appear here.
+ * another member can appear here. The list is paged (newest first); same-day values come from the
+ * server for that date, never from the loaded pages, so an older entry is never lost.
  */
 export function Medicoes() {
   const queryClient = useQueryClient();
   const { body: api } = useRouter().options.context;
   const online = useOnline();
   const nowMs = useNowMs();
-  const query = useQuery({
+  const query = useInfiniteQuery({
     queryKey: measurementsKey,
-    queryFn: () => api.list(),
+    queryFn: ({ pageParam }) => api.list(pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) =>
+      last.length < MEASUREMENTS_PAGE ? undefined : last[last.length - 1]?.date,
     networkMode: 'always',
   });
   const [mode, setMode] = useState<Mode>(null);
@@ -88,7 +92,17 @@ export function Medicoes() {
     setNotice(null);
     setSaveFailed(false);
     // The API replaces the whole day, so a new entry on a day that already has values keeps them.
-    const ex = mode?.kind === 'new' ? query.data?.find((e) => e.date === v.date) : undefined;
+    // The day is read from the server: it may be older than any loaded page.
+    let ex: BodyEntry | null = null;
+    if (mode?.kind === 'new') {
+      try {
+        ex = await api.get(v.date);
+      } catch {
+        setSaving(false);
+        setSaveFailed(true);
+        return;
+      }
+    }
     const input: MeasurementInput = ex
       ? {
           ...(ex.weightKg !== null ? { weightKg: ex.weightKg } : {}),
@@ -138,8 +152,7 @@ export function Medicoes() {
     );
   }
 
-  const entries = query.data;
-  const editing = mode?.kind === 'edit' ? entries?.find((e) => e.date === mode.date) : undefined;
+  const entries = query.data?.pages.flat();
 
   return (
     <>
@@ -154,7 +167,9 @@ export function Medicoes() {
               : null}
         </div>
         <Notice tone="warning">{!online ? t('screens.body.errors.offline') : null}</Notice>
-        <Notice tone="danger">{saveFailed ? t('screens.body.errors.failed') : null}</Notice>
+        <Notice tone="danger">
+          {saveFailed || query.isFetchNextPageError ? t('screens.body.errors.failed') : null}
+        </Notice>
         <Notice tone="danger">{failed ? t('screens.body.errors.rowFailed') : null}</Notice>
         {!entries ? (
           <DelayedLoadingState />
@@ -162,8 +177,8 @@ export function Medicoes() {
           <div className="mt-4 flex flex-col gap-6">
             {mode ? (
               <MeasurementForm
-                key={mode.kind === 'edit' ? mode.date : 'new'}
-                entry={editing ?? null}
+                key={mode.kind === 'edit' ? mode.entry.date : 'new'}
+                entry={mode.kind === 'edit' ? mode.entry : null}
                 today={today}
                 saving={saving}
                 serverIssues={issues}
@@ -233,7 +248,7 @@ export function Medicoes() {
                                 setIssues([]);
                                 setSaveFailed(false);
                                 setNotice(null);
-                                setMode({ kind: 'edit', date: e.date });
+                                setMode({ kind: 'edit', entry: e });
                               }}
                             >
                               {t('screens.body.measurements.edit')}
@@ -265,6 +280,17 @@ export function Medicoes() {
                       );
                     })}
                   </ul>
+                  {query.hasNextPage ? (
+                    <Button
+                      className={`${nativeNeutralButtonClass} self-start`}
+                      aria-disabled={query.isFetchingNextPage ? 'true' : undefined}
+                      onClick={() => {
+                        if (!query.isFetchingNextPage) void query.fetchNextPage();
+                      }}
+                    >
+                      {t('screens.body.measurements.more')}
+                    </Button>
+                  ) : null}
                 </section>
               </>
             )}

@@ -3,11 +3,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
-import { estimateKey, profileKey } from '@/body/api';
+import { estimateKey, profileKey, targetsKey } from '@/body/api';
 import type { ApiIssue } from '@/body/api';
 import type { BodyProfile } from '@/body/api';
 import { EstimateCard } from '@/body/EstimateCard';
 import { ProfileForm } from '@/body/ProfileForm';
+import { TargetsCard } from '@/body/TargetsCard';
 import { Notice } from '@/components/notice';
 import { DelayedLoadingState, ErrorState } from '@/components/states';
 import { t } from '@/i18n';
@@ -34,6 +35,11 @@ export function Estimativas() {
   const estimate = useQuery({
     queryKey: estimateKey,
     queryFn: () => api.getEstimate(),
+    networkMode: 'always',
+  });
+  const targets = useQuery({
+    queryKey: targetsKey,
+    queryFn: () => api.getTargets(),
     networkMode: 'always',
   });
   const [saving, setSaving] = useState(false);
@@ -115,6 +121,10 @@ export function Estimativas() {
                 void review(c);
               }}
             />
+            {targets.data ? <TargetsCard targets={targets.data} estimate={estimate.data} /> : null}
+            <Notice tone="danger">
+              {targets.isError && !targets.data ? t('screens.body.targets.failed') : null}
+            </Notice>
             <Link
               to="/eu/medicoes"
               className="flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold"

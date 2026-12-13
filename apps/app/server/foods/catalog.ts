@@ -4,14 +4,18 @@
  * does not cover the catalog (`validateAllergenMap`) fails loudly at first use, never silently.
  */
 import {
+  buildFoods,
   type CatalogEntry,
+  type Food,
   recipeFoods,
   type RecipeFoods,
   type Sensitivity,
+  type SourceTable,
   validateAllergenMap,
 } from '@prato/domain';
 import catalogJson from '../../../../content/foods/catalog.json' with { type: 'json' };
 import allergensJson from '../../../../content/foods/allergens.json' with { type: 'json' };
+import ciqualJson from '../../../../content/foods/sources/ciqual-2025.json' with { type: 'json' };
 
 export interface FoodReference {
   catalog: readonly CatalogEntry[];
@@ -29,4 +33,17 @@ export function foodReference(): FoodReference {
     foods: recipeFoods(catalog, allergensJson as unknown as Record<string, Sensitivity[]>),
   };
   return cached;
+}
+
+let cachedFoods: readonly Food[] | undefined;
+
+/**
+ * Catalog foods with nutrients from the committed source tables (spec 021, 025a), for derived
+ * targets. Foods without a usable row are left out, so a plan that needs them derives `partial`.
+ */
+export function nutritionFoods(): readonly Food[] {
+  if (cachedFoods) return cachedFoods;
+  const tables = [ciqualJson as unknown as SourceTable];
+  cachedFoods = buildFoods(foodReference().catalog, tables).foods;
+  return cachedFoods;
 }
