@@ -26,6 +26,8 @@ export const ROUTES = [
   },
   { path: '/eu', h1: ptPT.nav.me, auth: true, nav: true },
   { path: '/eu/rotina', h1: ptPT.screens.routine.title, auth: true, nav: true },
+  { path: '/eu/medicoes', h1: ptPT.screens.body.measurements.title, auth: true, nav: true },
+  { path: '/eu/estimativas', h1: ptPT.screens.body.estimates.title, auth: true, nav: true },
   { path: '/receitas', h1: ptPT.screens.recipes.title, auth: true, nav: true },
   { path: '/receitas/nova', h1: ptPT.screens.recipes.editor.title, auth: true, nav: true },
   { path: '/entrar', h1: ptPT.auth.signIn.title, auth: false, nav: false },
