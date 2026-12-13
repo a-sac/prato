@@ -55,7 +55,7 @@ async function setup(body: ShoppingBody, over: Partial<ShoppingApi> = {}) {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return { ...fake, api, view };
+  return { ...fake, api, view, queryClient };
 }
 
 const withList = (items: ShoppingBody['items'], recipes: Record<string, string> = {}) =>
@@ -197,6 +197,42 @@ describe('Compras select, cart, undo (042e)', () => {
     await waitFor(() => {
       expect(ops).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it('tabs through select mode in order: Selecionar, rows, action bar', async () => {
+    const user = userEvent.setup();
+    await setup(three());
+    const select = await screen.findByRole('button', { name: s('select') });
+    await user.click(select);
+    const seen: string[] = [];
+    for (let i = 0; i < 25; i++) {
+      await user.tab();
+      const el = document.activeElement;
+      seen.push(el?.getAttribute('aria-label') ?? el?.textContent ?? '');
+    }
+    const at = (name: string) => seen.findIndex((n) => n.includes(name));
+    expect(at('Arroz')).toBeGreaterThanOrEqual(0);
+    expect(at(s('markAtHome'))).toBeGreaterThan(at('Arroz'));
+    expect(at(s('markAtHome'))).toBeGreaterThan(at('Massa'));
+    expect(at(s('delete'))).toBeGreaterThan(at(s('markAtHome')));
+    expect(at(s('cancel'))).toBeGreaterThan(at(s('delete')));
+  });
+
+  it('a selected row removed by a poll is dropped from the count and the action', async () => {
+    const user = userEvent.setup();
+    const { ops, state, queryClient } = await setup(three());
+    await user.click(await screen.findByRole('button', { name: s('select') }));
+    await user.click(screen.getByRole('checkbox', { name: s('selectItem', { name: 'Arroz' }) }));
+    await user.click(screen.getByRole('checkbox', { name: s('selectItem', { name: 'Massa' }) }));
+    expect(screen.getByText(s('selected.other', { n: 2 }))).toBeInTheDocument();
+    state.items = state.items.map((i) => (i.id === 'a' ? { ...i, removed: true } : i));
+    await queryClient.invalidateQueries({ queryKey: ['shopping'] });
+    expect(await screen.findByText(s('selected.one'))).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: s('markAtHome') }));
+    await waitFor(() => {
+      expect(ops).toHaveBeenCalledTimes(1);
+    });
+    expect(ops.mock.calls[0]?.[0]).toMatchObject([{ op: 'atHome', id: 'b', value: true }]);
   });
 
   it('has no axe violations in selection mode', async () => {

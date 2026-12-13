@@ -1,5 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
+import { LIST_BOUNDS } from '@prato/domain';
 import { fakeShopping, itemBody, shoppingBody } from '@/test/fake-shopping';
 import type { ShoppingApi } from './list-api';
 import { shoppingKey } from './list-query';
@@ -64,6 +65,66 @@ describe('ListSync', () => {
     expect(sync.busy()).toBe(false);
     expect(fake.ops.mock.calls.flatMap((c) => c[0]).map((o) => o.id)).toEqual(['a', 'b']);
     expect(client.getQueryData(shoppingKey)).toBeDefined();
+  });
+
+  it('stamp is strictly increasing even when the clock is frozen or goes back', () => {
+    const ops = vi.fn<ShoppingApi['ops']>(() =>
+      Promise.resolve({ ok: true, body: shoppingBody(), ignored: 0 }),
+    );
+    const { sync } = setup({ get: vi.fn(), ops, generate: vi.fn() });
+    const clock = vi.spyOn(sync, 'now');
+    clock.mockReturnValue(5_000);
+    const a = sync.stamp();
+    const b = sync.stamp();
+    clock.mockReturnValue(1_000);
+    const c = sync.stamp();
+    expect(a).toBe(5_000);
+    expect(b).toBeGreaterThan(a);
+    expect(c).toBeGreaterThan(b);
+  });
+
+  it('setMany stamps every call after the last, sends nothing for no ids, and setChecked/setAtHome use it', async () => {
+    const ops = vi.fn<ShoppingApi['ops']>(() =>
+      Promise.resolve({ ok: true, body: shoppingBody(), ignored: 0 }),
+    );
+    const { sync } = setup({ get: vi.fn(), ops, generate: vi.fn() });
+    vi.spyOn(sync, 'now').mockReturnValue(7_000);
+    sync.setMany('atHome', [], true);
+    expect(sync.getState().pending).toHaveLength(0);
+    expect(ops).not.toHaveBeenCalled();
+    sync.setMany('remove', ['a', 'b'], true);
+    sync.setMany('remove', ['a', 'b'], false);
+    sync.setChecked('a', true);
+    sync.setAtHome('a', true);
+    await flushAll();
+    const sent = ops.mock.calls.flatMap((c) => c[0]);
+    const times = sent.map((o) => ('at' in o ? o.at : 0));
+    expect(sent).toHaveLength(6);
+    expect(times[0]).toBe(times[1]);
+    expect(times[2]).toBe(times[3]);
+    // One stamp per call: strictly increasing across calls even on a frozen clock.
+    const perCall = [times[0], times[2], times[4], times[5]] as number[];
+    expect(perCall.every((t, i) => i === 0 || t > (perCall[i - 1] ?? 0))).toBe(true);
+  });
+
+  it('a selection over the batch bound is chunked in order, so the undo still lands after the action', async () => {
+    const ops = vi.fn<ShoppingApi['ops']>(() =>
+      Promise.resolve({ ok: true, body: shoppingBody(), ignored: 0 }),
+    );
+    const { sync } = setup({ get: vi.fn(), ops, generate: vi.fn() });
+    vi.spyOn(sync, 'now').mockReturnValue(9_000);
+    const ids = Array.from({ length: LIST_BOUNDS.opsMax + 1 }, (_, i) => `i${String(i)}`);
+    sync.setMany('remove', ids, true);
+    sync.setMany('remove', ids, false);
+    await flushAll();
+    await flushAll();
+    await flushAll();
+    const sent = ops.mock.calls.map((c) => c[0]);
+    expect(sent.every((b) => b.length <= LIST_BOUNDS.opsMax)).toBe(true);
+    const flat = sent.flat();
+    expect(flat).toHaveLength(ids.length * 2);
+    expect(flat.slice(0, ids.length).every((o) => o.op === 'remove' && o.value)).toBe(true);
+    expect(flat.slice(ids.length).every((o) => o.op === 'remove' && !o.value)).toBe(true);
   });
 
   it('keeps ops and retries after a network failure', async () => {
