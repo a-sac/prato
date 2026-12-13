@@ -46,14 +46,18 @@ export function QuickAdd({
   exclude,
   onAdd,
   api = defaultApi,
+  headingLevel = 3,
 }: {
   label: string;
   /** Item keys that are not offered (already on the list). */
   exclude: readonly string[];
   onAdd: (product: Product) => void;
   api?: ProductsApi;
+  /** Level of the "frequent" heading, so it follows the host screen's outline. */
+  headingLevel?: 2 | 3;
 }) {
   const id = useId();
+  const Heading = headingLevel === 2 ? 'h2' : 'h3';
   const online = useOnline();
   const client = useQueryClient();
   const rows = useQuery(productListQuery(api));
@@ -213,9 +217,9 @@ export function QuickAdd({
       </form>
       {chips.length > 0 ? (
         <section aria-labelledby={`${id}-freq`} className="flex flex-col gap-2">
-          <h3 id={`${id}-freq`} className="text-sm font-semibold text-ink-muted">
+          <Heading id={`${id}-freq`} className="text-sm font-semibold text-ink-muted">
             {q('frequent')}
-          </h3>
+          </Heading>
           <ul className="flex flex-wrap gap-2">
             {chips.map((p) => (
               <li key={p.key}>

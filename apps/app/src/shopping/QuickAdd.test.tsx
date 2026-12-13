@@ -172,6 +172,42 @@ describe('QuickAdd', () => {
     expect(screen.queryByText('Compras habituais')).toBeNull();
   });
 
+  it('the frequent heading is h3 by default and h2 when the host asks (axe heading-order)', async () => {
+    const { unmount } = setup([bought('food:leite-meio-gordo')]);
+    expect(
+      await screen.findByRole(
+        'heading',
+        { level: 3, name: 'Compras habituais' },
+        { timeout: 15_000 },
+      ),
+    ).toBeInTheDocument();
+    unmount();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const api: ProductsApi = {
+      list: () => Promise.resolve([bought('food:leite-meio-gordo')]),
+      create: () => Promise.reject(new Error('unused')),
+      setRecurring: () => Promise.reject(new Error('unused')),
+    };
+    render(
+      <QueryClientProvider client={client}>
+        <QuickAdd
+          label="Adicionar à lista"
+          exclude={[]}
+          onAdd={vi.fn()}
+          api={api}
+          headingLevel={2}
+        />
+      </QueryClientProvider>,
+    );
+    expect(
+      await screen.findByRole(
+        'heading',
+        { level: 2, name: 'Compras habituais' },
+        { timeout: 15_000 },
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('offline: a new name shows the notice, sends nothing and keeps the text', async () => {
     const user = userEvent.setup();
     const { create, onAdd } = setup([]);
