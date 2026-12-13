@@ -26,6 +26,10 @@ import type {
 export const measurementsKey = ['me', 'measurements'] as const;
 export const profileKey = ['me', 'estimate-profile'] as const;
 export const estimateKey = ['me', 'estimates'] as const;
+export const targetsKey = ['me', 'estimates', 'targets'] as const;
+
+/** The server's default page size of `GET /api/me/measurements` (025b1). */
+export const MEASUREMENTS_PAGE = 90;
 
 export interface BodyEntry {
   date: string;
@@ -57,6 +61,19 @@ export type EstimateView =
   | { status: 'needsInput'; missing: ('profile' | 'weight')[] }
   | { status: 'unavailable' };
 
+/** A plan target next to its derived value (025a); `null` when absent or not derivable. */
+export interface TargetPairView {
+  plan: Target | null;
+  derived: Target | null;
+  derivedPartial: boolean;
+}
+export interface DayTargetsView {
+  kcal: TargetPairView;
+  proteinG: TargetPairView;
+}
+export type PlanTargetsView =
+  { plan: false } | { plan: true; days: { rest: DayTargetsView; training?: DayTargetsView } };
+
 export interface ApiIssue {
   code: string;
   path: string;
@@ -67,13 +84,20 @@ export type Failure = { status: number } | 'network';
 export type WriteResult = { ok: true } | { ok: false; error: Failure; issues: ApiIssue[] };
 
 export interface BodyApi {
-  /** Newest first. Throws on a network failure, a non-200 or a malformed body. */
-  list(): Promise<BodyEntry[]>;
+  /**
+   * Newest first, one page (`MEASUREMENTS_PAGE`), strictly before `before` when given. Throws on a
+   * network failure, a non-200 or a malformed body.
+   */
+  list(before?: string): Promise<BodyEntry[]>;
+  /** The server's entry for `date`, whatever page it is on, or `null`. Throws like `list`. */
+  get(date: string): Promise<BodyEntry | null>;
   save(date: string, input: MeasurementInput): Promise<WriteResult>;
   remove(date: string): Promise<WriteResult>;
   getProfile(): Promise<BodyProfile | null>;
   saveProfile(profile: BodyProfile): Promise<WriteResult>;
   getEstimate(): Promise<EstimateView>;
+  /** The caller's own active plan targets and derived ones (side-by-side card). Throws like `list`. */
+  getTargets(): Promise<PlanTargetsView>;
   /** The person's own claim that their dietitian reviewed the estimate. */
   setReview(confirmed: boolean): Promise<WriteResult>;
 }
@@ -116,6 +140,11 @@ export function parseEntries(body: unknown): BodyEntry[] {
   return (body.entries as unknown[]).map(parseEntry);
 }
 
+export function parseEntryOrNull(body: unknown): BodyEntry | null {
+  if (!isObj(body) || !('entry' in body)) throw new BodyLoadError();
+  return body.entry === null ? null : parseEntry(body.entry);
+}
+
 function parseSession(raw: unknown): TrainingSession {
   if (!isObj(raw) || !isNum(raw.minutes)) throw new BodyLoadError();
   return {
@@ -148,6 +177,50 @@ export function parseProfile(body: unknown): BodyProfile | null {
     trainingDaysPerWeek: p.trainingDaysPerWeek,
     goal: p.goal === null ? null : oneOf(ESTIMATE_GOALS, p.goal),
     sportContext: p.sportContext,
+  };
+}
+
+const TARGET_SOURCES = ['dietitian', 'derived', 'estimated'] as const;
+
+/** A plan or derived target as stored (any source, point or range). */
+function parseAnyTarget(raw: unknown): Target | null {
+  if (raw === null) return null;
+  if (!isObj(raw) || !isNum(raw.min) || !isNum(raw.max) || raw.min > raw.max) {
+    throw new BodyLoadError();
+  }
+  return {
+    min: raw.min,
+    max: raw.max,
+    source: oneOf(TARGET_SOURCES, raw.source),
+    reviewStatus: oneOf(['pending', 'confirmedByDietitian'] as const, raw.reviewStatus),
+  };
+}
+
+function parsePair(raw: unknown): TargetPairView {
+  if (!isObj(raw) || typeof raw.derivedPartial !== 'boolean') throw new BodyLoadError();
+  return {
+    plan: parseAnyTarget(raw.plan),
+    derived: parseAnyTarget(raw.derived),
+    derivedPartial: raw.derivedPartial,
+  };
+}
+
+function parseDayTargets(raw: unknown): DayTargetsView {
+  if (!isObj(raw)) throw new BodyLoadError();
+  return { kcal: parsePair(raw.kcal), proteinG: parsePair(raw.proteinG) };
+}
+
+export function parseTargets(body: unknown): PlanTargetsView {
+  if (!isObj(body)) throw new BodyLoadError();
+  if (body.plan === false) return { plan: false };
+  if (body.plan !== true || !isObj(body.days)) throw new BodyLoadError();
+  const { days } = body;
+  return {
+    plan: true,
+    days: {
+      rest: parseDayTargets(days.rest),
+      ...(days.training === undefined ? {} : { training: parseDayTargets(days.training) }),
+    },
   };
 }
 
@@ -297,12 +370,18 @@ export function createBodyApi(fetchImpl: FetchLike = (url, init) => fetch(url, i
   }
 
   return {
-    list: () => read('measurements', parseEntries),
+    list: (before) =>
+      read(
+        before === undefined ? 'measurements' : `measurements?before=${encodeURIComponent(before)}`,
+        parseEntries,
+      ),
+    get: (date) => read(`measurements/${encodeURIComponent(date)}`, parseEntryOrNull),
     save: (date, input) => write('PUT', `measurements/${encodeURIComponent(date)}`, input),
     remove: (date) => write('DELETE', `measurements/${encodeURIComponent(date)}`),
     getProfile: () => read('estimate-profile', parseProfile),
     saveProfile: (p) => write('PUT', 'estimate-profile', p),
     getEstimate: () => read('estimates', parseEstimateView),
+    getTargets: () => read('estimates/targets', parseTargets),
     setReview: (confirmed) => write('POST', 'estimates/review', { confirmed }),
   };
 }

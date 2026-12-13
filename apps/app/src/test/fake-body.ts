@@ -13,8 +13,10 @@ import type {
   BodyEntry,
   BodyProfile,
   EstimateView,
+  PlanTargetsView,
   WriteResult,
 } from '@/body/api';
+import { MEASUREMENTS_PAGE } from '@/body/api';
 
 export const fakeProfile = (over: Partial<BodyProfile> = {}): BodyProfile => ({
   sex: 'male',
@@ -35,7 +37,13 @@ const bad = (issues: readonly ApiIssue[]): WriteResult => ({
 });
 
 /** In-memory `BodyApi` that uses the real (pure) domain for validation and estimates. */
-export function fakeBody(initial: { entries?: BodyEntry[]; profile?: BodyProfile | null } = {}) {
+export function fakeBody(
+  initial: {
+    entries?: BodyEntry[];
+    profile?: BodyProfile | null;
+    targets?: PlanTargetsView;
+  } = {},
+) {
   let entries = [...(initial.entries ?? [])];
   let profile: BodyProfile | null = initial.profile ?? null;
   let review: ReviewSnapshot | null = null;
@@ -66,7 +74,22 @@ export function fakeBody(initial: { entries?: BodyEntry[]; profile?: BodyProfile
     return { status: 'unavailable' };
   }
 
-  const list = vi.fn<BodyApi['list']>(() => Promise.resolve(sorted().map((e) => ({ ...e }))));
+  // Pages like the server: newest first, `MEASUREMENTS_PAGE` at a time, strictly before `before`.
+  const list = vi.fn<BodyApi['list']>((before) =>
+    Promise.resolve(
+      sorted()
+        .filter((e) => before === undefined || e.date < before)
+        .slice(0, MEASUREMENTS_PAGE)
+        .map((e) => ({ ...e })),
+    ),
+  );
+  const get = vi.fn<BodyApi['get']>((date) => {
+    const e = entries.find((x) => x.date === date);
+    return Promise.resolve(e ? { ...e } : null);
+  });
+  const getTargets = vi.fn<BodyApi['getTargets']>(() =>
+    Promise.resolve(initial.targets ?? { plan: false }),
+  );
   const save = vi.fn<BodyApi['save']>((date, input) => {
     const r = validateMeasurement({ date: date, ...input }, today());
     if (!r.ok) return Promise.resolve(bad(r.issues ?? []));
@@ -98,5 +121,15 @@ export function fakeBody(initial: { entries?: BodyEntry[]; profile?: BodyProfile
     return Promise.resolve({ ok: true });
   });
 
-  return { list, save, remove, getProfile, saveProfile, getEstimate, setReview } satisfies BodyApi;
+  return {
+    list,
+    get,
+    save,
+    remove,
+    getProfile,
+    saveProfile,
+    getEstimate,
+    getTargets,
+    setReview,
+  } satisfies BodyApi;
 }

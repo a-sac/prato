@@ -8,6 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestAuthApp, sessionCookie } from '../auth/test/harness.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { api, type Household, seedLinkedHouseholds } from '../http/test/api.ts';
+import { SYNTHETIC_PLAN } from '../../../../packages/domain/test/arbitraries/plan-rules.ts';
+import { scopedDb } from '../db/scoped.ts';
+import { seedActivePlan } from '../db/test/plan-rules.ts';
+import { scopeForPerson } from '../db/test/scope.ts';
 import { MEASUREMENTS_BODY_LIMIT } from './measurements.ts';
 
 const NOW = new Date('2026-12-02T10:00:00Z');
@@ -572,6 +576,78 @@ describe('privacy (H1 = A, B; H2 = C)', () => {
     );
     expect(owners).toEqual([{ p: hh.ids.personB }]);
     expect((await viewOf('b')).slice(0, 4)).toEqual(bView.slice(0, 4));
+  });
+});
+
+describe('025b2 review: entries beyond the newest page', () => {
+  /** 91 daily weighings ending on TODAY, so the oldest is not in the default page of 90. */
+  async function seed91(): Promise<string> {
+    const day = (i: number) =>
+      new Date(Date.parse(`${TODAY}T00:00:00Z`) - i * 86_400_000).toISOString().slice(0, 10);
+    for (let i = 0; i < 91; i++) await weigh('a', day(i), { weightKg: 80 });
+    return day(90);
+  }
+
+  it('GET /:date reads an entry older than the newest 90, and pages with ?before=', async () => {
+    const oldest = await seed91();
+    await weigh('a', oldest, { weightKg: 81, waistCm: 90 });
+    const page = await call('a', 'GET', '/api/me/measurements');
+    expect((page.json.entries as unknown[]).length).toBe(90);
+    expect(page.text).not.toContain(oldest);
+    const one = await call('a', 'GET', `/api/me/measurements/${oldest}`);
+    expect(one.status).toBe(200);
+    expect(one.json).toEqual({
+      entry: { date: oldest, weightKg: 81, bodyFatPct: null, waistCm: 90 },
+    });
+    const entries = page.json.entries as { date: string }[];
+    const next = await call(
+      'a',
+      'GET',
+      `/api/me/measurements?before=${entries[entries.length - 1]?.date ?? ''}`,
+    );
+    expect(next.json.entries).toEqual([
+      { date: oldest, weightKg: 81, bodyFatPct: null, waistCm: 90 },
+    ]);
+  }, 60_000);
+
+  it('GET /:date gives null for none, 400 for a bad date, and never another person', async () => {
+    await weigh('a', TODAY, { weightKg: 80 });
+    expect((await call('a', 'GET', '/api/me/measurements/2026-01-01')).json).toEqual({
+      entry: null,
+    });
+    expect((await call('a', 'GET', '/api/me/measurements/nope')).status).toBe(400);
+    expect((await call('a', 'GET', '/api/me/measurements?before=nope')).status).toBe(400);
+    for (const who of ['b', 'c'] as const) {
+      expect((await call(who, 'GET', `/api/me/measurements/${TODAY}`)).json).toEqual({
+        entry: null,
+      });
+    }
+  });
+});
+
+describe('025b2 review: GET /api/me/estimates/targets', () => {
+  const personOf = (who: Who) => ({ a: hh.ids.personA, b: hh.ids.personB, c: hh.ids.personC })[who];
+  const sdbOf = async (who: Who) => scopedDb(t.db, await scopeForPerson(t.db, personOf(who)));
+
+  it('says there is no plan when the caller has none', async () => {
+    const r = await call('a', 'GET', '/api/me/estimates/targets');
+    expect(r.status).toBe(200);
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(r.json).toEqual({ plan: false });
+  });
+
+  it("returns the caller's own plan targets as-is, and only to the caller", async () => {
+    await seedActivePlan(await sdbOf('a'), SYNTHETIC_PLAN, '2026-01-05');
+    const r = await call('a', 'GET', '/api/me/estimates/targets');
+    expect(r.status).toBe(200);
+    const days = (r.json as { days: Record<string, Record<string, { plan: unknown }>> }).days;
+    expect(days.rest?.kcal?.plan).toEqual(SYNTHETIC_PLAN.daily.rest.kcal);
+    expect(days.rest?.proteinG?.plan).toEqual(SYNTHETIC_PLAN.daily.rest.proteinG);
+    expect(r.text).not.toMatch(/personId|person_id|"id"/);
+    // The other member and another household see their own (empty) state, never A's plan.
+    for (const who of ['b', 'c'] as const) {
+      expect((await call(who, 'GET', '/api/me/estimates/targets')).json).toEqual({ plan: false });
+    }
   });
 });
 
