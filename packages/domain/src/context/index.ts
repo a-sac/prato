@@ -36,4 +36,5 @@ export {
   type ContextDigestInput,
   type DigestEscape,
   type DigestRole,
+  type PendingItem,
 } from './digest';

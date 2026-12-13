@@ -3,10 +3,12 @@
  * caller reads the clock and passes `now`. Ids never appear in the output; only display names,
  * the caller's role and the household's calendar date. `plan` is the caller's own plan line
  * (spec 022); `supplements` is the caller's own count line (spec 025h, full adds today's entries);
- * later items fill `week` and `pending` (and bump `v` if the shape changes).
+ * `pending` holds the caller's own `planReview` entry while the plan-fit card is visible, and
+ * `full` adds `planFit` (spec 025d). Later items fill `week` (and bump `v` if the shape changes).
  */
 import { type IsoDate, localIsoDate } from '../dates';
 import { HOUSEHOLD_MAX_MEMBERS } from '../household/invite';
+import type { PlanFitDigest, PlanReviewPending } from '../plan-fit/digest';
 import type { ContextPlanLine } from '../plan-rules/digest';
 import type { SupplementDigest, SupplementDigestEntry } from '../supplements/digest';
 import { isPlainText, toDigestLine } from '../text';
@@ -41,7 +43,14 @@ export interface ContextDigestInput {
   readonly plan?: ContextPlanLine | null;
   /** The caller's own supplement line (spec 025h AC10); null without active supplements. */
   readonly supplements?: SupplementDigest | null;
+  /** The caller's own plan-fit entry (spec 025d); only while the card is visible. */
+  readonly planReview?: PlanReviewPending | null;
+  /** `detail: "full"` only: the caller's own plan-fit kinds, mute and summary (spec 025d). */
+  readonly planFit?: PlanFitDigest;
 }
+
+/** A `pending` entry: something the caller may want to act on. */
+export type PendingItem = PlanReviewPending;
 
 export interface ContextDigest {
   readonly v: typeof CONTEXT_DIGEST_VERSION;
@@ -52,7 +61,8 @@ export interface ContextDigest {
   readonly plan: ContextPlanLine | null;
   readonly supplements: SupplementDigest | null;
   readonly week: null;
-  readonly pending: readonly never[];
+  readonly pending: readonly PendingItem[];
+  readonly planFit?: PlanFitDigest;
 }
 
 /** `&` first, so an escaped `<` (`&lt;`) and a literal `&lt;` (`&amp;lt;`) stay distinguishable. */
@@ -131,8 +141,19 @@ export function contextDigest(input: ContextDigestInput): ContextDigest {
     plan: input.plan ? planLine(input.plan) : null,
     supplements: input.supplements ? supplementLine(input.supplements) : null,
     week: null,
-    pending: [],
+    pending: input.planReview ? [planReviewLine(input.planReview)] : [],
+    ...(input.planFit ? { planFit: planFitLine(input.planFit) } : {}),
   };
+}
+
+/** Copies only the known fields: a code, kind codes and a count. */
+function planReviewLine(p: PlanReviewPending): PlanReviewPending {
+  return { k: 'planReview', why: [...p.why], weeks: p.weeks };
+}
+
+/** Copies only the known fields; the summary is the domain's own (codes, dates and numbers). */
+function planFitLine(p: PlanFitDigest): PlanFitDigest {
+  return { kinds: [...p.kinds], muted: p.muted, summary: p.summary };
 }
 
 /** Copies only the plan line's known fields (numbers and an ISO date; never ids or text). */

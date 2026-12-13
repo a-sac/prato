@@ -164,6 +164,15 @@ export const ROW_ARBITRARIES: { [N in ScopedTableName]: ArbitraryFor<N> } = {
     update: fc.integer({ min: 240, max: 460 }).map((x) => ({ heightMm: x * 5 })),
     maxPerScope: 1,
   },
+  // 025d: one plan-fit document per person; `doc` is the synthetic empty document.
+  plan_fit: {
+    insert: fc.record({
+      doc: fc.constant({ v: 1, timeline: [], prefs: { enabled: true, ack: null } }),
+      rev: fc.nat({ max: 1000 }),
+    }),
+    update: fc.nat({ max: 1000 }).map((rev) => ({ rev })),
+    maxPerScope: 1,
+  },
   // 033: one week per household and Monday; the update leaves the unique columns alone.
   week_plan: {
     insert: fc.record({

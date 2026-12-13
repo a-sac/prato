@@ -536,6 +536,32 @@ export const estimateProfile = pgTable(
 );
 
 /**
+ * One person's plan-fit document (spec 025d, ADR-099): the lazy observation timeline and the
+ * mute preferences (`PlanFitDoc`), 0..1 per person. `self` only: never read for the other member.
+ * The document is untrusted until `validatePlanFitDoc` accepts it; `rev` is the CAS counter (029b).
+ */
+export const planFit = pgTable(
+  'plan_fit',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    doc: jsonb('doc').$type<unknown>().notNull(),
+    rev: integer('rev').notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'plan_fit_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    unique('plan_fit_person_id_key').on(t.personId),
+    check('plan_fit_rev_check', sql`${t.rev} >= 0`),
+    check('plan_fit_doc_check', sql`jsonb_typeof(${t.doc}) = 'object'`),
+  ],
+);
+
+/**
  * Deploy guard (spec 010a, `system` scope): which Vercel environment owns this database host. The
  * primary key ties one host hash to exactly one environment. Stores no plaintext host and no person
  * or household data; written only by `scripts/db-migrate.ts`.

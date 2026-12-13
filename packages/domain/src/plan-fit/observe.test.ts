@@ -11,6 +11,7 @@ import {
   observe,
   PLAN_FIT_BOUNDS,
   proteinGap,
+  recordObservation,
   sameObservation,
   type ObserveInput,
   type Observation,
@@ -491,6 +492,74 @@ describe('appendObservation (AC3, F7)', () => {
         return true;
       }),
       { numRuns: RUNS, seed: 25 },
+    );
+  });
+});
+
+describe('recordObservation (025d: one change point per day)', () => {
+  const a = restObs(START, 2000, 2500);
+  const b = restObs(addDays(START, 5), 1900, 2500);
+
+  it('appends a newer change and reports it', () => {
+    expect(recordObservation([a], b)).toEqual({
+      ok: true,
+      value: { timeline: [a, b], changed: true },
+    });
+  });
+
+  it('leaves the timeline (same reference) unchanged for a repeat, on any later day', () => {
+    const tl = [a, b];
+    for (const at of [b.at, addDays(b.at, 9)]) {
+      const r = recordObservation(tl, { ...b, at });
+      expect(r.ok && r.value.timeline).toBe(tl);
+      expect(r.ok && r.value.changed).toBe(false);
+    }
+  });
+
+  it('replaces a same-day entry with the newer value of that day', () => {
+    const c = { ...restObs(b.at, 1800, 2500) };
+    expect(recordObservation([a, b], c)).toEqual({
+      ok: true,
+      value: { timeline: [a, c], changed: true },
+    });
+  });
+
+  it('drops a same-day entry when the value returns to the one before it', () => {
+    expect(recordObservation([a, b], { ...a, at: b.at })).toEqual({
+      ok: true,
+      value: { timeline: [a], changed: true },
+    });
+  });
+
+  it('rejects an entry older than the last one', () => {
+    expect(recordObservation([a, b], { ...a, at: addDays(b.at, -1) })).toEqual({
+      ok: false,
+      error: 'outOfOrder',
+    });
+  });
+
+  it('property: idempotent per day, strictly increasing, and the last entry is the newest value', () => {
+    fc.assert(
+      fc.property(timelineArb, fc.array(fc.nat({ max: 2 }), { maxLength: 20 }), (xs, gaps) => {
+        let cur: readonly Observation[] = [];
+        let at = START;
+        xs.forEach((o, i) => {
+          at = addDays(at, gaps[i] ?? 0);
+          const next = { ...o, at };
+          const r = recordObservation(cur, next);
+          if (!r.ok) throw new Error('unexpected');
+          const again = recordObservation(r.value.timeline, next);
+          expect(again.ok && again.value).toEqual({ timeline: r.value.timeline, changed: false });
+          cur = r.value.timeline;
+          for (let k = 1; k < cur.length; k++)
+            expect(daysBetween(must(cur[k - 1]).at, must(cur[k]).at)).toBeGreaterThan(0);
+          const last = cur[cur.length - 1];
+          if (last) expect(sameObservation(last, next)).toBe(true);
+          expect(cur.length).toBeLessThanOrEqual(PLAN_FIT_BOUNDS.timelineCap);
+        });
+        return true;
+      }),
+      { numRuns: RUNS, seed: 251 },
     );
   });
 });

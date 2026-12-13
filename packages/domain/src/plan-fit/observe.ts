@@ -254,3 +254,20 @@ export function appendObservation(
   const kept = anchor > 0 ? next.slice(anchor) : next;
   return { ok: true, value: kept.slice(Math.max(0, kept.length - B.timelineCap)) };
 }
+
+/**
+ * Records today's observation (025d): like `appendObservation`, but a second change on the same
+ * day replaces that day's entry (each day holds one change point, the newest wins), and a replaced
+ * entry equal to the one before it is dropped. `changed` is false, and `timeline` the same
+ * reference, when nothing needs writing. `outOfOrder` only for an entry older than the last.
+ */
+export function recordObservation(
+  timeline: Timeline,
+  obs: Observation,
+): Result<{ readonly timeline: Timeline; readonly changed: boolean }, 'outOfOrder'> {
+  const last = timeline[timeline.length - 1];
+  if (last && sameObservation(last, obs)) return { ok: true, value: { timeline, changed: false } };
+  const base = last?.at === obs.at ? timeline.slice(0, -1) : timeline;
+  const r = appendObservation(base, obs);
+  return r.ok ? { ok: true, value: { timeline: r.value, changed: true } } : r;
+}

@@ -27,6 +27,7 @@ import { measurementRoutes } from './routes/measurements.ts';
 import { meRoutes } from './routes/me.ts';
 import { oauthRoutes } from './routes/oauth.ts';
 import { planRoutes } from './routes/plan.ts';
+import { planFitRoutes } from './routes/plan-fit.ts';
 import { productRoutes } from './routes/products.ts';
 import { recipeBankRoutes } from './routes/recipe-bank.ts';
 import { shoppingRoutes } from './routes/shopping.ts';
@@ -179,6 +180,13 @@ export function createApp({
   app.route('/me/measurements', body.measurements);
   app.route('/me/estimate-profile', body.estimateProfile);
   app.route('/me/estimates', body.estimates);
+  app.route(
+    '/me/plan-fit',
+    planFitRoutes({
+      requireScope: scoped,
+      today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+    }),
+  );
   app.route(
     '/me/plan',
     planRoutes({

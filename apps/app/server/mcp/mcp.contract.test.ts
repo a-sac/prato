@@ -302,9 +302,13 @@ describe('013b protocol: the context tool on both eras', () => {
         week: null,
         pending: [],
       });
-      // Without supplements, full adds nothing (025h adds today's entries when there are any).
+      // Without supplements or a plan, full adds only an empty planFit (025h adds today's
+      // supplement entries when there are any; 025d the plan-fit summary).
       const full = await client.callTool({ name: 'context', arguments: { detail: 'full' } });
-      expect(textOf(full)).toEqual(textOf(brief));
+      expect(textOf(full)).toEqual({
+        ...(textOf(brief) as object),
+        planFit: { kinds: [], muted: null, summary: null },
+      });
     } finally {
       await client.close();
     }

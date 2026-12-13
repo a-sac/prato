@@ -60,6 +60,7 @@ describe('TABLE_SCOPE registry', () => {
       week_plan_person: 'person',
       body_measurement: 'person',
       estimate_profile: 'person',
+      plan_fit: 'person',
       deploy_target: 'system',
       auth_user: 'system',
       auth_session: 'user',
@@ -193,6 +194,7 @@ describe('scoped table lists (012 AC6)', () => {
       | 'week_plan_person'
       | 'body_measurement'
       | 'estimate_profile'
+      | 'plan_fit'
     >();
     expectTypeOf<SharedTableName>().toEqualTypeOf<
       | 'recipe'
