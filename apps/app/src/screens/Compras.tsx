@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@tanstack/react-router';
 import { ChevronRight, Repeat } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { SectionStatus } from '@/context/SectionStatus';
 import { Button } from '@/components/form';
 import { Notice, NoticeBox } from '@/components/notice';
 import { DelayedLoadingState, EmptyState, ErrorState } from '@/components/states';
@@ -45,6 +46,13 @@ export function Compras() {
   const [chosen, setChosen] = useState<IsoDate | null>(null);
   const [making, setMaking] = useState(false);
   const [status, setStatus] = useState<Status>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [undo, setUndo] = useState<{ text: string; run: () => void } | null>(null);
+  const undoRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (undo) undoRef.current?.focus();
+  }, [undo]);
   const ignored = syncState.ignored;
   useEffect(() => {
     if (!ignored) return;
@@ -97,6 +105,47 @@ export function Compras() {
   };
   const backToList = (item: ListItem) => {
     sync.setAtHome(item.id, false);
+    offerUndo(s('backed', { name: item.name }), () => {
+      sync.setAtHome(item.id, true);
+    });
+  };
+  /** Every action happens at once; the offer re-sends the inverse on the same ids (ADR-080/081). */
+  function offerUndo(text: string, run: () => void) {
+    setStatus(null);
+    setUndo({
+      text,
+      run: () => {
+        run();
+        setUndo(null);
+      },
+    });
+  }
+  const selectable = [...view.aisles.flatMap((a) => a.items), ...view.toCheck, ...view.cart];
+  const chosenItems = selectable.filter((i) => selected.has(i.id));
+  const endSelecting = () => {
+    setSelecting(false);
+    setSelected(new Set());
+  };
+  const onSelect = (item: ListItem) => {
+    setSelected((cur) => {
+      const next = new Set(cur);
+      if (!next.delete(item.id)) next.add(item.id);
+      return next;
+    });
+  };
+  const count = (n: number, base: string, name: string) =>
+    s(n === 1 ? `${base}.one` : `${base}.other`, { name, n });
+  const act = (kind: 'atHome' | 'remove', list: readonly ListItem[], text: string) => {
+    if (list.length === 0) return;
+    const ids = list.map((i) => i.id);
+    sync.setMany(kind, ids, true);
+    offerUndo(text, () => {
+      sync.setMany(kind, ids, false);
+    });
+    endSelecting();
+  };
+  const clearCart = () => {
+    act('remove', view.cart, s('cartCleared'));
   };
   const add = (product: Product) => {
     sync.addProduct(product);
@@ -178,6 +227,11 @@ export function Compras() {
           </NoticeBox>
         ) : null}
       </div>
+      <SectionStatus
+        notice={undo ? { kind: 'saved' } : { kind: 'idle' }}
+        undo={undo ? { text: undo.text, onUndo: undo.run } : null}
+        undoRef={undoRef}
+      />
       <Notice tone="warning">{status?.tone === 'warning' ? status.text : ''}</Notice>
       <Notice tone="danger">
         {status?.tone === 'danger' ? status.text : syncState.failed ? s('failed') : ''}
@@ -226,6 +280,18 @@ export function Compras() {
         headingLevel={2}
       />
 
+      {visible && !selecting && selectable.length > 0 ? (
+        <button
+          type="button"
+          onClick={() => {
+            setSelecting(true);
+          }}
+          className="min-h-11 self-start rounded-input border border-line bg-surface px-4 font-semibold"
+        >
+          {s('select')}
+        </button>
+      ) : null}
+
       {!visible ? (
         <EmptyState title={s('emptyTitle')} body={s('emptyBody')} />
       ) : (
@@ -237,6 +303,7 @@ export function Compras() {
               items={a.items}
               recipes={data.recipes}
               onToggle={toggle}
+              selection={selecting ? { selected, onSelect } : undefined}
             />
           ))}
           {view.toCheck.length > 0 ? (
@@ -246,6 +313,7 @@ export function Compras() {
               items={view.toCheck}
               recipes={data.recipes}
               onToggle={toggle}
+              selection={selecting ? { selected, onSelect } : undefined}
             />
           ) : null}
           {view.cart.length > 0 ? (
@@ -254,6 +322,18 @@ export function Compras() {
               items={view.cart}
               recipes={data.recipes}
               onToggle={toggle}
+              selection={selecting ? { selected, onSelect } : undefined}
+              action={
+                selecting ? undefined : (
+                  <button
+                    type="button"
+                    onClick={clearCart}
+                    className="min-h-11 rounded-input border border-line bg-surface px-3 font-semibold"
+                  >
+                    {s('clearCart')}
+                  </button>
+                )
+              }
             />
           ) : null}
           {view.atHome.length > 0 ? (
@@ -283,6 +363,50 @@ export function Compras() {
           ) : null}
         </div>
       )}
+
+      {selecting ? (
+        <div
+          role="group"
+          aria-label={s('actionBar')}
+          className="sticky bottom-[calc(var(--prato-nav-offset)+0.5rem)] z-10 flex flex-col gap-2 rounded-input border border-line bg-surface p-3 shadow-lg"
+        >
+          <p role="status" className="font-semibold">
+            {s(chosenItems.length === 1 ? 'selected.one' : 'selected.other', {
+              n: chosenItems.length,
+            })}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              aria-disabled={chosenItems.length === 0}
+              onClick={() => {
+                act(
+                  'atHome',
+                  chosenItems,
+                  count(chosenItems.length, 'movedAtHome', chosenItems[0]?.name ?? ''),
+                );
+              }}
+            >
+              {s('markAtHome')}
+            </Button>
+            <Button
+              aria-disabled={chosenItems.length === 0}
+              className="border border-line bg-surface text-ink"
+              onClick={() => {
+                act(
+                  'remove',
+                  chosenItems,
+                  count(chosenItems.length, 'deleted', chosenItems[0]?.name ?? ''),
+                );
+              }}
+            >
+              {s('delete')}
+            </Button>
+            <Button className="border border-line bg-surface text-ink" onClick={endSelecting}>
+              {s('cancel')}
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       <Link
         to="/compras/recorrentes"

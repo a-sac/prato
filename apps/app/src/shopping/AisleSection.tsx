@@ -11,6 +11,7 @@ export function AisleSection({
   recipes,
   onToggle,
   action,
+  selection,
 }: {
   title: string;
   hint?: string;
@@ -18,6 +19,7 @@ export function AisleSection({
   recipes: Readonly<Record<string, string>>;
   onToggle: (item: ListItem) => void;
   action?: ReactNode;
+  selection?: { selected: ReadonlySet<string>; onSelect: (item: ListItem) => void } | undefined;
 }) {
   const id = useId();
   return (
@@ -31,7 +33,17 @@ export function AisleSection({
       {hint ? <p className="text-sm text-ink-muted">{hint}</p> : null}
       <ul className="flex flex-col gap-2">
         {items.map((i) => (
-          <ListRow key={i.id} item={i} recipes={recipes} onToggle={onToggle} />
+          <ListRow
+            key={i.id}
+            item={i}
+            recipes={recipes}
+            onToggle={onToggle}
+            selection={
+              selection
+                ? { selected: selection.selected.has(i.id), onSelect: selection.onSelect }
+                : undefined
+            }
+          />
         ))}
       </ul>
     </section>

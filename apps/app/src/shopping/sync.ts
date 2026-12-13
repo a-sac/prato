@@ -61,12 +61,27 @@ export class ListSync {
   /** Epoch ms for op times and the overlay; one seam for the clock. */
   readonly now = (): number => Date.now();
 
+  private lastAt = 0;
+
+  /** Strictly increasing op times, so an undo always beats the write it reverses (field LWW). */
+  readonly stamp = (): number => {
+    this.lastAt = Math.max(this.now(), this.lastAt + 1);
+    return this.lastAt;
+  };
+
+  /** One request for a set of rows: the same register on every id (select actions and undo). */
+  setMany(op: 'check' | 'atHome' | 'remove', ids: readonly string[], value: boolean): void {
+    if (ids.length === 0) return;
+    const at = this.stamp();
+    this.enqueue(ids.map((id) => ({ op, id, value, at })));
+  }
+
   setChecked(id: string, value: boolean): void {
-    this.enqueue([{ op: 'check', id, value, at: this.now() }]);
+    this.setMany('check', [id], value);
   }
 
   setAtHome(id: string, value: boolean): void {
-    this.enqueue([{ op: 'atHome', id, value, at: this.now() }]);
+    this.setMany('atHome', [id], value);
   }
 
   /** A client-minted id makes the add idempotent on replay (ADR-080). */
