@@ -14,6 +14,7 @@ import {
 } from '@prato/domain';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SYNTHETIC_PLAN } from '../../../../packages/domain/test/arbitraries/plan-rules.ts';
+import { createTestAuthApp, sessionCookie } from '../auth/test/harness.ts';
 import { scopedDb } from '../db/scoped.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { seedActivePlan } from '../db/test/plan-rules.ts';
@@ -435,5 +436,46 @@ describe('privacy (025d): H1 = A + B, H2 = C', () => {
         { kind: 'proteinBelowEstimate', since: addDays(DAY0, 20) },
       ],
     });
+  });
+});
+
+describe('auth', () => {
+  it('unauthenticated GET and POST get 401', async () => {
+    expect((await api(hh.h.app, 'GET', '/api/me/plan-fit')).status).toBe(401);
+    const r = await api(hh.h.app, 'POST', '/api/me/plan-fit/actions', {
+      body: { action: 'snooze' },
+    });
+    expect(r.status).toBe(401);
+  });
+
+  it('a user without a person gets 403 no_household', async () => {
+    const d = createTestAuthApp(t.db, { allowedEmails: ['d@example.com'] });
+    const cookie =
+      sessionCookie(
+        await d.signUp({
+          email: 'd@example.com',
+          name: 'Pessoa D',
+          password: 'senha-sintetica-D4',
+        }),
+      ) ?? '';
+    const r = await api(d.app, 'GET', '/api/me/plan-fit', { cookie });
+    expect(r.status).toBe(403);
+    expect(await r.json()).toEqual({ error: 'no_household' });
+  });
+
+  it('a cross-origin POST gets 403 and leaves plan_fit unchanged', async () => {
+    await seedDivergent('a');
+    await get('a');
+    goTo(20);
+    expect(viewOf(await get('a')).visible).toBe(true);
+    const before = JSON.stringify(await planFitRows());
+    const r = await api(hh.h.app, 'POST', '/api/me/plan-fit/actions', {
+      cookie: hh.cookies.a,
+      origin: 'https://evil.example',
+      body: { action: 'snooze' },
+    });
+    expect(r.status).toBe(403);
+    expect(JSON.stringify(await planFitRows())).toBe(before);
+    expect(viewOf(await get('a')).muted).toBeNull();
   });
 });
