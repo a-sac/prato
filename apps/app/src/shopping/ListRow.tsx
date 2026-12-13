@@ -44,10 +44,13 @@ export function ListRow({
   item,
   recipes,
   onToggle,
+  selection,
 }: {
   item: ListItem;
   recipes: Readonly<Record<string, string>>;
   onToggle: (item: ListItem) => void;
+  /** Selection mode (042e): the box selects the row instead of checking it off. */
+  selection?: { selected: boolean; onSelect: (item: ListItem) => void } | undefined;
 }) {
   const qty = quantityLabel(item);
   const badges = badgesOf(item, recipes);
@@ -61,9 +64,11 @@ export function ListRow({
       >
         <input
           type="checkbox"
-          checked={item.checked}
+          checked={selection ? selection.selected : item.checked}
+          aria-label={selection ? s('selectItem', { name: item.name }) : undefined}
           onChange={() => {
-            onToggle(item);
+            if (selection) selection.onSelect(item);
+            else onToggle(item);
           }}
           className="mt-0.5 size-6 shrink-0 accent-primary"
         />

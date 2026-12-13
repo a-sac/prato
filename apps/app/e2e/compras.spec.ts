@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { ptPT } from '../src/i18n/pt-PT.ts';
 import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures.ts';
 
@@ -7,6 +8,22 @@ import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures
 test.skip(EXTERNAL, 'needs the stored synthetic sessions');
 
 const s = ptPT.screens.shopping;
+const fmt = (tpl: string, vars: Record<string, string | number>) =>
+  tpl.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k]));
+
+async function quickAdd(page: Page, name: string): Promise<void> {
+  const field = page.getByRole('combobox', { name: s.addLabel });
+  await field.focus();
+  await page.keyboard.type(name);
+  const option = page.getByRole('option', { name: new RegExp(`Adicionar «${name}»`) });
+  await expect(option).toBeVisible();
+  await expect(async () => {
+    await page.keyboard.press('ArrowDown');
+    await expect(option).toHaveAttribute('data-focused', 'true', { timeout: 200 });
+  }).toPass({ timeout: 5000 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('checkbox', { name: new RegExp(name) })).toBeVisible();
+}
 
 test.describe('Compras', () => {
   test.skip(({ viewport }) => (viewport?.width ?? 0) > 400, 'mobile-360 only');
@@ -63,6 +80,63 @@ test.describe('Compras', () => {
       await a.emulateMedia({ colorScheme: 'dark' });
       await expectNoAxeViolations(a);
       await a.emulateMedia({ colorScheme: 'light' });
+    } finally {
+      await ctxA.close();
+      await ctxB.close();
+    }
+  });
+
+  test('A selects two rows, marks them at home and undoes; B follows; axe with the bar open', async ({
+    browser,
+  }, testInfo) => {
+    const run = `${String(testInfo.repeatEachIndex)} ${String(testInfo.retry)}`;
+    const tag = `${testInfo.project.name.replaceAll('-', ' ')} ${run}`;
+    const N1 = `Zzsel uma ${tag}`;
+    const N2 = `Zzsel duas ${tag}`;
+    const ctxA = await browser.newContext({ storageState: STATE.a });
+    const ctxB = await browser.newContext({ storageState: STATE.b });
+    try {
+      const a = await ctxA.newPage();
+      await a.goto('/compras');
+      await expect(a.locator('h1')).toHaveText(ptPT.nav.shopping);
+      await quickAdd(a, N1);
+      await quickAdd(a, N2);
+      const b = await ctxB.newPage();
+      await b.goto('/compras');
+      await expect(b.getByRole('checkbox', { name: new RegExp(N1) })).toBeVisible({
+        timeout: 10_000,
+      });
+      await expect(b.getByRole('checkbox', { name: new RegExp(N2) })).toBeVisible();
+
+      await a.getByRole('button', { name: s.select }).click();
+      await a.getByRole('checkbox', { name: fmt(s.selectItem, { name: N1 }) }).click();
+      await a.getByRole('checkbox', { name: fmt(s.selectItem, { name: N2 }) }).click();
+      const bar = a.getByRole('group', { name: s.actionBar });
+      await expect(bar).toBeVisible();
+
+      const overflow = () =>
+        a.evaluate(
+          () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        );
+      expect(await overflow()).toBe(false);
+      await expectNoAxeViolations(a);
+      await a.emulateMedia({ colorScheme: 'dark' });
+      await expectNoAxeViolations(a);
+      expect(await overflow()).toBe(false);
+      await a.emulateMedia({ colorScheme: 'light' });
+
+      await bar.getByRole('button', { name: s.markAtHome }).click();
+      await expect(b.getByRole('checkbox', { name: new RegExp(N1) })).toHaveCount(0, {
+        timeout: 10_000,
+      });
+      await expect(b.getByRole('checkbox', { name: new RegExp(N2) })).toHaveCount(0);
+
+      await a.getByRole('button', { name: ptPT.screens.routine.undo }).click();
+      await expect(a.getByRole('checkbox', { name: new RegExp(N1) })).toBeVisible();
+      await expect(b.getByRole('checkbox', { name: new RegExp(N1) })).toBeVisible({
+        timeout: 10_000,
+      });
+      await expect(b.getByRole('checkbox', { name: new RegExp(N2) })).toBeVisible();
     } finally {
       await ctxA.close();
       await ctxB.close();
