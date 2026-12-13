@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import { clearPendingInvite, sessionTokenStorage } from '@/household/invite-token';
+import { endListSync } from '@/shopping/sync';
 import { ENTRAR, markSignedOut } from './continuation.ts';
 
 /**
@@ -31,6 +32,9 @@ export function useSignOut() {
     // The next person on this phone must never see this person's cached data or invite.
     markSignedOut();
     clearPendingInvite(sessionTokenStorage());
+    // Nothing of this person's list stays queued or stored for the next person on this phone.
+    endListSync(queryClient);
+    await router.options.context.offline.wipe();
     queryClient.clear();
     router.clearCache();
     await router.navigate({ to: ENTRAR, search: {}, replace: true });

@@ -15,6 +15,7 @@ import { useOnline } from '@/lib/use-online';
 import { Screen } from '@/shell/Screen';
 import { AisleSection } from '@/shopping/AisleSection';
 import { aisleLabel, QuickAdd } from '@/shopping/QuickAdd';
+import { meQuery } from '@/auth/session';
 import { shoppingKey, shoppingQuery } from '@/shopping/list-query';
 import { overlayItems, useListSync, useListSyncState } from '@/shopping/sync';
 
@@ -29,12 +30,25 @@ const secondaryClass =
 type Status = { tone: 'info' | 'danger' | 'warning'; text: string } | null;
 
 export function Compras() {
-  const { shopping: api, products } = useRouter().options.context;
+  const { shopping: api, products, offline, auth } = useRouter().options.context;
   const client = useQueryClient();
   const online = useOnline();
-  const sync = useListSync(api, client);
+  const householdId = useQuery(meQuery(auth)).data?.household?.id;
+  const sync = useListSync(api, client, offline);
   const syncState = useListSyncState(sync);
-  const query = useQuery(shoppingQuery(api, sync.busy));
+  const query = useQuery(
+    shoppingQuery(api, sync.busy, () =>
+      householdId ? sync.loadSnapshot(householdId) : Promise.resolve(null),
+    ),
+  );
+  // The queue and the last snapshot are kept per household for offline use (042f).
+  useEffect(() => {
+    if (householdId) void sync.hydrate(householdId);
+  }, [householdId, sync]);
+  const answer = query.data;
+  useEffect(() => {
+    if (answer && householdId) sync.saveSnapshot(answer);
+  }, [answer, householdId, sync]);
   const nowMs = useNowMs();
   const mounted = useRef(true);
   useEffect(() => {
@@ -226,6 +240,10 @@ export function Compras() {
           <NoticeBox tone="info">{status.text}</NoticeBox>
         ) : null}
         {syncState.ignored ? <NoticeBox tone="info">{s('syncIgnored')}</NoticeBox> : null}
+        {!online ? <NoticeBox tone="info">{s('offline')}</NoticeBox> : null}
+        {syncState.pending.length > 0 && (!online || syncState.failed) ? (
+          <NoticeBox tone="info">{s('pending', { n: syncState.pending.length })}</NoticeBox>
+        ) : null}
         {week.list?.weekChanged ? (
           <NoticeBox tone="info" className="flex-col">
             <p>{s('weekChanged')}</p>

@@ -4,6 +4,7 @@ import { LIST_BOUNDS } from '@prato/domain';
 import { fakeShopping, itemBody, shoppingBody } from '@/test/fake-shopping';
 import type { ShoppingApi } from './list-api';
 import { shoppingKey } from './list-query';
+import { OfflineStore, memoryKeyValueStore } from './offline-store';
 import { ListSync, overlayItems } from './sync';
 
 const NOW = Date.UTC(2025, 11, 10, 12);
@@ -233,5 +234,66 @@ describe('ListSync', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(slowDone).toBe(true);
     expect(client.getQueryData(shoppingKey)).toEqual(fresh);
+  });
+});
+
+describe('ListSync offline persistence (042f)', () => {
+  const flushAll = () => new Promise((r) => setTimeout(r, 0));
+  const failing = (): ShoppingApi => ({
+    get: () => Promise.reject(new Error('offline')),
+    ops: () => Promise.resolve({ ok: false, error: 'network' }),
+    generate: () => Promise.resolve({ ok: false, error: 'network' }),
+  });
+
+  it('keeps queued ops and the product of an add across a restart, then sends them in order', async () => {
+    const offline = new OfflineStore(memoryKeyValueStore());
+    const first = new ListSync(failing(), new QueryClient(), offline);
+    await first.hydrate('h1');
+    first.setChecked('a', true);
+    first.addProduct({
+      key: 'food:leite-meio-gordo',
+      name: 'Leite meio-gordo',
+      aisle: 'dairy',
+      unit: 'ml',
+    } as never);
+    await flushAll();
+    first.dispose();
+    expect((await offline.loadQueue('h1')).ops).toHaveLength(2);
+
+    const fake = fakeShopping(shoppingBody({ items: [itemBody('a')] }));
+    const second = new ListSync(fake, new QueryClient(), offline);
+    await second.hydrate('h1');
+    expect(second.product('food:leite-meio-gordo')?.name).toBe('Leite meio-gordo');
+    await vi.waitFor(() => {
+      expect(second.getState().pending).toHaveLength(0);
+    });
+    expect(fake.state.items.find((i) => i.id === 'a')?.checked).toBe(true);
+    expect((await offline.loadQueue('h1')).ops).toEqual([]);
+  });
+
+  it('never loads or sends the queue of another household', async () => {
+    const offline = new OfflineStore(memoryKeyValueStore());
+    const first = new ListSync(failing(), new QueryClient(), offline);
+    await first.hydrate('h1');
+    first.setChecked('a', true);
+    await flushAll();
+    first.dispose();
+    const api = fakeShopping();
+    const other = new ListSync(api, new QueryClient(), offline);
+    await other.hydrate('h2');
+    await flushAll();
+    expect(other.getState().pending).toEqual([]);
+    expect(api.ops).not.toHaveBeenCalled();
+  });
+
+  it('a disposed queue writes nothing more, so a wipe on sign-out sticks', async () => {
+    const offline = new OfflineStore(memoryKeyValueStore());
+    const sync = new ListSync(failing(), new QueryClient(), offline);
+    await sync.hydrate('h1');
+    sync.setChecked('a', true);
+    sync.dispose();
+    await offline.wipe();
+    await flushAll();
+    expect((await offline.loadQueue('h1')).ops).toEqual([]);
   });
 });
