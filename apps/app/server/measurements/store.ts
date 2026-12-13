@@ -123,16 +123,30 @@ function toMeasurement(e: MeasurementEntry): Measurement {
   };
 }
 
-/** The caller's newest `limit` entries, newest first. */
+/** The caller's newest `limit` entries (strictly before `before`, if given), newest first. */
 export async function listMeasurements(
   sdb: MeasurementTxDb,
   limit: number,
+  before?: IsoDate,
 ): Promise<MeasurementEntry[]> {
   const rows = await sdb.own.select('body_measurement', {
+    ...(before === undefined ? {} : { where: (t, o) => o.lt(t.measuredOn, before) }),
     orderBy: [{ column: 'measuredOn', dir: 'desc' }],
     limit,
   });
   return rows.map(toEntry);
+}
+
+/** The caller's entry for `date`, or `null` (whatever page it falls on). */
+export async function getMeasurement(
+  sdb: MeasurementTxDb,
+  date: IsoDate,
+): Promise<MeasurementEntry | null> {
+  const [row] = await sdb.own.select('body_measurement', {
+    where: (t, o) => o.eq(t.measuredOn, date),
+    limit: 1,
+  });
+  return row ? toEntry(row) : null;
 }
 
 /** The values of `raw` with the path date; extra keys (a forged id) are ignored. */

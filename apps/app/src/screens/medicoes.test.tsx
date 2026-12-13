@@ -2,12 +2,15 @@ import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { Target } from '@prato/domain';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { markSignedOut } from '@/auth/continuation';
 import { meKey } from '@/auth/session';
 import { estimateKey, measurementsKey, profileKey } from '@/body/api';
+import type { BodyEntry } from '@/body/api';
 import { issueMessage } from '@/body/issues';
+import { shortDate } from '@/body/Trend';
 import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
 import { createAppRouter } from '@/router';
@@ -426,5 +429,132 @@ describe('025b2 review round 2', () => {
     expect(first).not.toBeNull();
     expect(first).toHaveFocus();
     expect(screen.getByLabelText(e('form.sex'))).toHaveFocus();
+  });
+});
+
+describe('025b2 review round 3: entries older than the newest page', () => {
+  /** 91 daily weighings: the oldest is outside the first page of 90. */
+  const many = (oldest: Partial<BodyEntry> = {}): BodyEntry[] =>
+    Array.from({ length: 91 }, (_, i) => ({
+      date: daysAgo(i),
+      weightKg: 80,
+      bodyFatPct: null,
+      waistCm: null,
+      ...(i === 90 ? oldest : {}),
+    }));
+
+  it('loads older entries on request, then edits and deletes the oldest by its date', async () => {
+    const api = await setup(fakeBody({ entries: many() }));
+    const oldest = shortDate(daysAgo(90));
+    await screen.findAllByRole('button', { name: /Editar medição de/ });
+    expect(screen.queryByRole('button', { name: `Editar medição de ${oldest}` })).toBeNull();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: m('more') }));
+    await user.click(await screen.findByRole('button', { name: `Editar medição de ${oldest}` }));
+    const w = screen.getByLabelText(m('weight'));
+    await user.clear(w);
+    await user.type(w, '81');
+    await user.click(screen.getByRole('button', { name: m('save') }));
+    await waitFor(() => {
+      expect(api.save).toHaveBeenCalledWith(daysAgo(90), { weightKg: 81 });
+    });
+    expect(api.list).toHaveBeenCalledWith(daysAgo(89));
+    expect(screen.queryByRole('button', { name: m('more') })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: `Apagar medição de ${oldest}` }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: m('deleteDialog.confirm') }));
+    await waitFor(() => {
+      expect(api.remove).toHaveBeenCalledWith(daysAgo(90));
+    });
+  }, 30_000);
+
+  it('a new entry on a day outside the loaded page keeps that day values from the server', async () => {
+    const api = await setup(fakeBody({ entries: many({ bodyFatPct: 20, waistCm: 90 }) }));
+    await screen.findAllByRole('button', { name: /Editar medição de/ });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: m('add') }));
+    const d = screen.getByLabelText(m('date'));
+    await user.clear(d);
+    await user.type(d, daysAgo(90));
+    await user.type(screen.getByLabelText(m('weight')), '79');
+    await user.click(screen.getByRole('button', { name: m('save') }));
+    await waitFor(() => {
+      expect(api.save).toHaveBeenCalledWith(daysAgo(90), {
+        weightKg: 79,
+        bodyFatPct: 20,
+        waistCm: 90,
+      });
+    });
+    expect(api.get).toHaveBeenCalledWith(daysAgo(90));
+  }, 20_000);
+
+  it('does not save a new entry when the day cannot be read', async () => {
+    const api = await setup(fakeBody());
+    api.get.mockRejectedValueOnce(new Error('network'));
+    await screen.findByText(m('emptyTitle'));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: m('add') }));
+    await user.type(screen.getByLabelText(m('weight')), '80');
+    await user.click(screen.getByRole('button', { name: m('save') }));
+    expect(await screen.findByText(t('screens.body.errors.failed'))).toBeInTheDocument();
+    expect(api.save).not.toHaveBeenCalled();
+  });
+});
+
+describe('025b2 review round 3: targets side by side', () => {
+  const tg = (min: number, max: number, source: Target['source']): Target => ({
+    min,
+    max,
+    source,
+    reviewStatus: source === 'dietitian' ? 'confirmedByDietitian' : 'pending',
+  });
+  const x = (k: string) => t(`screens.body.targets.${k}` as never);
+
+  it('shows the plan, derived and estimated values with source badges, axe clean', async () => {
+    const entries = [{ date: daysAgo(1), weightKg: 80, bodyFatPct: null, waistCm: null }];
+    await setup(
+      fakeBody({
+        entries,
+        profile: fakeProfile(),
+        targets: {
+          plan: true,
+          days: {
+            rest: {
+              kcal: {
+                plan: tg(1900, 2100, 'dietitian'),
+                derived: tg(1850, 2050, 'derived'),
+                derivedPartial: false,
+              },
+              proteinG: { plan: null, derived: tg(110, 130, 'derived'), derivedPartial: true },
+            },
+          },
+        },
+      }),
+      '/eu/estimativas',
+      e('title'),
+    );
+    const card = await screen.findByRole('region', { name: x('title') });
+    const c = within(card);
+    // Rest and training (the estimate has a training day; the plan falls back to rest).
+    expect(c.getAllByRole('heading', { level: 3 })).toHaveLength(2);
+    expect(c.getAllByText('1900–2100 kcal')).toHaveLength(2);
+    expect(c.getAllByText('1850–2050 kcal')).toHaveLength(2);
+    expect(c.getByText('2450–3020 kcal')).toBeInTheDocument();
+    expect(c.getByText('2850–3540 kcal')).toBeInTheDocument();
+    expect(c.getAllByText('125–180 g')).toHaveLength(2);
+    expect(c.getAllByText(x('source.dietitian')).length).toBeGreaterThan(0);
+    expect(c.getAllByText(x('source.derived')).length).toBeGreaterThan(0);
+    expect(c.getAllByText(x('source.estimated')).length).toBeGreaterThan(0);
+    expect(c.getAllByText(x('derivedPartial')).length).toBeGreaterThan(0);
+    expect(c.getAllByText(x('none')).length).toBeGreaterThan(0);
+    expect(c.getByText(x('footer'))).toBeInTheDocument();
+    expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
+  }, 20_000);
+
+  it('says there is no active plan, without repeating the estimate', async () => {
+    await setup(fakeBody({ profile: fakeProfile() }), '/eu/estimativas', e('title'));
+    const card = await screen.findByRole('region', { name: x('title') });
+    expect(within(card).getByText(x('noPlan'))).toBeInTheDocument();
+    expect(within(card).queryByRole('heading', { level: 3 })).toBeNull();
   });
 });
