@@ -28,6 +28,8 @@ import { createHouseholdApi } from '@/household/api';
 import { createPortionApi } from '@/me/portion';
 import type { PortionApi } from '@/me/portion';
 import { createLeftoversApi } from '@/me/leftovers';
+import { createBodyApi } from '@/body/api';
+import type { BodyApi } from '@/body/api';
 import { createSupplementsApi } from '@/supplements/api';
 import type { SupplementsApi } from '@/supplements/api';
 import type { LeftoversApi } from '@/me/leftovers';
@@ -44,7 +46,11 @@ import { Entrar } from '@/screens/Entrar';
 import { Compras } from '@/screens/Compras';
 import { createProductsApi } from '@/shopping/api';
 import type { ProductsApi } from '@/shopping/api';
+import { createShoppingApi } from '@/shopping/list-api';
+import type { ShoppingApi } from '@/shopping/list-api';
+import { Estimativas } from '@/screens/Estimativas';
 import { Eu } from '@/screens/Eu';
+import { Medicoes } from '@/screens/Medicoes';
 import { Hoje } from '@/screens/Hoje';
 import { NotFound } from '@/screens/NotFound';
 import { ReceitaEditar } from '@/screens/ReceitaEditar';
@@ -88,10 +94,12 @@ export interface RouterContext {
   recipes: RecipesApi;
   recipeBank: RecipeBankApi;
   products: ProductsApi;
+  shopping: ShoppingApi;
   week: WeekApi;
   context: ContextApi;
   plan: PlanApi;
   supplements: SupplementsApi;
+  body: BodyApi;
 }
 
 export const CRIAR_CASA = '/casa/nova';
@@ -270,6 +278,9 @@ const routeTree = rootRoute.addChildren([
     // Editor do plano (023e): one part per screen, under the Eu tab.
     // Suplementos (025g): the person's own list; the Eu tab stays current.
     tab('/eu/suplementos', Suplementos),
+    // Medições and Perfil para estimativas (025b2): the person's own body data.
+    tab('/eu/medicoes', Medicoes),
+    tab('/eu/estimativas', Estimativas),
     tab('/eu/plano/editar/metas', PlanoEditarMetas),
     tab('/eu/plano/editar/geral', PlanoEditarGeral),
     tab('/eu/plano/editar/grupo/$index', PlanoEditarGrupo),
@@ -309,10 +320,12 @@ export function createAppRouter({
   recipes = createRecipesApi(),
   recipeBank = createRecipeBankApi(),
   products = createProductsApi(),
+  shopping = createShoppingApi(),
   week = createWeekApi(),
   context = createContextApi(),
   plan = createPlanApi(),
   supplements = createSupplementsApi(),
+  body = createBodyApi(),
 }: {
   history?: RouterHistory;
   queryClient: QueryClient;
@@ -324,10 +337,12 @@ export function createAppRouter({
   recipes?: RecipesApi;
   recipeBank?: RecipeBankApi;
   products?: ProductsApi;
+  shopping?: ShoppingApi;
   week?: WeekApi;
   context?: ContextApi;
   plan?: PlanApi;
   supplements?: SupplementsApi;
+  body?: BodyApi;
 }) {
   return createRouter({
     routeTree,
@@ -342,10 +357,12 @@ export function createAppRouter({
       recipes,
       recipeBank,
       products,
+      shopping,
       week,
       context,
       plan,
       supplements,
+      body,
     },
     ...routerDefaults,
   });

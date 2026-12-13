@@ -8,15 +8,21 @@ import type { QueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { clearPendingInvite, sessionTokenStorage } from '../household/invite-token.ts';
+import { endListSync } from '../shopping/sync.ts';
 import { entrarRedirect } from './continuation.ts';
 import { meKey, meQuery } from './session.ts';
 
 /**
- * Drops every query except `me`, which already holds the new identity (or `null`), and every
+ * Drops every query except the exact `me` entry, which already holds the new identity (or `null`), and every
  * mutation, so no pending write of the previous identity is overlaid on the new one's screens.
  */
 function clearOtherQueries(queryClient: QueryClient) {
-  queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== meKey[0] });
+  endListSync(queryClient);
+  queryClient.removeQueries({
+    // Only the exact `me` entry survives: per-person keys such as ['me', 'measurements'] share
+    // its first segment and must go with the previous identity.
+    predicate: (q) => !(q.queryKey.length === meKey.length && q.queryKey[0] === meKey[0]),
+  });
   queryClient.getMutationCache().clear();
 }
 
