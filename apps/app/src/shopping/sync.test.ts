@@ -248,7 +248,7 @@ describe('ListSync offline persistence (042f)', () => {
   it('keeps queued ops and the product of an add across a restart, then sends them in order', async () => {
     const offline = new OfflineStore(memoryKeyValueStore());
     const first = new ListSync(failing(), new QueryClient(), offline);
-    await first.hydrate('h1');
+    await first.hydrate('h1', 'u-a');
     first.setChecked('a', true);
     first.addProduct({
       key: 'food:leite-meio-gordo',
@@ -258,29 +258,29 @@ describe('ListSync offline persistence (042f)', () => {
     } as never);
     await flushAll();
     first.dispose();
-    expect((await offline.loadQueue('h1')).ops).toHaveLength(2);
+    expect((await offline.loadQueue('h1', 'u-a')).ops).toHaveLength(2);
 
     const fake = fakeShopping(shoppingBody({ items: [itemBody('a')] }));
     const second = new ListSync(fake, new QueryClient(), offline);
-    await second.hydrate('h1');
+    await second.hydrate('h1', 'u-a');
     expect(second.product('food:leite-meio-gordo')?.name).toBe('Leite meio-gordo');
     await vi.waitFor(() => {
       expect(second.getState().pending).toHaveLength(0);
     });
     expect(fake.state.items.find((i) => i.id === 'a')?.checked).toBe(true);
-    expect((await offline.loadQueue('h1')).ops).toEqual([]);
+    expect((await offline.loadQueue('h1', 'u-a')).ops).toEqual([]);
   });
 
   it('never loads or sends the queue of another household', async () => {
     const offline = new OfflineStore(memoryKeyValueStore());
     const first = new ListSync(failing(), new QueryClient(), offline);
-    await first.hydrate('h1');
+    await first.hydrate('h1', 'u-a');
     first.setChecked('a', true);
     await flushAll();
     first.dispose();
     const api = fakeShopping();
     const other = new ListSync(api, new QueryClient(), offline);
-    await other.hydrate('h2');
+    await other.hydrate('h2', 'u-a');
     await flushAll();
     expect(other.getState().pending).toEqual([]);
     expect(api.ops).not.toHaveBeenCalled();
@@ -289,11 +289,85 @@ describe('ListSync offline persistence (042f)', () => {
   it('a disposed queue writes nothing more, so a wipe on sign-out sticks', async () => {
     const offline = new OfflineStore(memoryKeyValueStore());
     const sync = new ListSync(failing(), new QueryClient(), offline);
-    await sync.hydrate('h1');
+    await sync.hydrate('h1', 'u-a');
     sync.setChecked('a', true);
     sync.dispose();
     await offline.wipe();
     await flushAll();
-    expect((await offline.loadQueue('h1')).ops).toEqual([]);
+    expect((await offline.loadQueue('h1', 'u-a')).ops).toEqual([]);
+  });
+
+  it('a tap before the stored queue is read does not drop the stored ops', async () => {
+    const kv = memoryKeyValueStore();
+    const offline = new OfflineStore(kv);
+    const first = new ListSync(failing(), new QueryClient(), offline);
+    await first.hydrate('h1', 'u-a');
+    first.setChecked('old', true);
+    await flushAll();
+    first.dispose();
+
+    // A slow read: the shopper taps while the stored queue is still loading.
+    let release: () => void = () => undefined;
+    const slow = new OfflineStore({
+      ...kv,
+      get: async (key) => {
+        await new Promise<void>((r) => {
+          release = r;
+        });
+        return kv.get(key);
+      },
+    });
+    const fake = fakeShopping(shoppingBody({ items: [itemBody('old'), itemBody('new')] }));
+    const second = new ListSync(fake, new QueryClient(), slow);
+    const hydrating = second.hydrate('h1', 'u-a');
+    second.setChecked('new', true);
+    await flushAll();
+    expect(fake.ops).not.toHaveBeenCalled();
+    release();
+    await hydrating;
+    await vi.waitFor(() => {
+      expect(second.getState().pending).toHaveLength(0);
+    });
+    expect(fake.state.items.find((i) => i.id === 'old')?.checked).toBe(true);
+    expect(fake.state.items.find((i) => i.id === 'new')?.checked).toBe(true);
+  });
+
+  it('drops exactly the sent ops when more are queued during a request', async () => {
+    let answer: (v: Awaited<ReturnType<ShoppingApi['ops']>>) => void = () => undefined;
+    const fake = fakeShopping(shoppingBody({ items: [itemBody('a')] }));
+    const api: ShoppingApi = {
+      ...fake,
+      ops: () =>
+        new Promise((r) => {
+          answer = r;
+        }),
+    };
+    const sync = new ListSync(api, new QueryClient(), null);
+    sync.setChecked('a', true);
+    sync.setChecked('b', true);
+    const [sent] = sync.getState().pending;
+    sync.enqueue([{ op: 'check', id: 'c', value: true, at: 5 }]);
+    answer({ ok: true, body: shoppingBody(), ignored: 0 });
+    await vi.waitFor(() => {
+      expect(sync.getState().pending.map((o) => o.id)).toEqual(['b', 'c']);
+    });
+    expect(sent?.id).toBe('a');
+  });
+
+  it('never loads or sends the queue of another member of the same household', async () => {
+    const offline = new OfflineStore(memoryKeyValueStore());
+    const first = new ListSync(failing(), new QueryClient(), offline);
+    await first.hydrate('h1', 'u-a');
+    first.setChecked('a', true);
+    await flushAll();
+    first.dispose();
+    const api = fakeShopping();
+    const other = new ListSync(api, new QueryClient(), offline);
+    await other.hydrate('h1', 'u-b');
+    await flushAll();
+    expect(other.getState().pending).toEqual([]);
+    expect(api.ops).not.toHaveBeenCalled();
+    // The record is gone, not just hidden.
+    expect((await offline.loadQueue('h1', 'u-a')).ops).toEqual([]);
   });
 });

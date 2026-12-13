@@ -39,19 +39,26 @@ export class ListSync {
   ) {}
 
   private householdId: string | null = null;
+  private userId: string | null = null;
   private hydrating: Promise<void> | null = null;
 
   /**
    * Starts persisting the queue for this household (spec 042f): ops a previous visit left behind
    * are loaded in front of the ones queued since, then sent. Safe to call more than once.
    */
-  hydrate(householdId: string): Promise<void> {
+  hydrate(householdId: string, userId: string): Promise<void> {
     if (this.disposed || !this.offline) return Promise.resolve();
-    if (this.householdId === householdId && this.hydrating) return this.hydrating;
+    if (this.householdId === householdId && this.userId === userId && this.hydrating) {
+      return this.hydrating;
+    }
     this.householdId = householdId;
+    this.userId = userId;
+    this.hydrated = false;
     const offline = this.offline;
-    this.hydrating = offline.loadQueue(householdId).then((stored) => {
-      if (this.isDisposed() || this.householdId !== householdId) return;
+    this.hydrating = offline.loadQueue(householdId, userId).then((stored) => {
+      if (this.isDisposed() || this.householdId !== householdId || this.userId !== userId) {
+        return;
+      }
       this.hydrated = true;
       for (const [key, p] of Object.entries(stored.products)) {
         if (!this.products.has(key)) this.products.set(key, p);
@@ -61,6 +68,7 @@ export class ListSync {
         void this.flush();
       } else {
         this.persist();
+        void this.flush();
       }
     });
     return this.hydrating;
@@ -68,25 +76,36 @@ export class ListSync {
 
   /** Keeps the last server answer for a cold offline load (DR-37). */
   saveSnapshot(body: ShoppingBody): void {
-    if (this.disposed || !this.offline || this.householdId === null) return;
-    void this.offline.saveSnapshot(this.householdId, body);
+    if (this.disposed || !this.offline || this.householdId === null || this.userId === null) return;
+    void this.offline.saveSnapshot(this.householdId, this.userId, body);
   }
 
   /** The last stored answer for this household, if any. */
-  loadSnapshot(householdId: string): Promise<ShoppingBody | null> {
-    return this.offline ? this.offline.loadSnapshot(householdId) : Promise.resolve(null);
+  loadSnapshot(householdId: string, userId: string): Promise<ShoppingBody | null> {
+    return this.offline ? this.offline.loadSnapshot(householdId, userId) : Promise.resolve(null);
   }
 
   private persist(): void {
     // Not before hydration finished: an empty queue must not overwrite what is waiting on disk.
-    if (this.disposed || !this.offline || this.householdId === null || !this.hydrated) return;
+    if (
+      this.disposed ||
+      !this.offline ||
+      this.householdId === null ||
+      this.userId === null ||
+      !this.hydrated
+    ) {
+      return;
+    }
     const products: Record<string, ListProduct> = {};
     for (const op of this.state.pending) {
       if (op.op !== 'add') continue;
       const p = this.products.get(op.key);
       if (p) products[op.key] = p;
     }
-    void this.offline.saveQueue(this.householdId, { ops: [...this.state.pending], products });
+    void this.offline.saveQueue(this.householdId, this.userId, {
+      ops: [...this.state.pending],
+      products,
+    });
   }
 
   private hydrated = false;
@@ -182,9 +201,14 @@ export class ListSync {
 
   private async flush(): Promise<void> {
     if (this.disposed || this.state.inFlight || this.state.pending.length === 0) return;
+    // Stored ops go first: wait for them (hydrate flushes when it is done).
+    if (this.householdId !== null && !this.hydrated) return;
     clearTimeout(this.timer);
     this.timer = undefined;
     const batch = this.state.pending.slice(0, LIST_BOUNDS.opsMax);
+    // Removed by identity, so ops added to the queue meanwhile can never shift what is dropped.
+    const sent = new Set<ListOp>(batch);
+    const rest = () => this.state.pending.filter((o) => !sent.has(o));
     this.set({ inFlight: true });
     const res = await this.api.ops(batch);
     if (this.isDisposed()) return;
@@ -193,7 +217,7 @@ export class ListSync {
       this.set({
         inFlight: false,
         failed: false,
-        pending: this.state.pending.slice(batch.length),
+        pending: rest(),
         ignored: res.ignored > 0 || this.state.ignored,
       });
       void this.flush();
@@ -206,7 +230,7 @@ export class ListSync {
       this.timer = setTimeout(() => void this.flush(), RETRY_MS);
     } else {
       // A request the server will never accept: drop it and show the list as it really is.
-      this.set({ inFlight: false, failed: true, pending: this.state.pending.slice(batch.length) });
+      this.set({ inFlight: false, failed: true, pending: rest() });
       // The notice stays only until the real list is back; a later write clears it too.
       void this.client.invalidateQueries({ queryKey: shoppingKey }).then(() => {
         if (!this.disposed && this.timer === undefined) this.set({ failed: false });

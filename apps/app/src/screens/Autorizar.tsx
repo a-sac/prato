@@ -12,6 +12,7 @@ import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
 import { leavePage } from '@/lib/location';
 import { Screen } from '@/shell/Screen';
+import { endListSync } from '@/shopping/sync';
 
 /**
  * Autorizar (spec 013a): the OAuth consent screen. It renders only what the server verified for
@@ -233,6 +234,8 @@ function ConsentForm({
     }
     // The next person on this phone must never see this person's cached data.
     markSignedOut();
+    endListSync(queryClient);
+    await router.options.context.offline.wipe();
     queryClient.clear();
     router.clearCache();
     await toEntrar();

@@ -84,7 +84,7 @@ describe('Compras offline (042f)', () => {
     // The queue is on the phone, under the household.
     const stored = new OfflineStore(kv);
     await waitFor(async () => {
-      expect((await stored.loadQueue(HOUSEHOLD)).ops).toHaveLength(2);
+      expect((await stored.loadQueue(HOUSEHOLD, 'u-a')).ops).toHaveLength(2);
     });
     down = false;
     onlineManager.setOnline(true);
@@ -93,14 +93,14 @@ describe('Compras offline (042f)', () => {
     });
     expect(fake.state.items.filter((i) => i.checked)).toHaveLength(2);
     await waitFor(async () => {
-      expect((await stored.loadQueue(HOUSEHOLD)).ops).toEqual([]);
+      expect((await stored.loadQueue(HOUSEHOLD, 'u-a')).ops).toEqual([]);
     });
   });
 
   it('shows the last snapshot when the load fails offline', async () => {
     const kv = memoryKeyValueStore();
     const seed = new OfflineStore(kv);
-    await seed.saveSnapshot(HOUSEHOLD, body([itemBody('a', { name: 'Arroz' })]));
+    await seed.saveSnapshot(HOUSEHOLD, 'u-a', body([itemBody('a', { name: 'Arroz' })]));
     const api: ShoppingApi = {
       ...fakeShopping(),
       get: () => Promise.reject(new ShoppingLoadError(0)),
@@ -112,7 +112,7 @@ describe('Compras offline (042f)', () => {
   it('does not show the snapshot of another household', async () => {
     const kv = memoryKeyValueStore();
     const seed = new OfflineStore(kv);
-    await seed.saveSnapshot('other-household', body([itemBody('a', { name: 'Arroz' })]));
+    await seed.saveSnapshot('other-household', 'u-a', body([itemBody('a', { name: 'Arroz' })]));
     const api: ShoppingApi = {
       ...fakeShopping(),
       get: () => Promise.reject(new ShoppingLoadError(0)),
@@ -125,7 +125,7 @@ describe('Compras offline (042f)', () => {
   it('a queue left by a previous visit is sent after a remount', async () => {
     const kv = memoryKeyValueStore();
     const seed = new OfflineStore(kv);
-    await seed.saveQueue(HOUSEHOLD, {
+    await seed.saveQueue(HOUSEHOLD, 'u-a', {
       ops: [{ op: 'check', id: 'a', value: true, at: Date.now() }],
       products: {},
     });
@@ -139,7 +139,7 @@ describe('Compras offline (042f)', () => {
   it('never sends a queue stored for another household', async () => {
     const kv = memoryKeyValueStore();
     const seed = new OfflineStore(kv);
-    await seed.saveQueue('other-household', {
+    await seed.saveQueue('other-household', 'u-a', {
       ops: [{ op: 'check', id: 'a', value: true, at: Date.now() }],
       products: {},
     });

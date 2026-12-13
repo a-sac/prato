@@ -1,12 +1,14 @@
 /**
  * Offline storage for the shared list (spec 042f, AC8, ADR-007/091): the queue of ops not yet
  * answered and the last server snapshot, kept in IndexedDB behind a tiny `KeyValueStore` seam (no
- * new dependency). One record, tagged with the household id: a record of another household is
- * never read, and sign-out or an identity change deletes it. Reads are strict and fail closed:
+ * new dependency). One record, tagged with the household id and the session user id: a record of
+ * another household or person is never read (it is deleted on the spot), and sign-out or an
+ * identity change deletes it too. Reads are strict and fail closed:
  * anything malformed is treated as absent.
  */
-import { LIST_BOUNDS } from '@prato/domain';
-import type { ListOp, ListProduct } from '@prato/domain';
+import { AISLES, INGREDIENT_UNITS, LIST_BOUNDS } from '@prato/domain';
+import type { HouseholdProduct, ListOp, ListProduct } from '@prato/domain';
+import { parseRow } from './api.ts';
 import { parseShopping } from './list-api.ts';
 import type { ShoppingBody } from './list-api.ts';
 
@@ -109,21 +111,40 @@ function parseOp(v: unknown): ListOp | null {
   return null;
 }
 
+const PRODUCT_NAME_MAX = 120;
+
 function parseProducts(v: unknown): Record<string, ListProduct> {
   const out: Record<string, ListProduct> = {};
   if (!isRecord(v)) return out;
   for (const [key, p] of Object.entries(v)) {
     if (!isRecord(p) || typeof p.name !== 'string') continue;
-    out[key] = p as unknown as ListProduct;
+    const name = p.name.trim();
+    if (name.length === 0 || name.length > PRODUCT_NAME_MAX) continue;
+    const aisle = AISLES.find((a) => a === p.aisle);
+    const unit = INGREDIENT_UNITS.find((u) => u === p.unit);
+    if (!aisle || !unit) continue;
+    out[key] = { name, aisle, unit };
   }
   return out;
 }
 
+function parseRows(v: unknown): HouseholdProduct[] | null {
+  if (!Array.isArray(v)) return null;
+  try {
+    return (v as unknown[]).map(parseRow);
+  } catch {
+    return null;
+  }
+}
+
 interface Stored {
   householdId: string;
+  userId: string;
   ops: ListOp[];
   products: Record<string, ListProduct>;
   snapshot: ShoppingBody | null;
+  /** The household's product rows, for adding known products offline. */
+  productRows: HouseholdProduct[] | null;
 }
 
 export class OfflineStore {
@@ -138,8 +159,15 @@ export class OfflineStore {
     return next;
   }
 
-  private async read(householdId: string): Promise<Stored> {
-    const empty: Stored = { householdId, ops: [], products: {}, snapshot: null };
+  private async read(householdId: string, userId: string): Promise<Stored> {
+    const empty: Stored = {
+      householdId,
+      userId,
+      ops: [],
+      products: {},
+      snapshot: null,
+      productRows: null,
+    };
     let raw: string | undefined;
     try {
       raw = await this.kv.get(KEY);
@@ -149,7 +177,16 @@ export class OfflineStore {
     if (raw === undefined) return empty;
     try {
       const v: unknown = JSON.parse(raw);
-      if (!isRecord(v) || v.householdId !== householdId) return empty;
+      if (!isRecord(v)) return empty;
+      if (v.householdId !== householdId || v.userId !== userId) {
+        // Another person's (or household's) record: fail closed and remove it.
+        try {
+          await this.kv.delete(KEY);
+        } catch {
+          // The tag still keeps it from being read.
+        }
+        return empty;
+      }
       const ops = (Array.isArray(v.ops) ? (v.ops as unknown[]) : [])
         .map(parseOp)
         .filter((o): o is ListOp => o !== null);
@@ -159,7 +196,14 @@ export class OfflineStore {
       } catch {
         snapshot = null;
       }
-      return { householdId, ops, products: parseProducts(v.products), snapshot };
+      return {
+        householdId,
+        userId,
+        ops,
+        products: parseProducts(v.products),
+        snapshot,
+        productRows: parseRows(v.productRows),
+      };
     } catch {
       return empty;
     }
@@ -173,29 +217,44 @@ export class OfflineStore {
     }
   }
 
-  loadQueue(householdId: string): Promise<OfflineQueue> {
+  loadQueue(householdId: string, userId: string): Promise<OfflineQueue> {
     return this.run(async () => {
-      const s = await this.read(householdId);
+      const s = await this.read(householdId, userId);
       return { ops: s.ops, products: s.products };
     });
   }
 
-  saveQueue(householdId: string, queue: OfflineQueue): Promise<void> {
+  saveQueue(householdId: string, userId: string, queue: OfflineQueue): Promise<void> {
     return this.run(async () => {
-      const s = await this.read(householdId);
+      const s = await this.read(householdId, userId);
       const ops = queue.ops.slice(-LIST_BOUNDS.opsMax * 20);
       await this.write({ ...s, ops, products: queue.products });
     });
   }
 
-  loadSnapshot(householdId: string): Promise<ShoppingBody | null> {
-    return this.run(async () => (await this.read(householdId)).snapshot);
+  loadSnapshot(householdId: string, userId: string): Promise<ShoppingBody | null> {
+    return this.run(async () => (await this.read(householdId, userId)).snapshot);
   }
 
-  saveSnapshot(householdId: string, snapshot: ShoppingBody): Promise<void> {
+  saveSnapshot(householdId: string, userId: string, snapshot: ShoppingBody): Promise<void> {
     return this.run(async () => {
-      const s = await this.read(householdId);
+      const s = await this.read(householdId, userId);
       await this.write({ ...s, snapshot });
+    });
+  }
+
+  loadProducts(householdId: string, userId: string): Promise<HouseholdProduct[] | null> {
+    return this.run(async () => (await this.read(householdId, userId)).productRows);
+  }
+
+  saveProducts(
+    householdId: string,
+    userId: string,
+    productRows: readonly HouseholdProduct[],
+  ): Promise<void> {
+    return this.run(async () => {
+      const s = await this.read(householdId, userId);
+      await this.write({ ...s, productRows: [...productRows] });
     });
   }
 

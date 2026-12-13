@@ -1,5 +1,5 @@
 import { defaultListWeek, listSections, localIsoDate } from '@prato/domain';
-import type { IsoDate, ListItem, Product } from '@prato/domain';
+import type { HouseholdProduct, IsoDate, ListItem, Product } from '@prato/domain';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@tanstack/react-router';
 import { ChevronRight, Repeat } from 'lucide-react';
@@ -33,22 +33,36 @@ export function Compras() {
   const { shopping: api, products, offline, auth } = useRouter().options.context;
   const client = useQueryClient();
   const online = useOnline();
-  const householdId = useQuery(meQuery(auth)).data?.household?.id;
+  const me = useQuery(meQuery(auth)).data;
+  const householdId = me?.household?.id;
+  const userId = me?.userId;
   const sync = useListSync(api, client, offline);
   const syncState = useListSyncState(sync);
   const query = useQuery(
     shoppingQuery(api, sync.busy, () =>
-      householdId ? sync.loadSnapshot(householdId) : Promise.resolve(null),
+      householdId && userId ? sync.loadSnapshot(householdId, userId) : Promise.resolve(null),
     ),
+  );
+  const keptProducts = useMemo(
+    () =>
+      householdId && userId
+        ? {
+            load: () => offline.loadProducts(householdId, userId),
+            save: (rows: readonly HouseholdProduct[]) => {
+              void offline.saveProducts(householdId, userId, rows);
+            },
+          }
+        : undefined,
+    [offline, householdId, userId],
   );
   // The queue and the last snapshot are kept per household for offline use (042f).
   useEffect(() => {
-    if (householdId) void sync.hydrate(householdId);
-  }, [householdId, sync]);
+    if (householdId && userId) void sync.hydrate(householdId, userId);
+  }, [householdId, userId, sync]);
   const answer = query.data;
   useEffect(() => {
-    if (answer && householdId) sync.saveSnapshot(answer);
-  }, [answer, householdId, sync]);
+    if (answer && householdId && userId) sync.saveSnapshot(answer);
+  }, [answer, householdId, userId, sync]);
   const nowMs = useNowMs();
   const mounted = useRef(true);
   useEffect(() => {
@@ -309,6 +323,7 @@ export function Compras() {
         exclude={openKeys}
         onAdd={add}
         api={products}
+        kept={keptProducts}
         headingLevel={2}
       />
 
