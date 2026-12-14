@@ -103,7 +103,7 @@
       "foodIds": ["espinafres-crus", "espinafres-cozidos"],
       "buy": "espinafres-crus",
       "phrase": "espinafres",
-      "months": [1, 2, 3, 4, 5, 11, 12],
+      "months": [1, 2, 3, 4, 5, 10, 11, 12],
       "sources": ["dge-2013", "dgs-2012"]
     },
     {
@@ -263,7 +263,7 @@
       "foodIds": ["rucula"],
       "buy": "rucula",
       "phrase": "rúcula",
-      "months": [1, 2, 3, 4, 5, 6, 9, 10, 11, 12],
+      "months": [1, 2, 3, 4, 5, 6, 10, 11, 12],
       "sources": ["dge-2013", "dgs-2012"]
     },
     {
@@ -279,7 +279,7 @@
       "foodIds": ["tomate", "tomate-cherry"],
       "buy": "tomate",
       "phrase": "tomate",
-      "months": [7, 8, 9, 10],
+      "months": [6, 7, 8, 9, 10],
       "sources": ["dge-2013", "dgs-2012"]
     },
     {
