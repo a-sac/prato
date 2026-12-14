@@ -46,3 +46,7 @@ Transformations applied by `apps/app/scripts/foods/`:
 ## Recipe bank
 
 The recipe bank in `content/recipes/` links to this catalog by `foodId`. Its provenance and review checklist are in `content/recipes/NOTICE.md`.
+
+## Seasonal calendar
+
+The seasonal produce calendar in `content/seasonal/` has its own sources and terms: see `content/seasonal/NOTICE.md`.
