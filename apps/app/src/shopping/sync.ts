@@ -12,7 +12,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ListItemBody, ShoppingApi, ShoppingBody } from './list-api.ts';
 import { shoppingKey } from './list-query.ts';
-import type { OfflineStore } from './offline-store.ts';
+import type { OfflineQueue, OfflineStore } from './offline-store.ts';
 
 export interface ListSyncState {
   readonly pending: readonly ListOp[];
@@ -24,6 +24,7 @@ export interface ListSyncState {
 }
 
 const RETRY_MS = 3_000;
+const IDB_TIMEOUT_MS = 2_500;
 
 export class ListSync {
   private state: ListSyncState = { pending: [], inFlight: false, failed: false, ignored: false };
@@ -31,6 +32,8 @@ export class ListSync {
   private readonly products = new Map<string, ListProduct>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
+  /** Ids of ops the server already answered, so a late-loaded stored queue never resends them. */
+  private readonly sentIds = new Set<string>();
 
   constructor(
     private readonly api: ShoppingApi,
@@ -55,20 +58,44 @@ export class ListSync {
     this.userId = userId;
     this.hydrated = false;
     const offline = this.offline;
-    this.hydrating = offline.loadQueue(householdId, userId).then((stored) => {
+    // IndexedDB can hang (Safari private mode, a blocked upgrade): never wait on it for long, or
+    // no write would ever be sent. Past the timeout the queue runs from memory; stored ops that
+    // turn up late are merged in front, minus the ones already sent (ops are idempotent by id).
+    const load = offline.loadQueue(householdId, userId);
+    const timedOut = Symbol('timeout');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<typeof timedOut>((resolve) => {
+      timer = setTimeout(() => {
+        resolve(timedOut);
+      }, IDB_TIMEOUT_MS);
+    });
+    const apply = (stored: OfflineQueue | null): void => {
       if (this.isDisposed() || this.householdId !== householdId || this.userId !== userId) {
         return;
       }
-      this.hydrated = true;
-      for (const [key, p] of Object.entries(stored.products)) {
-        if (!this.products.has(key)) this.products.set(key, p);
+      if (stored) {
+        for (const [key, p] of Object.entries(stored.products)) {
+          if (!this.products.has(key)) this.products.set(key, p);
+        }
       }
-      if (stored.ops.length > 0) {
-        this.set({ pending: [...stored.ops, ...this.state.pending] });
-        void this.flush();
+      const known = new Set([...this.state.pending.map((o) => o.id), ...this.sentIds]);
+      const ops = (stored?.ops ?? []).filter((o) => !known.has(o.id));
+      if (ops.length > 0) this.set({ pending: [...ops, ...this.state.pending] });
+      else if (!this.hydrated) this.persist();
+      this.hydrated = true;
+      void this.flush();
+    };
+    const stored = load.catch(() => null);
+    this.hydrating = Promise.race([stored, timeout]).then((r) => {
+      clearTimeout(timer);
+      if (r === timedOut) {
+        if (!this.isDisposed() && this.householdId === householdId && this.userId === userId) {
+          this.hydrated = true;
+          void this.flush();
+        }
+        void stored.then(apply);
       } else {
-        this.persist();
-        void this.flush();
+        apply(r);
       }
     });
     return this.hydrating;
@@ -88,7 +115,16 @@ export class ListSync {
 
   /** The last stored answer for this household, if any. */
   loadSnapshot(householdId: string, userId: string): Promise<ShoppingBody | null> {
-    return this.offline ? this.offline.loadSnapshot(householdId, userId) : Promise.resolve(null);
+    if (!this.offline) return Promise.resolve(null);
+    // A hung store must not hold the list's first load: show the network answer instead.
+    return Promise.race([
+      this.offline.loadSnapshot(householdId, userId).catch(() => null),
+      new Promise<null>((resolve) =>
+        setTimeout(() => {
+          resolve(null);
+        }, IDB_TIMEOUT_MS),
+      ),
+    ]);
   }
 
   private persist(): void {
@@ -219,6 +255,7 @@ export class ListSync {
     const res = await this.api.ops(batch);
     if (this.isDisposed()) return;
     if (res.ok) {
+      for (const o of batch) this.sentIds.add(o.id);
       this.client.setQueryData(shoppingKey, res.body);
       this.set({
         inFlight: false,
@@ -236,6 +273,7 @@ export class ListSync {
       this.timer = setTimeout(() => void this.flush(), RETRY_MS);
     } else {
       // A request the server will never accept: drop it and show the list as it really is.
+      for (const o of batch) this.sentIds.add(o.id);
       this.set({ inFlight: false, failed: true, pending: rest() });
       // The notice stays only until the real list is back; a later write clears it too.
       void this.client.invalidateQueries({ queryKey: shoppingKey }).then(() => {
