@@ -1,0 +1,154 @@
+import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
+import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { t } from '@/i18n';
+import { createQueryClient } from '@/lib/query-client';
+import { createAppRouter } from '@/router';
+import type { ProductsApi } from '@/shopping/api';
+import type { ShoppingBody } from '@/shopping/list-api';
+import { createSeasonalDismissStore, SEASONAL_DISMISS_KEY } from '@/shopping/seasonal';
+import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
+import { NEXT_START, THIS_START, fakeShopping, shoppingBody } from '@/test/fake-shopping';
+
+// The product index is a lazy chunk: a cold first load can exceed the 5 s default.
+vi.setConfig({ testTimeout: 30_000 });
+
+beforeEach(() => {
+  window.localStorage.clear();
+});
+afterEach(() => {
+  cleanup();
+  onlineManager.setOnline(true);
+});
+
+const s = (k: string, v?: Record<string, string | number>) =>
+  t(`screens.shopping.seasonal.${k}` as Parameters<typeof t>[0], v);
+
+const LIST = { rev: 1, generatedAt: '2025-12-08T10:00:00Z', weekChanged: false };
+const body = (): ShoppingBody =>
+  shoppingBody({
+    weeks: [
+      { start: THIS_START, status: 'aprovada', list: LIST },
+      { start: NEXT_START, status: 'none', list: null },
+    ],
+    items: [],
+    recipes: {},
+  });
+
+async function setup(initial = body(), hang = false) {
+  const fake = fakeShopping(initial);
+  // A hanging write keeps the add pending, so the overlay (not a refetch) decides the list.
+  const ops = hang ? vi.fn(() => new Promise<never>(() => undefined)) : fake.ops;
+  const products: ProductsApi = {
+    list: vi.fn(() => Promise.resolve([])),
+    create: vi.fn(),
+    setRecurring: vi.fn(),
+  };
+  const queryClient = createQueryClient();
+  queryClient.setDefaultOptions({ queries: { staleTime: 30_000, retry: false } });
+  const router = createAppRouter({
+    history: createMemoryHistory({ initialEntries: ['/compras'] }),
+    queryClient,
+    auth: fakeAuth(FAKE_ME),
+    shopping: { get: fake.get, ops: ops, generate: fake.generate },
+    products,
+  });
+  await router.load();
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return { ...fake, ops, view };
+}
+
+const card = () => screen.findByRole('region', { name: s('title') }, { timeout: 15_000 });
+
+describe('Compras seasonal card (047b)', () => {
+  it('shows one card with the copy and both buttons, and axe is clean', async () => {
+    const { view } = await setup();
+    const c = await card();
+    expect(within(c).getByText(/^Porque não experimentar .+ esta semana\?$/)).toBeTruthy();
+    expect(within(c).getByText(s('why'))).toBeTruthy();
+    expect(within(c).getByRole('button', { name: /^Adicionar .+ à lista$/ })).toBeTruthy();
+    expect(within(c).getByRole('button', { name: s('dismiss') })).toBeTruthy();
+    expect(screen.getAllByRole('region', { name: s('title') })).toHaveLength(1);
+    const r = await axe.run(view.container);
+    expect(r.violations).toEqual([]);
+  });
+
+  it('adds one op for the key and then hides the card', async () => {
+    const user = userEvent.setup();
+    const { ops } = await setup(body(), true);
+    const c = await card();
+    await user.click(within(c).getByRole('button', { name: /^Adicionar .+ à lista$/ }));
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: s('title') })).toBeNull();
+    });
+    await waitFor(() => {
+      expect(ops).toHaveBeenCalled();
+    });
+    const sent = ops.mock.calls.flatMap((c) => [
+      ...(c[0] as readonly { op: string; key?: string }[]),
+    ]);
+    const adds = sent.filter((o) => o.op === 'add');
+    expect(adds).toHaveLength(1);
+    expect(adds[0]?.key).toMatch(/^food:/);
+    expect(screen.getByText(/^Na lista: /)).toBeTruthy();
+  });
+
+  it('"Agora não" hides it, stores the week and says so', async () => {
+    const user = userEvent.setup();
+    await setup();
+    const c = await card();
+    await user.click(within(c).getByRole('button', { name: s('dismiss') }));
+    expect(screen.queryByRole('region', { name: s('title') })).toBeNull();
+    expect(screen.getByText(s('dismissed'))).toBeTruthy();
+    expect(JSON.parse(window.localStorage.getItem(SEASONAL_DISMISS_KEY) ?? '[]')).toEqual([
+      THIS_START,
+    ]);
+  });
+
+  it('stays hidden when the week was dismissed earlier, but next week still shows', async () => {
+    window.localStorage.setItem(SEASONAL_DISMISS_KEY, JSON.stringify([THIS_START]));
+    const user = userEvent.setup();
+    await setup();
+    await screen.findByText(t('screens.shopping.addLabel'));
+    expect(screen.queryByRole('region', { name: s('title') })).toBeNull();
+    await user.click(screen.getByRole('button', { name: t('screens.week.nextWeek') }));
+    expect(await card()).toBeTruthy();
+  });
+});
+
+describe('seasonal dismissal store', () => {
+  it('keeps only the last 8 weeks', () => {
+    const mem = new Map<string, string>();
+    const store = createSeasonalDismissStore(() => ({
+      getItem: (k) => mem.get(k) ?? null,
+      setItem: (k, v) => void mem.set(k, v),
+    }));
+    for (let i = 1; i <= 10; i++) store.dismiss(`2026-01-${String(i).padStart(2, '0')}`);
+    expect(store.getSnapshot()).toHaveLength(8);
+    expect(store.getSnapshot()[0]).toBe('2026-01-03');
+  });
+
+  it('reads as not dismissed on any storage error and still works', () => {
+    const store = createSeasonalDismissStore(() => {
+      throw new Error('denied');
+    });
+    expect(store.getSnapshot()).toEqual([]);
+    store.dismiss('2026-01-05');
+    expect(store.getSnapshot()).toEqual(['2026-01-05']);
+  });
+
+  it('ignores corrupt stored values', () => {
+    const store = createSeasonalDismissStore(() => ({
+      getItem: () => '{"a":1}',
+      setItem: () => undefined,
+    }));
+    expect(store.getSnapshot()).toEqual([]);
+  });
+});

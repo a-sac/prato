@@ -129,3 +129,5 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-14 | 025b3 MCP `body` tool: `status` and `measure` (own data only, never sets dietitian-reviewed) (critical, owner-approved) | done | PR #155 | 1 | ADR-107 |
 | 2026-12-14 | 047a Seasonal calendar content + validator + pure `seasonal/` functions (per-row source re-check follow-up open) | done | PR #161 | 1 | ADR-108 |
 | 2026-12-14 | 042f review follow-up: IndexedDB timeout with in-memory fallback (no double send), "Por sincronizar" whenever ops are queued | done | PR #163 | 1 | – |
+
+- 2026-12-14: 047b done on feat/047b-seasonal-compras-card (Compras seasonal card); Playwright e2e for it still owed.

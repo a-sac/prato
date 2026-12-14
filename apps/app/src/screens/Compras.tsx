@@ -17,6 +17,9 @@ import { AisleSection } from '@/shopping/AisleSection';
 import { aisleLabel, QuickAdd } from '@/shopping/QuickAdd';
 import { meQuery } from '@/auth/session';
 import { shoppingKey, shoppingQuery } from '@/shopping/list-query';
+import { productListQuery } from '@/shopping/query';
+import { SeasonalCard } from '@/shopping/SeasonalCard';
+import { useSeasonalDismissed, useSeasonalSuggestion } from '@/shopping/seasonal';
 import { overlayItems, useListSync, useListSyncState } from '@/shopping/sync';
 
 const s = (key: string, vars?: Record<string, string | number>) =>
@@ -55,6 +58,7 @@ export function Compras() {
         : undefined,
     [offline, sync, householdId, userId],
   );
+  const productRows = useQuery(productListQuery(products, keptProducts));
   // The queue and the last snapshot are kept per household for offline use (042f).
   useEffect(() => {
     if (householdId && userId) void sync.hydrate(householdId, userId);
@@ -124,6 +128,22 @@ export function Compras() {
     const items = overlayItems(data, syncState.pending, sync.product, now);
     return listSections(items, start, localIsoDate(now, 'Europe/Lisbon'));
   }, [data, start, syncState.pending, sync, nowMs]);
+
+  const openKeys = useMemo(
+    () => (view ? [...view.aisles.flatMap((a) => a.items), ...view.toCheck].map((i) => i.key) : []),
+    [view],
+  );
+  const { dismissed, dismiss: dismissSeasonal } = useSeasonalDismissed(start);
+  const seasonal = useSeasonalSuggestion({
+    enabled: !!data && !!start && !selecting && !dismissed && start >= data.weeks[0].start,
+    week: start,
+    rows: productRows.data,
+    onList: openKeys,
+  });
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const focusList = () => {
+    (listRef.current ?? pickerRef.current)?.focus();
+  };
 
   if (query.isError && !data) {
     return (
@@ -220,14 +240,19 @@ export function Compras() {
     }
   }
 
-  const openKeys = [...view.aisles.flatMap((a) => a.items), ...view.toCheck].map((i) => i.key);
   const visible =
     view.aisles.length + view.toCheck.length + view.cart.length + view.atHome.length > 0;
   const hasList = week.list !== null;
 
   return (
     <Screen title={t('nav.shopping')}>
-      <div role="group" aria-label={t('screens.week.pickWeek')} className="mt-2 flex gap-2">
+      <div
+        ref={pickerRef}
+        tabIndex={-1}
+        role="group"
+        aria-label={t('screens.week.pickWeek')}
+        className="mt-2 flex gap-2 outline-none"
+      >
         {data.weeks.map((w, i) => (
           <button
             key={w.start}
@@ -327,6 +352,24 @@ export function Compras() {
         headingLevel={2}
       />
 
+      {seasonal && !selecting ? (
+        <SeasonalCard
+          phrase={seasonal.suggestion.phrase}
+          product={seasonal.product}
+          onAdd={() => {
+            focusList();
+            // One card per week: once added, the next-ranked item must not take its place.
+            dismissSeasonal(start);
+            add(seasonal.product);
+          }}
+          onDismiss={() => {
+            focusList();
+            dismissSeasonal(start);
+            setStatus({ tone: 'info', text: s('seasonal.dismissed') });
+          }}
+        />
+      ) : null}
+
       {visible && !selecting && selectable.length > 0 ? (
         <button
           ref={selectRef}
@@ -343,7 +386,7 @@ export function Compras() {
       {!visible ? (
         <EmptyState title={s('emptyTitle')} body={s('emptyBody')} />
       ) : (
-        <div ref={listRef} className="flex flex-col gap-4">
+        <div ref={listRef} tabIndex={-1} className="flex flex-col gap-4 outline-none">
           {view.aisles.map((a) => (
             <AisleSection
               key={a.aisle}

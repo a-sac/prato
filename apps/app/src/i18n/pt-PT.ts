@@ -262,6 +262,15 @@ export const ptPT = {
       failed: 'Não foi possível concluir. Tenta outra vez.',
     },
     shopping: {
+      seasonal: {
+        title: 'Sugestão da época',
+        prompt: 'Porque não experimentar {phrase} esta semana?',
+        why: 'É da época em Portugal.',
+        add: 'Adicionar à lista',
+        addNamed: 'Adicionar {name} à lista',
+        dismiss: 'Agora não',
+        dismissed: 'Fica para outra semana.',
+      },
       emptyTitle: 'A lista de compras está vazia',
       emptyBody: 'Adiciona o que falta, ou faz a lista a partir da semana.',
       addLabel: 'Adicionar à lista',
