@@ -22,7 +22,8 @@ export function homeCellKey(
 
 /**
  * The cell `viewer` may give guests to (ADR-042 edit rule): a shared cell, or their own individual
- * cell. Anything else, including an unknown key, is `null`.
+ * cell when it is the meal's home cell (never a second individual cell at the same meal). Anything
+ * else, including an unknown key, is `null`.
  */
 export function guestCell(
   meals: readonly PlannedMeal[],
@@ -32,7 +33,12 @@ export function guestCell(
   const cell = meals.find((m) => m.key === key);
   if (!cell) return null;
   if (cell.kind === 'shared') return cell;
-  return cell.kind === 'individual' && cell.eaters[0] === viewer ? cell : null;
+  // Guests attach to the home cell (`homeCellKey`), so only that individual cell is editable.
+  return cell.kind === 'individual' &&
+    cell.eaters[0] === viewer &&
+    homeCellKey(meals, cell.date, cell.meal) === cell.key
+    ? cell
+    : null;
 }
 
 const order = (a: MealGuests, b: MealGuests): number =>

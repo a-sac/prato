@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { IsoDate } from '../dates';
 import type { CellKind, PersonalMeal, PlannedMeal } from '../planner/types';
 import type { Ingredient, RecipeContent } from '../recipes/types';
+import { PREF_SCALES } from '../servings/bounds';
+import { guestTotal, type MealGuests } from '../servings/guests';
 import type { HouseholdServing } from '../servings/types';
 import { plannedMeal } from '../../test/arbitraries/servings';
 import { aggregateDemand } from './aggregate';
@@ -518,6 +520,151 @@ describe('weekDemand conservation and privacy properties', () => {
         for (const line of allLines(marked)) {
           for (const u of line.uses) expect(u).toBe('r-shared');
         }
+      }),
+      RUN,
+    );
+  });
+});
+
+describe('weekDemand guests properties (036 G1-G5)', () => {
+  const FROM: IsoDate = '2027-01-05';
+  const DATES: IsoDate[] = ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07'];
+  const rowsArb = fc.array(
+    fc.record({
+      kind: fc.constantFrom<CellKind[]>('shared', 'individual'),
+      scale: fc.integer({ min: 2, max: 6 }).map((n) => n / 2),
+      unfilled: fc.boolean(),
+      guests: fc.option(
+        fc
+          .record({
+            adults: fc.integer({ min: 0, max: 10 }),
+            children: fc.integer({ min: 0, max: 10 }),
+            scale: fc.constantFrom(...PREF_SCALES),
+          })
+          .filter((g) => g.adults + g.children >= 1 && g.adults + g.children <= 10),
+        { nil: undefined },
+      ),
+    }),
+    { minLength: 4, maxLength: 4 },
+  );
+  type Row = (typeof rowsArb extends fc.Arbitrary<(infer R)[]> ? R : never) & object;
+
+  const build = (rows: readonly Row[], label: string | null) => {
+    const meals = rows.map((r, i) =>
+      plannedMeal({
+        key: `k${String(i)}`,
+        date: DATES[i] ?? FROM,
+        kind: r.kind,
+        recipeId: 'r-1',
+        ...(r.unfilled ? { unfilled: 'noEligibleRecipe' as const } : {}),
+      }),
+    );
+    const servings = rows.map((r, i) => sv(`k${String(i)}`, 'm-a', r.scale));
+    const guests: MealGuests[] = rows.flatMap((r, i) =>
+      r.guests ? [{ date: DATES[i] ?? FROM, meal: 'lunch' as const, ...r.guests, label }] : [],
+    );
+    return { meals, servings, guests };
+  };
+  const counted = (rows: readonly Row[]) =>
+    rows
+      .map((r, i) => ({ r, date: DATES[i] ?? FROM }))
+      .filter((x) => !x.r.unfilled && x.date >= FROM);
+  const total = (g: { adults: number; children: number; scale: number }) => guestTotal(g);
+  const near = (a: number, b: number) => {
+    expect(Math.abs(a - b)).toBeLessThanOrEqual(1e-9 * Math.max(1, Math.abs(a), Math.abs(b)));
+  };
+  const eggs = (d: readonly Demand[]) =>
+    d.filter((x) => x.name === 'Egg' && x.unit === 'unit').reduce((s, x) => s + (x.qty ?? 0), 0);
+
+  it('G1: guests add guestTotal * qty / servings per counted cell; q.b. lines unchanged', () => {
+    fc.assert(
+      fc.property(rowsArb, (rows) => {
+        const { meals, servings, guests } = build(rows, null);
+        const without = weekDemand(base({ from: FROM, meals, servings, guests: [] }));
+        const withG = weekDemand(base({ from: FROM, meals, servings, guests }));
+        let rice = 0;
+        let egg = 0;
+        for (const { r } of counted(rows)) {
+          if (!r.guests) continue;
+          rice += (total(r.guests) * 200) / 2;
+          egg += (total(r.guests) * 2) / 2;
+        }
+        near(sumOf(withG.demand, 'f-a', 'g') - sumOf(without.demand, 'f-a', 'g'), rice);
+        near(eggs(withG.demand) - eggs(without.demand), egg);
+        const qb = (d: readonly Demand[]) => d.filter((x) => x.qty === null);
+        expect(qb(withG.demand)).toEqual(qb(without.demand));
+        expect(withG.missingRecipes).toBe(without.missingRecipes);
+      }),
+      RUN,
+    );
+  });
+
+  it('G2: guests [] is the members-only demand; entries without a counted cell change nothing', () => {
+    fc.assert(
+      fc.property(rowsArb, (rows) => {
+        const { meals, servings } = build(rows, null);
+        const out = weekDemand(base({ from: FROM, meals, servings, guests: [] }));
+        let rice = 0;
+        for (const { r } of counted(rows)) rice += (r.scale * 200) / 2;
+        near(sumOf(out.demand, 'f-a', 'g'), rice);
+        const stray: MealGuests[] = [
+          { date: '2026-12-01', meal: 'lunch', adults: 3, children: 2, scale: 2, label: null },
+          { date: '2027-01-05', meal: 'dinner', adults: 3, children: 2, scale: 2, label: null },
+        ];
+        expect(weekDemand(base({ from: FROM, meals, servings, guests: stray }))).toEqual(out);
+      }),
+      RUN,
+    );
+  });
+
+  it('G3: demand is monotone in adults, children and scale', () => {
+    fc.assert(
+      fc.property(
+        rowsArb,
+        fc.integer({ min: 0, max: 5 }),
+        fc.integer({ min: 0, max: 5 }),
+        fc.integer({ min: 0, max: 4 }),
+        fc.integer({ min: 0, max: 4 }),
+        fc.integer({ min: 0, max: PREF_SCALES.length - 1 }),
+        fc.integer({ min: 0, max: PREF_SCALES.length - 1 }),
+        (rows, a, c, da, dc, s1, s2) => {
+          fc.pre(a + c >= 1);
+          const lo = { adults: a, children: c, scale: PREF_SCALES[Math.min(s1, s2)] ?? 1 };
+          const hi = {
+            adults: a + da,
+            children: c + dc,
+            scale: PREF_SCALES[Math.max(s1, s2)] ?? 1,
+          };
+          const run = (g: typeof lo) => {
+            const { meals, servings } = build(rows, null);
+            const guests: MealGuests[] = meals.map((m) => ({
+              date: m.date,
+              meal: m.meal,
+              ...g,
+              label: null,
+            }));
+            return weekDemand(base({ from: FROM, meals, servings, guests })).demand;
+          };
+          const [l, h] = [run(lo), run(hi)];
+          expect(sumOf(h, 'f-a', 'g')).toBeGreaterThanOrEqual(sumOf(l, 'f-a', 'g') - 1e-9);
+          expect(eggs(h)).toBeGreaterThanOrEqual(eggs(l) - 1e-9);
+        },
+      ),
+      RUN,
+    );
+  });
+
+  it('G5: the label and the counts never reach the output', () => {
+    const KEYS = new Set(['foodId', 'name', 'unit', 'qty', 'gramsEach', 'use']);
+    fc.assert(
+      fc.property(rowsArb, (rows) => {
+        const planted = build(rows, '§secret');
+        const plain = build(rows, null);
+        const out = weekDemand(base({ from: FROM, ...planted }));
+        expect(JSON.stringify(out)).not.toContain('§');
+        for (const d of out.demand) for (const k of Object.keys(d)) expect(KEYS.has(k)).toBe(true);
+        expect(Object.keys(out).sort()).toEqual(['demand', 'missingRecipes']);
+        expect(out).toEqual(weekDemand(base({ from: FROM, ...plain })));
       }),
       RUN,
     );

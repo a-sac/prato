@@ -22,6 +22,7 @@ import {
 } from '../servings/guests';
 import type { PlannedMeal } from '../planner/types';
 import { PREF_SCALES } from '../servings/bounds';
+import { checkAll } from '../planner';
 import { weekDemand } from '../grocery/demand';
 import type { RecipeContent } from '../recipes/types';
 import {
@@ -31,7 +32,9 @@ import {
   loadWeekDoc,
   partsAt,
   setGuests,
+  forCheck,
   splitDraft,
+  swapOptions,
   weekViewFor,
   type WeekDoc,
 } from '.';
@@ -143,6 +146,19 @@ describe('guestCell (AC6)', () => {
     expect(guestCell(household.meals, lunchbox.key, lunchbox.eaters[0] ?? '')).toBeNull();
     expect(asB('nope')).toBeNull();
   });
+  it('two individual cells at one meal: only the home (first) one takes guests', () => {
+    const second: PlannedMeal = {
+      ...individual,
+      key: 'second-individual',
+      eaters: [individual.eaters[0] === A ? B : A],
+    };
+    const meals = [individual, second];
+    const [o1, o2] = [individual.eaters[0] ?? '', second.eaters[0] ?? ''];
+    expect(homeCellKey(meals, individual.date, individual.meal)).toBe(individual.key);
+    expect(guestCell(meals, individual.key, o1)).toEqual(individual);
+    expect(guestCell(meals, second.key, o2)).toBeNull();
+    expect(guestCell(meals, second.key, o1)).toBeNull();
+  });
 });
 
 describe('setGuests / load / carry (AC5, AC6)', () => {
@@ -178,42 +194,62 @@ describe('setGuests / load / carry (AC5, AC6)', () => {
     expect(codeOf([{ ...entry, memberId: 'x' }])).toBe('badShape');
     expect(codeOf([entry, entry])).toBe('duplicateKey');
     expect(codeOf([{ ...entry, date: addDays(START, 9) }])).toBe('badDate');
-    expect(codeOf([{ ...entry, date: lunchbox.date, meal: lunchbox.meal }])).toBe('ok');
     expect(codeOf(Array.from({ length: 15 }, () => entry))).toBe('tooMany');
     expect(codeOf([{ ...entry, adults: 8, children: 3 }])).toBe('outOfBounds');
     expect(codeOf([{ ...entry, adults: 0, children: 0 }])).toBe('outOfBounds');
     expect(codeOf([{ ...entry, label: ' x ' }])).toBe('badShape');
     expect(codeOf('x')).toBe('badShape');
   });
-  it('an entry with no home cell is an orphan (badKey)', () => {
-    const d = clone(household);
-    const lb = d.meals.filter((m) => m.date === lunchbox.date && m.meal === lunchbox.meal);
-    const orphan = lb.every((m) => m.kind === 'lunchbox');
-    if (orphan)
-      expect(codeOf([{ ...entry, date: lunchbox.date, meal: lunchbox.meal }])).toBe('badKey');
+  it('an entry with no home cell is an orphan (badKey) and an off-grid scale is outOfBounds', () => {
+    const d: WeekDoc = {
+      ...clone(household),
+      meals: household.meals.filter(
+        (m) => m.kind === 'lunchbox' || m.date !== lunchbox.date || m.meal !== lunchbox.meal,
+      ),
+    };
+    expect(d.meals.some((m) => m.date === lunchbox.date && m.meal === lunchbox.meal)).toBe(true);
+    expect(
+      d.meals.filter(
+        (m) => m.date === lunchbox.date && m.meal === lunchbox.meal && m.kind !== 'lunchbox',
+      ),
+    ).toEqual([]);
+    const r = loadWeekDoc(
+      clone({ ...d, guests: [{ ...entry, date: lunchbox.date, meal: lunchbox.meal }] }),
+      MEMBER_IDS,
+    );
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.issues?.map((i) => i.code)).toContain('badKey');
+    expect(codeOf([{ ...entry, scale: 1.1 }])).toBe('outOfBounds');
   });
 
   it('G8: carry keeps a subset from today on, idempotently, and every kept entry loads', () => {
-    const a = household.meals.find((m) => m.kind === 'shared' && m.date === addDays(START, 2));
-    const b = household.meals.find((m) => m.kind === 'shared' && m.date === addDays(START, 4));
-    if (!a || !b) throw new Error('fixture');
-    const d = setGuests(setGuests(household, a, G), b, G);
-    const kept = carryGuests(d.guests, household.meals, addDays(START, 3));
-    expect(kept.map((g) => g.date)).toEqual([b.date]);
-    expect(carryGuests(kept, household.meals, addDays(START, 3))).toEqual(kept);
+    const homes = household.meals.filter((m) => m.kind === 'shared');
     expect(carryGuests(undefined, household.meals, START)).toEqual([]);
-    expect(
-      carryGuests(
-        d.guests,
-        household.meals.filter((m) => m.key !== b.key),
-        START,
-      ).some((g) => g.date === b.date),
-    ).toBe(
-      household.meals.some(
-        (m) => m.key !== b.key && m.date === b.date && m.meal === b.meal && m.kind !== 'lunchbox',
+    fc.assert(
+      fc.property(
+        fc.subarray([...homes]),
+        fc.integer({ min: 0, max: 7 }),
+        fc.subarray([...household.meals]),
+        (picked, offset, remaining) => {
+          const today = addDays(START, offset);
+          const d = picked.reduce((doc, c) => setGuests(doc, c, G), household);
+          const kept = carryGuests(d.guests, remaining, today);
+          for (const g of kept) {
+            expect(d.guests).toContainEqual(g);
+            expect(g.date >= today).toBe(true);
+            expect(homeCellKey(remaining, g.date, g.meal)).not.toBeNull();
+          }
+          // Nothing is dropped for another reason.
+          const expected = (d.guests ?? []).filter(
+            (g) => g.date >= today && homeCellKey(remaining, g.date, g.meal) !== null,
+          );
+          expect(kept).toEqual(expected);
+          expect(carryGuests(kept, remaining, today)).toEqual(kept);
+          expect(loadWeekDoc(clone({ ...household, guests: kept }), MEMBER_IDS).ok).toBe(true);
+        },
       ),
+      { numRuns: 200 },
     );
-    expect(loadWeekDoc(clone({ ...household, guests: kept }), MEMBER_IDS).ok).toBe(true);
   });
 });
 
@@ -325,13 +361,42 @@ describe('weekViewFor (AC7)', () => {
     }
     expect(weekViewFor(A, household, persons[A] ?? null, MEMBERS).guests).toEqual([]);
   });
-  it('G6: guests change nothing of any viewer except the guests list', () => {
-    const d = setGuests(household, individual, G);
-    for (const id of MEMBER_IDS) {
-      const a = weekViewFor(id, household, persons[id] ?? null, MEMBERS);
-      const b = weekViewFor(id, d, persons[id] ?? null, MEMBERS);
-      expect({ ...b, guests: [] }).toEqual(a);
-    }
+  it('G6: guests change nothing of any viewer, check or swap except the guests list', () => {
+    const cells = household.meals.filter((m) => m.kind !== 'lunchbox');
+    const approved: WeekDoc = { ...household, approvedBy: [A], approvedAt: null };
+    const swaps = (doc: WeekDoc, viewer: string) =>
+      swapOptions(inp, doc, persons, shared.key, viewer);
+    const before = {
+      check: checkAll(...forCheck(approved, persons), inp),
+      swapA: swaps(approved, A),
+      swapB: swaps(approved, B),
+    };
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...cells),
+        fc.integer({ min: 0, max: 10 }),
+        fc.integer({ min: 0, max: 10 }),
+        fc.constantFrom(...PREF_SCALES),
+        (cell, adults, children, scale) => {
+          fc.pre(adults + children >= 1 && adults + children <= 10);
+          const d = setGuests(approved, cell, { adults, children, scale, label: 'x' });
+          expect(d.guests).toHaveLength(1);
+          expect(d.servings).toEqual(approved.servings);
+          expect(d.meals).toEqual(approved.meals);
+          expect(d.approvedBy).toEqual(approved.approvedBy);
+          expect(d.approvedAt).toEqual(approved.approvedAt);
+          expect(checkAll(...forCheck(d, persons), inp)).toEqual(before.check);
+          expect(swaps(d, A)).toEqual(before.swapA);
+          expect(swaps(d, B)).toEqual(before.swapB);
+          for (const id of MEMBER_IDS) {
+            const a = weekViewFor(id, approved, persons[id] ?? null, MEMBERS);
+            const b = weekViewFor(id, d, persons[id] ?? null, MEMBERS);
+            expect({ ...b, guests: [] }).toEqual(a);
+          }
+        },
+      ),
+      { numRuns: 200 },
+    );
   });
 });
 
