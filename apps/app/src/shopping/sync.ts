@@ -6,7 +6,7 @@
  * survives a reload and is sent when the phone is online again.
  */
 import { applyListOps, LIST_BOUNDS } from '@prato/domain';
-import type { ListItem, ListOp, ListProduct, Product } from '@prato/domain';
+import type { HouseholdProduct, ListItem, ListOp, ListProduct, Product } from '@prato/domain';
 import { onlineManager } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
@@ -78,6 +78,12 @@ export class ListSync {
   saveSnapshot(body: ShoppingBody): void {
     if (this.disposed || !this.offline || this.householdId === null || this.userId === null) return;
     void this.offline.saveSnapshot(this.householdId, this.userId, body);
+  }
+
+  /** Keeps the household's product rows; nothing is written once this queue has ended (sign-out). */
+  saveProducts(householdId: string, userId: string, rows: readonly HouseholdProduct[]): void {
+    if (this.disposed || !this.offline) return;
+    void this.offline.saveProducts(householdId, userId, rows);
   }
 
   /** The last stored answer for this household, if any. */

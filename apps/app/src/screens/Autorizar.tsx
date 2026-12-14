@@ -235,9 +235,9 @@ function ConsentForm({
     // The next person on this phone must never see this person's cached data.
     markSignedOut();
     endListSync(queryClient);
-    await router.options.context.offline.wipe();
     queryClient.clear();
     router.clearCache();
+    await router.options.context.offline.wipeWithin(1000);
     await toEntrar();
   }
 

@@ -148,4 +148,30 @@ describe('Compras offline (042f)', () => {
     await screen.findByRole('checkbox', { name: /Arroz/ });
     expect(fake.ops).not.toHaveBeenCalled();
   });
+  it('AC8: ignored ops after a flush show the notice with the refreshed list, then clear it', async () => {
+    const user = userEvent.setup();
+    const fake = fakeShopping(body([itemBody('a', { name: 'Arroz' })]));
+    const api: ShoppingApi = {
+      get: fake.get,
+      generate: fake.generate,
+      // The server turns the check down: the answer is the list as it really is.
+      ops: () =>
+        Promise.resolve({
+          ok: true,
+          body: body([itemBody('a', { name: 'Arroz', checked: false })]),
+          ignored: 1,
+        }),
+    };
+    const kv = memoryKeyValueStore();
+    await setup(api, new OfflineStore(kv), kv);
+    await user.click(await screen.findByRole('checkbox', { name: /Arroz/ }));
+    expect(await screen.findByText(s('syncIgnored'))).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /Arroz/ })).not.toBeChecked();
+    await waitFor(
+      () => {
+        expect(screen.queryByText(s('syncIgnored'))).not.toBeInTheDocument();
+      },
+      { timeout: 10_000 },
+    );
+  });
 });

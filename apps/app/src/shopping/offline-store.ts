@@ -258,6 +258,17 @@ export class OfflineStore {
     });
   }
 
+  /**
+   * Wipe that never holds the caller up: IndexedDB can hang (a known iOS Safari bug), and sign-out
+   * must finish. The wipe stays queued and runs when storage answers.
+   */
+  wipeWithin(ms: number): Promise<void> {
+    return Promise.race([
+      this.wipe().catch(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    ]);
+  }
+
   /** Sign-out or identity change: nothing of this person's list stays on the phone. */
   wipe(): Promise<void> {
     return this.run(async () => {

@@ -49,11 +49,11 @@ export function Compras() {
         ? {
             load: () => offline.loadProducts(householdId, userId),
             save: (rows: readonly HouseholdProduct[]) => {
-              void offline.saveProducts(householdId, userId, rows);
+              sync.saveProducts(householdId, userId, rows);
             },
           }
         : undefined,
-    [offline, householdId, userId],
+    [offline, sync, householdId, userId],
   );
   // The queue and the last snapshot are kept per household for offline use (042f).
   useEffect(() => {
