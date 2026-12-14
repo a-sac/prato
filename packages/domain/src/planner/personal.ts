@@ -10,7 +10,7 @@ import {
   type Slot,
   type SlotKind,
 } from '../plan-rules/types';
-import { nextFloat, seedRng, type RngState } from '../random';
+import { hashString, nextFloat, seedRng, type RngState } from '../random';
 import type { PlannerRecipe, RecipeTag } from '../recipes/types';
 import { SENSITIVITIES, type Sensitivity } from '../sensitivities';
 import {
@@ -347,7 +347,7 @@ export function planPersonal(
   for (const m of eaten) tally(x, eatenDish(x, m));
   const plans = slotPlans(x);
   const uses = new Map<string, number>();
-  let rng: RngState = seedRng((input.seed ^ hashId(p.eater.memberId)) >>> 0);
+  let rng: RngState = seedRng((input.seed ^ hashString(p.eater.memberId)) >>> 0);
   const draw = () => {
     const [v, next] = nextFloat(rng);
     rng = next;
@@ -556,16 +556,6 @@ function ruleShort(x: Person): string[] {
       );
     })
     .map((rule) => rule.id);
-}
-
-/** FNV-1a over UTF-16 code units: a per-member seed offset (pure, stable). */
-function hashId(s: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i += 1) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return h;
 }
 
 /**
