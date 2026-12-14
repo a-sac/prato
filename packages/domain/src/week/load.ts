@@ -339,7 +339,7 @@ function guestEntries(
     const pair = `${date}|${meal}`;
     if (seen.has(pair)) r.err('duplicateKey', p);
     seen.add(pair);
-    if (cells.length > 0 && homeCellKey(cells, date, meal) === null) r.err('badKey', p);
+    if (Array.isArray(meals) && homeCellKey(cells, date, meal) === null) r.err('badKey', p);
   });
 }
 

@@ -6,8 +6,9 @@ import { guestParts, type GuestsInput, type MealGuests } from '../servings/guest
 import type { WeekDoc } from './types';
 
 /**
- * The cell guests belong to at `(date, meal)`: the shared cell, else the first individual cell.
- * A lunch box is never a home cell. `null` when nobody eats at home then.
+ * The cell guests belong to at `(date, meal)`: the shared cell, else the individual cell with the
+ * smallest `key` (so the choice never depends on `meals` order). A lunch box is never a home cell.
+ * `null` when nobody eats at home then.
  */
 export function homeCellKey(
   meals: readonly Pick<PlannedMeal, 'key' | 'date' | 'meal' | 'kind'>[],
@@ -15,9 +16,10 @@ export function homeCellKey(
   meal: Meal,
 ): string | null {
   const at = meals.filter((m) => m.date === date && m.meal === meal);
-  return (
-    (at.find((m) => m.kind === 'shared') ?? at.find((m) => m.kind === 'individual'))?.key ?? null
-  );
+  const byKey = (a: { key: string }, b: { key: string }): number =>
+    a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+  const pick = (kind: string) => at.filter((m) => m.kind === kind).sort(byKey)[0];
+  return (pick('shared') ?? pick('individual'))?.key ?? null;
 }
 
 /**

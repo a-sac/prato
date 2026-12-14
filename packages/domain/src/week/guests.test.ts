@@ -222,6 +222,15 @@ describe('setGuests / load / carry (AC5, AC6)', () => {
     expect(codeOf([{ ...entry, scale: 1.1 }])).toBe('outOfBounds');
   });
 
+  it('an entry with empty meals is an orphan (badKey)', () => {
+    const r = loadWeekDoc(
+      clone({ ...household, meals: [], servings: [], guests: [entry] }),
+      MEMBER_IDS,
+    );
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.issues?.map((i) => i.code)).toContain('badKey');
+  });
+
   it('G8: carry keeps a subset from today on, idempotently, and every kept entry loads', () => {
     const homes = household.meals.filter((m) => m.kind === 'shared');
     expect(carryGuests(undefined, household.meals, START)).toEqual([]);
@@ -337,6 +346,70 @@ describe('weekDemand with guests (AC4)', () => {
       unfilled: 'noEligibleRecipe' as const,
     };
     expect(mk([g], cell.date, [unfilled]).demand).toEqual([]);
+  });
+  it('leftover cell with guests counts at the root date (AC11)', () => {
+    const root: PlannedMeal = { ...cell, key: 'root', eaters: [A, B] };
+    const left: PlannedMeal = {
+      ...cell,
+      key: 'left',
+      date: addDays(cell.date, 1),
+      recipeId: null,
+      leftoverOf: 'root',
+      eaters: [A, B],
+    };
+    const gl: MealGuests = { ...g, date: left.date, meal: left.meal, label: null };
+    const run = (from: typeof cell.date) =>
+      weekDemand({
+        from,
+        meals: [root, left],
+        servings: [],
+        personalMeals: [],
+        recipes: new Map([['r-x', rice]]),
+        guests: [gl],
+      });
+    const base = weekDemand({
+      from: cell.date,
+      meals: [root, left],
+      servings: [],
+      personalMeals: [],
+      recipes: new Map([['r-x', rice]]),
+      guests: [],
+    });
+    const sum = (d: { demand: readonly { qty: number | null }[] }) =>
+      d.demand.reduce((n, x) => n + (x.qty ?? 0), 0);
+    expect(sum(run(cell.date))).toBeCloseTo(sum(base) + (400 * guestTotal(gl)) / 4);
+    expect(run(addDays(cell.date, 1)).demand).toEqual([]);
+  });
+  it('individual home cell with guests grows qty and has no use key', () => {
+    const solo: PlannedMeal = { ...cell, key: 'solo', kind: 'individual', eaters: [A] };
+    const run = (guests: MealGuests[]) =>
+      weekDemand({
+        from: solo.date,
+        meals: [solo],
+        servings: [],
+        personalMeals: [],
+        recipes: new Map([['r-x', rice]]),
+        guests,
+      });
+    const out = run([g]);
+    expect(out.demand[0]?.qty).toBeGreaterThan(run([]).demand[0]?.qty ?? 0);
+    expect(Object.keys(out.demand[0] ?? {})).not.toContain('use');
+  });
+  it('shared and individual at the same slot: only the shared cell grows', () => {
+    const solo: PlannedMeal = { ...cell, key: 'solo', kind: 'individual', eaters: [A] };
+    const run = (guests: MealGuests[]) =>
+      weekDemand({
+        from: cell.date,
+        meals: [cell, solo],
+        servings: [],
+        personalMeals: [],
+        recipes: new Map([['r-x', rice]]),
+        guests,
+      });
+    const base = run([]).demand;
+    const out = run([g]).demand;
+    expect(out[0]?.qty).toBeGreaterThan(base[0]?.qty ?? 0);
+    expect(out[1]?.qty).toBeCloseTo(base[1]?.qty ?? 0);
   });
   it('lands on the home cell only: a lunch box adds nothing', () => {
     const box = { ...cell, key: 'box', kind: 'lunchbox' as const };
