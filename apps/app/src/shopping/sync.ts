@@ -2,14 +2,17 @@
  * Serialised op queue for the shared list (spec 042d, ADR-007/091; the 029c pattern). Ops are
  * applied at once to the view through the domain's `applyListOps` (the same code as the server),
  * then sent in order, one request in flight. The server snapshot replaces the cache on every
- * answer; ops not yet answered stay laid over it. In memory only: the offline store is 042f.
+ * answer; ops not yet answered stay laid over it. With an `OfflineStore` (042f) the queue also
+ * survives a reload and is sent when the phone is online again.
  */
 import { applyListOps, LIST_BOUNDS } from '@prato/domain';
-import type { ListItem, ListOp, ListProduct, Product } from '@prato/domain';
+import type { HouseholdProduct, ListItem, ListOp, ListProduct, Product } from '@prato/domain';
+import { onlineManager } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ListItemBody, ShoppingApi, ShoppingBody } from './list-api.ts';
 import { shoppingKey } from './list-query.ts';
+import type { OfflineStore } from './offline-store.ts';
 
 export interface ListSyncState {
   readonly pending: readonly ListOp[];
@@ -32,7 +35,86 @@ export class ListSync {
   constructor(
     private readonly api: ShoppingApi,
     private readonly client: QueryClient,
+    private readonly offline: OfflineStore | null = null,
   ) {}
+
+  private householdId: string | null = null;
+  private userId: string | null = null;
+  private hydrating: Promise<void> | null = null;
+
+  /**
+   * Starts persisting the queue for this household (spec 042f): ops a previous visit left behind
+   * are loaded in front of the ones queued since, then sent. Safe to call more than once.
+   */
+  hydrate(householdId: string, userId: string): Promise<void> {
+    if (this.disposed || !this.offline) return Promise.resolve();
+    if (this.householdId === householdId && this.userId === userId && this.hydrating) {
+      return this.hydrating;
+    }
+    this.householdId = householdId;
+    this.userId = userId;
+    this.hydrated = false;
+    const offline = this.offline;
+    this.hydrating = offline.loadQueue(householdId, userId).then((stored) => {
+      if (this.isDisposed() || this.householdId !== householdId || this.userId !== userId) {
+        return;
+      }
+      this.hydrated = true;
+      for (const [key, p] of Object.entries(stored.products)) {
+        if (!this.products.has(key)) this.products.set(key, p);
+      }
+      if (stored.ops.length > 0) {
+        this.set({ pending: [...stored.ops, ...this.state.pending] });
+        void this.flush();
+      } else {
+        this.persist();
+        void this.flush();
+      }
+    });
+    return this.hydrating;
+  }
+
+  /** Keeps the last server answer for a cold offline load (DR-37). */
+  saveSnapshot(body: ShoppingBody): void {
+    if (this.disposed || !this.offline || this.householdId === null || this.userId === null) return;
+    void this.offline.saveSnapshot(this.householdId, this.userId, body);
+  }
+
+  /** Keeps the household's product rows; nothing is written once this queue has ended (sign-out). */
+  saveProducts(householdId: string, userId: string, rows: readonly HouseholdProduct[]): void {
+    if (this.disposed || !this.offline) return;
+    void this.offline.saveProducts(householdId, userId, rows);
+  }
+
+  /** The last stored answer for this household, if any. */
+  loadSnapshot(householdId: string, userId: string): Promise<ShoppingBody | null> {
+    return this.offline ? this.offline.loadSnapshot(householdId, userId) : Promise.resolve(null);
+  }
+
+  private persist(): void {
+    // Not before hydration finished: an empty queue must not overwrite what is waiting on disk.
+    if (
+      this.disposed ||
+      !this.offline ||
+      this.householdId === null ||
+      this.userId === null ||
+      !this.hydrated
+    ) {
+      return;
+    }
+    const products: Record<string, ListProduct> = {};
+    for (const op of this.state.pending) {
+      if (op.op !== 'add') continue;
+      const p = this.products.get(op.key);
+      if (p) products[op.key] = p;
+    }
+    void this.offline.saveQueue(this.householdId, this.userId, {
+      ops: [...this.state.pending],
+      products,
+    });
+  }
+
+  private hydrated = false;
 
   readonly subscribe = (fn: () => void): (() => void) => {
     this.listeners.add(fn);
@@ -117,15 +199,22 @@ export class ListSync {
   }
 
   private set(patch: Partial<ListSyncState>): void {
+    const before = this.state.pending;
     this.state = { ...this.state, ...patch };
+    if (this.state.pending !== before) this.persist();
     for (const fn of this.listeners) fn();
   }
 
   private async flush(): Promise<void> {
     if (this.disposed || this.state.inFlight || this.state.pending.length === 0) return;
+    // Stored ops go first: wait for them (hydrate flushes when it is done).
+    if (this.householdId !== null && !this.hydrated) return;
     clearTimeout(this.timer);
     this.timer = undefined;
     const batch = this.state.pending.slice(0, LIST_BOUNDS.opsMax);
+    // Removed by identity, so ops added to the queue meanwhile can never shift what is dropped.
+    const sent = new Set<ListOp>(batch);
+    const rest = () => this.state.pending.filter((o) => !sent.has(o));
     this.set({ inFlight: true });
     const res = await this.api.ops(batch);
     if (this.isDisposed()) return;
@@ -134,7 +223,7 @@ export class ListSync {
       this.set({
         inFlight: false,
         failed: false,
-        pending: this.state.pending.slice(batch.length),
+        pending: rest(),
         ignored: res.ignored > 0 || this.state.ignored,
       });
       void this.flush();
@@ -147,7 +236,7 @@ export class ListSync {
       this.timer = setTimeout(() => void this.flush(), RETRY_MS);
     } else {
       // A request the server will never accept: drop it and show the list as it really is.
-      this.set({ inFlight: false, failed: true, pending: this.state.pending.slice(batch.length) });
+      this.set({ inFlight: false, failed: true, pending: rest() });
       // The notice stays only until the real list is back; a later write clears it too.
       void this.client.invalidateQueries({ queryKey: shoppingKey }).then(() => {
         if (!this.disposed && this.timer === undefined) this.set({ failed: false });
@@ -167,17 +256,25 @@ export function endListSync(client: QueryClient): void {
   syncs.delete(client);
 }
 
-export function useListSync(api: ShoppingApi, client: QueryClient): ListSync {
+export function useListSync(
+  api: ShoppingApi,
+  client: QueryClient,
+  offline: OfflineStore | null = null,
+): ListSync {
   const [sync] = useState(() => {
     let s = syncs.get(client);
     if (!s) {
-      s = new ListSync(api, client);
+      s = new ListSync(api, client, offline);
       syncs.set(client, s);
     }
     return s;
   });
   useEffect(() => {
     sync.resume();
+    // Back online: send what waited (the 3 s retry may be a while off).
+    return onlineManager.subscribe((online) => {
+      if (online) sync.resume();
+    });
   }, [sync]);
   return sync;
 }

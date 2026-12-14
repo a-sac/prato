@@ -6,6 +6,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HouseholdProduct, Product } from '@prato/domain';
 import { QuickAdd } from './QuickAdd';
+import { ProductsLoadError } from './api';
 import type { ProductsApi } from './api';
 
 // The index and combobox are lazy chunks: a cold first load can exceed the 5 s default.
@@ -333,5 +334,40 @@ describe('QuickAdd', () => {
     await screen.findByRole('button', { name: 'Adicionar Leite meio-gordo' }, { timeout: 15_000 });
     const res = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(res.violations).toEqual([]);
+  });
+});
+
+describe('QuickAdd offline reload (042f)', () => {
+  it('adds a known product from the rows kept on the phone, with no request', async () => {
+    const user = userEvent.setup();
+    const row: HouseholdProduct = {
+      key: 'name:detergente zorbax',
+      custom: { name: 'Detergente Zorbax', aisle: 'other' },
+      usage: { freq: 1, lastWeek: null },
+      recurring: null,
+    };
+    const list = vi.fn(() => Promise.reject(new ProductsLoadError(0)));
+    const create = vi.fn();
+    const api: ProductsApi = { list, create, setRecurring: vi.fn() };
+    const onAdd = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <QuickAdd
+          label="Adicionar à lista"
+          exclude={[]}
+          onAdd={onAdd}
+          api={api}
+          kept={{ load: () => Promise.resolve([row]), save: vi.fn() }}
+        />
+      </QueryClientProvider>,
+    );
+    onlineManager.setOnline(false);
+    const box = await screen.findByRole('combobox');
+    await user.type(box, 'Detergente Zorbax{Enter}');
+    await waitFor(() => {
+      expect(onAdd).toHaveBeenCalled();
+    });
+    expect(create).not.toHaveBeenCalled();
   });
 });
