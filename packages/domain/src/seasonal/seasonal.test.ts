@@ -2,8 +2,9 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { addDays, weekStart, type IsoDate } from '../dates';
 import type { GroceryContent } from '../grocery/content';
-import { bumpUsage, type ProductUsage } from '../grocery/usage';
+import { bumpUsage, usageScore, type ProductUsage } from '../grocery/usage';
 import { validateSeasonalCalendar } from './calendar';
+import { SEASONAL } from './types';
 import { isSeasonalRecipe, seasonalFoodIds, seasonalSuggestion, weekMonth } from './suggest';
 import type { SeasonalCalendar, SeasonalIssueCode, SeasonalItem } from './types';
 
@@ -15,6 +16,10 @@ const catalog = [
   { id: 'veg-b', category: 'vegetables' as const },
   { id: 'pao', category: 'cereals-tubers' as const },
   { id: 'aipo', category: 'vegetables' as const },
+  { id: 'fruta-bak', category: 'fruit' as const },
+  { id: 'fruta-norow', category: 'fruit' as const },
+  { id: 'veg-w', category: 'vegetables' as const },
+  { id: 'veg-x-cozido', category: 'vegetables' as const },
 ];
 const grocery: GroceryContent = {
   'fruta-a': { aisle: 'produce' },
@@ -24,6 +29,9 @@ const grocery: GroceryContent = {
   'veg-b': { aisle: 'produce' },
   pao: { aisle: 'bakery' },
   aipo: { aisle: 'produce' },
+  'fruta-bak': { aisle: 'bakery' },
+  'veg-w': { aisle: 'produce', cookedWeight: true },
+  'veg-x-cozido': { aisle: 'produce' },
 };
 const allergens = { aipo: ['celery'], 'fruta-a': [] };
 const item = (o: Partial<SeasonalItem> & { id: string }): SeasonalItem => ({
@@ -48,6 +56,11 @@ type Items = Record<string, unknown>[];
 const items = (c: Record<string, unknown>): Items => c.items as Items;
 const at = (c: Record<string, unknown>, i: number): Record<string, unknown> => items(c)[i] ?? {};
 
+const buyOnly = (c: Record<string, unknown>, id: string): void => {
+  at(c, 0).foodIds = [id];
+  at(c, 0).buy = id;
+};
+
 const faults: [SeasonalIssueCode, string, (c: Record<string, unknown>) => void][] = [
   ['badShape', '', (c) => (c.version = 2)],
   ['badShape', 'items[0]', (c) => (items(c)[0] = 3 as never)],
@@ -55,7 +68,15 @@ const faults: [SeasonalIssueCode, string, (c: Record<string, unknown>) => void][
   ['badId', 'items[1].id', (c) => (at(c, 1).id = '0')],
   ['duplicate', 'items[1].id', (c) => (at(c, 1).id = 'a')],
   ['duplicate', 'items[2].foodIds[0]', (c) => (at(c, 2).foodIds = ['fruta-a'])],
-  ['unknownFood', 'items[0].foodIds[0]', (c) => (at(c, 0).foodIds = ['ghost'])],
+  [
+    'unknownFood',
+    'items[0].foodIds[0]',
+    (c) => {
+      at(c, 0).foodIds = ['ghost'];
+      at(c, 0).buy = null;
+      at(c, 0).phrase = null;
+    },
+  ],
   ['notProduce', 'items[2].foodIds[0]', (c) => (at(c, 2).foodIds = ['pao'])],
   ['allergen', 'items[2].foodIds[0]', (c) => (at(c, 2).foodIds = ['aipo'])],
   ['badMonths', 'items[0].months', (c) => (at(c, 0).months = [8, 6])],
@@ -68,6 +89,34 @@ const faults: [SeasonalIssueCode, string, (c: Record<string, unknown>) => void][
   ],
   ['badBuy', 'items[0].buy', (c) => (at(c, 0).buy = 'veg-b')],
   ['badBuy', 'items[1].buy', (c) => (at(c, 1).buy = 'veg-a-cozido')],
+  [
+    'badBuy',
+    'items[0].buy',
+    (c) => {
+      buyOnly(c, 'fruta-bak');
+    },
+  ],
+  [
+    'badBuy',
+    'items[0].buy',
+    (c) => {
+      buyOnly(c, 'fruta-norow');
+    },
+  ],
+  [
+    'badBuy',
+    'items[0].buy',
+    (c) => {
+      buyOnly(c, 'veg-w');
+    },
+  ],
+  [
+    'badBuy',
+    'items[0].buy',
+    (c) => {
+      buyOnly(c, 'veg-x-cozido');
+    },
+  ],
   ['badPhrase', 'items[0].phrase', (c) => (at(c, 0).phrase = 'Fruta')],
   ['badPhrase', 'items[0].phrase', (c) => (at(c, 0).phrase = 'f')],
   ['badPhrase', 'items[0].phrase', (c) => (at(c, 0).phrase = null)],
@@ -85,7 +134,7 @@ describe('validateSeasonalCalendar', () => {
     mutate(c);
     const r = run(c);
     expect(r.ok).toBe(false);
-    expect(r.errors).toContainEqual({ code, path });
+    expect(r.errors).toEqual([{ code, path }]);
   });
   it('S1 never throws on any JSON', () => {
     fc.assert(
@@ -194,6 +243,8 @@ describe('seasonalSuggestion', () => {
             const it = its.find((i) => i.id === s.itemId);
             expect(it?.months).toContain(weekMonth(week));
             expect(onList.has(s.key)).toBe(false);
+            const u = usage.get(s.key);
+            if (u !== undefined) expect(usageScore(u, week)).toBeLessThan(SEASONAL.habitual);
             expect(s.key).toBe(`food:${it?.buy ?? ''}`);
           }
           // deterministic and order-invariant
