@@ -98,6 +98,7 @@ export function weekViewFor(
     listReady: status === 'aprovada',
     relaxed: doc.relaxed.length > 0,
     meals,
+    guests: doc.guests ?? [],
     mine: { meals: mine, servings: doc.servings.filter((s) => s.memberId === viewer) },
   };
 }

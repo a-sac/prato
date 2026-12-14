@@ -16,6 +16,16 @@ export {
   type ServedPart,
 } from './cook';
 export { dayCompliance, mealCompliance, type ComplianceOptions } from './compliance';
+export {
+  GUEST_BOUNDS,
+  GUEST_ISSUE_CODES,
+  guestParts,
+  guestTotal,
+  parseGuests,
+  type GuestIssueCode,
+  type GuestsInput,
+  type MealGuests,
+} from './guests';
 export { parsePortionPref, toPortionPref } from './pref';
 export { validateEaterProfile, validateServingRecipe } from './validate';
 export {

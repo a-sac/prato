@@ -530,7 +530,7 @@ describe('buildWeekList', () => {
     });
     const out = buildWeekList({
       ...base,
-      week: { meals, servings: [], personalMeals, recipes: rec },
+      week: { meals, servings: [], personalMeals, recipes: rec, guests: [] },
     });
     return { out, ma, mb, sharedIds: [...c.shared.map((f) => `shared-${f}`)] };
   }
@@ -630,6 +630,7 @@ describe('buildWeekList', () => {
         servings: [],
         personalMeals: [],
         recipes: new Map([['r-shared', RECIPE('Shared', 'f-a')]]),
+        guests: [],
       },
     });
     expect(lines.find((l) => l.key === 'food:f-a')?.origins).toEqual(['meal', 'recurring']);

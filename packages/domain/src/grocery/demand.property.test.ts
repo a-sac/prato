@@ -70,6 +70,7 @@ const base = (o: Partial<WeekDemandInput> = {}): WeekDemandInput => ({
   servings: [],
   personalMeals: [],
   recipes: RECIPES,
+  guests: [],
   ...o,
 });
 

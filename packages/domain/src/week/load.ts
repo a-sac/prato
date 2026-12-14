@@ -1,4 +1,4 @@
-import type { PersonId } from '../context/types';
+import type { Meal, PersonId } from '../context/types';
 import { addDays, isIsoDate, weekdayOf, type IsoDate } from '../dates';
 import { PLAN_BOUNDS } from '../plan-rules/bounds';
 import { PLANNER_BOUNDS as PB, PORTION_SCALE } from '../planner/bounds';
@@ -12,9 +12,11 @@ import {
   UNFILLED_CODES,
   type MealCell,
 } from '../planner/types';
+import { GUEST_BOUNDS, parseGuests } from '../servings/guests';
 import { INGREDIENT_UNITS } from '../recipes/types';
 import type { Issue, Result } from '../result';
 import { MAX_COMPONENTS } from '../servings/bounds';
+import { homeCellKey } from './guests';
 import { WEEK_DOC_VERSION, type PersonWeekDoc, type WeekDoc, type WeekIssueCode } from './types';
 
 /** Stored-doc limits (a net against corrupt or hostile `jsonb`, not product rules). */
@@ -145,6 +147,8 @@ const WEEK_KEYS = [
   'approvedBy',
   'approvedAt',
 ] as const;
+const WEEK_OPT_KEYS = ['guests'] as const;
+const GUEST_ENTRY_KEYS = ['date', 'meal', 'adults', 'children', 'scale', 'label'] as const;
 const DAY_KEYS = ['date', 'weekday', 'holiday', 'away', 'meals'] as const;
 const MEAL_CTX_KEYS = ['attendance', 'diners', 'lunchboxes', 'out', 'cook', 'minutes', 'quick'];
 const PLANNED_KEYS = [
@@ -169,7 +173,7 @@ const PLANNED_KEYS = [
  */
 export function loadWeekDoc(raw: unknown, memberIds: readonly PersonId[]): Loaded<WeekDoc> {
   const r = reader();
-  const root = r.obj(raw, '', WEEK_KEYS);
+  const root = r.obj(raw, '', WEEK_KEYS, WEEK_OPT_KEYS);
   if (!root) return r.done(raw);
   if (root.v !== WEEK_DOC_VERSION) r.err('badVersion', 'v');
   const start = r.date(root.start, 'start');
@@ -284,6 +288,7 @@ export function loadWeekDoc(raw: unknown, memberIds: readonly PersonId[]): Loade
     });
   });
 
+  if (has(root, 'guests')) guestEntries(r, root.guests, start, root.meals);
   r.set(root.relaxed, 'relaxed', RELAX_CODES.length, (x, p) => r.code(x, p, RELAX_CODES));
   const stats = r.obj(root.stats, 'stats', ['cells', 'filled', 'known', 'newDistinct']);
   if (stats)
@@ -292,6 +297,50 @@ export function loadWeekDoc(raw: unknown, memberIds: readonly PersonId[]): Loade
   r.set(root.approvedBy, 'approvedBy', PB.maxEaters, (x, p) => r.member(x, p, memberIds));
   if (root.approvedAt !== null) r.date(root.approvedAt, 'approvedAt');
   return r.done<WeekDoc>(raw);
+}
+
+/** Optional `guests` (036 AC5): closed entries, unique per meal, each with a home cell. */
+function guestEntries(
+  r: ReturnType<typeof reader>,
+  v: unknown,
+  start: IsoDate | undefined,
+  meals: unknown,
+): void {
+  const list = r.arr(v, 'guests', GUEST_BOUNDS.maxEntries);
+  const cells = Array.isArray(meals)
+    ? meals.filter(isObj).map((m) => ({
+        key: String(m.key),
+        date: String(m.date),
+        meal: m.meal as Meal,
+        kind: m.kind as 'shared' | 'individual' | 'lunchbox',
+      }))
+    : [];
+  const seen = new Set<string>();
+  list?.forEach((g, i) => {
+    const p = r.at('guests', i);
+    const o = r.obj(g, p, GUEST_ENTRY_KEYS);
+    if (!o) return;
+    const date = r.date(o.date, r.at(p, 'date'));
+    const meal = r.code(o.meal, r.at(p, 'meal'), MEALS);
+    if (date !== undefined && start !== undefined && (date < start || date > addDays(start, 6)))
+      r.err('badDate', r.at(p, 'date'));
+    const parsed = parseGuests({
+      adults: o.adults,
+      children: o.children,
+      scale: o.scale,
+      label: o.label,
+    });
+    if (!parsed.ok) {
+      const code = parsed.issues?.[0]?.code;
+      r.err(code === 'badShape' || code === 'badText' ? 'badShape' : 'outOfBounds', p);
+    } else if (parsed.value === null) r.err('outOfBounds', p);
+    else if (parsed.value.label !== o.label) r.err('badShape', r.at(p, 'label'));
+    if (date === undefined || meal === undefined) return;
+    const pair = `${date}|${meal}`;
+    if (seen.has(pair)) r.err('duplicateKey', p);
+    seen.add(pair);
+    if (cells.length > 0 && homeCellKey(cells, date, meal) === null) r.err('badKey', p);
+  });
 }
 
 function mealContext(
