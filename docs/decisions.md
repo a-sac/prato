@@ -1061,3 +1061,14 @@ Decision: ~150 recipes as `BankEntry { id, content: RecipeContent }` in `content
   - The definition budget is 260 tokens, not the spec's 200: the specified inputs plus annotations and the SDK's `$schema` line cost about 185 before any description (same cause as ADR-088). Total definitions stay well inside the 2.5k CI budget. The `status` brief stays ≤ 250 tokens with every flag (CI).
 - **Why**: the person's own Claude can log a weighing or a training change without opening the app, while the estimate remains labelled, ranged and review-gated (safety 2, 3b).
 - **Alternatives**: a typed profile schema (about 150 tokens more per listing); separate `measure` and `profile` actions (one more action and sample for no gain); a replace-only profile (Claude would wipe the goal when changing one field).
+## ADR-106: Guests per meal live in the household week doc, anonymous, change quantities only (spec 036; split 036a/b/c)
+- **Date**: 2026-12-14 · **Status**: accepted (loop default, not critical: no migration, no person data, quantities only)
+- **Decision**:
+  - Guests are `MealGuests` entries in `week_plan.doc` (optional key, no migration), keyed by `(date, meal)` on the home cell.
+  - Counts and a portion only: adults on the `PREF_SCALES` grid, children at a fixed 0,5 dose, at most 10 per meal, and an optional 40-character household note.
+  - They add `ServedPart`s through one `partsAt` helper to cook totals and `weekDemand` (a required input), and never to any `Serving`, compliance, plan fit or `checkWeek`.
+  - Writes follow the ADR-042 edit rule, keep approvals and bump `rev`, so 042's "Atualizar lista" appears.
+  - Regenerate carries guests for days from today that still have a home cell.
+  - This supersedes the 029 spec note that put guests in `MealContext`.
+- **Why**: guests change quantities, not dishes or who eats. The week doc gives immediate cook and list effects without drift or regenerate. Household-only data keeps rule 4 structural, and no migration keeps it non-critical.
+- **Alternatives**: guests in `HouseholdContext`/`MealContext` (drift → regenerate to take effect, plus validation, ops and resolve changes); guests as pseudo-members or `EaterProfile`s (would pass through plan and serving code and the `maxEaters` checks); a per-guest record with a name or allergies (personal data about non-users); clearing approvals on a guest edit (no dish changed); an optional `weekDemand` input (a missed caller under-buys silently).
