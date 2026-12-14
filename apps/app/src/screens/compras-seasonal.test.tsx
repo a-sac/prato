@@ -73,7 +73,7 @@ describe('Compras seasonal card (047b)', () => {
     const c = await card();
     expect(within(c).getByText(/^Porque não experimentar .+ esta semana\?$/)).toBeTruthy();
     expect(within(c).getByText(s('why'))).toBeTruthy();
-    expect(within(c).getByRole('button', { name: /^Adicionar .+ à lista$/ })).toBeTruthy();
+    expect(within(c).getByRole('button', { name: /^Adicionar à lista: .+$/ })).toBeTruthy();
     expect(within(c).getByRole('button', { name: s('dismiss') })).toBeTruthy();
     expect(screen.getAllByRole('region', { name: s('title') })).toHaveLength(1);
     const r = await axe.run(view.container);
@@ -84,7 +84,7 @@ describe('Compras seasonal card (047b)', () => {
     const user = userEvent.setup();
     const { ops } = await setup(body(), true);
     const c = await card();
-    await user.click(within(c).getByRole('button', { name: /^Adicionar .+ à lista$/ }));
+    await user.click(within(c).getByRole('button', { name: /^Adicionar à lista: .+$/ }));
     await waitFor(() => {
       expect(screen.queryByRole('region', { name: s('title') })).toBeNull();
     });
