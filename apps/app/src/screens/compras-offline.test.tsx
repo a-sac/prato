@@ -97,6 +97,31 @@ describe('Compras offline (042f)', () => {
     });
   });
 
+  it('shows "Por sincronizar (n)" while online as long as a write is not answered', async () => {
+    const user = userEvent.setup();
+    const fake = fakeShopping(body([itemBody('a', { name: 'Arroz' })]));
+    let answer: () => void = () => undefined;
+    const api: ShoppingApi = {
+      get: fake.get,
+      generate: fake.generate,
+      ops: (list) =>
+        new Promise((resolve) => {
+          answer = () => {
+            resolve(fake.ops(list));
+          };
+        }),
+    };
+    const kv = memoryKeyValueStore();
+    await setup(api, new OfflineStore(kv), kv);
+    await user.click(await screen.findByRole('checkbox', { name: /Arroz/ }));
+    const note = await screen.findByText(s('pending', { n: 1 }));
+    expect(note.closest('[aria-live="polite"]')).not.toBeNull();
+    answer();
+    await waitFor(() => {
+      expect(screen.queryByText(s('pending', { n: 1 }))).not.toBeInTheDocument();
+    });
+  });
+
   it('shows the last snapshot when the load fails offline', async () => {
     const kv = memoryKeyValueStore();
     const seed = new OfflineStore(kv);

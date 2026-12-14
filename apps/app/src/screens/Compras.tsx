@@ -255,7 +255,7 @@ export function Compras() {
         ) : null}
         {syncState.ignored ? <NoticeBox tone="info">{s('syncIgnored')}</NoticeBox> : null}
         {!online ? <NoticeBox tone="info">{s('offline')}</NoticeBox> : null}
-        {syncState.pending.length > 0 && (!online || syncState.failed) ? (
+        {syncState.pending.length > 0 ? (
           <NoticeBox tone="info">{s('pending', { n: syncState.pending.length })}</NoticeBox>
         ) : null}
         {week.list?.weekChanged ? (

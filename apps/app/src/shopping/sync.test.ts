@@ -5,6 +5,7 @@ import { fakeShopping, itemBody, shoppingBody } from '@/test/fake-shopping';
 import type { ShoppingApi } from './list-api';
 import { shoppingKey } from './list-query';
 import { OfflineStore, memoryKeyValueStore } from './offline-store';
+import type { KeyValueStore } from './offline-store';
 import { ListSync, overlayItems } from './sync';
 
 const NOW = Date.UTC(2025, 11, 10, 12);
@@ -369,5 +370,73 @@ describe('ListSync offline persistence (042f)', () => {
     expect(api.ops).not.toHaveBeenCalled();
     // The record is gone, not just hidden.
     expect((await offline.loadQueue('h1', 'u-a')).ops).toEqual([]);
+  });
+});
+
+describe('ListSync with a hung IndexedDB (042f review)', () => {
+  const hung: KeyValueStore = {
+    get: () => new Promise(() => undefined),
+    set: () => new Promise(() => undefined),
+    delete: () => new Promise(() => undefined),
+  };
+
+  it('sends writes after the timeout without storage', async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = fakeShopping(shoppingBody({ items: [itemBody('a')] }));
+      const sync = new ListSync(fake, new QueryClient(), new OfflineStore(hung));
+      void sync.hydrate('h1', 'u-a');
+      sync.setChecked('a', true);
+      expect(fake.ops).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(fake.ops).toHaveBeenCalledTimes(1);
+      expect(sync.getState().pending).toHaveLength(0);
+      expect(fake.state.items.find((i) => i.id === 'a')?.checked).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a late storage answer does not resend ops already sent, but sends the older stored ones', async () => {
+    vi.useFakeTimers();
+    try {
+      const kv = memoryKeyValueStore();
+      const seed = new ListSync(
+        { ...fakeShopping(), ops: () => Promise.resolve({ ok: false, error: 'network' }) },
+        new QueryClient(),
+        new OfflineStore(kv),
+      );
+      await seed.hydrate('h1', 'u-a');
+      seed.setChecked('old', true);
+      await vi.advanceTimersByTimeAsync(10);
+      seed.dispose();
+
+      let release: () => void = () => undefined;
+      const slow: KeyValueStore = {
+        ...kv,
+        get: async (key) => {
+          await new Promise<void>((r) => {
+            release = r;
+          });
+          return kv.get(key);
+        },
+      };
+      const fake = fakeShopping(shoppingBody({ items: [itemBody('old'), itemBody('new')] }));
+      const sync = new ListSync(fake, new QueryClient(), new OfflineStore(slow));
+      void sync.hydrate('h1', 'u-a');
+      await vi.advanceTimersByTimeAsync(3_000);
+      sync.setChecked('new', true);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(fake.ops).toHaveBeenCalledTimes(1);
+      release();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(fake.ops).toHaveBeenCalledTimes(2);
+      const sentIds = fake.ops.mock.calls.flatMap(([ops]) => ops.map((o) => o.id));
+      expect(new Set(sentIds).size).toBe(sentIds.length);
+      expect(fake.state.items.every((i) => i.checked)).toBe(true);
+      expect(sync.getState().pending).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
