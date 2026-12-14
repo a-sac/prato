@@ -4,15 +4,9 @@
  * dismissal is device-local.
  */
 import { seasonalSuggestion } from '@prato/domain';
-import type {
-  HouseholdProduct,
-  IsoDate,
-  Product,
-  SeasonalCalendar,
-  SeasonalSuggestion,
-} from '@prato/domain';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { useProductIndex } from './use-product-index';
+import type { HouseholdProduct, IsoDate, Product, SeasonalSuggestion } from '@prato/domain';
+import { useMemo, useSyncExternalStore } from 'react';
+import { useProductIndexState } from './use-product-index';
 
 export const SEASONAL_DISMISS_KEY = 'prato.seasonal.dismissed';
 const KEEP_WEEKS = 8;
@@ -107,21 +101,7 @@ export function useSeasonalSuggestion(input: {
   onList: readonly string[];
 }): { suggestion: SeasonalSuggestion; product: Product } | null {
   const { enabled, week, rows, onList } = input;
-  const index = useProductIndex(rows);
-  const [cal, setCal] = useState<SeasonalCalendar | undefined>();
-  useEffect(() => {
-    if (!enabled || cal) return;
-    let live = true;
-    void import('./product-index').then(
-      (m) => {
-        if (live) setCal(m.seasonalCalendar);
-      },
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [enabled, cal]);
+  const { index, calendar: cal } = useProductIndexState(rows);
   return useMemo(() => {
     if (!enabled || !week || !cal || !index) return null;
     const suggestion = seasonalSuggestion({

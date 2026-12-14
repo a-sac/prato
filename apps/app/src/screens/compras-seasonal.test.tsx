@@ -11,7 +11,7 @@ import type { ProductsApi } from '@/shopping/api';
 import type { ShoppingBody } from '@/shopping/list-api';
 import { createSeasonalDismissStore, SEASONAL_DISMISS_KEY } from '@/shopping/seasonal';
 import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
-import { NEXT_START, THIS_START, fakeShopping, shoppingBody } from '@/test/fake-shopping';
+import { NEXT_START, THIS_START, fakeShopping, itemBody, shoppingBody } from '@/test/fake-shopping';
 
 // The product index is a lazy chunk: a cold first load can exceed the 5 s default.
 vi.setConfig({ testTimeout: 30_000 });
@@ -73,7 +73,7 @@ describe('Compras seasonal card (047b)', () => {
     const c = await card();
     expect(within(c).getByText(/^Porque não experimentar .+ esta semana\?$/)).toBeTruthy();
     expect(within(c).getByText(s('why'))).toBeTruthy();
-    expect(within(c).getByRole('button', { name: /^Adicionar à lista: .+$/ })).toBeTruthy();
+    expect(within(c).getByRole('button', { name: /^Adicionar .+ à lista$/ })).toBeTruthy();
     expect(within(c).getByRole('button', { name: s('dismiss') })).toBeTruthy();
     expect(screen.getAllByRole('region', { name: s('title') })).toHaveLength(1);
     const r = await axe.run(view.container);
@@ -84,7 +84,7 @@ describe('Compras seasonal card (047b)', () => {
     const user = userEvent.setup();
     const { ops } = await setup(body(), true);
     const c = await card();
-    await user.click(within(c).getByRole('button', { name: /^Adicionar à lista: .+$/ }));
+    await user.click(within(c).getByRole('button', { name: /^Adicionar .+ à lista$/ }));
     await waitFor(() => {
       expect(screen.queryByRole('region', { name: s('title') })).toBeNull();
     });
@@ -120,6 +120,135 @@ describe('Compras seasonal card (047b)', () => {
     expect(screen.queryByRole('region', { name: s('title') })).toBeNull();
     await user.click(screen.getByRole('button', { name: t('screens.week.nextWeek') }));
     expect(await card()).toBeTruthy();
+  });
+});
+
+describe('Compras seasonal card states and focus (047b)', () => {
+  const addButton = (c: HTMLElement) =>
+    within(c).getByRole('button', { name: /^Adicionar .+ à lista$/ });
+
+  it('keeps keyboard order heading, Adicionar, Agora não', async () => {
+    const user = userEvent.setup();
+    await setup();
+    const c = await card();
+    const heading = within(c).getByRole('heading', { name: s('title') });
+    expect(heading).toBeTruthy();
+    const buttons = within(c).getAllByRole('button');
+    expect(buttons.map((b) => b.textContent)).toEqual([s('add'), s('dismiss')]);
+    addButton(c).focus();
+    await user.tab();
+    expect(document.activeElement).toBe(buttons[1]);
+  });
+
+  it('moves focus to the week group after Agora não on an empty list', async () => {
+    const user = userEvent.setup();
+    await setup();
+    const c = await card();
+    await user.click(within(c).getByRole('button', { name: s('dismiss') }));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole('group', { name: t('screens.week.pickWeek') }),
+      );
+    });
+  });
+
+  it('moves focus to the list heading after Agora não and after Adicionar on a populated list', async () => {
+    const user = userEvent.setup();
+    await setup(
+      shoppingBody({
+        weeks: [
+          { start: THIS_START, status: 'aprovada', list: LIST },
+          { start: NEXT_START, status: 'none', list: null },
+        ],
+        items: [itemBody('a1', { key: 'food:leite-meio-gordo', name: 'Leite meio-gordo' })],
+        recipes: {},
+      }),
+    );
+    const c = await card();
+    await user.click(within(c).getByRole('button', { name: s('dismiss') }));
+    await waitFor(() => {
+      const el = document.activeElement;
+      expect(el?.tagName).toBe('H2');
+      expect(el?.closest('section')?.querySelector('input[type="checkbox"]')).toBeTruthy();
+    });
+    cleanup();
+    window.localStorage.clear();
+    await setup(
+      shoppingBody({
+        weeks: [
+          { start: THIS_START, status: 'aprovada', list: LIST },
+          { start: NEXT_START, status: 'none', list: null },
+        ],
+        items: [itemBody('a1', { key: 'food:leite-meio-gordo', name: 'Leite meio-gordo' })],
+        recipes: {},
+      }),
+      true,
+    );
+    const c2 = await card();
+    await user.click(addButton(c2));
+    await waitFor(() => {
+      expect(document.activeElement?.tagName).toBe('H2');
+    });
+  });
+
+  it('shows no card in select mode, and it is gone from the DOM', async () => {
+    const user = userEvent.setup();
+    await setup(
+      shoppingBody({
+        weeks: [
+          { start: THIS_START, status: 'aprovada', list: LIST },
+          { start: NEXT_START, status: 'none', list: null },
+        ],
+        items: [itemBody('a1', { key: 'food:leite-meio-gordo', name: 'Leite meio-gordo' })],
+        recipes: {},
+      }),
+    );
+    await card();
+    await user.click(screen.getByRole('button', { name: t('screens.shopping.select') }));
+    expect(screen.queryByRole('region', { name: s('title') })).toBeNull();
+    expect(screen.queryByText(s('why'))).toBeNull();
+  });
+
+  it('shows no card while loading or when the list failed to load', async () => {
+    const fake = fakeShopping(body());
+    fake.get.mockImplementation(() => new Promise<never>(() => undefined));
+    const queryClient = createQueryClient();
+    queryClient.setDefaultOptions({ queries: { retry: false } });
+    const router = createAppRouter({
+      history: createMemoryHistory({ initialEntries: ['/compras'] }),
+      queryClient,
+      auth: fakeAuth(FAKE_ME),
+      shopping: { get: fake.get, ops: fake.ops, generate: fake.generate },
+      products: { list: vi.fn(() => Promise.resolve([])), create: vi.fn(), setRecurring: vi.fn() },
+    });
+    await router.load();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.queryByRole('region', { name: s('title') })).toBeNull();
+    cleanup();
+
+    fake.get.mockImplementation(() => Promise.reject(new Error('down')));
+    const qc2 = createQueryClient();
+    qc2.setDefaultOptions({ queries: { retry: false } });
+    const router2 = createAppRouter({
+      history: createMemoryHistory({ initialEntries: ['/compras'] }),
+      queryClient: qc2,
+      auth: fakeAuth(FAKE_ME),
+      shopping: { get: fake.get, ops: fake.ops, generate: fake.generate },
+      products: { list: vi.fn(() => Promise.resolve([])), create: vi.fn(), setRecurring: vi.fn() },
+    });
+    await router2.load();
+    render(
+      <QueryClientProvider client={qc2}>
+        <RouterProvider router={router2} />
+      </QueryClientProvider>,
+    );
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.queryByRole('region', { name: s('title') })).toBeNull();
   });
 });
 

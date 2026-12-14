@@ -141,9 +141,15 @@ export function Compras() {
     onList: openKeys,
   });
   const pickerRef = useRef<HTMLDivElement>(null);
-  const focusList = () => {
-    (listRef.current ?? pickerRef.current)?.focus();
-  };
+  // Spec 047b AC7: after either card action focus lands on the list heading (the week group when
+  // the list is empty). Done after the card is gone, so the focus is not lost with it.
+  const focusAfter = useRef(false);
+  useEffect(() => {
+    if (!focusAfter.current || seasonal) return;
+    focusAfter.current = false;
+    const heading = listRef.current?.querySelector<HTMLElement>('h2');
+    (heading ?? pickerRef.current)?.focus();
+  }, [seasonal, view]);
 
   if (query.isError && !data) {
     return (
@@ -357,13 +363,13 @@ export function Compras() {
           phrase={seasonal.suggestion.phrase}
           product={seasonal.product}
           onAdd={() => {
-            focusList();
+            focusAfter.current = true;
             // One card per week: once added, the next-ranked item must not take its place.
             dismissSeasonal(start);
             add(seasonal.product);
           }}
           onDismiss={() => {
-            focusList();
+            focusAfter.current = true;
             dismissSeasonal(start);
             setStatus({ tone: 'info', text: s('seasonal.dismissed') });
           }}
