@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { nextFloat, seedRng, type RngState } from './random';
+import { hashString, nextFloat, seedRng, type RngState } from './random';
 
 function draw(seed: number, n: number): number[] {
   let s = seedRng(seed);
@@ -66,5 +66,20 @@ describe('random', () => {
     const values = draw(42, 10_000);
     const mean = values.reduce((a, b) => a + b, 0) / values.length;
     expect(Math.abs(mean - 0.5)).toBeLessThan(0.02);
+  });
+});
+
+describe('hashString', () => {
+  it('is FNV-1a over UTF-16 code units', () => {
+    expect(hashString('')).toBe(0x811c9dc5);
+    expect(hashString('a')).toBe(0xe40c292c);
+    fc.assert(
+      fc.property(fc.string(), (s) => {
+        let h = 0x811c9dc5;
+        for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+        expect(hashString(s)).toBe(h);
+      }),
+      { numRuns: 200 },
+    );
   });
 });
