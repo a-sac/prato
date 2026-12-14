@@ -48,6 +48,8 @@ import { createProductsApi } from '@/shopping/api';
 import type { ProductsApi } from '@/shopping/api';
 import { createShoppingApi } from '@/shopping/list-api';
 import type { ShoppingApi } from '@/shopping/list-api';
+import { OfflineStore, idbKeyValueStore } from '@/shopping/offline-store';
+import type { KeyValueStore } from '@/shopping/offline-store';
 import { Estimativas } from '@/screens/Estimativas';
 import { Eu } from '@/screens/Eu';
 import { Medicoes } from '@/screens/Medicoes';
@@ -95,6 +97,8 @@ export interface RouterContext {
   recipeBank: RecipeBankApi;
   products: ProductsApi;
   shopping: ShoppingApi;
+  /** Queue and snapshot of the shared list kept for offline use (042f). */
+  offline: OfflineStore;
   week: WeekApi;
   context: ContextApi;
   plan: PlanApi;
@@ -321,6 +325,7 @@ export function createAppRouter({
   recipeBank = createRecipeBankApi(),
   products = createProductsApi(),
   shopping = createShoppingApi(),
+  offlineStorage,
   week = createWeekApi(),
   context = createContextApi(),
   plan = createPlanApi(),
@@ -338,6 +343,7 @@ export function createAppRouter({
   recipeBank?: RecipeBankApi;
   products?: ProductsApi;
   shopping?: ShoppingApi;
+  offlineStorage?: KeyValueStore;
   week?: WeekApi;
   context?: ContextApi;
   plan?: PlanApi;
@@ -358,6 +364,7 @@ export function createAppRouter({
       recipeBank,
       products,
       shopping,
+      offline: new OfflineStore(offlineStorage ?? idbKeyValueStore()),
       week,
       context,
       plan,

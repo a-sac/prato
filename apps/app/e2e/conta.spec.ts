@@ -48,10 +48,36 @@ async function storedText(page: Page): Promise<string> {
         out.push(`${k}=${s.getItem(k) ?? ''}`);
       }
     }
-    // The app uses no IndexedDB today: a database appearing must force this check to be extended.
+    // Only the offline list store (042f) is expected; any other database must force this check
+    // to be extended. Its records are dumped so a leak of another person's data is caught.
     const dbs = 'databases' in indexedDB ? await indexedDB.databases() : [];
-    if (dbs.length > 0)
-      throw new Error(`unexpected IndexedDB: ${dbs.map((d) => d.name).join(',')}`);
+    const unexpected = dbs.filter((d) => d.name !== 'prato-offline');
+    if (unexpected.length > 0)
+      throw new Error(`unexpected IndexedDB: ${unexpected.map((d) => d.name).join(',')}`);
+    if (dbs.length > 0) {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const open = indexedDB.open('prato-offline');
+        open.onsuccess = () => {
+          resolve(open.result);
+        };
+        open.onerror = () => {
+          reject(new Error('idb_open_failed'));
+        };
+      });
+      for (const storeName of Array.from(db.objectStoreNames)) {
+        const rows = await new Promise<unknown[]>((resolve, reject) => {
+          const req = db.transaction(storeName, 'readonly').objectStore(storeName).getAll();
+          req.onsuccess = () => {
+            resolve(req.result as unknown[]);
+          };
+          req.onerror = () => {
+            reject(new Error('idb_read_failed'));
+          };
+        });
+        for (const row of rows) out.push(typeof row === 'string' ? row : JSON.stringify(row));
+      }
+      db.close();
+    }
     for (const name of await caches.keys()) {
       const cache = await caches.open(name);
       for (const req of await cache.keys()) {
