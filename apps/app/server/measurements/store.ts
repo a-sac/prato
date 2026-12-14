@@ -172,22 +172,54 @@ export async function putMeasurement(
     waistMm: m.waistCm === undefined ? null : Math.round(m.waistCm * 2) * 5,
     source,
   };
+  return { ok: true, value: toEntry(await upsertMeasurement(sdb, m.date, values)) };
+}
+
+/**
+ * Sets only the values sent for `date` (insert or update), keeping the others in the same
+ * statement: no prior read, so a parallel patch of another value on the same day is never lost.
+ */
+export async function patchMeasurement(
+  sdb: MeasurementStoreDb,
+  date: string,
+  raw: unknown,
+  today: IsoDate,
+  source: MeasurementSource,
+): Promise<StoreResult<MeasurementEntry>> {
+  const v = validateMeasurement(measurementInput(date, raw), today);
+  if (!v.ok) return invalid(v.issues ?? []);
+  const m = v.value;
+  const values = {
+    ...(m.weightKg === undefined ? {} : { weightG: Math.round(m.weightKg * 10) * 100 }),
+    ...(m.bodyFatPct === undefined ? {} : { bodyFatPermille: Math.round(m.bodyFatPct * 10) }),
+    ...(m.waistCm === undefined ? {} : { waistMm: Math.round(m.waistCm * 2) * 5 }),
+    source,
+  };
+  return { ok: true, value: toEntry(await upsertMeasurement(sdb, m.date, values)) };
+}
+
+async function upsertMeasurement(
+  sdb: MeasurementStoreDb,
+  date: IsoDate,
+  values: {
+    weightG?: number | null;
+    bodyFatPermille?: number | null;
+    waistMm?: number | null;
+    source: MeasurementSource;
+  },
+): Promise<MeasurementRow> {
   // A parallel first write for the same day wins the insert: the retry becomes the update.
-  const row = await retryOnUnique(() =>
+  return retryOnUnique(() =>
     sdb.transaction(async (tx) => {
       const [updated] = await tx.own.update('body_measurement', values, (t, o) =>
-        o.eq(t.measuredOn, m.date),
+        o.eq(t.measuredOn, date),
       );
       if (updated) return updated;
-      const [inserted] = await tx.own.insert('body_measurement', {
-        measuredOn: m.date,
-        ...values,
-      });
+      const [inserted] = await tx.own.insert('body_measurement', { measuredOn: date, ...values });
       if (!inserted) throw new Error('insert_failed');
       return inserted;
     }),
   );
-  return { ok: true, value: toEntry(row) };
 }
 
 /** Deletes the caller's entry for `date`, if any. `false` when `date` is not a date. */
@@ -268,6 +300,38 @@ export async function putProfile(
   raw: unknown,
   today: IsoDate,
 ): Promise<StoreResult<StoredProfile>> {
+  const r = await retryOnUnique(() => sdb.transaction((tx) => writeProfile(tx, raw, today)));
+  return r.ok ? { ok: true, value: toProfile(r.value, today) } : r;
+}
+
+/**
+ * Merges `patch` over the caller's stored profile and writes it as `putProfile` does. The row is
+ * locked before it is read, so a parallel patch merges over this one's result, never a stale copy.
+ */
+export async function patchProfile(
+  sdb: MeasurementStoreDb,
+  patch: Readonly<Record<string, unknown>>,
+  today: IsoDate,
+): Promise<StoreResult<StoredProfile>> {
+  const r = await retryOnUnique(() =>
+    sdb.transaction(async (tx) => {
+      // A no-op update takes the row lock and returns the latest committed row.
+      const [locked] = await tx.own.update('estimate_profile', { updatedAt: new Date() }, (t, o) =>
+        o.isNotNull(t.id),
+      );
+      const prev = locked ? toProfile(locked, today) : null;
+      return writeProfile(tx, { ...prev, ...patch }, today);
+    }),
+  );
+  return r.ok ? { ok: true, value: toProfile(r.value, today) } : r;
+}
+
+/** Validates `raw` and writes it on `tx`, resetting a review whose key no longer matches. */
+async function writeProfile(
+  tx: MeasurementTxDb,
+  raw: unknown,
+  today: IsoDate,
+): Promise<StoreResult<ProfileRow>> {
   if (!isObj(raw)) return invalid([{ code: 'badShape', path: '' }]);
   const issues: StoreIssue[] = [];
   const picked: Obj = {};
@@ -290,23 +354,18 @@ export async function putProfile(
   };
   // The key as the estimate will see it (height read back from millimetres).
   const key = reviewKeyOf({ ...profile, heightCm: values.heightMm / 10 });
-  const row = await retryOnUnique(() =>
-    sdb.transaction(async (tx) => {
-      const prev = await profileRow(tx);
-      // A changed profile resets the review for good (AC9): changing it back needs a new one.
-      const reset = prev !== null && toReview(prev.review)?.key !== key;
-      const [updated] = await tx.own.update(
-        'estimate_profile',
-        reset ? { ...values, review: null } : values,
-        (t, o) => o.isNotNull(t.id),
-      );
-      if (updated) return updated;
-      const [inserted] = await tx.own.insert('estimate_profile', values);
-      if (!inserted) throw new Error('insert_failed');
-      return inserted;
-    }),
+  const prev = await profileRow(tx);
+  // A changed profile resets the review for good (AC9): changing it back needs a new one.
+  const reset = prev !== null && toReview(prev.review)?.key !== key;
+  const [updated] = await tx.own.update(
+    'estimate_profile',
+    reset ? { ...values, review: null } : values,
+    (t, o) => o.isNotNull(t.id),
   );
-  return { ok: true, value: toProfile(row, today) };
+  if (updated) return { ok: true, value: updated };
+  const [inserted] = await tx.own.insert('estimate_profile', values);
+  if (!inserted) throw new Error('insert_failed');
+  return { ok: true, value: inserted };
 }
 
 /** The entries an estimate needs (see `ESTIMATE_WINDOW_DAYS`), plus the latest body-fat reading. */

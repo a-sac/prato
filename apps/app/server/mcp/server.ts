@@ -7,6 +7,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import type { McpScopedDb } from '../db/scoped.ts';
 import { registerAdicionarReceitasPrompt } from './prompts/adicionar-receitas.ts';
 import { registerImportarPlanoPrompt } from './prompts/importar-plano.ts';
+import { BODY_ACTIONS, registerBodyTool } from './tools/body.ts';
 import { LOG_ACTIONS } from './tools/log.ts';
 import { PLAN_RULES_ACTIONS } from './tools/plan-rules.ts';
 import { RECIPES_ACTIONS } from './tools/recipes.ts';
@@ -37,6 +38,7 @@ export const TOOL_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   plan_rules: PLAN_RULES_ACTIONS,
   log: LOG_ACTIONS,
   recipes: RECIPES_ACTIONS,
+  body: BODY_ACTIONS,
 };
 
 /** Every tool name, for content-free logging (`tool` is logged only if it is one of these). */
@@ -54,6 +56,7 @@ export function buildMcpServer(deps: ToolDeps): McpServer {
   registerPlanRulesTool(server, deps);
   registerLogTool(server, deps);
   registerRecipesTool(server, deps);
+  registerBodyTool(server, deps);
   registerImportarPlanoPrompt(server);
   registerAdicionarReceitasPrompt(server);
   return server;

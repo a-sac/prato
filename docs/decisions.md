@@ -1053,6 +1053,14 @@ Decision: ~150 recipes as `BankEntry { id, content: RecipeContent }` in `content
 - **Why**: health data must not be guessed or silently overwritten; the expand-only lint stays untouched; one validation path serves preview and save; the file never leaves the device (safety 10, 12).
 - **Alternatives**: columns on `body_measurement` (no CHECKs possible on an existing table); a contract migration to widen `source` (needs a lint change for a label); file wins on conflict (destroys manual corrections on cumulative re-imports); server-side parsing (uploads unknown columns); fuzzy header matching or unit conversion (guessing on health data).
 
+## ADR-107: Body data over MCP — `body` tool with `status` and `measure` (spec 025b3, designed in 025b)
+- **Date**: 2026-12-13 · **Status**: accepted (implements the 025b design; replaces the planned `athlete` tool)
+- **Decision**:
+  - One per-person `body` tool with `status` (estimate ranges, review status, last entry date) and `measure` (dated values and/or the estimate profile), reusing 025b1's store on the MCP capability (`sdb.own`), so app and Claude writes share validation. Measurements carry source `claude`. The tool never calls `setReview`; review stays the person's claim in the app (ADR-038).
+  - `measure` merges `profile` over the stored profile (partial updates keep the other fields and the stated goal) and the values over the day's entry, each atomically in the store's write (the profile row is locked before it is read; a measurement update sets only the sent columns), so parallel calls never lose a value. It accepts values and a profile in one call and checks the values before writing anything. An unknown profile key (e.g. a smuggled `review`) gives one `badShape` at `profile`, and the key name is not echoed. `profile` is a plain object in the schema and parsed by the domain; any profile issue returns a compact `shape`, like `plan_rules`.
+  - The definition budget is 260 tokens, not the spec's 200: the specified inputs plus annotations and the SDK's `$schema` line cost about 185 before any description (same cause as ADR-088). Total definitions stay well inside the 2.5k CI budget. The `status` brief stays ≤ 250 tokens with every flag (CI).
+- **Why**: the person's own Claude can log a weighing or a training change without opening the app, while the estimate remains labelled, ranged and review-gated (safety 2, 3b).
+- **Alternatives**: a typed profile schema (about 150 tokens more per listing); separate `measure` and `profile` actions (one more action and sample for no gain); a replace-only profile (Claude would wipe the goal when changing one field).
 ## ADR-106: Guests per meal live in the household week doc, anonymous, change quantities only (spec 036; split 036a/b/c)
 - **Date**: 2026-12-14 · **Status**: accepted (loop default, not critical: no migration, no person data, quantities only)
 - **Decision**:
