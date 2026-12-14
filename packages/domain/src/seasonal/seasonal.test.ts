@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { addDays, weekStart, type IsoDate } from '../dates';
 import type { GroceryContent } from '../grocery/content';
 import { bumpUsage, usageScore, type ProductUsage } from '../grocery/usage';
+import { hashString } from '../random';
 import { validateSeasonalCalendar } from './calendar';
 import { SEASONAL } from './types';
 import { isSeasonalRecipe, seasonalFoodIds, seasonalSuggestion, weekMonth } from './suggest';
@@ -286,6 +287,35 @@ describe('seasonalSuggestion', () => {
       key: 'food:a',
       phrase: 'a1',
     });
+  });
+  it('breaks equal-hash ties by the smaller id, whatever the calendar order', () => {
+    const week = '2025-07-07';
+    const seen = new Map<number, string>();
+    let pair: [string, string] | null = null;
+    for (let n = 0; pair === null && n < 1_000_000; n += 1) {
+      const id = `x${String(n)}`;
+      const h = hashString(`${week}|${id}`);
+      const prev = seen.get(h);
+      if (prev !== undefined) pair = [prev, id];
+      else seen.set(h, id);
+    }
+    if (pair === null) throw new Error('no hash collision found');
+    const [p, q] = pair;
+    const smaller = p < q ? p : q;
+    const mk = (id: string) =>
+      item({ id, foodIds: [`f-${id}`], buy: `f-${id}`, phrase: id, months: [7] });
+    for (const order of [
+      [p, q],
+      [q, p],
+    ] as const) {
+      const s = seasonalSuggestion({
+        cal: cal(order.map(mk)),
+        week,
+        onList: new Set(),
+        usage: new Map(),
+      });
+      expect(s?.itemId).toBe(smaller);
+    }
   });
   it('changes between weeks', () => {
     const its = [0, 1, 2, 3, 4, 5].map((n) =>
