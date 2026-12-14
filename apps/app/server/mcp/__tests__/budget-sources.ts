@@ -1,5 +1,6 @@
 import {
   addDays,
+  ESTIMATE_FLAGS,
   fromDraftInput,
   type LoggedWeek,
   type Observation,
@@ -487,6 +488,78 @@ export async function fullSamples(): Promise<BriefSample[]> {
   }
 }
 
+let bodySamples: Promise<BriefSample[]> | undefined;
+
+/**
+ * `body` samples (025b3, memoised: `measure` writes B's rows once): `measure` with a profile and
+ * every value, the live `status` brief, the same brief with every flag and a body-fat age (the
+ * most a brief can carry), and a `measure` with every profile field wrong (issues plus shape).
+ */
+function bodyTexts(): Promise<BriefSample[]> {
+  return (bodySamples ??= (async () => {
+    // B's own data: A's estimate would add a plan fit to A's `context` full sample.
+    const { w } = await maxSizeWorld();
+    const c = await connectMcp(w.h.app, w.tokens.b);
+    const call = async (args: Record<string, unknown>) => {
+      const res = await c.callTool({ name: 'body', arguments: args });
+      return res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+    };
+    try {
+      const profile = {
+        sex: 'female',
+        birthYear: 1980,
+        heightCm: 229.5,
+        dailyActivity: 'onFeet',
+        trainingDay: [
+          { kind: 'crossfit', minutes: 60, intensity: 'moderate' },
+          { kind: 'teamSport', minutes: 60, intensity: 'moderate' },
+          { kind: 'strength', minutes: 60, intensity: 'moderate' },
+        ],
+        trainingDaysPerWeek: 7,
+        goal: 'performance',
+      };
+      const measured = await call({
+        action: 'measure',
+        weightKg: 99.9,
+        bodyFatPct: 59.9,
+        waistCm: 199.5,
+        profile,
+      });
+      if (!measured.includes('"training"')) throw new Error('body measure fixture not applied');
+      const status = await call({ action: 'status' });
+      const d = JSON.parse(status) as Record<string, unknown>;
+      if (d.status !== 'ok') throw new Error('body status fixture not applied');
+      const max = JSON.stringify({ ...d, flags: [...ESTIMATE_FLAGS], bodyFatDays: 90 });
+      const invalid = await call({
+        action: 'measure',
+        profile: {
+          sex: 'x',
+          birthYear: 2020.5,
+          heightCm: 300.25,
+          dailyActivity: 'x',
+          trainingDay: Array.from({ length: 3 }, () => ({
+            kind: 'x',
+            minutes: 0.5,
+            intensity: 'x',
+          })),
+          trainingDaysPerWeek: 9,
+          goal: 'x',
+          sportContext: 1,
+        },
+      });
+      if (!invalid.includes('"shape"')) throw new Error('body invalid fixture not applied');
+      return [
+        { label: 'body.measure', text: measured },
+        { label: 'body.status', text: status },
+        { label: 'body.status.max', text: max },
+        { label: 'body.measure.invalid', text: invalid },
+      ];
+    } finally {
+      await c.close();
+    }
+  })());
+}
+
 /** `pending.planReview` at its max size (025d): every kind, the max weeks. */
 export const MAX_PLAN_REVIEW: PlanReviewPending = {
   k: 'planReview',
@@ -572,10 +645,12 @@ async function buildBriefSamples(): Promise<BriefSample[]> {
   const plan = await planRulesTexts();
   const log = [...(await logTexts()), ...(await logWorstTexts())];
   const recipes = await recipesTexts();
+  const body = await bodyTexts();
   if (!text.includes('"supplements":{"due":')) throw new Error('supplement fixture not applied');
   return [
     ...log,
     ...recipes,
+    ...body,
     { label: 'plan_rules.get', text: plan.get },
     { label: 'plan_rules.save_draft', text: plan.saved },
     { label: 'plan_rules.save_draft.invalid', text: plan.invalid },
