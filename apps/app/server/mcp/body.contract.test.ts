@@ -16,7 +16,7 @@ import { connectMcp, seedMcpWorld, textOf, type McpWorld } from './test/mcp-clie
 
 /**
  * Spec 025b3 set 200; the input it specifies costs ~185 with the SDK's `$schema` and annotations
- * before any description, so the definition measures ~260 (ADR-106, as ADR-088 for `log`).
+ * before any description, so the definition measures ~260 (ADR-107, as ADR-088 for `log`).
  */
 const BODY_DEF_BUDGET = 260;
 const STATUS_BRIEF_BUDGET = 250;

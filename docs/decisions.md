@@ -1053,7 +1053,7 @@ Decision: ~150 recipes as `BankEntry { id, content: RecipeContent }` in `content
 - **Why**: health data must not be guessed or silently overwritten; the expand-only lint stays untouched; one validation path serves preview and save; the file never leaves the device (safety 10, 12).
 - **Alternatives**: columns on `body_measurement` (no CHECKs possible on an existing table); a contract migration to widen `source` (needs a lint change for a label); file wins on conflict (destroys manual corrections on cumulative re-imports); server-side parsing (uploads unknown columns); fuzzy header matching or unit conversion (guessing on health data).
 
-## ADR-106: Body data over MCP — `body` tool with `status` and `measure` (spec 025b3, designed in 025b)
+## ADR-107: Body data over MCP — `body` tool with `status` and `measure` (spec 025b3, designed in 025b)
 - **Date**: 2026-12-13 · **Status**: accepted (implements the 025b design; replaces the planned `athlete` tool)
 - **Decision**:
   - One per-person `body` tool with `status` (estimate ranges, review status, last entry date) and `measure` (dated values and/or the estimate profile), reusing 025b1's store on the MCP capability (`sdb.own`), so app and Claude writes share validation. Measurements carry source `claude`. The tool never calls `setReview`; review stays the person's claim in the app (ADR-038).
