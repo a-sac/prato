@@ -304,6 +304,8 @@ export const ptPT = {
       recurringBadge: 'Recorrente',
       manual: 'Adicionado',
       needsConnection: 'Precisas de ligação para fazer ou atualizar a lista.',
+      pending: 'Por sincronizar ({n})',
+      offline: 'Sem ligação. Podes riscar e adicionar; sincroniza quando voltar a ligação.',
       syncIgnored: 'Algumas alterações não foram aceites. A lista foi atualizada.',
       loadFailed: 'Não foi possível carregar a lista.',
       failed: 'Não foi possível guardar. Tenta outra vez.',

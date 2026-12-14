@@ -142,4 +142,75 @@ test.describe('Compras', () => {
       await ctxB.close();
     }
   });
+
+  test('A ticks two rows offline, sees "Por sincronizar (2)" and the queue on the phone; back online B sees both', async ({
+    browser,
+  }, testInfo) => {
+    const run = `${String(testInfo.repeatEachIndex)} ${String(testInfo.retry)}`;
+    const tag = `${testInfo.project.name.replaceAll('-', ' ')} ${run}`;
+    const N1 = `Zzoff uma ${tag}`;
+    const N2 = `Zzoff duas ${tag}`;
+    const ctxA = await browser.newContext({ storageState: STATE.a });
+    const ctxB = await browser.newContext({ storageState: STATE.b });
+    try {
+      const a = await ctxA.newPage();
+      await a.goto('/compras');
+      await expect(a.locator('h1')).toHaveText(ptPT.nav.shopping);
+      await quickAdd(a, N1);
+      await quickAdd(a, N2);
+      const b = await ctxB.newPage();
+      await b.goto('/compras');
+      await expect(b.getByRole('checkbox', { name: new RegExp(N1) })).toBeVisible({
+        timeout: 10_000,
+      });
+      await expect(b.getByRole('checkbox', { name: new RegExp(N2) })).toBeVisible();
+
+      await ctxA.setOffline(true);
+      await a.getByRole('checkbox', { name: new RegExp(N1) }).click();
+      await a.getByRole('checkbox', { name: new RegExp(N2) }).click();
+      await expect(a.getByText(fmt(s.pending, { n: 2 }))).toBeVisible();
+      await expect(a.getByRole('checkbox', { name: new RegExp(N1) })).toBeChecked();
+      await expect(a.getByRole('checkbox', { name: new RegExp(N2) })).toBeChecked();
+
+      // The queue is kept on the phone (IndexedDB), not only in memory.
+      const queued = await a.evaluate(
+        () =>
+          new Promise<number>((resolve, reject) => {
+            const open = indexedDB.open('prato-offline');
+            open.onerror = () => {
+              reject(new Error('idb_open_failed'));
+            };
+            open.onsuccess = () => {
+              const req = open.result
+                .transaction('kv', 'readonly')
+                .objectStore('kv')
+                .get('shopping.v1');
+              req.onsuccess = () => {
+                const rec = JSON.parse(String(req.result)) as { ops: unknown[] };
+                resolve(rec.ops.length);
+              };
+              req.onerror = () => {
+                reject(new Error('idb_read_failed'));
+              };
+            };
+          }),
+      );
+      expect(queued).toBe(2);
+
+      await expectNoAxeViolations(a);
+      await a.emulateMedia({ colorScheme: 'dark' });
+      await expectNoAxeViolations(a);
+      await a.emulateMedia({ colorScheme: 'light' });
+
+      await ctxA.setOffline(false);
+      await expect(a.getByText(fmt(s.pending, { n: 2 }))).toHaveCount(0, { timeout: 15_000 });
+      await expect(b.getByRole('checkbox', { name: new RegExp(N1) })).toBeChecked({
+        timeout: 10_000,
+      });
+      await expect(b.getByRole('checkbox', { name: new RegExp(N2) })).toBeChecked();
+    } finally {
+      await ctxA.close();
+      await ctxB.close();
+    }
+  });
 });
