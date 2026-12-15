@@ -2,7 +2,7 @@ import { defaultListWeek, listSections, localIsoDate, weekStart } from '@prato/d
 import type { HouseholdProduct, IsoDate, ListItem, Product } from '@prato/domain';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@tanstack/react-router';
-import { ChevronRight, Repeat, Store as StoreIcon } from 'lucide-react';
+import { ChevronRight, ReceiptText, Repeat, Store as StoreIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SectionStatus } from '@/context/SectionStatus';
 import { Button } from '@/components/form';
@@ -530,6 +530,14 @@ export function Compras() {
       >
         <StoreIcon aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
         <span className="flex-1">{t('screens.shopping.stores.link')}</span>
+        <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+      </Link>
+      <Link
+        to="/compras/talao"
+        className="flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold"
+      >
+        <ReceiptText aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+        <span className="flex-1">{t('screens.shopping.receipt.link')}</span>
         <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
       </Link>
     </Screen>

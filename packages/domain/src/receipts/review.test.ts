@@ -154,23 +154,28 @@ describe('suggestMatch (AC6)', () => {
       loose: false,
     });
   });
-  it('is deterministic and never offers archived or foreign products (property)', () => {
+  it('is deterministic and never remembers archived or foreign products (property)', () => {
+    // Names and labels come from one small pool so the remembered branch is reached often.
+    const pool = ['LEITE 1L', 'BANANA', 'ARROZ 1KG', 'PAO FORMA', 'Leite 1l'];
+    let remembered = 0;
     fc.assert(
       fc.property(
-        fc.string({ maxLength: 40 }),
+        fc.constantFrom(...pool),
         fc.array(
           fc.record({
             storeId: fc.constantFrom('s1', 's2'),
             archived: fc.boolean(),
-            label: fc.option(fc.string({ maxLength: 20 }), { nil: null }),
+            label: fc.option(fc.constantFrom(...pool), { nil: null }),
+            loose: fc.boolean(),
           }),
-          { maxLength: 5 },
+          { maxLength: 6 },
         ),
         (name, ps) => {
-          const products = ps.map((p) => sp({ ...p, key: `name:${p.label ?? 'x'}` }));
+          const products = ps.map((p, i) => sp({ ...p, key: `name:p${String(i)}` }));
           const a = suggestMatch(item({ name }), ctx(products));
           expect(suggestMatch(item({ name }), ctx(products))).toEqual(a);
           if (a.kind === 'remembered') {
+            remembered++;
             const p = products.find((x) => x.key === a.key);
             expect(p?.archived).toBe(false);
             expect(p?.storeId).toBe('s1');
@@ -179,6 +184,7 @@ describe('suggestMatch (AC6)', () => {
       ),
       { numRuns: 200, seed: 62 },
     );
+    expect(remembered).toBeGreaterThan(0);
   });
 });
 

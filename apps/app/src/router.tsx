@@ -40,6 +40,7 @@ import { Entrar } from '@/screens/Entrar';
 import { Compras } from '@/screens/Compras';
 import { createProductsApi } from '@/shopping/api';
 import type { ProductsApi } from '@/shopping/api';
+import { createReceiptApi, type ReceiptApi } from '@/receipts/receipt-api';
 import { createStoresApi } from '@/shopping/stores-api';
 import type { StoresApi } from '@/shopping/stores-api';
 import { createShoppingApi } from '@/shopping/list-api';
@@ -100,6 +101,7 @@ const RecorrentesLazy = lazyRouteComponent(() => import('@/screens/Recorrentes')
 const LojasLazy = lazyRouteComponent(() => import('@/screens/Lojas'), 'Lojas');
 
 const LojaPrecosLazy = lazyRouteComponent(() => import('@/screens/LojaPrecos'), 'LojaPrecos');
+const TalaoLazy = lazyRouteComponent(() => import('@/screens/Talao'), 'Talao');
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -112,6 +114,7 @@ export interface RouterContext {
   recipeBank: RecipeBankApi;
   products: ProductsApi;
   stores: StoresApi;
+  receipts: ReceiptApi;
   shopping: ShoppingApi;
   /** Queue and snapshot of the shared list kept for offline use (042f). */
   offline: OfflineStore;
@@ -277,6 +280,14 @@ const autorizarRoute = createRoute({
 const tab = <P extends string>(path: P, component: RouteComponent) =>
   createRoute({ getParentRoute: () => appLayoutRoute, path, component });
 
+const talaoRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: '/compras/talao',
+  validateSearch: (search: Record<string, unknown>): { loja?: string } =>
+    typeof search.loja === 'string' ? { loja: search.loja } : {},
+  component: TalaoLazy,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   authLayoutRoute.addChildren([entrarRoute, criarContaRoute, autorizarRoute]),
@@ -291,6 +302,8 @@ const routeTree = rootRoute.addChildren([
     tab('/compras/lojas', LojasLazy),
     // Preços de uma loja (060e).
     tab('/compras/lojas/$id', LojaPrecosLazy),
+    // Importar talão (062e): lazy; `?loja=<id>` preselects the store.
+    talaoRoute,
     tab('/eu', Eu),
     // Eu → Casa (012e): under the Eu tab, which stays current (`aria-current="page"`).
     tab('/eu/casa', CasaLazy),
@@ -345,6 +358,7 @@ export function createAppRouter({
   recipeBank = createRecipeBankApi(),
   products = createProductsApi(),
   stores = createStoresApi(),
+  receipts = createReceiptApi(),
   shopping = createShoppingApi(),
   offlineStorage,
   week = createWeekApi(),
@@ -364,6 +378,7 @@ export function createAppRouter({
   recipeBank?: RecipeBankApi;
   products?: ProductsApi;
   stores?: StoresApi;
+  receipts?: ReceiptApi;
   shopping?: ShoppingApi;
   offlineStorage?: KeyValueStore;
   week?: WeekApi;
@@ -386,6 +401,7 @@ export function createAppRouter({
       recipeBank,
       products,
       stores,
+      receipts,
       shopping,
       offline: new OfflineStore(offlineStorage ?? idbKeyValueStore()),
       week,
