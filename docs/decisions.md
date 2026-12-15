@@ -1069,6 +1069,7 @@ Decision: ~150 recipes as `BankEntry { id, content: RecipeContent }` in `content
   - They add `ServedPart`s through one `partsAt` helper to cook totals and `weekDemand` (a required input), and never to any `Serving`, compliance, plan fit or `checkWeek`.
   - Writes follow the ADR-042 edit rule, keep approvals and bump `rev`, so 042's "Atualizar lista" appears.
   - Regenerate carries guests for days from today that still have a home cell.
+  - The home cell is the shared cell, else the individual cell with the smallest `key`. Only that cell takes guests (`guestCell`), so a second solo eater at the same meal cannot add guests; 036b and 036c reuse `guestCell` as is.
   - This supersedes the 029 spec note that put guests in `MealContext`.
 - **Why**: guests change quantities, not dishes or who eats. The week doc gives immediate cook and list effects without drift or regenerate. Household-only data keeps rule 4 structural, and no migration keeps it non-critical.
 - **Alternatives**: guests in `HouseholdContext`/`MealContext` (drift → regenerate to take effect, plus validation, ops and resolve changes); guests as pseudo-members or `EaterProfile`s (would pass through plan and serving code and the `maxEaters` checks); a per-guest record with a name or allergies (personal data about non-users); clearing approvals on a guest edit (no dish changed); an optional `weekDemand` input (a missed caller under-buys silently).

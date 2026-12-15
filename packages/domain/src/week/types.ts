@@ -10,6 +10,7 @@ import type {
   Serving,
   WeekPlanDraft,
 } from '../planner/types';
+import type { MealGuests } from '../servings/guests';
 import type { HouseholdServing } from '../servings/types';
 
 export const WEEK_DOC_VERSION = 1;
@@ -51,6 +52,8 @@ export interface WeekDoc {
   readonly approvedBy: readonly PersonId[];
   /** Set the day every member had approved; once set the week stays `aprovada`. */
   readonly approvedAt: IsoDate | null;
+  /** Guests per meal (036): household data, anonymous; the key is absent when there are none. */
+  readonly guests?: readonly MealGuests[];
 }
 
 /** The stored person week (`week_plan_person.doc`, `self`): diet data of one member. */
@@ -101,6 +104,8 @@ export interface WeekView {
   readonly listReady: boolean;
   readonly relaxed: boolean;
   readonly meals: readonly WeekMealView[];
+  /** Guests of every meal: household data, the same for every member. */
+  readonly guests: readonly MealGuests[];
   readonly mine: {
     readonly meals: readonly PersonalMealView[];
     readonly servings: readonly HouseholdServing[];
