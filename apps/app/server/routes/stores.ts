@@ -4,17 +4,27 @@
  * data is stored or returned. Archiving keeps the store's products and prices, so adding the same
  * name again restores them. Another household's ids look like unknown ones (404).
  */
-import { isPlainText, normaliseName, PRICE_BOUNDS } from '@prato/domain';
+import {
+  type IngredientUnit,
+  type IsoDate,
+  isPlainText,
+  normaliseName,
+  PRICE_BOUNDS,
+} from '@prato/domain';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { retryOnUnique } from '../db/errors.ts';
 import { jsonBodyLimit, readJsonObject as readBody } from '../http/body.ts';
 import type { ScopeEnv } from '../http/scope.ts';
+import { summarise, toPricePoint } from '../prices/record.ts';
+import { indexOf, loadRows } from '../products/usage.ts';
 
 export const MAX_BODY_BYTES = 2 * 1024;
 export const STORE_NAME_MAX = 40;
 
 export interface StoresDeps {
   requireScope: MiddlewareHandler<ScopeEnv>;
+  /** The household's "today" (server clock at the route boundary). */
+  today: () => IsoDate;
 }
 
 const limit = jsonBodyLimit(MAX_BODY_BYTES);
@@ -40,7 +50,7 @@ function readName(body: Record<string, unknown> | null): NameResult {
   return { ok: true, name, key };
 }
 
-export function storeRoutes({ requireScope }: StoresDeps) {
+export function storeRoutes({ requireScope, today }: StoresDeps) {
   const app = new Hono<ScopeEnv>();
   app.use('*', requireScope);
   app.use('*', async (c, next) => {
@@ -60,6 +70,47 @@ export function storeRoutes({ requireScope }: StoresDeps) {
       .map(publicStore)
       .sort((a, b) => collator.compare(a.name, b.name) || (a.id < b.id ? -1 : 1));
     return c.json({ stores });
+  });
+
+  app.get('/:id/prices', async (c) => {
+    const id = c.req.param('id');
+    if (!UUID.test(id)) return storeNotFound(c);
+    const sdb = c.var.sdb;
+    const [store] = await sdb.shared.select('store', {
+      where: (t, o) => o.and(o.eq(t.id, id), o.isNull(t.archivedAt)),
+    });
+    if (!store) return storeNotFound(c);
+    const sps = await sdb.shared.select('store_product', {
+      where: (t, o) => o.and(o.eq(t.storeId, id), o.isNull(t.archivedAt)),
+    });
+    const ids = sps.map((s) => s.id);
+    const pts =
+      ids.length === 0
+        ? []
+        : await sdb.shared.select('price_point', {
+            where: (t, o) => o.inArray(t.storeProductId, ids),
+          });
+    const index = indexOf(await loadRows(sdb));
+    const now = today();
+    const collator = new Intl.Collator('pt-PT');
+    const products = sps
+      .map((sp) => ({
+        storeProductId: sp.id,
+        key: sp.itemKey,
+        name: index.products.get(sp.itemKey)?.name ?? sp.itemKey,
+        label: sp.label,
+        unit: sp.unit as IngredientUnit,
+        packSize: sp.packSize,
+        loose: sp.loose,
+        price: summarise(sp, pts.filter((p) => p.storeProductId === sp.id).map(toPricePoint), now),
+      }))
+      .sort(
+        (a, b) =>
+          collator.compare(a.name, b.name) ||
+          a.packSize - b.packSize ||
+          (a.storeProductId < b.storeProductId ? -1 : 1),
+      );
+    return c.json({ store: publicStore(store), products });
   });
 
   app.post('/', limit, async (c) => {
