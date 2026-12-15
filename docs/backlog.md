@@ -227,7 +227,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 061b | `prices/compare.ts` `compareBasket`: per-store estimates, cheapest/similar/unknown verdict, two-store split suggestion; property + perf tests | 061a | no | done | docs/specs/061-basket-estimate.md |
 | 062 | Receipts: digital PDF parse → on-device OCR (Tesseract.js) → PT receipt parser; Claude fallback via `prices.record_receipt` | 060 | no | specced | research the receipt formats of Mercadona/Continente/Lidl · split 062a–f; spec docs/specs/062-receipts.md (ADR-117) |
 | 062a | Pure pt-PT receipt parser (amounts with OCR digit repair, line grouping, item/qty/weight/discount lines, date, sum check), synthetic generator | 060 | no | done | docs/specs/062-receipts.md |
-| 062b | Pure review model: cleaned names, pack size from name, match suggestions, store guess, confidence, `toReceiptPoints` | 062a | no | specced | docs/specs/062-receipts.md |
+| 062b | Pure review model: cleaned names, pack size from name, match suggestions, store guess, confidence, `toReceiptPoints` | 062a | no | in-review | docs/specs/062-receipts.md |
 | 062c | `POST /api/prices/receipt` (batch via `recordPrices`) + `/undo`, label fill-if-empty; contract + isolation tests | 060 | no | in review | docs/specs/062-receipts.md |
 | 062d | Lazy pdf.js + Tesseract.js extraction, self-hosted `/ocr/`, scoped CSP, budget exceptions, licence test | 060 | no | specced | docs/specs/062-receipts.md |
 | 062e | `/compras/talao` screen: pick, read, review, "Guardar N preços", Desfazer | 062b, 062c, 062d | no | specced | docs/specs/062-receipts.md |

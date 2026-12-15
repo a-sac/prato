@@ -1,0 +1,267 @@
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import type { IsoDate } from '../dates';
+import { productIndex, type ProductIndex } from '../grocery/products';
+import { validatePricePoint } from '../prices/validate';
+import {
+  guessStore,
+  packFromName,
+  receiptName,
+  suggestMatch,
+  type ReceiptStoreProduct,
+} from './match';
+import { receiptConfidence, rowFromItem, toReceiptPoints, type ReviewRow } from './review';
+import type { ParsedItem } from './types';
+
+const TODAY = '2026-12-15' as IsoDate;
+
+const item = (over: Partial<ParsedItem> = {}): ParsedItem => ({
+  line: 0,
+  name: 'LEITE UHT M/GORDO 1L',
+  qty: 1,
+  weightG: null,
+  unitPriceCents: 89,
+  totalCents: 89,
+  discountCents: 0,
+  vatMark: 'A',
+  ocrConf: null,
+  flags: [],
+  ...over,
+});
+
+const index: ProductIndex = productIndex({
+  catalog: [],
+  foods: new Map(),
+  reference: [
+    { name: 'Leite meio gordo', aisle: 'dairy' },
+    { name: 'Banana', aisle: 'produce' },
+    { name: 'Pao de forma', aisle: 'dryGoods' },
+  ],
+  household: [],
+});
+
+const sp = (over: Partial<ReceiptStoreProduct> = {}): ReceiptStoreProduct => ({
+  storeId: 's1',
+  key: 'name:leite uht meio gordo',
+  unit: 'ml',
+  packSize: 1000,
+  loose: false,
+  archived: false,
+  label: 'LEITE UHT M/GORDO 1L',
+  ...over,
+});
+const ctx = (storeProducts: ReceiptStoreProduct[] = []) => ({
+  index,
+  storeProducts,
+  storeId: 's1',
+  today: TODAY,
+});
+
+describe('receiptName (AC6)', () => {
+  it('strips VAT marks, quantities and amounts', () => {
+    expect(receiptName({ name: '2 x LEITE  UHT 1,78 A' })).toBe('LEITE UHT');
+    expect(receiptName({ name: 'BANANA (B) 6%' })).toBe('BANANA');
+    expect(receiptName({ name: 'x'.repeat(200) }).length).toBe(80);
+  });
+  it('is plain text', () => {
+    expect(
+      receiptName({ name: `PAO${String.fromCharCode(0)}${String.fromCharCode(0x202e)}FORMA` }),
+    ).toBe('PAO FORMA');
+  });
+});
+
+describe('packFromName (AC6)', () => {
+  it.each([
+    ['LEITE 500G', 'g', 500],
+    ['ARROZ 1KG', 'g', 1000],
+    ['LEITE 1L', 'ml', 1000],
+    ['SUMO 33CL', 'ml', 330],
+    ['VINHO 750ML', 'ml', 750],
+    ['AGUA 6X1L', 'ml', 6000],
+    ['IOGURTE 4X125G', 'g', 500],
+    ['OVOS 12UN', 'unit', 12],
+    ['OVOS 12 UN', 'unit', 12],
+    ['LEITE 1L', 'g', null],
+    ['ARROZ 1KG', 'ml', null],
+    ['ARROZ 1KG', 'unit', null],
+    ['PAO', 'g', null],
+    ['MG 5', 'g', null],
+  ] as const)('%s in %s', (name, unit, expected) => {
+    expect(packFromName(name, unit)).toBe(expected);
+  });
+});
+
+describe('suggestMatch (AC6)', () => {
+  it('remembers a live product of the chosen store by its label', () => {
+    const m = suggestMatch(item(), ctx([sp()]));
+    expect(m).toEqual({
+      kind: 'remembered',
+      key: 'name:leite uht meio gordo',
+      unit: 'ml',
+      packSize: 1000,
+      loose: false,
+    });
+  });
+  it('never remembers archived or other-store products', () => {
+    expect(suggestMatch(item(), ctx([sp({ archived: true })])).kind).not.toBe('remembered');
+    expect(suggestMatch(item(), ctx([sp({ storeId: 's2' })])).kind).not.toBe('remembered');
+  });
+  it('suggests catalog products, widening abbreviations', () => {
+    const m = suggestMatch(item(), ctx());
+    expect(m.kind).toBe('suggested');
+    if (m.kind === 'suggested') {
+      expect(m.suggestions.map((s) => s.name)).toContain('Leite meio gordo');
+      expect(m.suggestions.length).toBeLessThanOrEqual(3);
+    }
+  });
+  it('suggests loose for weight items and none when nothing fits', () => {
+    const m = suggestMatch(item({ name: 'BANANA', weightG: 532, unitPriceCents: 199 }), ctx());
+    expect(m).toMatchObject({ kind: 'suggested', loose: true });
+    expect(suggestMatch(item({ name: 'ZZZQ XXYY' }), ctx())).toEqual({
+      kind: 'none',
+      loose: false,
+    });
+  });
+  it('is deterministic and never offers archived or foreign products (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.string({ maxLength: 40 }),
+        fc.array(
+          fc.record({
+            storeId: fc.constantFrom('s1', 's2'),
+            archived: fc.boolean(),
+            label: fc.option(fc.string({ maxLength: 20 }), { nil: null }),
+          }),
+          { maxLength: 5 },
+        ),
+        (name, ps) => {
+          const products = ps.map((p) => sp({ ...p, key: `name:${p.label ?? 'x'}` }));
+          const a = suggestMatch(item({ name }), ctx(products));
+          expect(suggestMatch(item({ name }), ctx(products))).toEqual(a);
+          if (a.kind === 'remembered') {
+            const p = products.find((x) => x.key === a.key);
+            expect(p?.archived).toBe(false);
+            expect(p?.storeId).toBe('s1');
+          }
+        },
+      ),
+      { numRuns: 200, seed: 62 },
+    );
+  });
+});
+
+describe('guessStore (AC7)', () => {
+  const stores = [
+    { id: 'a', name: 'Loja Exemplo' },
+    { id: 'b', name: 'Mercado' },
+  ];
+  it('matches one whole-word store name', () => {
+    expect(guessStore(['LOJA EXEMPLO, Lda', 'Rua 1'], stores)?.id).toBe('a');
+  });
+  it('is null on none, several or partial words', () => {
+    expect(guessStore(['Outra'], stores)).toBeNull();
+    expect(guessStore(['Loja Exemplo', 'Mercado'], stores)).toBeNull();
+    expect(guessStore(['Supermercado'], stores)).toBeNull();
+  });
+});
+
+const base = (over: Partial<ReviewRow> = {}): ReviewRow => ({
+  ticked: true,
+  label: 'LEITE',
+  key: 'name:leite',
+  unit: 'ml',
+  packSize: 1000,
+  loose: false,
+  priceCents: 89,
+  priceEdited: false,
+  origin: 'pdf',
+  ocrConf: null,
+  flags: [],
+  ...over,
+});
+
+describe('defaults and confidence (AC7)', () => {
+  it('pre-ticks only remembered rows with no flag', () => {
+    const rem = suggestMatch(item(), ctx([sp()]));
+    expect(rowFromItem(item(), rem, 'pdf').ticked).toBe(true);
+    expect(rowFromItem(item({ flags: ['checkLine'] }), rem, 'pdf').ticked).toBe(false);
+    const sug = suggestMatch(item(), ctx());
+    const row = rowFromItem(item(), sug, 'pdf');
+    expect(row.ticked).toBe(false);
+    expect(row.key).toBeNull();
+    expect(
+      rowFromItem(item({ name: 'ZZZQ' }), suggestMatch(item({ name: 'ZZZQ' }), ctx()), 'pdf')
+        .ticked,
+    ).toBe(false);
+  });
+  it('rates confidence', () => {
+    expect(receiptConfidence(base())).toBe('high');
+    expect(receiptConfidence(base({ origin: 'ocr', ocrConf: 85 }))).toBe('high');
+    expect(receiptConfidence(base({ origin: 'ocr', ocrConf: 79 }))).toBe('medium');
+    expect(receiptConfidence(base({ flags: ['lowConf'] }))).toBe('medium');
+    expect(receiptConfidence(base({ origin: 'ocr', ocrConf: 10, priceEdited: true }))).toBe('high');
+  });
+});
+
+describe('toReceiptPoints (AC7)', () => {
+  const on = '2026-12-10' as IsoDate;
+  it('keeps ticked complete rows; loose rows carry no packSize', () => {
+    const out = toReceiptPoints(
+      [
+        base(),
+        base({ ticked: false, key: 'name:b' }),
+        base({ key: null }),
+        base({ key: 'name:banana', unit: 'g', loose: true, packSize: null, priceCents: 199 }),
+        base({ key: 'name:c', packSize: null }),
+      ],
+      's1',
+      on,
+    );
+    expect(out.rows).toEqual([0, 3]);
+    expect(out.points[0]).toEqual({
+      key: 'name:leite',
+      packSize: 1000,
+      label: 'LEITE',
+      priceCents: 89,
+      confidence: 'high',
+    });
+    expect(out.points[1]).toMatchObject({ loose: true });
+    expect(out.points[1]).not.toHaveProperty('packSize');
+  });
+  it('merges equal duplicates and flags different prices', () => {
+    const out = toReceiptPoints([base(), base(), base({ priceCents: 95 })], 's1', on);
+    expect(out.rows).toEqual([0]);
+    expect(out.duplicates).toEqual([2]);
+  });
+  it('always passes validatePricePoint, only ticked, at most 100 (property)', () => {
+    const rowArb = fc.record({
+      ticked: fc.boolean(),
+      key: fc.option(fc.constantFrom('name:a', 'name:b', 'name:c'), { nil: null }),
+      unit: fc.constantFrom('g', 'ml', 'unit' as const),
+      packSize: fc.option(fc.integer({ min: -5, max: 30_000 }), { nil: null }),
+      loose: fc.boolean(),
+      priceCents: fc.option(fc.integer({ min: -5, max: 200_000 }), { nil: null }),
+      priceEdited: fc.boolean(),
+      origin: fc.constantFrom('pdf', 'ocr' as const),
+      ocrConf: fc.option(fc.integer({ min: 0, max: 100 }), { nil: null }),
+      label: fc.string({ maxLength: 10 }),
+      flags: fc.constantFrom([], ['lowConf'] as const),
+    });
+    fc.assert(
+      fc.property(fc.array(rowArb, { maxLength: 150 }), (rows) => {
+        const out = toReceiptPoints(rows, 's1', on);
+        expect(out.points.length).toBeLessThanOrEqual(100);
+        out.points.forEach((p, n) => {
+          const r = rows[out.rows[n] ?? -1];
+          expect(r?.ticked).toBe(true);
+          const v = validatePricePoint(
+            { ...p, unit: r?.unit, source: 'receipt', observedOn: on },
+            { today: on, previous: null },
+          );
+          expect(v.ok).toBe(true);
+        });
+      }),
+      { numRuns: 200, seed: 62 },
+    );
+  });
+});
