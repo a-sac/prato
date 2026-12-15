@@ -13,12 +13,17 @@ const p = ptPT.screens.plan;
 interface Version {
   version: number;
   rev: string;
-  content: { notes?: string; slots: { exchanges: { portions: number }[] }[] };
+  content: { notes?: string; groups: { equivalents: { grams: number }[] }[] };
 }
 interface PlanState {
   active: Version | null;
   draft: Version | null;
 }
+
+// Gap tracked in the report: no slot editor screen and no meal flag yet (025e/025d follow-ups).
+test.fixme('A edits one slot; Semana and Hoje flag the meals that no longer fit (025d)', () => {
+  // Edit a slot in the Plano editor, then expect Semana and Hoje to flag the affected meals.
+});
 
 test('A saves, reviews, activates and edits a plan; B sees nothing', async ({
   browser,
@@ -28,7 +33,6 @@ test('A saves, reviews, activates and edits a plan; B sees nothing', async ({
   errors,
 }) => {
   const note = `§A-s2-${unique()}`;
-  const origin = { origin: baseURL ?? '' };
   const claudeA = await connectClaude({
     browser,
     playwright,
@@ -84,28 +88,24 @@ test('A saves, reviews, activates and edits a plan; B sees nothing', async ({
     expect(afterActivate.active?.version).toBe(draftVersion);
     expect(afterActivate.active?.content.notes).toBe(note);
 
-    // 3. A edits one slot: a new draft, one version up, carries the change.
-    const slots = PLAN_DRAFT.slots;
-    const lunch = slots[1];
-    const exchanges = lunch?.exchanges ?? [];
-    const changed = {
-      ...lunch,
-      exchanges: [{ ...exchanges[0], portions: 3 }, ...exchanges.slice(1)],
-    };
-    const edit = await ctxA.request.post('/api/me/plan/draft/edits', {
-      headers: origin,
-      data: { expect: null, edit: { kind: 'slot', index: 1, item: changed } },
-    });
-    expect(edit.status()).toBe(200);
+    // 3. A edits the plan in the Plano editor UI (023): a new draft, one version up, carries the
+    // change. The editor has no slot screen yet, so the edit is a group item, reached by its link.
+    await page.getByRole('link', { name: 'Cereais' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: p.editor.group.title })).toBeVisible();
+    await expectNoAxeViolations(page);
+    await page.getByLabel(p.editor.group.grams).first().fill('130');
+    await page.getByRole('button', { name: p.editor.save }).click();
+    await expect(page.getByRole('main').getByRole('status')).toContainText(p.editor.saved);
+    await expectNoAxeViolations(page);
     const afterEdit = await plan();
     expect(afterEdit.active?.version).toBe(draftVersion);
     expect(afterEdit.draft?.version).toBe(draftVersion + 1);
-    expect(afterEdit.draft?.content.slots[1]?.exchanges[0]?.portions).toBe(3);
+    expect(afterEdit.draft?.content.groups[0]?.equivalents[0]?.grams).toBe(130);
     const digest = await claudeA.call('context');
     expect(digest.json).toMatchObject({
       plan: { active: { version: draftVersion }, draft: { version: draftVersion + 1 } },
     });
-    await page.reload();
+    await page.goto('/eu/plano');
     await expect(page.getByRole('heading', { level: 2, name: p.draft.title })).toBeVisible();
     await expectNoAxeViolations(page);
 

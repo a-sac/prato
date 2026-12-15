@@ -83,13 +83,11 @@ test('A plants sentinels; B sees none of them in tools or screens', async ({
     expect(leaks(probe.text)).toBe(false);
 
     // Every B screen and every API response B's browser receives.
-    const bodies: string[] = [];
+    const reads: Promise<{ path: string; text: string }>[] = [];
     ctxB.on('response', (res) => {
-      if (new URL(res.url()).pathname.startsWith('/api/')) {
-        void res.text().then(
-          (t) => bodies.push(t),
-          () => undefined,
-        );
+      const { pathname } = new URL(res.url());
+      if (pathname.startsWith('/api/')) {
+        reads.push(res.text().then((text) => ({ path: pathname, text })));
       }
     });
     const page = await ctxB.newPage();
@@ -106,12 +104,17 @@ test('A plants sentinels; B sees none of them in tools or screens', async ({
       await page.goto(path);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       await page.waitForLoadState('networkidle');
+      await Promise.all(reads);
       const text = await page.locator('body').innerText();
       expect(leaks(text), `${path} shows A's data`).toBe(false);
       await expectNoAxeViolations(page);
     }
-    expect(bodies.length).toBeGreaterThan(0);
-    for (const body of bodies) expect(leaks(body)).toBe(false);
+    const bodies = await Promise.all(reads);
+    const paths = new Set(bodies.map((b) => b.path));
+    for (const needed of ['/api/me', '/api/household', '/api/me/measurements'])
+      expect([...paths], `${needed} was captured`).toContain(needed);
+    expect([...paths].some((x) => x.includes('supplement'))).toBe(true);
+    for (const body of bodies) expect(leaks(body.text), body.path).toBe(false);
 
     // A shares every category: B's Claude still gets none of A's raw data.
     const patched = await ctxA.request.patch('/api/me/sharing', {
