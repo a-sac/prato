@@ -1,6 +1,6 @@
 import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -303,6 +303,27 @@ describe('StoreTotalCard (064c)', () => {
     await user.click(screen.getByRole('button', { name: t('screens.shopping.markAtHome') }));
     await waitFor(() => {
       expect(get).toHaveBeenCalledTimes(2);
+    });
+    expect(await screen.findByText(e('offline'))).toBeVisible();
+    expect(screen.getByText(/Loja Dois: ≈/)).toBeVisible();
+  });
+
+  it('is hidden while selecting and returns after cancelling', async () => {
+    const user = userEvent.setup();
+    await setup(estimateBody());
+    await screen.findByRole('heading', { level: 2, name: e('title') });
+    await user.click(screen.getByRole('button', { name: t('screens.shopping.select') }));
+    expect(screen.queryByRole('heading', { name: e('title') })).toBeNull();
+    await user.click(screen.getByRole('button', { name: t('screens.shopping.cancel') }));
+    expect(await screen.findByRole('heading', { level: 2, name: e('title') })).toBeVisible();
+  });
+
+  it('keeps the last estimate and shows the notice when offline', async () => {
+    await setup(estimateBody());
+    await screen.findByText(/Loja Dois: ≈/);
+    expect(screen.queryByText(e('offline'))).toBeNull();
+    act(() => {
+      onlineManager.setOnline(false);
     });
     expect(await screen.findByText(e('offline'))).toBeVisible();
     expect(screen.getByText(/Loja Dois: ≈/)).toBeVisible();
