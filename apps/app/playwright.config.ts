@@ -12,7 +12,7 @@ const perf = !!process.env.E2E_PERF;
 // Acceptance scenarios (spec 066): they change A's and B's shared synthetic data (plan, week,
 // list), so they run after every other project, one scenario at a time, Chromium first and then
 // WebKit, as a chain of projects.
-const ACCEPTANCE = ['s1', 's2', 's9'] as const;
+const ACCEPTANCE = ['s1', 's2', 's3', 's4', 's5', 's9'] as const;
 const ACCEPTANCE_DIR = /acceptance[\\/]/;
 const PERF_DIR = /perf[\\/]/;
 // A project-level testIgnore replaces the top-level one, so the regular projects list both.
