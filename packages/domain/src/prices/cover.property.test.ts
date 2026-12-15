@@ -3,7 +3,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { choosePacks } from '../grocery/packs';
 import { PRICE_BOUNDS } from './bounds';
-import { clearMixCache, coverLine, type CoverCandidate } from './cover';
+import { coverLine, type CoverCandidate } from './cover';
 
 const RUN = { numRuns: 200, seed: 61_001 } as const;
 
@@ -92,20 +92,6 @@ describe('coverLine examples', () => {
     const c = coverLine(800, [cand('a', 300, 100.5), cand('b', 500, 150)])!;
     expect(c.cents).toBe(300);
     expect(c.picks).toEqual([{ storeProductId: 'b', size: 500, count: 2, promo: false }]);
-  });
-
-  it('gives the same cover cold, from the memo, and after the memo grows', () => {
-    fc.assert(
-      fc.property(candsArb, qtyArb, qtyArb, (cands, q1, q2) => {
-        clearMixCache();
-        const cold = [coverLine(q1, cands), coverLine(q2, cands)];
-        clearMixCache();
-        coverLine(Math.min(q1, q2), cands);
-        coverLine(Math.min(q1, q2), cands);
-        expect([coverLine(q1, cands), coverLine(q2, cands)]).toEqual(cold);
-      }),
-      RUN,
-    );
   });
 });
 

@@ -133,30 +133,11 @@ interface MixTable {
   readonly key: Float64Array;
 }
 
-// The DP table depends only on the sizes and prices, not on the quantity, so lines that share a
-// candidate set reuse it. Memoisation only: the result is the same with or without it.
-const MIX_CACHE = new Map<string, MixTable>();
-const MIX_CACHE_MAX = 256;
-// A candidate set seen once is built in a shared scratch table and only cached (in its own array)
-// when it comes back, so a cold run does not allocate a table per line.
-const MIX_SEEN = new Set<string>();
-let scratch: Float64Array | null = null;
-
-/** Empties the memo. For tests that measure a cold run. */
-export function clearMixCache(): void {
-  MIX_CACHE.clear();
-  MIX_SEEN.clear();
-}
-
 /**
- * The table is built only as far as `need`, and grown (by doubling) when a larger line asks.
+ * The DP table over states 0..`top` (in units of the gcd), built per call: no shared state.
  * `u` has 2 to 4 entries (GROCERY_BOUNDS.packs.max).
  */
-function mixTable(sizes: readonly CoverCandidate[], u: readonly number[], need: number): MixTable {
-  const id = sizes.map((c) => String(c.packSize) + '@' + String(c.priceCents)).join('|');
-  const hit = MIX_CACHE.get(id);
-  if (hit && hit.top >= need) return hit;
-  const top = Math.min(PRICE_BOUNDS.coverExactMax, Math.max(need, hit ? hit.top * 2 : 0));
+function mixTable(sizes: readonly CoverCandidate[], u: readonly number[], top: number): MixTable {
   const m = u.length;
   if (m < 1 || m > 4) throw new RangeError('mixTable takes 1 to 4 sizes');
   // Unrolled over four sizes; a missing one repeats the first, which never changes the min.
@@ -169,14 +150,7 @@ function mixTable(sizes: readonly CoverCandidate[], u: readonly number[], need: 
   const p2 = nth(sizes, Math.min(2, m - 1)).priceCents * KEY + 1;
   const p3 = nth(sizes, Math.min(3, m - 1)).priceCents * KEY + 1;
   const off = Math.max(s0, s1, s2, s3);
-  const once = !hit && !MIX_SEEN.has(id);
-  let key: Float64Array;
-  if (once) {
-    if (MIX_SEEN.size >= MIX_CACHE_MAX * 4) MIX_SEEN.clear();
-    MIX_SEEN.add(id);
-    scratch ??= new Float64Array(2 * (PRICE_BOUNDS.coverExactMax + 1));
-    key = scratch;
-  } else key = new Float64Array(off + top + 1);
+  const key = new Float64Array(off + top + 1);
   key.fill(Infinity, 0, off);
   key[off] = 0;
   for (let b = off + 1; b <= off + top; b++) {
@@ -187,11 +161,7 @@ function mixTable(sizes: readonly CoverCandidate[], u: readonly number[], need: 
       (key[b - s3] ?? Infinity) + p3,
     );
   }
-  const table = { top, off, key };
-  if (once) return table;
-  if (MIX_CACHE.size >= MIX_CACHE_MAX) MIX_CACHE.clear();
-  MIX_CACHE.set(id, table);
-  return table;
+  return { top, off, key };
 }
 
 /**

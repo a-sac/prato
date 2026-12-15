@@ -16,6 +16,7 @@ export {
   clearlyLower,
   commonTotals,
   compareBasket,
+  splitThreshold,
   suggestSplit,
   type BasketComparison,
   type CompareInput,

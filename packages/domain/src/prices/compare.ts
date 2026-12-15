@@ -83,14 +83,22 @@ interface Entry {
   readonly byId: ReadonlyMap<string, PricedLine>;
 }
 
+/** The least low-end saving, in cents, that makes a split worth a second trip. */
+export function splitThreshold(
+  primaryMid: number,
+  bounds: { readonly minSavingCents: number; readonly minSavingShare: number } = PRICE_BOUNDS.split,
+): number {
+  return Math.max(bounds.minSavingCents, bounds.minSavingShare * primaryMid);
+}
+
 /** The two-store split from `primary` to the best other store, or null when it does not pay. */
 export function suggestSplit(
   primary: Entry,
   others: readonly Entry[],
   common: ReadonlySet<string>,
+  bounds: { readonly minSavingCents: number; readonly minSavingShare: number } = PRICE_BOUNDS.split,
 ): Split | null {
-  const { minSavingCents, minSavingShare } = PRICE_BOUNDS.split;
-  const threshold = Math.max(minSavingCents, minSavingShare * primary.estimate.mid);
+  const threshold = splitThreshold(primary.estimate.mid, bounds);
   let best: Split | null = null;
   for (const t of others) {
     const moved: string[] = [];
