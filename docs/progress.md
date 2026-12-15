@@ -133,3 +133,4 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-14 | 047b Compras "Sugestão da época" card (client-only, per-week per-device dismissal); component tests plus `e2e/compras-seasonal.spec.ts` (first run in CI) | done | PR pending | 1 | ADR-108 |
 | 2026-12-15 | 047b Compras "Sugestão da época" card (one a week, rarely bought, "Agora não" per week per device); seasonal calendar re-check (36 rows: 33 pass, 3 corrected) PR #164 | done | PR #165, #164 | 1 | ADR-108 |
 | 2026-12-15 | 036b Guests API: `PUT /api/weeks/:start/meals/:key/guests`, regenerate carries guests, `WeekApi.setGuests`, contract + privacy tests (list wiring waits for 042c) | in-review | PR pending | 1 | ADR-106 |
+| 2026-12-15 | 036a Guests domain: model, parsing, `partsAt`, week-doc load/view, `weekDemand` requires `guests`; property tests | done | PR #162 | 1 | ADR-106 |
