@@ -49,6 +49,16 @@ Change `plan: max` to `plan: pro` in `docs/progress.md`. The workflow then uses 
 - A member can disconnect Claude without claude.ai (013c): `DELETE /api/me/claude` (all) or `/api/me/claude/<id>` from their signed-in session (014 adds the "Desligar Claude" button). It takes effect on the next `/mcp` call and the next refresh; reconnecting in claude.ai creates a new consent and never revives the old tokens.
 - Logs: `{"code":"cimd_host_rejected","host":…}` means a client's metadata URL is not one of claude.ai's known client URLs (`CLAUDE_CIMD_CLIENT_IDS` in `server/auth/oauth-policy.ts`); anonymous probes log it too. If Claude stops connecting and the log names `claude.ai`, its client URL probably moved: fetch the new one, check its `client_id` and `redirect_uris`, and add it with an ADR-061 amendment. Registration answering 503 `temporarily_unavailable` means 50 DCR clients were registered in the last 24 h; it reopens as they age out (cleanup of stale clients is out of scope for 013).
 
+## Backups and restore (spec 066f)
+Nothing here runs in CI or from an agent, and no connection string or key is stored in the repo, GitHub or Actions.
+- **Neon restore window.** The Free plan keeps 6 hours of history (instant restore / time travel). Check the window in the Neon console under Backup & Restore. A mistaken delete or a bad migration noticed within 6 hours is undone by restoring the production branch to a point in time (or to a new branch, then repointing).
+- **Release snapshot.** Before every `develop → main` merge that carries a migration (a new file in `apps/app/server/db/migrations/`), take Neon's one manual snapshot in the console (replace the previous one). The release PR checklist has this line.
+- **Weekly dump (owner machine).** Use the unpooled connection string from your own password manager, never from this repo:
+  `pg_dump --format=custom --no-owner "$DATABASE_URL_UNPOOLED" | gpg --encrypt --recipient <your key id> > prato-$(date +%F).dump.gpg`
+  Keep the last 4 dumps and delete older ones (at most 30 days, matching the delete-account copy promise). Store them somewhere only you can read.
+- **Restore drill (try it once, then every few months).** Create a new Neon branch (or a local Postgres), decrypt and load: `gpg --decrypt prato-<date>.dump.gpg | pg_restore --no-owner --dbname "<restore url>"`. Then check it: `pnpm --filter @prato/app restore-check --url "<restore url>"`. It is read-only and prints codes and table names only; `ok` means the migration journal matches the committed one and every table the app expects exists. `journalMismatch` means the dump is older or newer than this code (run `pnpm db:migrate` against the restored copy if older); `tableMissing` names a table the dump lacks.
+- **Automated off-site copies** need spend or a new secret and are tracked separately (066g, owner decision).
+
 ## Refreshing food sources
 Offline tooling in `apps/app/scripts/foods/` (spec 021a). Run from `apps/app`; nothing here runs in CI.
 1. `pnpm foods fetch ciqual`: downloads the official xlsx to `.cache/foods/raw/` only if its sha256 matches the pin in `sources.ts`. A mismatch exits 1 and writes nothing. A new upstream file needs a PR that changes the pin and the version.
