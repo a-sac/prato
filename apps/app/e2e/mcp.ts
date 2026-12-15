@@ -1,31 +1,13 @@
-import { createHash, randomBytes } from 'node:crypto';
 import type { Browser, PlaywrightWorkerArgs } from '@playwright/test';
 import { expect } from './fixtures.ts';
-import { CALLBACK, registerClient } from './oauth.ts';
+import { CALLBACK, authorizeRequest, registerClient } from './oauth.ts';
 import { ptPT } from '../src/i18n/pt-PT.ts';
 
 // A minimal MCP client for the acceptance specs (spec 066a): a real DCR test client, the
 // `/autorizar` consent screen in a browser, the PKCE token exchange, then JSON-RPC `tools/call`
 // over `POST /mcp` with the bearer token. Nothing here reaches claude.ai or a real Claude.
 
-/** The authorize URL (PKCE S256, bound to the MCP resource) and the verifier for the token call. */
-export function authorizeRequest(
-  clientId: string,
-  resource: string,
-): { path: string; verifier: string } {
-  const verifier = randomBytes(32).toString('base64url');
-  const q = new URLSearchParams({
-    response_type: 'code',
-    client_id: clientId,
-    redirect_uri: CALLBACK,
-    state: 'estado-e2e',
-    scope: 'prato offline_access',
-    resource,
-    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
-    code_challenge_method: 'S256',
-  });
-  return { path: `/api/auth/oauth2/authorize?${q.toString()}`, verifier };
-}
+export { authorizeRequest };
 
 /** A JSON body, or the `data:` message of a Streamable HTTP event stream. */
 export function parseRpcBody(text: string): unknown {
@@ -87,7 +69,7 @@ export async function connectClaude(args: ConnectArgs): Promise<ClaudeSession> {
   const { browser, playwright, baseURL, extraHTTPHeaders, storageState } = args;
   const origin = baseURL ?? '';
   const clientId = await registerClient({ playwright, baseURL, extraHTTPHeaders });
-  const { path, verifier } = authorizeRequest(clientId, `${origin}/mcp`);
+  const { path, verifier } = authorizeRequest(clientId, { resource: `${origin}/mcp` });
 
   const ctx = await browser.newContext({
     storageState,

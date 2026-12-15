@@ -49,7 +49,7 @@ describe('toolReply', () => {
 
 describe('authorizeRequest', () => {
   it('builds an S256 PKCE authorize path bound to the MCP resource', () => {
-    const { path, verifier } = authorizeRequest('cid', 'http://127.0.0.1:4173/mcp');
+    const { path, verifier } = authorizeRequest('cid', { resource: 'http://127.0.0.1:4173/mcp' });
     const url = new URL(path, 'http://x');
     expect(url.pathname).toBe('/api/auth/oauth2/authorize');
     expect(url.searchParams.get('client_id')).toBe('cid');

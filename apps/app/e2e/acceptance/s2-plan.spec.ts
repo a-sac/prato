@@ -1,5 +1,12 @@
 import { ptPT } from '../../src/i18n/pt-PT.ts';
-import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from '../fixtures.ts';
+import {
+  EXTERNAL,
+  STATE,
+  collectErrors,
+  expect,
+  expectNoAxeViolations,
+  test,
+} from '../fixtures.ts';
 import { connectClaude } from '../mcp.ts';
 import { PLAN_DRAFT, personContext, unique } from './support.ts';
 
@@ -20,9 +27,11 @@ interface PlanState {
   draft: Version | null;
 }
 
-// Gap tracked in the report: no slot editor screen and no meal flag yet (025e/025d follow-ups).
+// Tracked in https://github.com/a-sac/prato/issues/180: no slot editor screen and no meal flag yet.
 test.fixme('A edits one slot; Semana and Hoje flag the meals that no longer fit (025d)', () => {
-  // Edit a slot in the Plano editor, then expect Semana and Hoje to flag the affected meals.
+  // 1. In the Plano editor, open a slot and change its exchanges (new draft, version + 1).
+  // 2. Activate the draft.
+  // 3. Expect Semana and Hoje to flag the meals that no longer fit the new slot.
 });
 
 test('A saves, reviews, activates and edits a plan; B sees nothing', async ({
@@ -69,6 +78,7 @@ test('A saves, reviews, activates and edits a plan; B sees nothing', async ({
 
     // 2. A reviews the diff in Plano and activates.
     const page = await ctxA.newPage();
+    collectErrors(page, errors);
     await page.goto('/eu/plano');
     await expect(page.getByRole('heading', { level: 1, name: p.title })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: p.draft.title })).toBeVisible();
@@ -111,6 +121,7 @@ test('A saves, reviews, activates and edits a plan; B sees nothing', async ({
 
     // 4. B sees none of it: screen, API and tools.
     const b = await ctxB.newPage();
+    collectErrors(b, errors);
     await b.goto('/eu/plano');
     await expect(b.getByText(p.empty.title)).toBeVisible();
     await expect(b.getByText(note)).toHaveCount(0);
