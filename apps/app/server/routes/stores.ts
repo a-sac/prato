@@ -104,8 +104,11 @@ export function storeRoutes({ requireScope }: StoresDeps) {
         const rows = await tx.shared.select('store', {});
         const mine = rows.find((r) => r.id === id && r.archivedAt === null);
         if (!mine) return { status: 404 as const, body: { code: 'STORE_NOT_FOUND' } };
-        if (rows.some((r) => r.id !== id && r.nameKey === key)) {
-          return { status: 409 as const, body: { code: 'STORE_NAME_TAKEN' } };
+        const clash = rows.find((r) => r.id !== id && r.nameKey === key);
+        if (clash) {
+          // An archived store keeps its name key; say so, so the client can offer a restore (POST).
+          const code = clash.archivedAt === null ? 'STORE_NAME_TAKEN' : 'STORE_NAME_ARCHIVED';
+          return { status: 409 as const, body: { code } };
         }
         const [row] = await tx.shared.update('store', { name, nameKey: key }, (t, o) =>
           o.eq(t.id, id),

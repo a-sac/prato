@@ -36,7 +36,7 @@ Give the household a place to keep what things cost where they shop: their own s
 - [ ] AC7 Stores API (060b), session required, through `sdb.shared`, same mutation guard and rate limit as `/api/products`, `no-store`:
   - `GET /api/stores` → `{ stores: [{ id, name }] }`, live only, sorted by pt-PT collation.
   - `POST /api/stores { name }` → 201 `{ store, created: true }`; an existing name (normalised) → 200 `created: false`; an archived one is restored with its products and prices. Over 20 live stores → 409 `STORE_LIMIT`.
-  - `PATCH /api/stores/:id { name }` → 200; a clash → 409 `STORE_NAME_TAKEN`; unknown or another household's id → 404 `STORE_NOT_FOUND`.
+  - `PATCH /api/stores/:id { name }` → 200; a clash with a live store → 409 `STORE_NAME_TAKEN`, with an archived one → 409 `STORE_NAME_ARCHIVED` (POST the name to restore it); unknown or another household's id → 404 `STORE_NOT_FOUND`.
   - `DELETE /api/stores/:id` archives (prices kept) → 204; unknown → 404.
   - `DELETE /api/stores/:id/products/:spId` archives a store product → 204 (unknown → 404).
 - [ ] AC8 Prices API (060c). `server/prices/record.ts` `recordPrices(sdb, { source, today, points })` is the one write path (app now, 062 receipts and 063 MCP later): it resolves or creates the store product, validates with AC5 against the server's 041 index and the current effective price, and inserts in one transaction (≤ 100 points per call, all-or-nothing).

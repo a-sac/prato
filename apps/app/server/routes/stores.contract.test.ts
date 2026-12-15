@@ -165,6 +165,16 @@ describe('PATCH /api/stores/:id', () => {
     expect((await json<{ code: string }>(clash)).code).toBe('STORE_NAME_TAKEN');
   });
 
+  it('answers 409 STORE_NAME_ARCHIVED for a clash with an archived store, which POST restores', async () => {
+    const old = await create(a(), 'Lidl');
+    await del(a(), old.id);
+    const one = await create(a(), 'Loja Um');
+    const clash = await patch(a(), one.id, 'lidl');
+    expect(clash.status).toBe(409);
+    expect((await json<{ code: string }>(clash)).code).toBe('STORE_NAME_ARCHIVED');
+    expect((await list(a())).map((s) => s.name)).toEqual(['Loja Um']);
+  });
+
   it('answers 404 STORE_NOT_FOUND for unknown, malformed, archived ids; 400 for a bad body', async () => {
     const one = await create(a(), 'Loja Um');
     for (const id of ['00000000-0000-4000-8000-000000000000', 'nope']) {
