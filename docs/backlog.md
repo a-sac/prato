@@ -240,7 +240,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 064 | Store totals + split UI in Compras, weekly budget bar | 061 | no | specced · registers its own onboarding step (budget rule, main store) per ADR-110 · split 064a–d; spec docs/specs/064-store-totals.md (ADR-118) |
 | 064a | Domain: `basketLines`, `summariseBasket`, budget status, `household_context.shopping` key + `setBudget`/`setMainStore` ops, `parseEuroCents` bounds | 061 | no | done | docs/specs/064-store-totals.md |
 | 064b | `GET /api/shopping/estimate` reader + route, main-store check, contract, isolation, query-budget tests | 064a | no | done | docs/specs/064-store-totals.md · 063b changes `readEstimate` to take a data source (MCP has no `sdb.shopping`/members); whichever lands second adapts (ADR-119) |
-| 064c | "Custo estimado" card + budget bar in Compras (lazy) | 064b | no | in-review | docs/specs/064-store-totals.md |
+| 064c | "Custo estimado" card + budget bar in Compras (lazy) | 064b | no | done | docs/specs/064-store-totals.md |
 | 064d | Lojas settings section (budget, main store), onboarding step description for 028f, e2e 360px axe | 064a, 064b | no | specced | docs/specs/064-store-totals.md |
 | 065 | "Uso do Claude" card + tips | 015 | no | todo | |
 | 066 | v1 hardening: acceptance scenarios e2e, export/delete data, backups job, perf pass | all M1–M6 | yes | specced | then "v1 ready to test" issue · split 066a–i; spec docs/specs/066-v1-hardening.md (ADR-113) |
