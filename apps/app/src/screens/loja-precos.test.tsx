@@ -267,6 +267,7 @@ describe('LojaPrecos (060e)', () => {
     expect(await screen.findByText(L('priceDeleted'))).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Desfazer/ })).not.toBeInTheDocument();
     expect(api.recordPrice).not.toHaveBeenCalled();
+    expect(screen.getByText(L('priceDeleted')).closest('[role="status"]')).toHaveFocus();
   });
 
   it('drops a pending jump confirmation when a field is edited', async () => {
@@ -370,5 +371,35 @@ describe('LojaPrecos (060e)', () => {
     await user.click(screen.getByRole('button', { name: /Apagar preço/ }));
     expect(api.recordPrice).not.toHaveBeenCalled();
     expect(api.deletePrice).not.toHaveBeenCalled();
+  });
+
+  it('defaults the promo minimum to 1 pack when only an end date is set', async () => {
+    const api = fakeStores([UM], { [UM.id]: [{ ...ARROZ, packSize: 500 }] });
+    await setup(api);
+    const user = userEvent.setup();
+    await screen.findByRole('heading', { name: 'Arroz cru' });
+    await fillBasics(user, '1,49');
+    fireEvent.change(screen.getByLabelText(L('promoUntil')), {
+      target: { value: addDays(todayIso(), 5) },
+    });
+    await user.click(screen.getByRole('button', { name: L('savePrice') }));
+    await waitFor(() => {
+      expect(api.recordPrice).toHaveBeenCalledWith(
+        expect.objectContaining({ promoMinPacks: 1, priceCents: 149 }),
+      );
+    });
+  });
+
+  it('refuses a promo for a product that has no regular price yet', async () => {
+    const api = fakeStores([UM]);
+    await setup(api);
+    const user = userEvent.setup();
+    await fillBasics(user, '1,49');
+    fireEvent.change(screen.getByLabelText(L('promoUntil')), {
+      target: { value: addDays(todayIso(), 5) },
+    });
+    await user.click(screen.getByRole('button', { name: L('savePrice') }));
+    expect(await screen.findByText(L('promoNeedsRegular'))).toBeInTheDocument();
+    expect(api.recordPrice).not.toHaveBeenCalled();
   });
 });

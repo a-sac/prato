@@ -443,6 +443,8 @@ export const ptPT = {
         loose: 'Vendido a peso',
         promoUntil: 'Em promoção até',
         promoMinPacks: 'Promoção só a partir de (embalagens)',
+        promoMinPacksHint: 'Opcional. Se ficar vazio, vale a partir de 1 embalagem.',
+        promoNeedsRegular: 'Guarda primeiro o preço normal desta embalagem, depois a promoção.',
         promoRange: 'A promoção pode durar até 62 dias.',
         promoBoth: 'Indica a data e as embalagens da promoção, ou deixa os dois vazios.',
         badUnitPrice:

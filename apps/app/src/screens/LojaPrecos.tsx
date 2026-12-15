@@ -94,13 +94,18 @@ export function LojaPrecos() {
   const [error, setError] = useState('');
   const undoRefs = useRef(new Map<string, HTMLButtonElement>());
   const shown = useRef(0);
+  const statusRef = useRef<HTMLDivElement>(null);
   const busy = useRef(new Set<string>());
   const lastItem = deleted[deleted.length - 1];
   const last = lastItem?.undoable ? lastItem.price.pointId : undefined;
 
   // "Desfazer" takes the focus right after deleting (the row, and its button, are gone).
   useEffect(() => {
-    if (deleted.length > shown.current && last) undoRefs.current.get(last)?.focus();
+    if (deleted.length > shown.current) {
+      // A price without "Desfazer" leaves no button to focus: use the status region instead.
+      if (last) undoRefs.current.get(last)?.focus();
+      else statusRef.current?.focus();
+    }
     shown.current = deleted.length;
   }, [deleted.length, last]);
 
@@ -185,10 +190,11 @@ export function LojaPrecos() {
               productsApi={products}
               online={online}
               today={today}
+              existing={data.products}
               onSaved={refresh}
             />
             <Notice tone="danger">{error}</Notice>
-            <div role="status">
+            <div role="status" ref={statusRef} tabIndex={-1} className="outline-none">
               {deleted.length > 0 ? (
                 <ul className="flex flex-col gap-2">
                   {deleted.map((item) => (
@@ -323,6 +329,7 @@ function AddPriceForm({
   productsApi,
   online,
   today,
+  existing,
   onSaved,
 }: {
   storeId: string;
@@ -330,6 +337,7 @@ function AddPriceForm({
   productsApi: ProductsApi;
   online: boolean;
   today: string;
+  existing: StoreProduct[];
   onSaved: () => Promise<unknown>;
 }) {
   const [product, setProduct] = useState<Product | null>(null);
@@ -367,8 +375,14 @@ function AddPriceForm({
     if (!product) next.product = s('pickProduct');
     const cents = parseEuroCents(priceText);
     const pack = loose ? undefined : (parseNumber(packTextValue) ?? Number.NaN);
-    const min = promoMin.trim() === '' ? undefined : (parseNumber(promoMin) ?? Number.NaN);
     const hasPromo = promoUntil !== '' || promoMin.trim() !== '';
+    // A promo for one pack needs no minimum: an empty field with an end date means 1.
+    const min =
+      promoMin.trim() === ''
+        ? promoUntil !== ''
+          ? 1
+          : undefined
+        : (parseNumber(promoMin) ?? Number.NaN);
     const checked = validatePricePoint(
       {
         priceCents: cents ?? undefined,
@@ -391,6 +405,20 @@ function AddPriceForm({
           next.promo = rangeOnly ? s('promoRange') : s('promoBoth');
         } else next.form = s('badPrice');
       }
+    }
+    // A promo is shown next to the regular price: alone it would be invisible and undeletable.
+    if (
+      checked.ok &&
+      hasPromo &&
+      product &&
+      !existing.some(
+        (e) =>
+          e.key === product.key &&
+          e.price !== null &&
+          (loose ? e.loose : !e.loose && e.packSize === pack),
+      )
+    ) {
+      next.promo = s('promoNeedsRegular');
     }
     setErrors(next);
     if (Object.keys(next).length > 0 || !product || cents === null) return null;
@@ -527,6 +555,7 @@ function AddPriceForm({
         />
         <TextField
           label={s('promoMinPacks')}
+          hint={s('promoMinPacksHint')}
           value={promoMin}
           inputMode="numeric"
           autoComplete="off"
