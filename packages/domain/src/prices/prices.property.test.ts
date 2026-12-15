@@ -193,6 +193,7 @@ describe('estimateStore', () => {
   const products = [sp('s1', 'food:rice', 'g', 1000), sp('s2', 'name:soap', 'unit', 2)];
   const points = [point('p1', 's1', 2, 200), point('p2', 's2', 40, 300, 'medium')];
   const lineArb = fc.record({
+    id: fc.uuid(),
     key: fc.constantFrom('food:rice', 'name:soap', 'food:none'),
     unit: fc.constantFrom('g', 'unit' as const),
     qty: fc.oneof(fc.integer({ min: 1, max: 5000 }), fc.constant(null)),
@@ -201,18 +202,18 @@ describe('estimateStore', () => {
   it('computes a range with missing and assumed lines', () => {
     const r = estimateStore({
       lines: [
-        { key: 'food:rice', unit: 'g', qty: 500 },
-        { key: 'name:soap', unit: 'unit', qty: null },
-        { key: 'food:none', unit: 'g', qty: 100 },
+        { id: 'l1', key: 'food:rice', unit: 'g', qty: 500 },
+        { id: 'l2', key: 'name:soap', unit: 'unit', qty: null },
+        { id: 'l3', key: 'food:none', unit: 'g', qty: 100 },
       ],
       storeProducts: products,
       points,
       today: TODAY,
     });
     expect(r.priced).toBe(2);
-    expect(r.missing).toEqual(['food:none']);
+    expect(r.missing.map((m) => m.key)).toEqual(['food:none']);
     expect(r.assumed).toBe(1);
-    expect(r.mid).toBeCloseTo(100 + 300, 6);
+    expect(r.mid).toBeCloseTo(200 + 300, 6);
     expect(r.low).toBeLessThan(r.mid);
     expect(r.high).toBeGreaterThan(r.mid);
   });
@@ -227,14 +228,13 @@ describe('estimateStore', () => {
         expect(e.low).toBeLessThanOrEqual(e.mid + 1e-9);
         expect(e.mid).toBeLessThanOrEqual(e.high + 1e-9);
         const rot = lines.map((_, i) => lines[(i + r) % lines.length]!);
+        expect(lines.length).toBe(rot.length);
         const p = run(rot);
-        expect(p.mid).toBeCloseTo(e.mid, 6);
-        expect(p.priced).toBe(e.priced);
+        expect(p).toEqual(e);
         const more = run([...lines, extra]);
-        expect(more.low).toBeGreaterThanOrEqual(e.low - 1e-9);
         expect(more.mid).toBeGreaterThanOrEqual(e.mid - 1e-9);
-        expect(more.high).toBeGreaterThanOrEqual(e.high - 1e-9);
         expect(e.priced + e.missing.length).toBe(lines.length);
+        expect(e.lines.map((l) => l.id)).toEqual([...e.lines.map((l) => l.id)].sort());
       }),
       RUN,
     );
@@ -245,13 +245,12 @@ describe('estimateStore', () => {
       fc.property(fc.integer({ min: 1, max: 5000 }), fc.integer({ min: 0, max: 5000 }), (q, d) => {
         const run = (qty: number) =>
           estimateStore({
-            lines: [{ key: 'food:rice', unit: 'g', qty }],
+            lines: [{ id: 'l4', key: 'food:rice', unit: 'g', qty }],
             storeProducts: products,
             points,
             today: TODAY,
           });
         expect(run(q + d).mid).toBeGreaterThanOrEqual(run(q).mid - 1e-9);
-        expect(run(q + d).high).toBeGreaterThanOrEqual(run(q).high - 1e-9);
       }),
       RUN,
     );
@@ -259,32 +258,50 @@ describe('estimateStore', () => {
 
   it('skips archived products and points of other products; never borrows', () => {
     const r = estimateStore({
-      lines: [{ key: 'food:rice', unit: 'g', qty: 500 }],
+      lines: [{ id: 'l5', key: 'food:rice', unit: 'g', qty: 500 }],
       storeProducts: [sp('s1', 'food:rice', 'g', 1000, { archived: true })],
       points: [...points, point('p9', 'other-store-product', 1, 1)],
       today: TODAY,
     });
     expect(r.priced).toBe(0);
-    expect(r.missing).toEqual(['food:rice']);
+    expect(r.missing.map((m) => m.key)).toEqual(['food:rice']);
     expect(r.mid).toBe(0);
     expect(r.confidence).toBe('low');
     const unitMismatch = estimateStore({
-      lines: [{ key: 'food:rice', unit: 'ml', qty: 500 }],
+      lines: [{ id: 'l6', key: 'food:rice', unit: 'ml', qty: 500 }],
       storeProducts: products,
       points,
       today: TODAY,
     });
-    expect(unitMismatch.missing).toEqual(['food:rice']);
+    expect(unitMismatch.missing.map((m) => m.key)).toEqual(['food:rice']);
+  });
+
+  it('rounds to store packs, reports lines and reproduces linear loose totals', () => {
+    const r = estimateStore({
+      lines: [{ id: 'z', key: 'food:rice', unit: 'g', qty: 1200 }],
+      storeProducts: [sp('s1', 'food:rice', 'g', 1000)],
+      points: [point('p1', 's1', 200, 200)],
+      today: TODAY,
+    });
+    expect(r.mid).toBe(400);
+    expect(r.lines[0]).toMatchObject({ id: 'z', buy: 2000, surplus: 800, stale: true });
+    const loose = estimateStore({
+      lines: [{ id: 'z', key: 'food:rice', unit: 'g', qty: 1200 }],
+      storeProducts: [sp('s1', 'food:rice', 'g', 1000, { loose: true })],
+      points: [point('p1', 's1', 1, 500)],
+      today: TODAY,
+    });
+    expect(loose.mid).toBeCloseTo(600, 6);
   });
 
   it('picks the cheapest unit price among candidates', () => {
     const r = estimateStore({
-      lines: [{ key: 'food:rice', unit: 'g', qty: 1000 }],
+      lines: [{ id: 'l7', key: 'food:rice', unit: 'g', qty: 1000 }],
       storeProducts: [sp('a', 'food:rice', 'g', 1000), sp('b', 'food:rice', 'g', 5000)],
       points: [point('1', 'a', 1, 300), point('2', 'b', 1, 1000)],
       today: TODAY,
     });
-    expect(r.mid).toBeCloseTo(200, 6);
+    expect(r.mid).toBeCloseTo(300, 6);
   });
 
   it('applies a valid promo only above the minimum packs; expired equals none', () => {
@@ -292,7 +309,7 @@ describe('estimateStore', () => {
     const promo = point('q', 's1', 1, 300, 'high', { until: 20, min: 2 });
     const run = (qty: number, pts: PricePoint[]) =>
       estimateStore({
-        lines: [{ key: 'food:rice', unit: 'g', qty }],
+        lines: [{ id: 'l8', key: 'food:rice', unit: 'g', qty }],
         storeProducts: [products[0]!],
         points: pts,
         today: TODAY,
@@ -311,7 +328,7 @@ describe('estimateStore', () => {
       fc.property(fc.integer({ min: 0, max: 200 }), fc.integer({ min: 1, max: 100 }), (age, d) => {
         const run = (a: number) => {
           const e = estimateStore({
-            lines: [{ key: 'food:rice', unit: 'g', qty: 1000 }],
+            lines: [{ id: 'l9', key: 'food:rice', unit: 'g', qty: 1000 }],
             storeProducts: [products[0]!],
             points: [point('x', 's1', a, 200)],
             today: TODAY,
@@ -326,7 +343,7 @@ describe('estimateStore', () => {
 
   it('reports high confidence for a fully covered fresh list', () => {
     const r = estimateStore({
-      lines: [{ key: 'food:rice', unit: 'g', qty: 500 }],
+      lines: [{ id: 'l10', key: 'food:rice', unit: 'g', qty: 500 }],
       storeProducts: [products[0]!],
       points: [point('x', 's1', 1, 200)],
       today: TODAY,

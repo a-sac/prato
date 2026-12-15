@@ -11,11 +11,13 @@ export {
   type EffectivePrice,
   type Freshness,
 } from './effective';
+export { coverLine, type Cover, type CoverCandidate, type PackPick } from './cover';
 export { estimateStore, type StoreEstimateInput } from './estimate';
 export { CONFIDENCE_LEVELS, PRICE_SOURCES } from './types';
 export type {
   ConfidenceLevel,
   EstimateLine,
+  PricedLine,
   PricePer,
   PricePoint,
   PriceSource,
