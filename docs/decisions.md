@@ -1118,3 +1118,33 @@ Export = the caller's account, every own person table and household data through
 - **Why**: bytes and query counts are deterministic gates; LCP is the user-facing check and is noisy, so it runs serially and alone; the owner reads p95 from production logs, not from CI.
 - **Consequences**: the 066 risk note applies: if LCP fails twice in 20 develop runs without a code cause it becomes a non-blocking notice by ADR. Locally on a heavily loaded machine the medians were 2.4 to 3.0 s (entry JS 198 kB gzip, `/api/me` round trip before first render), so headroom is thin.
 
+
+## ADR-116: Basket estimate — cheapest pack cover per line (never under-buys), compare stores on shared lines only, "cheapest" needs a clear gap, two-store split only above a saving threshold (spec 061; split 061a/061b)
+- **Date**: 2026-12-15 · **Status**: accepted (loop default; not critical: pure domain, no person data)
+Status: accepted (loop default, not critical: pure domain, household-level data).
+*Decision*:
+1. Each line is priced at each store with its cheapest pack cover (DP over integer sizes, single-size and promo-minimum options, loose), ties broken toward least surplus. This amends 060 AC3's linear estimate.
+2. Stores are compared only on the lines that every store with ≥ 80 % coverage has priced, excluding lines without a quantity.
+3. A store is "cheapest" only when its range lies wholly below the runner-up's and the mid gap is at least max(1 €, 3 %). Otherwise the stores are "similar".
+4. A split has two stores only: the best store, plus items that are clearly cheaper elsewhere. It is suggested only when the low end of the saving is at least max(3 €, 5 % of the basket).
+5. Gaps are listed, never filled.
+
+*Why*: no false precision (safety 5); totals stay comparable; a split is a real trip and must pay for it.
+*Alternatives*:
+- Least surplus first: pays more to waste a little less, and a 450 g need would buy loose at a higher price.
+- Cost within a waste window: breaks monotonicity in quantity.
+- Comparing raw totals: a store with missing prices looks cheapest.
+- Filling gaps from other stores: invented totals (ADR-111).
+- Mid-only comparison: false precision.
+- Splits across three or more stores: not worth the trips for a two-person household.
+
+**Owner questions (defaults, none blocking):**
+- Q1: Buy a bigger pack, or the promo minimum, when it is cheaper in total than the exact amount. Default yes, with the surplus shown.
+- Q2: Suggest a split only for savings of at least 3 € and 5 % of the basket (low end). Default yes.
+- Q3: "Cheapest" needs non-overlapping ranges plus a 1 € / 3 % gap; anything less is "similar". Default yes.
+- Q4: Leave items without a quantity out of the store comparison. They still count in each store's own total. Default yes.
+
+## ADR-117: Receipts — on-device only (pdf.js + Tesseract.js `por`, lazy, self-hosted under `/ocr/`, `wasm-unsafe-eval` scoped to `/ocr/*`), pure generic pt-PT parser, nothing saved before review, saved through `recordPrices` as source `receipt`; Claude fallback lives in 063 as source `claude` (spec 062; split 062a–f)
+- **Date**: 2026-12-15 · **Status**: accepted (loop default; not critical: no migration, household price data only; new deps pdfjs-dist and tesseract.js recorded here)
+"Receipts read on device, reviewed before saving (spec 062; split 062a–f)". Decision: PDF text via pdf.js, OCR via Tesseract.js (LSTM `por`), both lazy, self-hosted, Apache-2.0, never in the first render; `/ocr/*` alone gets `'wasm-unsafe-eval'`; a pure generic pt-PT parser in `packages/domain/src/receipts`; nothing saved without per-row confirmation; one batch route through `recordPrices` (source `receipt`, confidence high or medium per row); undo by returned ids, no migration; remembered matches via `store_product.label`; MCP receipt handling belongs to 063's `prices` tool as source `claude`. Why: privacy (files never leave the phone), app-first, one write path, no false precision. Alternatives: server or cloud OCR (uploads receipts), Claude-only reading (costs quota, makes the routine flow depend on Claude), auto-saving confident lines (silent wrong prices), per-chain parsers (brands in a public repo, brittle), a receipt table now (no v1 use).
+**Owner questions (defaults, none blocking):** Q1 discounts are shown, not saved as promotions. Q2 the receipt text becomes the store product's label when it has none, so the next receipt pre-matches. Q3 photos download a ~5 MB reader from Prato's own server once. Q4 the Claude fallback is 063's `prices` tool, recorded as source `claude` (medium). Q5 no receipt history; "Desfazer" only right after importing. Q6 the owner may run `receipts:check` on their own receipts to tune the parser (counts only).
