@@ -12,3 +12,24 @@ export type {
   ReceiptLine,
   TextItem,
 } from './types';
+export {
+  ABBREVIATIONS,
+  guessStore,
+  packFromName,
+  receiptName,
+  suggestMatch,
+  type MatchContext,
+  type ReceiptMatch,
+  type ReceiptStoreProduct,
+  type Suggestion,
+} from './match';
+export {
+  defaultTicked,
+  receiptConfidence,
+  rowFromItem,
+  toReceiptPoints,
+  type ReceiptPoint,
+  type ReceiptPoints,
+  type ReviewRow,
+  type RowFlag,
+} from './review';
