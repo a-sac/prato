@@ -13,7 +13,7 @@ Endpoint: `POST /mcp` (Streamable HTTP), OAuth 2.1 bearer. All tools act as the 
 - The person is taken only from the token. Tool inputs are strict: unknown keys (`personId`, `householdId`, `userId`, …) give an `isError` result (`Input validation error`); headers never select a person.
 - A user with no household gets `isError: true` with `{"error":"no_household"}` from every tool, never a 403.
 - Logging: one line per request, `{"evt":"mcp","rpc":<method|null>,"tool":<tool|null>,"status":<http>,"ms":<n>}` (`rpc` is a known method name, including `prompts/list` and `prompts/get`, or `other`). Never arguments, results, ids, the client id, tokens, emails or IPs; errors log the error class only.
-Budget: tool definitions ≤ 2.5k tokens in total; brief responses ≤ 800 tokens (CI-enforced). Tokens are estimated as cl100k count x 1.3 (`server/mcp/__tests__/tokens.ts`, ADR-014); every tool and action needs a brief sample in `budget-sources.ts`. The `detail` argument defaults to `"brief"`.
+Budget: tool definitions ≤ 2.5k tokens in total; brief responses ≤ 800 tokens (CI-enforced). Tokens are estimated as cl100k count x 1.3 (`server/mcp/__tests__/tokens.ts`, ADR-014); every tool and action needs a brief sample in `budget-sources.ts`. The `detail` argument defaults to `"brief"`. `tools/list` carries no `$schema` key (015c: stripped in `server/mcp/strip-schema.ts`, same 2020-12 dialect by default); the five tool definitions measure 1,300 tokens in total (1,411 before the strip), against the 2,500 cap.
 
 | tool | actions | annotations | notes |
 |---|---|---|---|
