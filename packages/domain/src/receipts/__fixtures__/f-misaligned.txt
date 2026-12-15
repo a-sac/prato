@@ -1,0 +1,10 @@
+Loja Exemplo
+NIF 999999990
+10-10-2026
+ARROZ BASMATI 1KG
+2,49 A
+NATAS 200ML 0,79 A
+QUEIJO FATIADO 200G 2,19
+Poupanca cartao -0,20
+Desconto imediato -0,50
+Total 4,77
