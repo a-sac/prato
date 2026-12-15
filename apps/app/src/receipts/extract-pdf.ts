@@ -1,0 +1,72 @@
+import * as pdfjs from 'pdfjs-dist';
+import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker';
+import { linesFromTextItems, type TextItem } from './text-lines.ts';
+import {
+  ExtractError,
+  LIMITS,
+  type ExtractContext,
+  type ExtractResult,
+  type ReceiptLine,
+} from './types.ts';
+
+/** PDF text first; a PDF with almost no text is a scan: render at 2x and OCR it. */
+export async function extractPdf(file: File, ctx: ExtractContext): Promise<ExtractResult> {
+  const port = new PdfWorker();
+  const worker = pdfjs.PDFWorker.create({ port });
+  const task = pdfjs.getDocument({
+    data: new Uint8Array(await file.arrayBuffer()),
+    worker,
+    disableFontFace: true,
+    enableXfa: false,
+  });
+  const release = () => {
+    void task.destroy().catch(() => undefined);
+    port.terminate();
+  };
+  ctx.signal.addEventListener('abort', release, { once: true });
+  try {
+    const doc = await task.promise;
+    if (doc.numPages > LIMITS.maxPages) throw new ExtractError('too-many-pages');
+    const lines: ReceiptLine[] = [];
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
+      const content = await page.getTextContent();
+      const items: TextItem[] = [];
+      for (const raw of content.items) {
+        if (!('str' in raw)) continue;
+        const it = raw as { str: string; height: number; transform: number[] };
+        items.push({
+          str: it.str,
+          x: it.transform[4] ?? 0,
+          y: it.transform[5] ?? 0,
+          h: it.height || Math.abs(it.transform[3] ?? 0),
+        });
+      }
+      lines.push(...linesFromTextItems(items));
+      ctx.onProgress({ phase: 'pdf', pct: Math.round((n / doc.numPages) * 100) });
+    }
+    const chars = lines.reduce((sum, l) => sum + l.text.length, 0);
+    if (chars >= LIMITS.minTextChars)
+      return { lines: lines.slice(0, LIMITS.maxLines), source: 'pdf-text' };
+
+    // Scanned PDF: render each page at 2x, then OCR the canvases.
+    const canvases: HTMLCanvasElement[] = [];
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
+      const viewport = page.getViewport({ scale: LIMITS.pdfRenderScale });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      const c2d = canvas.getContext('2d');
+      if (!c2d) throw new ExtractError('unreadable');
+      await page.render({ canvas, canvasContext: c2d, viewport }).promise;
+      canvases.push(canvas);
+      ctx.onProgress({ phase: 'render', pct: Math.round((n / doc.numPages) * 20) });
+    }
+    const { ocrCanvases } = await import('./extract-image.ts');
+    return { lines: await ocrCanvases(canvases, ctx, 20), source: 'ocr' };
+  } finally {
+    ctx.signal.removeEventListener('abort', release);
+    release();
+  }
+}

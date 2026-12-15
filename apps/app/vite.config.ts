@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig, type Plugin } from 'vite';
+import { ocrAssets } from './scripts/ocr-assets.ts';
 import { devServerExclude } from './scripts/routes.ts';
 import { ptPT } from './src/i18n/pt-PT.ts';
 import { pwaOptions, THEME } from './src/pwa/options.ts';
@@ -26,6 +27,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     htmlCopy(),
+    ocrAssets(),
     VitePWA(pwaOptions()),
     devServer({
       entry: 'server/dev.ts',
@@ -33,6 +35,19 @@ export default defineConfig({
       exclude: [devServerExclude()],
     }),
   ],
+  build: {
+    rolldownOptions: {
+      output: {
+        // Name the lazy receipt libraries (062d) so budgets and the SW precache can find them.
+        chunkFileNames: (chunk) =>
+          chunk.facadeModuleId?.includes('/src/receipts/extract-pdf.')
+            ? 'assets/receipt-pdf-[hash].js'
+            : chunk.facadeModuleId?.includes('/src/receipts/extract-image.')
+              ? 'assets/receipt-ocr-[hash].js'
+              : 'assets/[name]-[hash].js',
+      },
+    },
+  },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // The dev auth origin is exactly http://localhost:5173 (server/dev.ts): fail fast rather than
   // drift to another port, where every sign-in would be a silent 403.

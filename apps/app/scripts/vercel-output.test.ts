@@ -43,7 +43,7 @@ describe('vercel output', () => {
   it('routes: api, OAuth discovery and /mcp first, then filesystem, SPA fallback last', () => {
     const { version, routes } = buildConfig();
     expect(version).toBe(3);
-    expect(routes.slice(3)).toEqual([
+    expect(routes.slice(4)).toEqual([
       { src: '^/api(?:/.*)?$', dest: '/api' },
       {
         src: '^/\\.well-known/(?:oauth-(?:authorization-server|protected-resource)|openid-configuration)(?:/.*)?$',
@@ -103,6 +103,28 @@ describe('vercel output', () => {
 
   it('CSP allows same-origin workers only', () => {
     expect(buildCsp()).toContain("worker-src 'self'");
+  });
+
+  it('/ocr/* alone gets wasm-unsafe-eval in script-src; the app CSP is unchanged (062d)', () => {
+    const { routes } = buildConfig();
+    const ocr = headersFor('/ocr/worker.min.js', routes)['Content-Security-Policy'] ?? '';
+    expect(ocr).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    expect(ocr).not.toMatch(/unsafe-inline|(?<!wasm-)unsafe-eval|\*/);
+    expect(ocr).toContain("worker-src 'self'");
+    expect(ocr).toContain("connect-src 'self'");
+    for (const p of [
+      '/',
+      '/compras/talao',
+      '/api/health',
+      '/sw.js',
+      '/assets/a.js',
+      '/ocrx/a.js',
+    ]) {
+      const csp = headersFor(p, routes)['Content-Security-Policy'] ?? '';
+      expect(csp).toContain("script-src 'self';");
+      expect(csp).not.toContain('wasm-unsafe-eval');
+    }
+    expect(buildCsp()).not.toContain('wasm-unsafe-eval');
   });
 
   it('security headers apply to SPA and API paths before routing', () => {

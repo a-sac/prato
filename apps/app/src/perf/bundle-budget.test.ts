@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -13,10 +13,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // First render = entry + its static imports, always >= the entry alone, so it is the single
 // binding JS gate and there is no separate entry check.
 const BUDGET = { firstRender: 201, lazyRoute: 40, css: 10 } as const;
+// 062d: named exceptions to the 40 kB lazy rule (gzip kB), and the self-hosted OCR download.
+const RECEIPT_BUDGET = { pdfChunk: 150, ocrGlue: 15, pdfWorker: 400, ocrDownloadMB: 6 } as const;
 const kB = (code: string | Uint8Array) => gzipSync(code).length / 1000;
 
 let chunks: Rolldown.OutputChunk[] = [];
 let assets: Rolldown.OutputAsset[] = [];
+let rChunks: Rolldown.OutputChunk[] = [];
+let rAssets: Rolldown.OutputAsset[] = [];
 // vite-plugin-pwa writes sw.js in closeBundle even with `write: false`, so point it at a throwaway
 // outDir instead of the real dist.
 const outDir = mkdtempSync(join(tmpdir(), 'prato-bundle-'));
@@ -40,7 +44,29 @@ beforeAll(async () => {
   const all = Array.isArray(out) ? out.flatMap((o) => o.output) : out.output;
   chunks = all.filter((o): o is Rolldown.OutputChunk => o.type === 'chunk');
   assets = all.filter((o): o is Rolldown.OutputAsset => o.type === 'asset');
-}, 180_000);
+
+  // 062d: no screen links the receipt extractor until 062e, so measure its lazy chunks (pdf.js,
+  // Tesseract.js glue, the pdf.js worker) from a second build with `extract.ts` as the entry.
+  process.env.NODE_ENV = 'production';
+  const rOut = (await build({
+    mode: 'production',
+    configFile: join(import.meta.dirname, '..', '..', 'vite.config.ts'),
+    logLevel: 'silent',
+    build: {
+      write: false,
+      outDir: join(outDir, 'receipts'),
+      rolldownOptions: {
+        preserveEntrySignatures: 'strict',
+        input: join(import.meta.dirname, '..', 'receipts', 'extract.ts'),
+      },
+    },
+  }).finally(() => {
+    process.env.NODE_ENV = previous;
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const rAll = Array.isArray(rOut) ? rOut.flatMap((o) => o.output) : rOut.output;
+  rChunks = rAll.filter((o): o is Rolldown.OutputChunk => o.type === 'chunk');
+  rAssets = rAll.filter((o): o is Rolldown.OutputAsset => o.type === 'asset');
+}, 300_000);
 
 describe('app bundle budget (066h P1)', () => {
   const entry = () => {
@@ -85,5 +111,73 @@ describe('app bundle budget (066h P1)', () => {
     const ids = entry().moduleIds.join('\n');
     for (const screen of ['Casa', 'Plano', 'Rotina', 'Receita', 'Medicoes', 'Suplementos'])
       expect(ids).not.toMatch(new RegExp(`/screens/${screen}\\.tsx`));
+  });
+});
+
+describe('receipt libraries are lazy and bounded (062d)', () => {
+  const find = (re: RegExp) => rChunks.find((c) => re.test(c.fileName));
+
+  it('no pdfjs-dist or tesseract.js module is in the first-render set', () => {
+    const byName = new Map(chunks.map((c) => [c.fileName, c]));
+    const entry = chunks.find((c) => c.isEntry);
+    const seen = new Set<string>();
+    const walk = (c: Rolldown.OutputChunk) => {
+      if (seen.has(c.fileName)) return;
+      seen.add(c.fileName);
+      for (const i of c.imports) {
+        const dep = byName.get(i);
+        if (dep) walk(dep);
+      }
+    };
+    if (entry) walk(entry);
+    const ids = [...seen].flatMap((f) => byName.get(f)?.moduleIds ?? []);
+    expect(
+      ids.filter((id) =>
+        /node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?(?:pdfjs-dist|tesseract\.js)\//.test(id),
+      ),
+    ).toEqual([]);
+    expect([...seen].filter((f) => /receipt-(?:pdf|ocr)-/.test(f))).toEqual([]);
+  });
+
+  it(`receipt-pdf <= ${String(RECEIPT_BUDGET.pdfChunk)} kB and receipt-ocr <= ${String(RECEIPT_BUDGET.ocrGlue)} kB gzip`, () => {
+    const pdf = find(/receipt-pdf-/);
+    const ocr = find(/receipt-ocr-/);
+    expect(pdf).toBeDefined();
+    expect(ocr).toBeDefined();
+    expect(kB(pdf?.code ?? '')).toBeLessThanOrEqual(RECEIPT_BUDGET.pdfChunk);
+    expect(kB(ocr?.code ?? '')).toBeLessThanOrEqual(RECEIPT_BUDGET.ocrGlue);
+  });
+
+  it(`the pdf.js worker <= ${String(RECEIPT_BUDGET.pdfWorker)} kB gzip`, () => {
+    const worker =
+      rChunks.find((c) => c.fileName.includes('pdf.worker')) ??
+      rAssets.find((a) => a.fileName.includes('pdf.worker'));
+    expect(worker).toBeDefined();
+    const src = worker && 'code' in worker ? worker.code : (worker?.source ?? '');
+    expect(kB(src)).toBeLessThanOrEqual(RECEIPT_BUDGET.pdfWorker);
+  });
+
+  it(`a first photo downloads <= ${String(RECEIPT_BUDGET.ocrDownloadMB)} MB from /ocr/ (worker + one core + por)`, () => {
+    const ocr = rAssets.filter((a) => a.fileName.startsWith('ocr/'));
+    const size = (name: string) => {
+      const a = ocr.find((x) => x.fileName === `ocr/${name}`);
+      expect(a).toBeDefined();
+      const src = a?.source ?? '';
+      // por.traineddata.gz is already compressed; the rest is gzip/brotli at the edge.
+      return name.endsWith('.gz') ? src.length : gzipSync(src).length;
+    };
+    const cores = ocr.filter((a) => /tesseract-core.*-lstm\.wasm\.js$/.test(a.fileName));
+    expect(cores.length).toBe(3);
+    const biggestCore = Math.max(...cores.map((a) => size(a.fileName.slice(4))));
+    const total = size('worker.min.js') + biggestCore + size('por.traineddata.gz');
+    expect(total / 1e6).toBeLessThanOrEqual(RECEIPT_BUDGET.ocrDownloadMB);
+    for (const a of ocr) expect(/\.(?:woff2|html)$/.test(a.fileName)).toBe(false);
+  });
+
+  it('none of them is in the service-worker precache', () => {
+    // vite-plugin-pwa writes sw.js in closeBundle; its precache manifest follows globIgnores.
+    const sw = readFileSync(join(outDir, 'receipts', 'sw.js'), 'utf8');
+    expect(sw).not.toMatch(/receipt-(?:pdf|ocr)-|pdf\.worker|ocr\//);
+    expect(sw).toContain('prato-receipt-v1');
   });
 });

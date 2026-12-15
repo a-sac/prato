@@ -3,7 +3,15 @@ import { join } from 'node:path';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { ptPT } from '../i18n/pt-PT.ts';
-import { NAVIGATE_DENYLIST, THEME, pwaManifest, pwaOptions } from './options.ts';
+import {
+  NAVIGATE_DENYLIST,
+  RECEIPT_CACHE,
+  RECEIPT_PRECACHE_IGNORES,
+  RECEIPT_RUNTIME_MATCH,
+  THEME,
+  pwaManifest,
+  pwaOptions,
+} from './options.ts';
 
 const tokens = readFileSync(join(import.meta.dirname, '../styles/tokens.css'), 'utf8');
 const denied = (p: string) => NAVIGATE_DENYLIST.some((r) => r.test(p));
@@ -52,11 +60,29 @@ describe('pwaOptions', () => {
     expect(o.injectRegister).toBe(false);
     expect(o.devOptions?.enabled).toBe(false);
     expect(wb.navigateFallback).toBe('index.html');
-    expect(wb).not.toHaveProperty('runtimeCaching');
     expect(wb.cleanupOutdatedCaches).toBe(true);
     expect(wb.skipWaiting).toBe(false);
     expect(wb.clientsClaim).toBe(false);
     expect(wb.globPatterns).toEqual(['**/*.{js,css,html,svg,png,ico,woff2,webmanifest}']);
+  });
+
+  it('receipt libraries and OCR assets are runtime-cached, never precached (062d)', () => {
+    expect(wb.globIgnores).toEqual(RECEIPT_PRECACHE_IGNORES);
+    expect(wb.runtimeCaching).toHaveLength(1);
+    const rule = wb.runtimeCaching?.[0];
+    expect(rule?.handler).toBe('CacheFirst');
+    expect(rule?.options?.cacheName).toBe(RECEIPT_CACHE);
+    expect(RECEIPT_CACHE).toBe('prato-receipt-v1');
+    for (const p of [
+      '/ocr/worker.min.js',
+      '/ocr/por.traineddata.gz',
+      '/assets/receipt-pdf-AbC123.js',
+      '/assets/receipt-ocr-AbC123.js',
+      '/assets/pdf.worker.min-AbC123.js',
+    ])
+      expect(RECEIPT_RUNTIME_MATCH.test(p)).toBe(true);
+    for (const p of ['/assets/index-AbC123.js', '/api/prices', '/semana', '/assets/Talao-x.js'])
+      expect(RECEIPT_RUNTIME_MATCH.test(p)).toBe(false);
   });
 
   it('denylist: server paths denied, SPA paths fall back', () => {

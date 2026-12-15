@@ -46,6 +46,17 @@ export function buildCsp(directives: Record<string, string[]> = cspDirectives): 
     .join('; ');
 }
 
+/**
+ * The self-hosted OCR assets (062d, ADR-117) are the only place WebAssembly may compile: the
+ * Tesseract worker and its cores are served from `/ocr/*` and a worker's CSP comes from its own
+ * response. The app's CSP is unchanged; this one only adds `'wasm-unsafe-eval'` to `script-src`
+ * (no JS eval).
+ */
+export const ocrCspDirectives: Record<string, string[]> = {
+  ...cspDirectives,
+  'script-src': ["'self'", "'wasm-unsafe-eval'"],
+};
+
 export function securityHeaders(): Record<string, string> {
   return {
     'Content-Security-Policy': buildCsp(),
@@ -64,6 +75,11 @@ export function buildConfig(): { version: 3; routes: Route[] } {
     version: 3,
     routes: [
       { src: '^/.*$', headers: securityHeaders(), continue: true },
+      {
+        src: '^/ocr/.*$',
+        headers: { 'Content-Security-Policy': buildCsp(ocrCspDirectives) },
+        continue: true,
+      },
       { src: '^/sw\\.js$', headers: { 'Cache-Control': 'no-cache' }, continue: true },
       {
         src: '^/manifest\\.webmanifest$',

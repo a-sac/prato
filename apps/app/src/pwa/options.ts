@@ -38,6 +38,19 @@ export function pwaManifest() {
   };
 }
 
+/**
+ * Receipt reading (062d) is lazy and large: the pdf.js and Tesseract.js chunks, the pdf.js worker
+ * and `/ocr/*` stay out of the precache and are cached on first use instead (CacheFirst).
+ */
+export const RECEIPT_CACHE = 'prato-receipt-v1';
+export const RECEIPT_PRECACHE_IGNORES = [
+  '**/receipt-pdf-*',
+  '**/receipt-ocr-*',
+  '**/pdf.worker*',
+  'ocr/**',
+];
+export const RECEIPT_RUNTIME_MATCH = /\/(?:ocr\/|assets\/(?:receipt-(?:pdf|ocr)-|pdf\.worker))/;
+
 export function pwaOptions(): Partial<VitePWAOptions> {
   return {
     registerType: 'prompt',
@@ -49,6 +62,18 @@ export function pwaOptions(): Partial<VitePWAOptions> {
       navigateFallback: 'index.html',
       navigateFallbackDenylist: NAVIGATE_DENYLIST,
       globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2,webmanifest}'],
+      globIgnores: RECEIPT_PRECACHE_IGNORES,
+      runtimeCaching: [
+        {
+          urlPattern: ({ url }: { url: URL }) => RECEIPT_RUNTIME_MATCH.test(url.pathname),
+          handler: 'CacheFirst' as const,
+          options: {
+            cacheName: RECEIPT_CACHE,
+            cacheableResponse: { statuses: [200] },
+            expiration: { maxEntries: 20 },
+          },
+        },
+      ],
       cleanupOutdatedCaches: true,
       skipWaiting: false,
       clientsClaim: false,

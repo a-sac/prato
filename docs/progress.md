@@ -161,3 +161,4 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-15 | 061a `coverLine`: cheapest pack cover per line (never under-buys, then least waste, promo minimum); `estimateStore` uses it; property tests | done | PR #187 | 2 | ADR-116 |
 | 2026-12-15 | 062c `POST /api/prices/receipt` (batch via `recordPrices`) + `/undo`, label fill-if-empty; contract + isolation tests | in-review | (branch feat/062c-receipt-api) | 1 | ADR-117 |
 | 2026-12-15 | 062c `POST /api/prices/receipt` (batch via `recordPrices`, returns filled labels) + undo (two statements: delete receipt points, compare-and-clear labels); contract, isolation, query-count tests | done | PR #191 | 4 | ADR-117 (+ amendment) |
+| 2026-12-15 | 062d Lazy receipt extraction (pdf.js text, Tesseract.js `por` OCR), self-hosted `/ocr/`, `/ocr/*` CSP, runtime cache, bundle budgets, licence test | in-review | (branch feat/062d-receipt-ocr-extraction) | 1 | ADR-117 (+ amendment) |
