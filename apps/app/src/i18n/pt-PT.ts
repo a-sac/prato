@@ -984,7 +984,7 @@ export const ptPT = {
         groups: 'Grupos de equivalentes',
         rules: 'Regras',
         item: 'Editar',
-        itemName: 'Editar: {nome}',
+        itemName: '{nome} Editar',
         addGroup: 'Adicionar grupo',
         addRule: 'Adicionar regra',
         ruleNote: 'Nota: {text}',
