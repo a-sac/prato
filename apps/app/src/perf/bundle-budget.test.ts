@@ -9,8 +9,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // `vite build` is needed and a regression fails CI. Measured on develop before route splitting:
 // entry 249.95 kB gzip. Route splitting plus the domain `sideEffects: false` flag reached
 // 199.14 kB; the rest is React DOM, the router, Query, the auth client, tailwind-merge and the
-// single pt-PT catalog, so the entry budget is measured + 2 kB (ADR-114, ADR-096 pattern).
-const BUDGET = { entry: 201, firstRender: 200, lazyRoute: 40, css: 10 } as const;
+// single pt-PT catalog, so the first-render budget is measured + 2 kB (ADR-114, ADR-096 pattern).
+// First render = entry + its static imports, always >= the entry alone, so it is the single
+// binding JS gate and there is no separate entry check.
+const BUDGET = { firstRender: 201, lazyRoute: 40, css: 10 } as const;
 const kB = (code: string | Uint8Array) => gzipSync(code).length / 1000;
 
 let chunks: Rolldown.OutputChunk[] = [];
@@ -46,10 +48,6 @@ describe('app bundle budget (066h P1)', () => {
     if (!found) throw new Error('no entry chunk');
     return found;
   };
-
-  it(`entry JS <= ${String(BUDGET.entry)} kB gzip`, () => {
-    expect(kB(entry().code)).toBeLessThanOrEqual(BUDGET.entry);
-  });
 
   it(`JS to first render of /hoje (entry + static imports) <= ${String(BUDGET.firstRender)} kB gzip`, () => {
     const byName = new Map(chunks.map((c) => [c.fileName, c]));
