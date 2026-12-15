@@ -399,6 +399,30 @@ describe('compareBasket properties', () => {
       RUN,
     );
   });
+  it('split is null whenever the verdict is unknown, for every reason', () => {
+    fc.assert(
+      fc.property(worldArb, (w) => {
+        const ks = keys(w.n);
+        const lines = linesOf(ks);
+        const cases = [
+          compareBasket({ lines, stores: [store('A', {}), store('B', {})], today: TODAY }),
+          compareBasket({ lines, stores: [store('A', prices(ks, w.a))], today: TODAY }),
+          compareBasket({
+            lines,
+            stores: [store('A', prices(ks, w.a)), store('B', prices(ks.slice(0, 1), w.b))],
+            today: TODAY,
+          }),
+        ];
+        expect(cases.map((r) => (r.verdict.kind === 'unknown' ? r.verdict.reason : null))).toEqual([
+          'noPrices',
+          'oneStore',
+          'lowCoverage',
+        ]);
+        for (const r of cases) expect(r.split).toBeNull();
+      }),
+      RUN,
+    );
+  });
   it('identical prices give similar and no split', () => {
     fc.assert(
       fc.property(worldArb, (w) => {
