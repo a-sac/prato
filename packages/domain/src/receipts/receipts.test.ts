@@ -80,6 +80,21 @@ describe('classifyLine (AC3)', () => {
     ['TOTAL 7,71 EUR', 'total'],
     ['A pagar 7,71', 'total'],
     ['Subtotal 7,71', 'subtotal'],
+    ['Total: 7,71', 'total'],
+    ['TOTAL EUR 7,71', 'total'],
+    ['Total a pagar: 7,71 €', 'total'],
+    ['Total ........ 7,71', 'total'],
+    ['7,71 TOTAL', 'total'],
+    ['Total € 7,71', 'total'],
+    ['Total poupança 0,50', 'summary'],
+    ['Total descontos 0,50', 'summary'],
+    ['Total IVA 1,44', 'summary'],
+    ['Poupança 0,50', 'summary'],
+    ['Poupança -0,50', 'discount'],
+    ['DESCASCADOR 3,99', 'item'],
+    ['OFERTA PACK IOGURTES 1,99', 'item'],
+    ['VALE DE CAMBRA 3,99', 'item'],
+    ['Desconto imediato -0,30', 'discount'],
     ['IVA 23% 2,39 0,55', 'vat'],
     ['Incidência 10,00', 'vat'],
     ['6% 1,00 0,06', 'vat'],
@@ -160,9 +175,63 @@ describe('parseReceipt rules', () => {
     expect(r.items[2]?.discountCents).toBe(0);
     expect(r.sumMatches).toBe(true);
   });
-  it('does not flag a quantity line without a unit price', () => {
+  it('keeps a leading number without a unit price in the name and flags it', () => {
     const r = parseReceipt([{ text: '7 AGUA 1,00' }], TODAY);
-    expect(r.items[0]?.flags).toEqual([]);
+    expect(r.items[0]).toMatchObject({ name: '7 AGUA', qty: 1, flags: ['lowConf'] });
+  });
+  it('reads a leading quantity only when qty x unit matches the total', () => {
+    const ok = parseReceipt([{ text: '2 LEITE 0,89 1,78' }, { text: '2 LEITE 0,89 1,79' }], TODAY);
+    expect(ok.items.map((i) => [i.name, i.qty, i.flags])).toEqual([
+      ['LEITE', 2, []],
+      ['LEITE', 2, []],
+    ]);
+    const bad = parseReceipt([{ text: '2 LEITE 0,89 1,90' }], TODAY);
+    expect(bad.items[0]).toMatchObject({ name: '2 LEITE', qty: 1, totalCents: 190 });
+    expect(bad.items[0]?.flags).toEqual(['lowConf']);
+  });
+  it('binds a weight line within a cent of the item total', () => {
+    // 0,456 kg x 2,99 = 1,36344 -> 1,36; the till printed 1,37.
+    const r = parseReceipt(
+      [{ text: 'BANANA 1,37' }, { text: '0,456 kg x 2,99 €/kg' }, { text: 'Total 1,37' }],
+      TODAY,
+    );
+    expect(r.items).toHaveLength(1);
+    expect(r.items[0]).toMatchObject({ weightG: 456, unitPriceCents: 299, qty: 1, flags: [] });
+    expect(r.unparsed).toBe(0);
+  });
+  it('flags the item when a weight line cannot be bound', () => {
+    const r = parseReceipt(
+      [{ text: 'BANANA 3,00' }, { text: '0,456 kg x 2,99 €/kg' }, { text: 'Total 3,00' }],
+      TODAY,
+    );
+    expect(r.items[0]?.weightG).toBeNull();
+    expect(r.items[0]?.flags).toContain('checkLine');
+    expect(r.unparsed).toBe(1);
+  });
+  it('ignores summary lines and does not take them as items or discounts', () => {
+    const r = parseReceipt(
+      [
+        { text: 'ARROZ 2,00' },
+        { text: 'Total poupança 0,50' },
+        { text: 'Total descontos 0,50' },
+        { text: 'Total IVA 0,12' },
+        { text: 'Poupança 0,50' },
+        { text: 'Total 2,00' },
+      ],
+      TODAY,
+    );
+    expect(r.items.map((i) => i.name)).toEqual(['ARROZ']);
+    expect(r.items[0]?.discountCents).toBe(0);
+    expect(r.totalCents).toBe(200);
+    expect(r.sumMatches).toBe(true);
+  });
+  it('keeps products that start with a discount keyword as items', () => {
+    const r = parseReceipt(
+      [{ text: 'DESCASCADOR 3,99' }, { text: 'OFERTA PACK IOGURTES 1,99' }, { text: 'Total 5,98' }],
+      TODAY,
+    );
+    expect(r.items.map((i) => i.name)).toEqual(['DESCASCADOR', 'OFERTA PACK IOGURTES']);
+    expect(r.sumMatches).toBe(true);
   });
   it('reads nothing after the first total', () => {
     const r = parseReceipt(
@@ -179,7 +248,12 @@ describe('parseReceipt rules', () => {
   });
   it('flags checkLine and outOfBounds', () => {
     const r = parseReceipt(
-      [{ text: '2 LEITE 0,89 1,80' }, { text: 'OURO 2.000,00' }, { text: 'ZERO 0,00' }],
+      [
+        { text: 'LEITE 1,80' },
+        { text: '2 x 0,89 1,80' },
+        { text: 'OURO 2.000,00' },
+        { text: 'ZERO 0,00' },
+      ],
       TODAY,
     );
     expect(r.items[0]?.flags).toEqual(['checkLine']);

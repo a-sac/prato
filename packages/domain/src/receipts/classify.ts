@@ -51,6 +51,12 @@ const RE = {
   info: word(KEYWORDS.info),
   subtotal: word(['subtotal']),
   totalFirst: /^total(?![a-z0-9])/,
+  summary: /^total(?![a-z0-9])\s*(?:de\s+)?(?:descontos?|poupancas?|iva|desc\.?)(?![a-z0-9])/,
+  summaryAlone: /^(?:poupancas?|descontos)$/,
+  discountWords:
+    /^(?:descontos?|poupanca|promocao|ofertas?|cupao|cupoes|vale|cartao|cliente|loja|imediato|promocional|de|do|da)$/,
+  payableWords: /^(?:total|total a pagar|a pagar)$/,
+  filler: /^(?:eur|€|:|[.\-_=*]+)$/i,
   percent: /\d{1,2}(?:[.,]\d+)?\s?%/,
   multi: /^(\d{1,2})\s?[x×X]\s?(\S+)((?:\s+\S+){0,2})$/,
   weight: /^(\S{1,12})\s?kg\s?[x×X]\s?([^\s/]{1,12})\s?(?:€|eur)?\/kg((?:\s+\S{1,16}){0,2})$/i,
@@ -137,13 +143,20 @@ function readWeight(text: string): WeightLine | null {
   };
 }
 
-/** `total` plus amount(s) and an optional currency only: no product name, no VAT mark. */
+/**
+ * The payable total: `total`, `total a pagar` or `a pagar`, in any spacing, with a currency, colon or
+ * dot leaders, and the amount before or after. Product names and VAT marks do not qualify.
+ */
 function isBareTotal(
   tokens: readonly string[],
   amounts: readonly (ParsedAmount | null)[],
 ): boolean {
-  if (!RE.totalFirst.test(fold(tokens[0] ?? ''))) return false;
-  return tokens.slice(1).every((t, i) => amounts[i + 1] !== null || /^(?:eur|€|:)$/i.test(t));
+  const words = tokens
+    .filter((t, i) => amounts[i] === null && !RE.filler.test(t))
+    .map((t) => fold(t).replace(/(?:eur|[:.€])+$/g, ''))
+    .filter((t) => t.length > 0);
+  if (words.length === 0) return false;
+  return RE.payableWords.test(words.join(' '));
 }
 
 /** Reads one line: its class and the tokens/amounts the item parser needs. */
@@ -160,8 +173,11 @@ export function readLine(text: string): LineInfo {
   };
 
   if (RE.subtotal.test(f)) return { ...base, cls: 'subtotal' };
-  if (hasAmount && (RE.total.test(f) || isBareTotal(tokens, amounts))) {
-    return { ...base, cls: 'total' };
+  if (hasAmount && isBareTotal(tokens, amounts)) return { ...base, cls: 'total' };
+  const nameWords = tokens.filter((_, i) => amounts[i] === null).map((t) => fold(t));
+  const anyNeg = amounts.some((a) => a !== null && a.value < 0);
+  if (hasAmount && (RE.summary.test(f) || (!anyNeg && RE.summaryAlone.test(nameWords.join(' '))))) {
+    return { ...base, cls: 'summary' };
   }
   if (RE.vatAnywhere.test(f) || (startsWith(RE.vatFirst) && count >= 2)) {
     return { ...base, cls: 'vat' };
@@ -176,11 +192,11 @@ export function readLine(text: string): LineInfo {
     return { ...base, cls: 'vat' };
   }
   if (hasAmount && RE.discount.test(f)) {
-    const neg = amounts.some((a) => a !== null && a.value < 0);
-    const lastTok = tokens[tokens.length - 1];
-    const marked =
-      lastTok !== undefined && amounts[tokens.length - 1] === null && isVatMark(lastTok);
-    if (neg || (count === 1 && startsWith(RE.discount) && !marked)) {
+    // A discount is a whole-word keyword with a negative amount, or a short line made only of
+    // discount words and one amount. A product that merely starts with such a word stays an item.
+    const onlyDiscountWords =
+      nameWords.length <= 3 && nameWords.every((w) => RE.discountWords.test(w));
+    if (anyNeg || (count === 1 && startsWith(RE.discount) && onlyDiscountWords)) {
       return { ...base, cls: 'discount' };
     }
   }
@@ -203,6 +219,8 @@ export interface ItemShape {
   readonly totalCents: number;
   readonly vat: string | null;
   readonly repaired: boolean;
+  /** A leading number that might be a quantity was kept in the name. */
+  readonly uncertain: boolean;
 }
 
 /** Text plus a final amount, an optional VAT mark before or after it and an optional leading quantity. */
@@ -239,17 +257,25 @@ export function readItemShape(
   }
   let qty: number | null = null;
   let unit: ParsedAmount | null = null;
+  let uncertain = false;
   const lead = tokens[start];
   if (lead !== undefined && /^\d{1,2}$/.test(lead) && end - start > 1) {
     const q = Number(lead);
-    if (q >= RECEIPT_BOUNDS.qty.min) {
-      qty = q;
-      start += 1;
-      const u = amounts[end - 1];
-      if (u && end - start > 1) {
+    const u = end - start > 2 ? amounts[end - 1] : null;
+    if (u && q >= RECEIPT_BOUNDS.qty.min) {
+      // A leading integer is a quantity only when a unit price column agrees with the total.
+      if (Math.abs(q * u.value - total.value) <= RECEIPT_BOUNDS.checkToleranceCents) {
+        qty = q;
+        start += 1;
         unit = u;
         end -= 1;
+      } else {
+        // The unit price does not explain the number: keep it in the name, ask for review.
+        uncertain = true;
+        end -= 1;
       }
+    } else {
+      uncertain = true;
     }
   }
   const name = tokens.slice(start, end).join(' ');
@@ -262,5 +288,6 @@ export function readItemShape(
     totalCents: total.value,
     vat,
     repaired,
+    uncertain,
   };
 }

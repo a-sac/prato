@@ -4,6 +4,7 @@ export const LINE_CLASSES = [
   'multi',
   'discount',
   'subtotal',
+  'summary',
   'total',
   'vat',
   'payment',

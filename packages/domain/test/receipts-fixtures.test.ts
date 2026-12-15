@@ -37,7 +37,7 @@ describe('parseReceipt fixtures (AC4)', () => {
   it('b: quantity first columns', () => {
     expect(brief('b-qty-first')).toEqual([
       ['ARROZ AGULHA 1KG', 3, 110, 330, 0],
-      ['AZEITE VIRGEM 750ML', 1, 599, 599, 0],
+      ['1 AZEITE VIRGEM 750ML', 1, 599, 599, 0],
       ['OVOS CLASSE M', 12, 20, 240, 0],
     ]);
     expect(read('b-qty-first').sumMatches).toBe(true);

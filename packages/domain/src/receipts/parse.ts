@@ -42,6 +42,8 @@ interface Draft {
   discount: number;
   conf: number | null;
   repaired: boolean;
+  /** A leading number kept in the name might be a quantity. */
+  weak: boolean;
   check: boolean;
   bound: boolean;
 }
@@ -73,6 +75,7 @@ function itemFrom(index: number, info: LineInfo, conf: number | undefined): Draf
     discount: 0,
     conf: conf ?? null,
     repaired: shape.repaired,
+    weak: shape.uncertain,
     // Only a unit price read from the line can disagree with the total; a derived one is rounded.
     check: shape.unitCents !== null && Math.abs(qty * unit - shape.totalCents) > tol,
     bound: shape.qty !== null,
@@ -123,6 +126,7 @@ export function parseReceipt(lines: readonly ReceiptLine[], today: IsoDate): Par
     product: number,
     total: number | null,
     after: boolean,
+    tol = 0,
   ): Draft | null => {
     const info = infos[j];
     if (j < 0 || j >= end || consumed.has(j) || !info) return null;
@@ -130,7 +134,8 @@ export function parseReceipt(lines: readonly ReceiptLine[], today: IsoDate): Par
       if (!after) return null;
       const d = itemFrom(j, info, src[j]?.conf);
       if (!d || d.bound) return null;
-      return d.total === (total ?? product) || d.total === product ? d : null;
+      const hit = (v: number): boolean => Math.abs(d.total - v) <= tol;
+      return hit(total ?? product) || hit(product) ? d : null;
     }
     if (nameOnly(info)) {
       const name = clip(info.tokens.join(' '));
@@ -145,6 +150,7 @@ export function parseReceipt(lines: readonly ReceiptLine[], today: IsoDate): Par
         discount: 0,
         conf: src[j]?.conf ?? null,
         repaired: false,
+        weak: false,
         check: false,
         bound: false,
       };
@@ -176,24 +182,27 @@ export function parseReceipt(lines: readonly ReceiptLine[], today: IsoDate): Par
       let target: Draft | null = null;
       let fresh = false;
       let ambiguous = false;
+      // A weight is rounded by the till: kg x price/kg may be a cent off the item total.
+      const tol = w ? RECEIPT_BOUNDS.checkToleranceCents : 0;
+      const hit = (v: number, to: number): boolean => Math.abs(v - to) <= tol;
       if (
         prev &&
         !prev.bound &&
-        (prev.total === (lineTotal ?? product) || prev.total === product)
+        (hit(prev.total, lineTotal ?? product) || hit(prev.total, product))
       ) {
         target = prev;
         // The next line could be the owner as well: the bind is a guess, so ask for review.
-        ambiguous = bindTarget(i + 1, product, lineTotal, true) !== null;
+        ambiguous = bindTarget(i + 1, product, lineTotal, true, tol) !== null;
       }
       if (!target) {
-        const before = bindTarget(i - 1, product, lineTotal, false);
+        const before = bindTarget(i - 1, product, lineTotal, false, tol);
         if (before) {
           target = before;
           fresh = true;
         }
       }
       if (!target) {
-        const after = bindTarget(i + 1, product, lineTotal, true);
+        const after = bindTarget(i + 1, product, lineTotal, true, tol);
         if (after) {
           target = after;
           fresh = true;
@@ -201,6 +210,8 @@ export function parseReceipt(lines: readonly ReceiptLine[], today: IsoDate): Par
         }
       }
       if (!target) {
+        // A weight that fits no item: the item before it is not a unit-priced product, so flag it.
+        if (w && prev && !prev.bound) prev.check = true;
         unparsed += 1;
         prev = null;
         continue;
@@ -248,7 +259,8 @@ export function parseReceipt(lines: readonly ReceiptLine[], today: IsoDate): Par
   const items: ParsedItem[] = kept.map((d) => {
     const flags: ItemFlag[] = [];
     if (d.check) flags.push('checkLine');
-    if (d.repaired || (d.conf !== null && d.conf < RECEIPT_BOUNDS.lowConf)) flags.push('lowConf');
+    if (d.repaired || d.weak || (d.conf !== null && d.conf < RECEIPT_BOUNDS.lowConf))
+      flags.push('lowConf');
     if (outOfBounds(d)) flags.push('outOfBounds');
     return {
       line: d.line,
