@@ -6,6 +6,8 @@ Ingredients are linked to the food catalog (`content/foods/`) by an explicit `fo
 
 Bimby e Thermomix são marcas dos respetivos titulares; o Prato não tem qualquer ligação a elas; os passos para robot de cozinha são genéricos.
 
+A bank `id` is permanent: it is never deleted or reused, only corrected in place, because stored week proposals refer to it as `bank:<id>` and household copies keep it as `bank_id` (ADR-109).
+
 Files are checked by `validateBank` (`packages/domain/src/recipes/bank.ts`), the content test `packages/domain/test/content-bank.test.ts` and `pnpm --filter @prato/app bank:summary content/recipes/bank-a.json`, whose table goes in each batch PR body.
 
 ## Review checklist (record pass/fail per item for every recipe)

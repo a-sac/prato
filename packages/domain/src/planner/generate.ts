@@ -118,7 +118,8 @@ export function fixedRefusalFor(
  * greedy pass over the open cells, most constrained first. Each cell takes the best-scoring
  * candidate under the hard constraints (never relaxed: `eligible`, tag `max` rules, the weekly
  * `smallOk` cap) plus variety, novelty and the known ratio; when no candidate is left, those three
- * relax in `RELAX_CODES` order, and a cell with none at all stays `noEligibleRecipe`. Relaxation is
+ * relax in `RELAX_CODES` order, and a cell with none at all stays `noEligibleRecipe`. With
+ * `novelty.strict` (027d) novelty never relaxes and new dishes only go to `shared` cells. Relaxation is
  * then reported from the picks alone (so explanations never depend on anyone's private data beyond
  * the pick), and diet details go to `personal` only.
  */
@@ -178,6 +179,7 @@ export function generateWeek(input: PlannerInput): GenerateResult {
       });
   }
 
+  const strict = input.novelty.strict === true;
   const fillable = cells.filter((c) => !noCookTime(c));
   const targetKnown = Math.ceil(Q.knownShare * fillable.length);
   const options = new Map<MealCell, Option[]>();
@@ -185,6 +187,8 @@ export function generateWeek(input: PlannerInput): GenerateResult {
     if (fixedByKey.has(c.key)) continue;
     const opts: Option[] = [];
     for (const r of recipes) {
+      // 027d AC4: under `strict` a new dish only goes to a meal everyone at home shares.
+      if (strict && !r.known && c.kind !== 'shared') continue;
       const e = eligible(r, c, prepared, input.household);
       if (e.ok) opts.push({ recipe: r, fits: e.fits });
     }
@@ -302,6 +306,8 @@ export function generateWeek(input: PlannerInput): GenerateResult {
     let best: { o: Option; s: number } | undefined;
     for (const drop of LADDER) {
       if (best) break;
+      // 027d AC3: under `strict` `maxNew` is a hard cap, never a rung of the ladder.
+      if (strict && drop.novelty) continue;
       opts.forEach((o, j) => {
         const r = o.recipe;
         if (!drop.knownRatio && knownOnly && !r.known) return;

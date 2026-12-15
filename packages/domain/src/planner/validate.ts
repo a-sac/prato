@@ -276,7 +276,11 @@ export function validatePlannerInput(input: unknown): PlannerValidation {
 
   num(root.seed, 'seed', B.seed, true);
   const novelty = obj(root.novelty, 'novelty');
-  if (novelty) num(novelty.maxNew, 'novelty.maxNew', B.maxNew, true);
+  if (novelty) {
+    num(novelty.maxNew, 'novelty.maxNew', B.maxNew, true);
+    if (novelty.strict !== undefined && typeof novelty.strict !== 'boolean')
+      err('badShape', 'novelty.strict');
+  }
 
   const recent = arr(root.recent, 'recent', B.maxRecent);
   recent?.forEach((x, i) => {
