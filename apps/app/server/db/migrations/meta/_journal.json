@@ -127,6 +127,13 @@
       "when": 1797106610235,
       "tag": "0017_plan_fit",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797312992475,
+      "tag": "0018_stores_prices",
+      "breakpoints": true
     }
   ]
 }

@@ -29,6 +29,7 @@ import { oauthRoutes } from './routes/oauth.ts';
 import { planRoutes } from './routes/plan.ts';
 import { planFitRoutes } from './routes/plan-fit.ts';
 import { productRoutes } from './routes/products.ts';
+import { storeRoutes } from './routes/stores.ts';
 import { recipeBankRoutes } from './routes/recipe-bank.ts';
 import { shoppingRoutes } from './routes/shopping.ts';
 import { recipeRoutes } from './routes/recipes.ts';
@@ -239,6 +240,7 @@ export function createApp({
       today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
     }),
   );
+  app.route('/stores', storeRoutes({ requireScope: scoped }));
   app.route(
     '/shopping',
     shoppingRoutes({

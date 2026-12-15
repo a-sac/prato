@@ -5,6 +5,7 @@ import {
   date,
   doublePrecision,
   foreignKey,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -558,6 +559,111 @@ export const planFit = pgTable(
     unique('plan_fit_person_id_key').on(t.personId),
     check('plan_fit_rev_check', sql`${t.rev} >= 0`),
     check('plan_fit_doc_check', sql`jsonb_typeof(${t.doc}) = 'object'`),
+  ],
+);
+
+/**
+ * 060b: a shop the household names itself (no seeded names). Household logistics only. `name_key`
+ * is the normalised name that makes a name unique per household. Archiving keeps products and prices.
+ */
+export const store = pgTable(
+  'store',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    name: text('name').notNull(),
+    nameKey: text('name_key').notNull(),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'store_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    unique('store_household_name_key').on(t.householdId, t.nameKey),
+    unique('store_id_household_key').on(t.id, t.householdId),
+    check('store_name_check', sql`char_length(${t.name}) BETWEEN 1 AND 40`),
+    check('store_name_key_check', sql`char_length(${t.nameKey}) >= 1`),
+  ],
+);
+
+/**
+ * 060b: a product as one store sells it (catalog key, unit, pack size, sold loose or not). The
+ * composite FK to `store` makes a cross-household link impossible.
+ */
+export const storeProduct = pgTable(
+  'store_product',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    storeId: uuid('store_id').notNull(),
+    itemKey: text('item_key').notNull(),
+    unit: text('unit').notNull(),
+    packSize: real('pack_size').notNull(),
+    loose: boolean('loose').notNull().default(false),
+    label: text('label'),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'store_product_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'store_product_store_fkey',
+      columns: [t.storeId, t.householdId],
+      foreignColumns: [store.id, store.householdId],
+    }).onDelete('cascade'),
+    unique('store_product_variant_key').on(t.storeId, t.itemKey, t.unit, t.packSize, t.loose),
+    unique('store_product_id_household_key').on(t.id, t.householdId),
+    check('store_product_item_key_check', sql`${t.itemKey} ~ '^(food|name):'`),
+    check('store_product_unit_check', sql`${t.unit} IN ('g', 'ml', 'unit')`),
+    check('store_product_pack_size_check', sql`${t.packSize} > 0`),
+    check('store_product_label_check', sql`char_length(${t.label}) <= 80`),
+  ],
+);
+
+/**
+ * 060b: a dated price of one store product, in integer euro cents. Facts only: no person column,
+ * who entered it is not stored. `promo_until` and `promo_min_packs` are both set or both null.
+ */
+export const pricePoint = pgTable(
+  'price_point',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    storeProductId: uuid('store_product_id').notNull(),
+    priceCents: integer('price_cents').notNull(),
+    observedOn: date('observed_on', { mode: 'string' }).notNull(),
+    source: text('source').notNull(),
+    confidence: text('confidence').notNull(),
+    promoUntil: date('promo_until', { mode: 'string' }),
+    promoMinPacks: smallint('promo_min_packs'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'price_point_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'price_point_store_product_fkey',
+      columns: [t.storeProductId, t.householdId],
+      foreignColumns: [storeProduct.id, storeProduct.householdId],
+    }).onDelete('cascade'),
+    check('price_point_price_check', sql`${t.priceCents} BETWEEN 1 AND 100000`),
+    check('price_point_source_check', sql`${t.source} IN ('manual', 'receipt', 'claude', 'web')`),
+    check('price_point_confidence_check', sql`${t.confidence} IN ('high', 'medium', 'low')`),
+    check(
+      'price_point_promo_check',
+      sql`(${t.promoUntil} IS NULL) = (${t.promoMinPacks} IS NULL) AND (${t.promoUntil} IS NULL OR ${t.promoUntil} >= ${t.observedOn}) AND (${t.promoMinPacks} IS NULL OR ${t.promoMinPacks} BETWEEN 1 AND 10)`,
+    ),
+    index('price_point_product_observed_idx').on(t.storeProductId, t.observedOn.desc()),
   ],
 );
 

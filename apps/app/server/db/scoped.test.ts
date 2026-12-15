@@ -248,6 +248,9 @@ describe('AC6 registry', () => {
       | 'household_product'
       | 'shopping_list'
       | 'shopping_item'
+      | 'store'
+      | 'store_product'
+      | 'price_point'
     >();
   });
 });

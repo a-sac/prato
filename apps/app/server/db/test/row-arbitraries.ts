@@ -34,6 +34,17 @@ type ArbitraryFor<N extends ScopedTableName> = N extends PersonTableName
     ? RowArbitrary<Shared[N]>
     : never;
 
+/** A store of household `owner` for child-table parents (trusted SQL). */
+async function storeParent(t: TestDb, owner: string): Promise<string> {
+  if (!UUID.test(owner)) throw new Error('owner must be a uuid');
+  const [row] = await t.query<{ id: string }>(
+    `insert into store (household_id, name, name_key) values ('${owner}', 'Pai P7', 'pai p7')
+     on conflict (household_id, name_key) do update set name = store.name returning id`,
+  );
+  if (!row) throw new Error('no parent row');
+  return row.id;
+}
+
 export const ROW_ARBITRARIES: { [N in ScopedTableName]: ArbitraryFor<N> } = {
   nutrition_profile: {
     insert: fc.constant({}),
@@ -203,6 +214,49 @@ export const ROW_ARBITRARIES: { [N in ScopedTableName]: ArbitraryFor<N> } = {
     }),
     update: fc.boolean().map((checked) => ({ checked })),
     maxPerScope: null,
+  },
+  // 060b: one store per household and name; the update leaves the unique columns alone.
+  store: {
+    insert: fc.record({ name: fc.constant('Loja P7'), nameKey: fc.constant('loja p7') }),
+    update: fc.constantFrom(new Date('2026-03-02T00:00:00Z'), null).map((archivedAt) => ({
+      archivedAt,
+    })),
+    maxPerScope: 1,
+  },
+  // 060b: the parent store is the owner's household's (composite FK).
+  store_product: {
+    insert: fc.record({
+      storeId: fc.constant('00000000-0000-4000-8000-000000000000'),
+      itemKey: fc.constant('food:arroz-cru'),
+      unit: fc.constant('g'),
+      packSize: fc.constant(1000),
+    }),
+    update: fc.boolean().map((loose) => ({ loose })),
+    maxPerScope: 1,
+    parentFor: async (t, owner) => ({ storeId: await storeParent(t, owner) }),
+  },
+  // 060b: the parent store product is the owner's household's.
+  price_point: {
+    insert: fc.record({
+      storeProductId: fc.constant('00000000-0000-4000-8000-000000000000'),
+      priceCents: fc.integer({ min: 1, max: 100_000 }),
+      observedOn: fc.constantFrom('2026-03-01', '2026-03-02'),
+      source: fc.constantFrom('manual', 'receipt' as const),
+      confidence: fc.constantFrom('high', 'medium' as const),
+    }),
+    update: fc.integer({ min: 1, max: 100_000 }).map((priceCents) => ({ priceCents })),
+    maxPerScope: null,
+    parentFor: async (t, owner) => {
+      const storeId = await storeParent(t, owner);
+      const [row] = await t.query<{ id: string }>(
+        `insert into store_product (household_id, store_id, item_key, unit, pack_size)
+         values ('${owner}', '${storeId}', 'food:arroz-cru', 'g', 1000)
+         on conflict (store_id, item_key, unit, pack_size, loose)
+         do update set loose = store_product.loose returning id`,
+      );
+      if (!row) throw new Error('no parent row');
+      return { storeProductId: row.id };
+    },
   },
   household_context: {
     insert: fc.record({
