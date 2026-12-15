@@ -8,6 +8,7 @@ import {
   estimateDigest,
   type Issue,
   localIsoDate,
+  normaliseName,
   recheckCandidates,
   shoppingSettingsOf,
   staleDigest,
@@ -72,6 +73,22 @@ export async function pricesResult(deps: ToolDeps, args: PricesArgs): Promise<Ca
     const { items } = await src.list();
     const week = basketWeek(items, today);
     if (week === null) {
+      if (args.action === 'stale' && args.store !== undefined) {
+        // An unknown store is answered the same with or without a list.
+        const live = await tx.shared.select('store', { where: (t, o) => o.isNull(t.archivedAt) });
+        const want = normaliseName(args.store);
+        if (want === '' || !live.some((s) => normaliseName(s.name) === want))
+          return text(
+            unknownStoreDigest(
+              live
+                .map((s) => s.name)
+                .sort(
+                  (a, b) => normaliseName(a).localeCompare(normaliseName(b)) || (a < b ? -1 : 1),
+                ),
+            ),
+            true,
+          );
+      }
       return text(
         args.action === 'estimate'
           ? JSON.stringify({ v: 1, week: null, lines: 0 })

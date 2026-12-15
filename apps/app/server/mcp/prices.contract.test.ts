@@ -4,6 +4,8 @@
  * the same synthetic generator with distinct marker names. Fixed clock: Wednesday 2026-12-02.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveProduct } from '@prato/domain';
+import { buildIndex } from '../products/reference.ts';
 import { MCP_CAPABILITY_KEYS } from '../db/scoped.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { estimateTokens } from './__tests__/tokens.ts';
@@ -111,6 +113,38 @@ async function seedEmpty() {
   }
 }
 
+/** A throwaway household (C of a fresh world) with an MCP caller bound to it. */
+async function inFreshWorld(
+  fn: (
+    who: Who,
+    call2: (args: Record<string, unknown>) => Promise<Awaited<ReturnType<typeof call>>>,
+  ) => Promise<void>,
+): Promise<void> {
+  const far = await createTestDb();
+  try {
+    const world = await seedMcpWorld(far.db, { clock: () => now });
+    const call2 = async (args: Record<string, unknown>) => {
+      const c = await connectMcp(world.hc.app, world.tokens.c);
+      try {
+        const res = await c.callTool({ name: 'prices', arguments: args });
+        const text = (res.content as { type: string; text?: string }[])
+          .map((b) => b.text ?? '')
+          .join('');
+        return {
+          isError: res.isError === true,
+          text,
+          json: JSON.parse(text) as Record<string, unknown>,
+        };
+      } finally {
+        await c.close();
+      }
+    };
+    await fn({ app: world.hc.app, cookie: world.cookies.c }, call2);
+  } finally {
+    await far.close();
+  }
+}
+
 describe('prices stale', () => {
   it('ranks old, missing and unpriced lines, with product names and no ids', async () => {
     const r = await call('a', { action: 'stale' });
@@ -144,6 +178,53 @@ describe('prices stale', () => {
     const bad = await call('a', { action: 'stale', store: 'Nao existe' });
     expect(bad.isError).toBe(true);
     expect(bad.json).toMatchObject({ error: 'unknownStore', known: stores('H1') });
+  });
+
+  it('every catalog product name resolves back to its key', async () => {
+    const r = await call('a', { action: 'stale' });
+    const items = r.json.items as [string, string, ...unknown[]][];
+    const names = items.map((i) => i[1]).filter((n) => n !== custom('H1'));
+    expect(names.length).toBeGreaterThan(0);
+    for (const n of names) {
+      const hit = resolveProduct(buildIndex([]), n);
+      expect('existing' in hit && [RICE, MILK].includes(hit.existing.key), n).toBe(true);
+    }
+    const old = items.find((i) => i[5] === 'old');
+    const hit = resolveProduct(buildIndex([]), old?.[1] ?? '');
+    expect('existing' in hit && hit.existing.key).toBe(MILK);
+  });
+
+  it('an unknown store is answered the same without a list', async () => {
+    await inFreshWorld(async (who, call2) => {
+      const r = await call2({ action: 'stale', store: 'Nao existe' });
+      expect(r.isError).toBe(true);
+      expect(r.json).toMatchObject({ error: 'unknownStore', known: [] });
+      await mkStore(who, 'Loja Solo');
+      const s = await call2({ action: 'stale', store: 'Nao existe' });
+      expect(s.json).toMatchObject({ error: 'unknownStore', known: ['Loja Solo'] });
+      const ok = await call2({ action: 'stale', store: 'loja solo' });
+      expect(ok.json).toMatchObject({ items: [], why: 'emptyList' });
+    });
+  });
+
+  it('says why it is empty: emptyList, noStores, allFresh', async () => {
+    await inFreshWorld(async (who, call2) => {
+      expect((await call2({ action: 'stale' })).json).toMatchObject({
+        items: [],
+        why: 'emptyList',
+      });
+      await addItem(who, 1, RICE, now.getTime());
+      expect((await call2({ action: 'stale' })).json).toMatchObject({
+        items: [],
+        why: 'noStores',
+      });
+      const id = await mkStore(who, 'Loja Solo');
+      await setPrice(who, id, RICE, 100, '2026-12-01');
+      expect((await call2({ action: 'stale' })).json).toMatchObject({
+        items: [],
+        why: 'allFresh',
+      });
+    });
   });
 
   it('A and B get byte-identical answers', async () => {
