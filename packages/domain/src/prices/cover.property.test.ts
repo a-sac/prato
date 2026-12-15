@@ -165,11 +165,48 @@ describe('coverLine properties', () => {
   });
 
   it('resolves equal costs to the least surplus', () => {
-    // 2 x 500 g @ 100 equals 1 kg @ 200: same buy; 300 g @ 90 x 2 = 180 buys 600 for qty 550.
-    const c = coverLine(550, [cand('a', 300, 90), cand('b', 600, 180)])!;
-    expect(c.cents).toBe(180);
-    expect(c.buy).toBe(600);
-    expect(c.picks).toEqual([{ storeProductId: 'b', size: 600, count: 1, promo: false }]);
+    const c = coverLine(250, [cand('a', 300, 100), cand('b', 500, 100)])!;
+    expect(c.cents).toBe(100);
+    expect(c.buy).toBe(300);
+    expect(c.surplus).toBe(50);
+    expect(c.picks).toEqual([{ storeProductId: 'a', size: 300, count: 1, promo: false }]);
+  });
+
+  it('buys the minimum among all minimum-cost covers', () => {
+    /** Smallest buy over every cover that reaches the oracle cost. */
+    const minBuy = (qty: number, cands: readonly CoverCandidate[], cost: number): number => {
+      let best = Infinity;
+      const go = (i: number, got: number, spent: number): void => {
+        if (spent > cost) return;
+        if (got >= qty) {
+          if (spent === cost) best = Math.min(best, got);
+          return;
+        }
+        if (i >= cands.length) return;
+        const c = cands[i]!;
+        const max = Math.ceil((qty - got) / c.packSize);
+        for (let n = 0; n <= max; n++) go(i + 1, got + n * c.packSize, spent + n * c.priceCents);
+      };
+      go(0, 0, 0);
+      return best;
+    };
+    // Coarse prices make equal-cost covers with different buys common.
+    const tiedArb = fc
+      .uniqueArray(fc.constantFrom(...SIZES), { minLength: 2, maxLength: 4 })
+      .chain((sizes) =>
+        fc.tuple(
+          ...sizes.map((s) =>
+            fc.integer({ min: 1, max: 6 }).map((p) => cand(`p${String(s)}`, s, p * 50)),
+          ),
+        ),
+      );
+    fc.assert(
+      fc.property(tiedArb, fc.integer({ min: 1, max: 1500 }), (cands, qty) => {
+        const c = coverLine(qty, cands)!;
+        expect(c.buy).toBe(minBuy(qty, cands, c.cents));
+      }),
+      RUN,
+    );
   });
 
   it('keeps a promo cover at max(ceil(qty/size), minPacks) packs', () => {

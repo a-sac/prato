@@ -229,13 +229,99 @@ describe('estimateStore', () => {
         expect(e.mid).toBeLessThanOrEqual(e.high + 1e-9);
         const rot = lines.map((_, i) => lines[(i + r) % lines.length]!);
         expect(lines.length).toBe(rot.length);
-        const p = run(rot);
-        expect(p).toEqual(e);
+        expect(run(rot)).toEqual(e);
         const more = run([...lines, extra]);
+        expect(more.low).toBeGreaterThanOrEqual(e.low - 1e-9);
         expect(more.mid).toBeGreaterThanOrEqual(e.mid - 1e-9);
+        expect(more.high).toBeGreaterThanOrEqual(e.high - 1e-9);
         expect(e.priced + e.missing.length).toBe(lines.length);
         expect(e.lines.map((l) => l.id)).toEqual([...e.lines.map((l) => l.id)].sort());
       }),
+      RUN,
+    );
+  });
+
+  it('is bit-identical under any permutation of lines, products and points', () => {
+    const multi = [
+      sp('s1', 'food:rice', 'g', 1000),
+      sp('s3', 'food:rice', 'g', 500),
+      sp('s4', 'food:rice', 'g', 250),
+      sp('s2', 'name:soap', 'unit', 2),
+      sp('s5', 'name:soap', 'unit', 1),
+    ];
+    const pts = [
+      point('p1', 's1', 2, 200),
+      point('p1b', 's1', 9, 190, 'medium'),
+      point('p3', 's3', 4, 120),
+      point('p4', 's4', 1, 70),
+      point('p4b', 's4', 3, 70, 'low'),
+      point('p2', 's2', 40, 300, 'medium'),
+      point('p5', 's5', 5, 160),
+    ];
+    const inputArb = fc
+      .tuple(fc.array(lineArb, { maxLength: 8 }), fc.constant(multi), fc.constant(pts))
+      .chain(([l, sps, ps]) =>
+        fc.tuple(
+          fc.shuffledSubarray(l, { minLength: l.length, maxLength: l.length }),
+          fc.shuffledSubarray(sps, { minLength: sps.length, maxLength: sps.length }),
+          fc.shuffledSubarray(ps, { minLength: ps.length, maxLength: ps.length }),
+          fc.constant(l),
+          fc.constant(sps),
+          fc.constant(ps),
+        ),
+      );
+    fc.assert(
+      fc.property(inputArb, ([l2, s2, p2, l, sps, ps]) => {
+        const a = estimateStore({ lines: l, storeProducts: sps, points: ps, today: TODAY });
+        const b = estimateStore({ lines: l2, storeProducts: s2, points: p2, today: TODAY });
+        expect(b).toEqual(a);
+      }),
+      RUN,
+    );
+  });
+
+  it('keeps low and high monotone with one candidate per line', () => {
+    fc.assert(
+      fc.property(
+        fc.array(lineArb, { maxLength: 6 }),
+        lineArb,
+        fc.integer({ min: 0, max: 3000 }),
+        (lines, extra, d) => {
+          const run = (l: typeof lines) =>
+            estimateStore({ lines: l, storeProducts: products, points, today: TODAY });
+          const base = run(lines);
+          const withExtra = run([...lines, extra]);
+          expect(withExtra.low).toBeGreaterThanOrEqual(base.low - 1e-9);
+          expect(withExtra.high).toBeGreaterThanOrEqual(base.high - 1e-9);
+          const bumped = lines.map((l, i) =>
+            i === 0 && l.qty !== null ? { ...l, qty: l.qty + d } : l,
+          );
+          const up = run(bumped);
+          expect(up.low).toBeGreaterThanOrEqual(base.low - 1e-9);
+          expect(up.high).toBeGreaterThanOrEqual(base.high - 1e-9);
+        },
+      ),
+      RUN,
+    );
+  });
+
+  it('orders missing by key then id, whatever the input order', () => {
+    const ids = ['m9', 'm2', 'm5', 'm1'];
+    const mk = (key: string, id: string) => ({ id, key, unit: 'g' as const, qty: 100 });
+    fc.assert(
+      fc.property(
+        fc.shuffledSubarray(
+          [...ids.map((i) => mk('food:zzz', i)), ...ids.map((i) => mk('food:aaa', `a${i}`))],
+          { minLength: 8, maxLength: 8 },
+        ),
+        (lines) => {
+          const r = estimateStore({ lines, storeProducts: [], points: [], today: TODAY });
+          expect(r.missing).toEqual([
+            ...[...ids].sort().map((i) => ({ id: `a${i}`, key: 'food:aaa' })),
+            ...[...ids].sort().map((i) => ({ id: i, key: 'food:zzz' })),
+          ]);
+        },
+      ),
       RUN,
     );
   });
@@ -292,6 +378,21 @@ describe('estimateStore', () => {
       today: TODAY,
     });
     expect(loose.mid).toBeCloseTo(600, 6);
+  });
+
+  it('loose-only lines price linearly in qty, as in the per-unit estimate', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 20_000 }), (qty) => {
+        const r = estimateStore({
+          lines: [{ id: 'z', key: 'food:rice', unit: 'g', qty }],
+          storeProducts: [sp('s1', 'food:rice', 'g', 1000, { loose: true })],
+          points: [point('p1', 's1', 1, 500)],
+          today: TODAY,
+        });
+        expect(r.mid).toBeCloseTo((qty * 500) / 1000, 6);
+      }),
+      RUN,
+    );
   });
 
   it('picks the cheapest unit price among candidates', () => {
