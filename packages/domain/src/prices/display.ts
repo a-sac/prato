@@ -20,11 +20,13 @@ export function displayRange(low: number, high: number): DisplayRange {
   return l === h ? { approx: h } : { low: l, high: h };
 }
 
-const EURO = /^\s*(\d{1,4})(?:[.,](\d{1,2}))?\s*€?\s*$/;
+// Whitespace is trimmed first so the pattern has no ambiguous `\s*` runs (no ReDoS).
+const EURO = /^(\d{1,4})(?:[.,](\d{1,2}))?(?:[ \u00a0]?€)?$/;
 
 /** "1,89", "1.89", "1", "0,5", optional "€" → integer cents, or `null`. */
 export function parseEuroCents(text: string): number | null {
-  const m = EURO.exec(text);
+  if (text.length > 32) return null;
+  const m = EURO.exec(text.trim());
   if (!m) return null;
   const cents = Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0') || '0');
   const { min, max } = PRICE_BOUNDS.priceCents;
