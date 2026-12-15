@@ -36,8 +36,10 @@ const dayLabel = (date: string) =>
 
 interface ApiWeek {
   rev: number;
+  members: { id: string; isSelf: boolean }[];
   meals: {
     key: string;
+    eaters: string[];
     date: string;
     meal: 'lunch' | 'dinner';
     kind: string;
@@ -148,10 +150,19 @@ test.describe('semana', () => {
       } else {
         await expect(pa.getByRole('heading', { name: w.yours })).toHaveCount(0);
       }
+      // Axe does not scroll: take the fixed tab bar and the sticky approve bar out of the flow so
+      // neither covers a button.
+      const floating = pa.locator('nav.fixed, div.sticky');
+      await floating.evaluateAll((els) => {
+        for (const el of els) (el as HTMLElement).style.position = 'static';
+      });
       await expectNoAxeViolations(pa);
       await pa.emulateMedia({ colorScheme: 'dark' });
       await expectNoAxeViolations(pa);
       await pa.emulateMedia({ colorScheme: 'light' });
+      await floating.evaluateAll((els) => {
+        for (const el of els) (el as HTMLElement).style.position = '';
+      });
       expect(await pa.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         360,
       );
@@ -200,6 +211,59 @@ test.describe('semana', () => {
       await expect
         .poll(async () => (await apiWeek(b, start)).meals.find((m) => m.key === cell.key)?.recipeId)
         .toBe(cell.recipeId);
+
+      // 036c: A adds guests to the same shared meal; B sees the chip (and no button on A's own
+      // individual cells); A undoes it.
+      const guestsLabel = w.guests.openFor
+        .replace('{meal}', mealName)
+        .replace('{day}', dayLabel(cell.date));
+      await pa.getByRole('button', { name: guestsLabel, exact: true }).focus();
+      await pa.keyboard.press('Enter');
+      const gsheet = pa.getByRole('dialog', { name: w.guests.title });
+      await expect(gsheet).toBeVisible();
+      // Escape dismisses the sheet and returns focus to the opener.
+      await pa.keyboard.press('Escape');
+      await expect(gsheet).toBeHidden();
+      await expect(pa.locator(`[data-guests-key="${cell.key}"]`)).toBeFocused();
+      await pa.keyboard.press('Enter');
+      await expect(gsheet).toBeVisible();
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'dark' });
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'light' });
+      await gsheet.getByLabel(w.guests.adults).selectOption('2');
+      await gsheet.getByLabel(w.guests.children).selectOption('1');
+      await gsheet.getByLabel(w.guests.note).fill('Jantar de anos');
+      await gsheet.getByRole('button', { name: w.guests.save }).click();
+      await expect(gsheet).toBeHidden();
+      const chip = 'Convidados: 2 adultos e 1 criança · Jantar de anos';
+      await expect(pa.getByText(chip)).toBeVisible();
+      // Guests chip plus both buttons must not overflow at 360px, nor with doubled text.
+      const noOverflow = async () => {
+        const width = await pa.evaluate(() => document.documentElement.scrollWidth);
+        expect(width).toBeLessThanOrEqual(360);
+      };
+      await noOverflow();
+      // Set via CSSOM: the CSP blocks injected <style> tags, not script-set styles.
+      await pa.evaluate(() => {
+        document.documentElement.style.fontSize = '200%';
+      });
+      await noOverflow();
+      await pa.evaluate(() => {
+        document.documentElement.style.fontSize = '';
+      });
+      await pb.reload();
+      await pb.getByRole('button', { name: w.nextWeek }).click();
+      await expect(pb.getByText(chip)).toBeVisible();
+      // B has no guests button on A's individual cells.
+      const bView = await apiWeek(b, start);
+      const bSelf = bView.members.find((m) => m.isSelf)?.id;
+      for (const m of bView.meals.filter((c) => c.kind === 'individual' && c.eaters[0] !== bSelf)) {
+        await expect(pb.locator(`[data-guests-key="${m.key}"]`)).toHaveCount(0);
+      }
+      // A never reloaded, so the undo note is still on screen.
+      await pa.getByRole('button', { name: w.guests.undo }).click();
+      await expect(pa.getByText(chip)).toBeHidden();
 
       // A approves: waiting for B.
       await pa.getByRole('button', { name: w.approve }).click();

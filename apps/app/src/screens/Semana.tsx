@@ -1,8 +1,7 @@
 import { addDays, localIsoDate, weekStart } from '@prato/domain';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@tanstack/react-router';
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { meKey } from '@/auth/session';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
 import { Button } from '@/components/form';
@@ -16,8 +15,10 @@ import { cn } from '@/lib/utils';
 import { recipeListQuery } from '@/recipes/query';
 import { Screen } from '@/shell/Screen';
 import { WeekLoadError } from '@/week/api';
-import type { SwapOption, WeekError, WeekResult, WeekView } from '@/week/api';
+import type { SwapOption, WeekError, WeekGuests, WeekResult, WeekView } from '@/week/api';
 import { DayCard } from '@/week/DayCard';
+import type { Feedback } from '@/week/DayCard';
+import type { GuestInput, GuestOutcome, GuestRequest } from '@/week/GuestSheet';
 import type { PickOutcome, SwapRequest } from '@/week/SwapSheet';
 import { ProposalBanner } from '@/week/ProposalBanner';
 import { weekKey, weekQuery } from '@/week/query';
@@ -26,6 +27,7 @@ import { weekKey, weekQuery } from '@/week/query';
 const AlertDialog = lazy(() =>
   import('@/components/alert-dialog').then((m) => ({ default: m.AlertDialog })),
 );
+const GuestSheet = lazy(() => import('@/week/GuestSheet').then((m) => ({ default: m.GuestSheet })));
 const SwapSheet = lazy(() => import('@/week/SwapSheet').then((m) => ({ default: m.SwapSheet })));
 
 const primaryLinkClass =
@@ -67,7 +69,11 @@ const WARNINGS: Partial<Record<string, MessageKey>> = {
 type SwapNote =
   | { key: string; kind: 'busy' }
   | { key: string; kind: 'swapped'; previous: string | null }
+  | { key: string; kind: 'guests'; removed: boolean; previous: GuestInput | null }
   | { key: string; kind: 'error'; message: MessageKey; tone: 'warning' | 'danger' };
+
+/** How long "Desfazer" stays for a guests change (DR-30: at least 5 s; never while it has focus). */
+const GUESTS_UNDO_MS = 6000;
 
 /** After "Desfazer" goes away, focus returns to the meal's own "Trocar" button. */
 function focusSwapButton(key: string) {
@@ -77,6 +83,18 @@ function focusSwapButton(key: string) {
       return;
     }
 }
+
+/** After the sheet closes or "Desfazer" goes away, focus returns to the meal's "Convidados" button. */
+function focusGuestsButton(key: string) {
+  for (const el of document.querySelectorAll<HTMLElement>('[data-guests-key]'))
+    if (el.dataset.guestsKey === key) {
+      el.focus();
+      return;
+    }
+}
+
+const toInput = (g: WeekGuests | undefined): GuestInput | null =>
+  g ? { adults: g.adults, children: g.children, scale: g.scale, label: g.label } : null;
 
 const isCode = (error: WeekError, code: string) => typeof error === 'object' && error.code === code;
 
@@ -94,6 +112,7 @@ export function Semana() {
   const [message, setMessage] = useState<MessageKey | null>(null);
   const [swapping, setSwapping] = useState<SwapRequest | null>(null);
   const [note, setNote] = useState<SwapNote | null>(null);
+  const [guesting, setGuesting] = useState<GuestRequest | null>(null);
   const [noRecipes, setNoRecipes] = useState(false);
   const nowMs = useNowMs();
   const today = localIsoDate(nowMs, 'Europe/Lisbon');
@@ -190,6 +209,59 @@ export function Semana() {
     return outcome;
   };
 
+  /** One guests write against the cached `rev`; refusals read the week again. */
+  async function putGuests(key: string, input: GuestInput | null): Promise<GuestOutcome> {
+    const rev = queryClient.getQueryData<WeekView | null>([...weekKey, start])?.rev;
+    if (!online || rev === undefined)
+      return { ok: false, message: 'screens.week.guests.needsConnection', tone: 'warning' };
+    setMessage(null);
+    const res = await api.setGuests(start, key, input, rev);
+    if (res.ok) {
+      await store(res);
+      return { ok: true };
+    }
+    const code = typeof res.error === 'object' ? res.error.code : undefined;
+    const warning = code ? WARNINGS[code] : undefined;
+    if (warning || code === 'MEAL_NOT_FOUND')
+      await queryClient.invalidateQueries({ queryKey: [...weekKey, start] });
+    return warning
+      ? { ok: false, message: warning, tone: 'warning' }
+      : { ok: false, message: 'screens.week.failed', tone: 'danger' };
+  }
+
+  const saveGuests = async (input: GuestInput | null): Promise<GuestOutcome> => {
+    if (!guesting) return { ok: false, message: 'screens.week.failed', tone: 'danger' };
+    const { key, date, meal } = guesting;
+    const previous = toInput(week?.guests.find((g) => g.date === date && g.meal === meal));
+    const outcome = await putGuests(key, input);
+    if (outcome.ok) setNote({ key, kind: 'guests', removed: input === null, previous });
+    return outcome;
+  };
+
+  // DR-30: the guests "Desfazer" goes away after a while, but not while it has keyboard focus.
+  const guestsNote = note?.kind === 'guests' ? note : null;
+  const undoExpired = useRef(false);
+  useEffect(() => {
+    if (!guestsNote) return;
+    undoExpired.current = false;
+    const id = setTimeout(() => {
+      if (document.activeElement?.hasAttribute('data-guests-undo')) undoExpired.current = true;
+      else setNote((last) => (last === guestsNote ? null : last));
+    }, GUESTS_UNDO_MS);
+    return () => {
+      clearTimeout(id);
+    };
+  }, [guestsNote]);
+
+  const undoGuests = async (key: string, previous: GuestInput | null) => {
+    setNote({ key, kind: 'busy' });
+    const outcome = await putGuests(key, previous);
+    setNote(
+      outcome.ok ? null : { key, kind: 'error', message: outcome.message, tone: outcome.tone },
+    );
+    focusGuestsButton(key);
+  };
+
   const undo = async (key: string, previous: string) => {
     setNote({ key, kind: 'busy' });
     const outcome = await swapTo(key, previous);
@@ -201,12 +273,31 @@ export function Semana() {
     focusSwapButton(key);
   };
 
-  function noteFor(n: SwapNote): ReactNode {
-    return (
-      <div className="flex flex-col gap-1">
-        <div role="status" aria-live="polite">
+  function noteFor(n: SwapNote): Feedback {
+    return {
+      status: (
+        <>
           {n.kind === 'busy' ? (
             <p className="text-sm">{t('screens.week.swap.swapping')}</p>
+          ) : n.kind === 'guests' ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-input border border-line bg-surface-2 px-3 py-1">
+              <p>{t(n.removed ? 'screens.week.guests.removed' : 'screens.week.guests.saved')}</p>
+              <Button
+                className={nativeNeutralButtonClass}
+                data-guests-undo=""
+                onBlur={() => {
+                  if (undoExpired.current) {
+                    undoExpired.current = false;
+                    setNote((last) => (last === n ? null : last));
+                  }
+                }}
+                onClick={() => {
+                  void undoGuests(n.key, n.previous);
+                }}
+              >
+                {t('screens.week.guests.undo')}
+              </Button>
+            </div>
           ) : n.kind === 'swapped' ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-input border border-line bg-surface-2 px-3 py-1">
               <p>{t('screens.week.swap.swapped')}</p>
@@ -222,12 +313,14 @@ export function Semana() {
               ) : null}
             </div>
           ) : null}
-        </div>
+        </>
+      ),
+      error: (
         <Notice tone={n.kind === 'error' ? n.tone : 'danger'}>
           {n.kind === 'error' ? t(n.message) : null}
         </Notice>
-      </div>
-    );
+      ),
+    };
   }
 
   const generate = () => {
@@ -253,7 +346,7 @@ export function Semana() {
   return (
     <Screen title={t('nav.week')}>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <div role="group" aria-label={t('screens.week.pickWeek')} className="flex gap-2">
+        <div role="group" aria-label={t('screens.week.pickWeek')} className="flex flex-wrap gap-2">
           {(['this', 'next'] as const).map((w) => (
             <button
               key={w}
@@ -349,6 +442,10 @@ export function Semana() {
                   week={week}
                   date={d}
                   feedback={note ? { key: note.key, node: noteFor(note) } : null}
+                  onGuests={(r) => {
+                    setNote(null);
+                    setGuesting(r);
+                  }}
                   onSwap={(r) => {
                     if (!online) {
                       setNote({
@@ -395,6 +492,26 @@ export function Semana() {
                   onPick={pick}
                   onClose={() => {
                     setSwapping(null);
+                  }}
+                />
+              </Suspense>
+            ) : null}
+            {guesting ? (
+              <Suspense fallback={null}>
+                <GuestSheet
+                  key={guesting.key}
+                  request={guesting}
+                  existing={toInput(
+                    week.guests.find((g) => g.date === guesting.date && g.meal === guesting.meal),
+                  )}
+                  online={online}
+                  onSave={saveGuests}
+                  onClose={() => {
+                    const key = guesting.key;
+                    setGuesting(null);
+                    requestAnimationFrame(() => {
+                      focusGuestsButton(key);
+                    });
                   }}
                 />
               </Suspense>
