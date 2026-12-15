@@ -7,6 +7,7 @@ export { dropPastPersonal, forCheck, splitDraft, withoutPastDays } from './split
 export { afterEdit, setApproval, weekStatus } from './approval';
 export { attendanceOf, contextDrift, plannedMealFacetMap, weekViewFor } from './view';
 export { defaultEater, recentFrom } from './input';
+export { adoptBankRefs, bankRefsOf } from './bank';
 export {
   applySwap,
   SWAP_LIMITS,

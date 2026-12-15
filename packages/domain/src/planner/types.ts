@@ -142,8 +142,11 @@ export interface PlannerInput {
    */
   readonly containsOfFood: Readonly<Record<string, readonly Sensitivity[]>>;
   readonly seed: number;
-  /** `maxNew` defaults to 2 until 028. */
-  readonly novelty: { readonly maxNew: number };
+  /**
+   * `maxNew` defaults to 2 until 028. With `strict` (027d, ADR-109) `maxNew` is a hard cap (the
+   * ladder never relaxes novelty) and a `known: false` recipe is only placed on `shared` cells.
+   */
+  readonly novelty: { readonly maxNew: number; readonly strict?: boolean };
   readonly recent: readonly { readonly recipeId: string; readonly date: IsoDate }[];
   readonly affinity: Readonly<Record<string, number>>;
   readonly fixed: readonly FixedMeal[];

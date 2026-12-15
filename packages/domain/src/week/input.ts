@@ -27,18 +27,26 @@ export function defaultEater(memberId: PersonId, rules: PlanRulesContent | null)
 /**
  * `PlannerInput.recent` from stored weeks: the shared dishes eaten in the `recentDays` days before
  * `start`, in date then recipe order (capped at `PLANNER_BOUNDS.maxRecent`). Single-eater cells are
- * left out: they are one member's meals, not the household's repertoire.
+ * left out: they are one member's meals, not the household's repertoire. `alias` maps a bank ref to
+ * the household copy's id (027d), so a dish tried last week is recent whether or not it was
+ * adopted; an unmapped ref stays as is.
  */
 export function recentFrom(
   docs: readonly Pick<WeekDoc, 'meals'>[],
   start: IsoDate,
+  alias: Readonly<Record<string, string>> = {},
 ): PlannerInput['recent'] {
   const from = addDays(start, -PLANNER_QUOTAS.recentDays);
   const out: { recipeId: string; date: IsoDate }[] = [];
   for (const d of docs)
     for (const m of d.meals)
       if (m.kind === 'shared' && m.recipeId !== null && m.date >= from && m.date < start)
-        out.push({ recipeId: m.recipeId, date: m.date });
+        out.push({
+          recipeId: Object.hasOwn(alias, m.recipeId)
+            ? (alias[m.recipeId] ?? m.recipeId)
+            : m.recipeId,
+          date: m.date,
+        });
   out.sort((a, b) =>
     a.date !== b.date
       ? a.date < b.date
