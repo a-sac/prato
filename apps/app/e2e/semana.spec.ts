@@ -235,9 +235,14 @@ test.describe('semana', () => {
         expect(width).toBeLessThanOrEqual(360);
       };
       await noOverflow();
-      await pa.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+      // Set via CSSOM: the CSP blocks injected <style> tags, not script-set styles.
+      await pa.evaluate(() => {
+        document.documentElement.style.fontSize = '200%';
+      });
       await noOverflow();
-      await pa.addStyleTag({ content: 'html { font-size: 100% !important; }' });
+      await pa.evaluate(() => {
+        document.documentElement.style.fontSize = '';
+      });
       await pb.reload();
       await pb.getByRole('button', { name: w.nextWeek }).click();
       await expect(pb.getByText(chip)).toBeVisible();
