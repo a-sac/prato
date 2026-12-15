@@ -40,6 +40,8 @@ import { Entrar } from '@/screens/Entrar';
 import { Compras } from '@/screens/Compras';
 import { createProductsApi } from '@/shopping/api';
 import type { ProductsApi } from '@/shopping/api';
+import { createStoresApi } from '@/shopping/stores-api';
+import type { StoresApi } from '@/shopping/stores-api';
 import { createShoppingApi } from '@/shopping/list-api';
 import type { ShoppingApi } from '@/shopping/list-api';
 import { OfflineStore, idbKeyValueStore } from '@/shopping/offline-store';
@@ -95,6 +97,7 @@ const ReceitasIdeiasLazy = lazyRouteComponent(
 );
 const SuplementosLazy = lazyRouteComponent(() => import('@/screens/Suplementos'), 'Suplementos');
 const RecorrentesLazy = lazyRouteComponent(() => import('@/screens/Recorrentes'), 'Recorrentes');
+const LojasLazy = lazyRouteComponent(() => import('@/screens/Lojas'), 'Lojas');
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -106,6 +109,7 @@ export interface RouterContext {
   recipes: RecipesApi;
   recipeBank: RecipeBankApi;
   products: ProductsApi;
+  stores: StoresApi;
   shopping: ShoppingApi;
   /** Queue and snapshot of the shared list kept for offline use (042f). */
   offline: OfflineStore;
@@ -281,6 +285,8 @@ const routeTree = rootRoute.addChildren([
     tab('/compras', Compras),
     // Itens recorrentes (041e): under the Compras tab, which stays current.
     tab('/compras/recorrentes', RecorrentesLazy),
+    // Lojas (060d): the household's stores; the Compras tab stays current.
+    tab('/compras/lojas', LojasLazy),
     tab('/eu', Eu),
     // Eu → Casa (012e): under the Eu tab, which stays current (`aria-current="page"`).
     tab('/eu/casa', CasaLazy),
@@ -334,6 +340,7 @@ export function createAppRouter({
   recipes = createRecipesApi(),
   recipeBank = createRecipeBankApi(),
   products = createProductsApi(),
+  stores = createStoresApi(),
   shopping = createShoppingApi(),
   offlineStorage,
   week = createWeekApi(),
@@ -352,6 +359,7 @@ export function createAppRouter({
   recipes?: RecipesApi;
   recipeBank?: RecipeBankApi;
   products?: ProductsApi;
+  stores?: StoresApi;
   shopping?: ShoppingApi;
   offlineStorage?: KeyValueStore;
   week?: WeekApi;
@@ -373,6 +381,7 @@ export function createAppRouter({
       recipes,
       recipeBank,
       products,
+      stores,
       shopping,
       offline: new OfflineStore(offlineStorage ?? idbKeyValueStore()),
       week,
