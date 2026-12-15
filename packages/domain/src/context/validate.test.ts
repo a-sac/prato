@@ -518,7 +518,7 @@ describe('validateHouseholdContext', () => {
   it('accepts the base fixture and long-lived events', () => {
     expect(validateHouseholdContext(base(), IDS)).toEqual({ ok: true, errors: [] });
   });
-  it('exports the 18 codes', () => {
+  it('exports the 20 codes', () => {
     expect([...CONTEXT_ISSUE_CODES]).toEqual([
       'badDate',
       'outOfBounds',
@@ -538,6 +538,8 @@ describe('validateHouseholdContext', () => {
       'blank',
       'tooLong',
       'badId',
+      'badBudget',
+      'unknownStore',
     ]);
   });
   it.each(mutators)('V2 %s', (_n, mutate, code, path) => {

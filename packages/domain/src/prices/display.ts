@@ -24,11 +24,14 @@ export function displayRange(low: number, high: number): DisplayRange {
 const EURO = /^(\d{1,4})(?:[.,](\d{1,2}))?(?:[ \u00a0]?€)?$/;
 
 /** "1,89", "1.89", "1", "0,5", optional "€" → integer cents, or `null`. */
-export function parseEuroCents(text: string): number | null {
+export function parseEuroCents(
+  text: string,
+  bounds: { readonly min: number; readonly max: number } = PRICE_BOUNDS.priceCents,
+): number | null {
   if (text.length > 32) return null;
   const m = EURO.exec(text.trim());
   if (!m) return null;
   const cents = Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0') || '0');
-  const { min, max } = PRICE_BOUNDS.priceCents;
+  const { min, max } = bounds;
   return cents >= min && cents <= max ? cents : null;
 }
