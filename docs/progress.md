@@ -160,3 +160,4 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-15 | 066b Acceptance scenarios S3, S4, S5 e2e; 4 review findings in follow-up PR (fix/066b-acceptance-review) | done | PR #183 | 3 | ADR-113 |
 | 2026-12-15 | 061a `coverLine`: cheapest pack cover per line (never under-buys, then least waste, promo minimum); `estimateStore` uses it; property tests | done | PR #187 | 2 | ADR-116 |
 | 2026-12-15 | 062c `POST /api/prices/receipt` (batch via `recordPrices`) + `/undo`, label fill-if-empty; contract + isolation tests | in-review | (branch feat/062c-receipt-api) | 1 | ADR-117 |
+| 2026-12-15 | 062c `POST /api/prices/receipt` (batch via `recordPrices`, returns filled labels) + undo (two statements: delete receipt points, compare-and-clear labels); contract, isolation, query-count tests | done | PR #191 | 4 | ADR-117 (+ amendment) |
