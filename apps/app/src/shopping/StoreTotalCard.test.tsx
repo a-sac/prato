@@ -114,20 +114,69 @@ describe('StoreTotalCard (064c)', () => {
     expect(heading.compareDocumentPosition(quick) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('says there are not enough prices, without a total', async () => {
+  it('main store with the cheapest verdict: badge only, no mainAll line', async () => {
+    const user = userEvent.setup();
+    await setup(estimateBody({ settings: { budgetCents: null, mainStoreId: 's1' } }));
+    await user.click(await screen.findByText(e('details')));
+    expect(screen.getAllByText(e('main'))).toHaveLength(1);
+    expect(screen.queryByText(e('mainAll', { store: 'Loja Um' }))).toBeNull();
+  });
+
+  it('similar verdict with the main store among them: says everything can be done there', async () => {
+    const user = userEvent.setup();
     await setup(
       estimateBody({
-        stores: [],
-        verdict: { kind: 'unknown', reason: 'noPrices' },
-        reference: null,
-        missing: [],
+        settings: { budgetCents: null, mainStoreId: 's1' },
+        verdict: { kind: 'similar', storeIds: ['s1', 's2'] },
       }),
     );
-    // No eligible reference but stores exist in the household: the card explains.
-    const heading = await screen
-      .findByRole('heading', { level: 2, name: e('title') })
-      .catch(() => null);
-    expect(heading).toBeNull();
+    expect(await screen.findByText(e('mainAll', { store: 'Loja Um' }))).toBeVisible();
+    await user.click(screen.getByText(e('details')));
+    expect(screen.getByText(e('main'))).toBeVisible();
+    expect(screen.queryByText(e('cheaper'))).toBeNull();
+  });
+
+  it('similar verdict without a main store lists the stores', async () => {
+    await setup(estimateBody({ verdict: { kind: 'similar', storeIds: ['s1', 's2'] } }));
+    expect(await screen.findByText(/^Preços semelhantes: Loja Um.*Loja Dois\.$/)).toBeVisible();
+    expect(screen.queryByText(/Podem fazer tudo/)).toBeNull();
+  });
+
+  it('oneStore verdict names the only store with prices', async () => {
+    await setup(estimateBody({ verdict: { kind: 'unknown', reason: 'oneStore' } }));
+    expect(await screen.findByText(e('oneStore', { store: 'Loja Dois' }))).toBeVisible();
+  });
+
+  it('lowCoverage verdict says stores cannot be compared yet', async () => {
+    await setup(estimateBody({ verdict: { kind: 'unknown', reason: 'lowCoverage' } }));
+    expect(await screen.findByText(e('noCompare'))).toBeVisible();
+  });
+
+  it('links each store with missing prices to its page, by name', async () => {
+    const user = userEvent.setup();
+    await setup(estimateBody());
+    await user.click(await screen.findByText(e('details')));
+    expect(
+      screen.getByRole('link', { name: e('addPricesIn', { store: 'Loja Um' }) }),
+    ).toHaveAttribute('href', '/compras/lojas/s1');
+    expect(
+      screen.getByRole('link', { name: e('addPricesIn', { store: 'Loja Dois' }) }),
+    ).toHaveAttribute('href', '/compras/lojas/s2');
+  });
+
+  it('shows no per-store add-prices link for a store with nothing missing', async () => {
+    const user = userEvent.setup();
+    const base = estimateBody();
+    await setup(
+      estimateBody({
+        stores: base.stores.map((s) => (s.id === 's1' ? { ...s, missing: 0 } : s)),
+      }),
+    );
+    await user.click(await screen.findByText(e('details')));
+    expect(screen.queryByRole('link', { name: e('addPricesIn', { store: 'Loja Um' }) })).toBeNull();
+    expect(
+      screen.getByRole('link', { name: e('addPricesIn', { store: 'Loja Dois' }) }),
+    ).toBeVisible();
   });
 
   it('noPrices with stores: explains and offers to add prices', async () => {
