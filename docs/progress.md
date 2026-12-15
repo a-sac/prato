@@ -142,4 +142,5 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-15 | 060b Stores DB + API: `store`, `store_product`, `price_point` create-only migration (household-scoped, composite FKs), `/api/stores` routes (create/restore, rename, archive), contract + isolation tests | in-review | PR pending | 1 | ADR-111 |
 | 2026-12-15 | 036c Semana guests UI: chip, "Convidados" sheet, undo (6 s, kept while focused), persistent per-meal live region; e2e axe and 200% text fixes | done | PR #169 | 2 | ADR-106 |
 | 2026-12-15 | 060b `store`/`store_product`/`price_point` create-only migration (household-scoped, composite FKs), `/api/stores`, isolation tests | done | PR #172 | 2 | ADR-111 |
+| 2026-12-15 | 060d "Lojas" screen `/compras/lojas` (lazy route, add, inline rename, archive with focused "Desfazer", offline notice), `StoresApi`, link in Compras | in-review | PR pending | 1 | ADR-111 |
 | 2026-12-15 | 060c `recordPrices` single write path + price routes (`PRICE_JUMP` confirm, delete, list), contract + isolation tests | done | PR #174 | 2 | ADR-111 |
