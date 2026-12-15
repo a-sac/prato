@@ -1,7 +1,7 @@
 import { localIsoDate } from '@prato/domain';
 import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -163,6 +163,22 @@ describe('Talao (062e)', () => {
     await user.click(undo);
     expect(api.undo).toHaveBeenCalledWith({ pointIds: ['p1'], filledLabels: [] });
     expect(await screen.findByText(R('undone'))).toBeInTheDocument();
+  });
+
+  it('keeps the undo button and says so when undoing fails', async () => {
+    const api = receiptApi();
+    vi.mocked(api.undo).mockResolvedValueOnce({ ok: false, error: { status: 500 } });
+    await setup([ARROZ], { api });
+    const user = userEvent.setup();
+    await readReceipt(user);
+    await waitFor(() => {
+      expect(arrozRow()).toBeChecked();
+    });
+    await user.click(screen.getByRole('button', { name: R('saveOne') }));
+    await user.click(await screen.findByRole('button', { name: R('undo') }));
+    expect(await screen.findByText(R('saveFailed'))).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: R('undo') })).toBeInTheDocument();
+    expect(screen.queryByText(R('undone'))).toBeNull();
   });
 
   it('preselects the store from ?loja', async () => {
@@ -357,5 +373,158 @@ describe('Talao (062e)', () => {
     expect(screen.getByRole('heading', { name: R('review') })).toHaveFocus();
     const result = await axe.run(document.body);
     expect(result.violations).toEqual([]);
+  });
+
+  it('blocks a weight row linked to a product sold by count until it is fixed', async () => {
+    await setup();
+    const user = userEvent.setup();
+    const lines = ['LOJA UM', 'OVOS 1,37', '0,456 kg x 3,00 €/kg', 'TOTAL 1,37'].map((text) => ({
+      text,
+    }));
+    await readReceipt(user, lines);
+    const ovos = screen.getByRole('checkbox', { name: new RegExp(R('tick', { text: 'OVOS' })) });
+    const li = ovos.closest('li') as HTMLElement;
+    const save = () => screen.getByRole('button', { name: /Guardar/ });
+    // A catalog product sold by count (eggs) is chosen for the weight row.
+    const pickByCount = async () => {
+      await user.click(within(li).getByRole('button', { name: new RegExp(R('chooseProduct')) }));
+      const box = await within(li).findByRole('combobox', {}, { timeout: 15_000 });
+      await user.type(box, 'ovo');
+      await user.click(await within(li).findByRole('option', { name: /Ovo cru/ }));
+    };
+    await pickByCount();
+    const unitSold = within(li).queryByText(R('looseCount'));
+    expect(unitSold).toBeInTheDocument();
+    expect(save()).toHaveAttribute('aria-disabled', 'true');
+    // Unticking the row drops the notice (the row is then simply not saved).
+    await user.click(ovos);
+    expect(within(li).queryByText(R('looseCount'))).toBeNull();
+    // Ticking again brings the block back.
+    await user.click(ovos);
+    expect(within(li).getByText(R('looseCount'))).toBeInTheDocument();
+    expect(save()).toHaveAttribute('aria-disabled', 'true');
+    // Choosing another product clears it.
+    await user.click(within(li).getByRole('button', { name: new RegExp(S('changeProduct')) }));
+    await user.click(within(li).getByRole('button', { name: new RegExp(R('chooseProduct')) }));
+    const rice = await within(li).findByRole('combobox', {}, { timeout: 15_000 });
+    await user.type(rice, 'arroz cru');
+    await user.click(await within(li).findByRole('option', { name: /Arroz cru/i }));
+    expect(within(li).queryByText(R('looseCount'))).toBeNull();
+  });
+
+  it.each([
+    ['tooOld', '2000-01-01'],
+    ['future', '2999-01-01'],
+  ] as const)('blocks saving for a %s date', async (key, date) => {
+    await setup();
+    const user = userEvent.setup();
+    await readReceipt(user);
+    await waitFor(() => {
+      expect(arrozRow()).toBeChecked();
+    });
+    const input = screen.getByLabelText<HTMLInputElement>(R('date'));
+    fireEvent.change(input, { target: { value: date } });
+    expect(await screen.findByText(R(key))).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Guardar/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    fireEvent.change(input, { target: { value: TODAY } });
+    expect(screen.queryByText(R(key))).toBeNull();
+    expect(screen.getByRole('button', { name: /Guardar/ })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  });
+
+  it('warns when the sum differs from the total', async () => {
+    await setup();
+    const user = userEvent.setup();
+    await readReceipt(user, [...LINES.slice(0, 4), { text: 'TOTAL 9,99' }]);
+    expect(screen.getByText(R('sumDiffers', { sum: '2,78 €', total: '9,99 €' }))).toBeTruthy();
+  });
+
+  it('warns when the receipt has no readable total', async () => {
+    await setup();
+    const user = userEvent.setup();
+    await readReceipt(user, LINES.slice(0, 4));
+    expect(screen.getByText(R('noTotal'))).toBeInTheDocument();
+  });
+
+  it('flags a line whose arithmetic does not add up and counts unread lines', async () => {
+    await setup();
+    const user = userEvent.setup();
+    await readReceipt(user, [
+      { text: 'LOJA UM' },
+      { text: 'BANANA 3,00' },
+      { text: '0,456 kg x 2,99 €/kg' },
+      { text: 'Total 3,00' },
+    ]);
+    expect(await screen.findByText(R('checkLine'))).toBeInTheDocument();
+    // The orphan weight line cannot be read as an item and is counted.
+    expect(screen.getByText(R('unparsed', { n: 1 }))).toBeInTheDocument();
+  });
+
+  it('flags two ticked rows for the same product at different prices', async () => {
+    await setup();
+    const user = userEvent.setup();
+    await readReceipt(user, [
+      ...LINES.slice(0, 3),
+      { text: 'ARROZ CRU 1KG 2,09 A' },
+      { text: 'TOTAL 3,98' },
+    ]);
+    await waitFor(() => {
+      expect(screen.getAllByText(R('duplicate')).length).toBeGreaterThan(0);
+    });
+    expect(screen.getByRole('button', { name: /Guardar/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  });
+
+  it('shows the offline message when the save cannot reach the server', async () => {
+    const api = receiptApi();
+    vi.mocked(api.record).mockResolvedValueOnce({ ok: false, error: 'network' });
+    await setup([ARROZ], { api });
+    const user = userEvent.setup();
+    await readReceipt(user);
+    await waitFor(() => {
+      expect(arrozRow()).toBeChecked();
+    });
+    await user.click(screen.getByRole('button', { name: R('saveOne') }));
+    expect(await screen.findAllByText(R('offline'))).not.toHaveLength(0);
+    expect(screen.getByRole('heading', { name: R('review') })).toBeInTheDocument();
+  });
+
+  it('has no axe violations with the dark scheme on, in every phase', async () => {
+    // Token contrast in both themes is covered by styles/tokens.test.ts; this checks structure.
+    vi.stubGlobal(
+      'matchMedia',
+      (query: string) =>
+        ({
+          matches: query.includes('dark'),
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+          addListener: () => undefined,
+          removeListener: () => undefined,
+          onchange: null,
+          dispatchEvent: () => false,
+        }) as unknown as MediaQueryList,
+    );
+    try {
+      await setup();
+      const user = userEvent.setup();
+      await readReceipt(user);
+      await waitFor(() => {
+        expect(arrozRow()).toBeChecked();
+      });
+      expect((await axe.run(document.body)).violations).toEqual([]);
+      await user.click(screen.getByRole('button', { name: R('saveOne') }));
+      await screen.findByRole('button', { name: R('undo') });
+      expect((await axe.run(document.body)).violations).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
