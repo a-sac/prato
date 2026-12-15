@@ -16,6 +16,17 @@ const has = (p: string): boolean => files.has(p);
 const seg = fc.stringMatching(/^[a-z0-9_-]{1,8}$/);
 
 describe('resolveRoute', () => {
+  it('a missing /ocr/* file is a 404, never index.html (062d review)', () => {
+    const routes = buildConfig().routes;
+    const r = resolveRoute(routes, '/ocr/nope.js', () => false);
+    expect(r).toMatchObject({ kind: 'static', path: '/404' });
+    expect(r.headers['Content-Security-Policy']).toContain('wasm-unsafe-eval');
+    expect(resolveRoute(routes, '/ocr/x.js', (p) => p === '/ocr/x.js')).toMatchObject({
+      kind: 'static',
+      path: '/ocr/x.js',
+    });
+  });
+
   it('AC2 /api/health is the function with security headers', () => {
     const r = resolveRoute(routes, '/api/health', has);
     expect(r.kind).toBe('function');
