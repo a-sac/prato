@@ -9,6 +9,7 @@ import {
   type ConfidenceLevel,
   type IngredientUnit,
   type IsoDate,
+  isPlainText,
   type PricePoint,
   type PriceSource,
   PRICE_BOUNDS,
@@ -128,6 +129,18 @@ class Abort extends Error {
   }
 }
 
+const LABEL_MAX = 80;
+
+/** NFC, trim, collapse spaces; null for blank; undefined when not one line of plain text. */
+function cleanLabel(raw: string | null | undefined): string | null | undefined {
+  if (raw === undefined || raw === null) return null;
+  const nfc = raw.normalize('NFC').trim();
+  if (!isPlainText(nfc)) return undefined;
+  const label = nfc.replace(/\s+/g, ' ');
+  if (Array.from(label).length > LABEL_MAX) return undefined;
+  return label === '' ? null : label;
+}
+
 const sameSize = (a: number, b: number) => Math.fround(a) === Math.fround(b);
 
 async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
@@ -159,6 +172,14 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
       };
 
       for (const [i, p] of input.points.entries()) {
+        const label = cleanLabel(p.label);
+        if (label === undefined) {
+          throw new Abort({
+            ok: false,
+            code: 'INVALID_BODY',
+            issues: [{ code: 'badLabel', path: 'label', index: i }],
+          });
+        }
         if (!liveStores.has(p.storeId)) throw new Abort({ ok: false, code: 'STORE_NOT_FOUND' });
         const product = index.products.get(p.key);
         if (!product) throw new Abort({ ok: false, code: 'PRODUCT_NOT_FOUND' });
@@ -238,7 +259,7 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
             unit,
             packSize: pt.packSize,
             loose: pt.loose,
-            label: p.label ?? null,
+            label,
           });
           if (!row) throw new Error('insert_failed');
           liveCount += 1;

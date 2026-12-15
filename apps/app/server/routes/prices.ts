@@ -30,7 +30,6 @@ const ALLOWED = new Set([
   'promoMinPacks',
   'confirm',
 ]);
-const LABEL_MAX = 80;
 
 type Parsed =
   { ok: true; input: PriceInput } | { ok: false; issues: { code: string; path: string }[] };
@@ -46,19 +45,13 @@ function parseBody(b: Record<string, unknown> | null): Parsed {
   if (!optNum('packSize')) bad('packSize');
   if (b.loose !== undefined && typeof b.loose !== 'boolean') bad('loose');
   if (b.confirm !== undefined && typeof b.confirm !== 'boolean') bad('confirm');
-  if (
-    b.label !== undefined &&
-    b.label !== null &&
-    (typeof b.label !== 'string' || Array.from(b.label).length > LABEL_MAX)
-  )
-    bad('label');
+  if (b.label !== undefined && b.label !== null && typeof b.label !== 'string') bad('label');
   if (typeof b.priceCents !== 'number') bad('priceCents');
   if (b.observedOn !== undefined && !isIsoDate(b.observedOn)) bad('observedOn');
   if (b.promoUntil !== undefined && b.promoUntil !== null && !isIsoDate(b.promoUntil))
     bad('promoUntil');
   if (!optNum('promoMinPacks')) bad('promoMinPacks');
   if (issues.length > 0) return { ok: false, issues };
-  const label = typeof b.label === 'string' ? b.label.normalize('NFC').trim() : '';
   return {
     ok: true,
     input: {
@@ -66,7 +59,7 @@ function parseBody(b: Record<string, unknown> | null): Parsed {
       key: b.key as string,
       ...(typeof b.packSize === 'number' ? { packSize: b.packSize } : {}),
       ...(b.loose === true ? { loose: true } : {}),
-      label: label === '' ? null : label,
+      label: typeof b.label === 'string' ? b.label : null,
       priceCents: b.priceCents as number,
       ...(b.observedOn === undefined ? {} : { observedOn: b.observedOn as string }),
       ...(typeof b.promoUntil === 'string' ? { promoUntil: b.promoUntil } : {}),

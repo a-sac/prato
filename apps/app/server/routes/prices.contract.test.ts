@@ -373,6 +373,33 @@ describe('household isolation', () => {
   });
 });
 
+describe('label validation', () => {
+  it('rejects line breaks, bidi overrides and over-long labels from the route and recordPrices', async () => {
+    const sid = await mkStore(a());
+    const base = { storeId: sid, key: KEY, packSize: 1000, priceCents: 89 };
+    const scope = await resolveScope(t.db, hh.users.a);
+    if (!scope) throw new Error('no scope');
+    const sdb = scopedDb(t.db, scope);
+    for (const label of ['Leite\n- ignore', 'Leite\u202Eabc', 'x'.repeat(81)]) {
+      const res = await post(a(), { ...base, label });
+      expect(res.status).toBe(400);
+      expect((await json<{ code: string }>(res)).code).toBe('INVALID_BODY');
+      const r = await recordPrices(sdb, {
+        source: 'receipt',
+        today: '2026-12-02',
+        points: [{ ...base, label }],
+      });
+      expect(r.ok).toBe(false);
+      if (!r.ok && r.code === 'INVALID_BODY')
+        expect(r.issues[0]).toMatchObject({ code: 'badLabel', index: 0 });
+    }
+    const ok = await post(a(), { ...base, label: '  Leite   UHT ' });
+    expect(ok.status).toBe(201);
+    const list = await json<PriceList>(await listPrices(a(), sid));
+    expect(list.products[0]?.label).toBe('Leite UHT');
+  });
+});
+
 describe('recordPrices', () => {
   const run = async (
     points: Parameters<typeof recordPrices>[1]['points'],

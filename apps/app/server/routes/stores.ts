@@ -5,10 +5,12 @@
  * name again restores them. Another household's ids look like unknown ones (404).
  */
 import {
+  addDays,
   type IngredientUnit,
   type IsoDate,
   isPlainText,
   normaliseName,
+  type PricePoint,
   PRICE_BOUNDS,
 } from '@prato/domain';
 import { Hono, type MiddlewareHandler } from 'hono';
@@ -84,14 +86,22 @@ export function storeRoutes({ requireScope, today }: StoresDeps) {
       where: (t, o) => o.and(o.eq(t.storeId, id), o.isNull(t.archivedAt)),
     });
     const ids = sps.map((s) => s.id);
+    const now = today();
+    // Older points never count (effectivePrice ignores them), so the read is bounded.
+    const since = addDays(now, -PRICE_BOUNDS.maxAgeDays);
     const pts =
       ids.length === 0
         ? []
         : await sdb.shared.select('price_point', {
-            where: (t, o) => o.inArray(t.storeProductId, ids),
+            where: (t, o) => o.and(o.inArray(t.storeProductId, ids), o.gte(t.observedOn, since)),
           });
+    const byProduct = new Map<string, PricePoint[]>();
+    for (const p of pts) {
+      const list = byProduct.get(p.storeProductId);
+      if (list) list.push(toPricePoint(p));
+      else byProduct.set(p.storeProductId, [toPricePoint(p)]);
+    }
     const index = indexOf(await loadRows(sdb));
-    const now = today();
     const collator = new Intl.Collator('pt-PT');
     const products = sps
       .map((sp) => ({
@@ -102,7 +112,7 @@ export function storeRoutes({ requireScope, today }: StoresDeps) {
         unit: sp.unit as IngredientUnit,
         packSize: sp.packSize,
         loose: sp.loose,
-        price: summarise(sp, pts.filter((p) => p.storeProductId === sp.id).map(toPricePoint), now),
+        price: summarise(sp, byProduct.get(sp.id) ?? [], now),
       }))
       .sort(
         (a, b) =>
