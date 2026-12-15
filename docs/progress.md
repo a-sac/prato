@@ -151,3 +151,4 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-15 | 066h Perf: lazy routes and content, domain `sideEffects:false`, bundle budget test (entry 249.95 → 199.14 kB gzip; budget 201 kB, ADR-114) | done | PR #177 | 3 | ADR-113, ADR-114 |
 | 2026-12-15 | 060e Store prices screen `/compras/lojas/$id`, "Adicionar preço" with jump confirm, Desfazer, not-found state, API tests; 060 complete | done | PR #179 | 3 | ADR-111 |
 | 2026-12-15 | 066a e2e MCP client over real OAuth + PKCE, acceptance scenarios S1, S2, S9; 1 finding carried to 025b2b | done | PR #178 | 3 | ADR-113 |
+| 2026-12-15 | 066b e2e acceptance scenarios S3, S4, S5 (known recipes, own portions, Marmita, plan fit for A only; Thursday out and quick Friday; B ticks and A follows within 5 s, offline sync); parts waiting on 028, 035c/d, 042c, 043 are `test.fixme` | in-review | PR pending | 1 | ADR-113 |
