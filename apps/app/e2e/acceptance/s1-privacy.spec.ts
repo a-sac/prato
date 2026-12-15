@@ -96,6 +96,7 @@ test('A plants sentinels; B sees none of them in tools or screens', async ({
       '/semana',
       '/compras',
       '/eu',
+      '/eu/casa',
       '/eu/plano',
       '/eu/suplementos',
       '/eu/medicoes',
