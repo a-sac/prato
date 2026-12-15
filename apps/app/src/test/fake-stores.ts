@@ -1,13 +1,28 @@
 import { vi } from 'vitest';
-import type { Store, StoresApi } from '@/shopping/stores-api';
+import {
+  StoresLoadError,
+  type Store,
+  type StoreProduct,
+  type StoresApi,
+} from '@/shopping/stores-api';
 
 /** An in-memory `StoresApi` that behaves like 060b (normalised-name clashes, archive and restore). */
-export function fakeStores(initial: Store[] = []) {
+export function fakeStores(initial: Store[] = [], products: Record<string, StoreProduct[]> = {}) {
   const live = [...initial];
   const archived: Store[] = [];
   let n = 0;
   const key = (name: string) => name.trim().toLowerCase();
+  const prices = { ...products };
   const api: StoresApi = {
+    prices: vi.fn<StoresApi['prices']>((id) => {
+      const store = live.find((x) => x.id === id);
+      if (!store) return Promise.reject(new StoresLoadError(404));
+      return Promise.resolve({ store, products: [...(prices[id] ?? [])] });
+    }),
+    recordPrice: vi.fn<StoresApi['recordPrice']>(() =>
+      Promise.resolve({ ok: true, storeProductId: 'sp-new' }),
+    ),
+    deletePrice: vi.fn<StoresApi['deletePrice']>(() => Promise.resolve({ ok: true as const })),
     list: vi.fn<StoresApi['list']>(() =>
       Promise.resolve([...live].sort((a, b) => a.name.localeCompare(b.name, 'pt-PT'))),
     ),

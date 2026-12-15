@@ -12,6 +12,62 @@ export type StoreResult =
   { ok: true; store: Store; created: boolean } | { ok: false; error: StoresError };
 export type StoreDone = { ok: true } | { ok: false; error: StoresError };
 
+export type PriceUnit = 'g' | 'ml' | 'unit';
+export type PriceSource = 'manual' | 'receipt' | 'claude' | 'web';
+export type PriceConfidence = 'high' | 'medium' | 'low';
+export type PriceFreshness = 'fresh' | 'aging' | 'stale';
+
+/** The effective regular price of a store product (060c `Summary`). */
+export interface PriceSummary {
+  pointId: string;
+  priceCents: number;
+  unitPrice: { cents: number; per: 'kg' | 'l' | 'unit' };
+  observedOn: string;
+  source: PriceSource;
+  confidence: PriceConfidence;
+  freshness: PriceFreshness;
+  promo: { priceCents: number; until: string; minPacks: number } | null;
+}
+
+export interface StoreProduct {
+  storeProductId: string;
+  key: string;
+  name: string;
+  label: string | null;
+  unit: PriceUnit;
+  packSize: number;
+  loose: boolean;
+  price: PriceSummary | null;
+}
+
+export interface StorePrices {
+  store: Store;
+  products: StoreProduct[];
+}
+
+/** Body of `POST /api/prices` (the unit comes from the catalog product on the server). */
+export interface PriceInput {
+  storeId: string;
+  key: string;
+  packSize?: number;
+  loose?: boolean;
+  label?: string | null;
+  priceCents: number;
+  observedOn?: string;
+  promoUntil?: string;
+  promoMinPacks?: number;
+  confirm?: boolean;
+}
+
+export type RecordPriceResult =
+  | { ok: true; storeProductId: string }
+  | {
+      ok: false;
+      error: StoresError;
+      /** Set on a 409 `PRICE_JUMP`: the current price the new one differs from. */
+      previous?: PriceSummary | null;
+    };
+
 export interface StoresApi {
   /** `GET /api/stores`; throws on a network failure, a non-200 or a malformed body. */
   list: () => Promise<Store[]>;
@@ -21,6 +77,12 @@ export interface StoresApi {
   rename: (id: string, name: string) => Promise<StoreResult>;
   /** `DELETE /api/stores/:id` (archives). Never throws. */
   archive: (id: string) => Promise<StoreDone>;
+  /** `GET /api/stores/:id/prices` (060c); throws on a network failure, a non-200 or a bad body. */
+  prices: (id: string) => Promise<StorePrices>;
+  /** `POST /api/prices` (060c). Never throws. */
+  recordPrice: (input: PriceInput) => Promise<RecordPriceResult>;
+  /** `DELETE /api/prices/:id`. Never throws. */
+  deletePrice: (pointId: string) => Promise<StoreDone>;
 }
 
 export class StoresLoadError extends Error {
@@ -30,7 +92,7 @@ export class StoresLoadError extends Error {
   }
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
+export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export function parseStore(v: unknown): Store {
@@ -106,6 +168,36 @@ export function createStoresApi(fetchImpl: FetchLike = (url, init) => fetch(url,
     rename: (id, name) => save(`/api/stores/${encodeURIComponent(id)}`, 'PATCH', name),
     archive: async (id) => {
       const r = await send(`/api/stores/${encodeURIComponent(id)}`, 'DELETE');
+      if (!r) return { ok: false, error: 'network' };
+      return r.status === 204 ? { ok: true } : failure(r);
+    },
+    prices: async (id) => {
+      const r = await send(`/api/stores/${encodeURIComponent(id)}/prices`, 'GET');
+      if (!r) throw new StoresLoadError(0);
+      if (r.status !== 200) throw new StoresLoadError(r.status);
+      // The price parsers only serve the lazy prices screen: keep them out of the entry chunk.
+      const { parseStorePrices } = await import('./store-prices-parse');
+      return parseStorePrices(r.body);
+    },
+    recordPrice: async (input) => {
+      const r = await send('/api/prices', 'POST', input);
+      if (!r) return { ok: false, error: 'network' };
+      if (r.status === 201 && isRecord(r.body) && typeof r.body.storeProductId === 'string') {
+        return { ok: true, storeProductId: r.body.storeProductId };
+      }
+      const failed = failure(r);
+      if (r.status === 409 && isRecord(r.body) && r.body.code === 'PRICE_JUMP') {
+        try {
+          const { parseSummary } = await import('./store-prices-parse');
+          return { ...failed, previous: parseSummary(r.body.previous ?? null) };
+        } catch {
+          return failed;
+        }
+      }
+      return failed;
+    },
+    deletePrice: async (pointId) => {
+      const r = await send(`/api/prices/${encodeURIComponent(pointId)}`, 'DELETE');
       if (!r) return { ok: false, error: 'network' };
       return r.status === 204 ? { ok: true } : failure(r);
     },
