@@ -585,6 +585,23 @@ describe('POST /api/prices/receipt and undo (062c)', () => {
     }
   });
 
+  it('undo reverses the label fill when the store product is left without points', async () => {
+    const sid = await mkStore(a());
+    const day = { storeId: sid, observedOn: '2026-12-01' };
+    const labelOf = async () =>
+      (
+        (await t.query<{ label: string | null }>(`select label from store_product`)) as [
+          { label: string | null },
+        ]
+      )[0].label;
+    const rec = await json<{ pointIds: string[] }>(
+      await receipt(a(), { ...day, points: [pt({ label: 'LEITE MG 1L' })] }),
+    );
+    expect(await labelOf()).toBe('LEITE MG 1L');
+    expect((await undo(a(), { pointIds: rec.pointIds })).status).toBe(204);
+    expect(await labelOf()).toBeNull();
+  });
+
   it('household 2 cannot record into household 1 store', async () => {
     const sid = await mkStore(a());
     const res = await receipt(c(), { storeId: sid, observedOn: '2026-12-01', points: [pt()] });

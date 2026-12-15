@@ -4,7 +4,7 @@
  * Another household's ids look like unknown ones.
  */
 import { type IsoDate, isIsoDate } from '@prato/domain';
-import { Hono, type MiddlewareHandler } from 'hono';
+import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { jsonBodyLimit, readJsonObject as readBody } from '../http/body.ts';
 import type { ScopeEnv } from '../http/scope.ts';
 import { type PriceInput, recordPrices } from '../prices/record.ts';
@@ -99,43 +99,58 @@ function parseReceipt(b: Record<string, unknown> | null): ReceiptParsed {
   const raw = b.points;
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > 100) {
     issues.push({ code: 'badCount', path: 'points' });
-    return { ok: false, issues };
   }
+  if (issues.length > 0 || !Array.isArray(raw)) return { ok: false, issues };
   const points: PriceInput[] = [];
   for (const [i, rp] of raw.entries()) {
-    const at = (k: string) => `points.${String(i)}.${k}`;
+    const at = (k: string) => (k === '' ? `points.${String(i)}` : `points.${String(i)}.${k}`);
     if (typeof rp !== 'object' || rp === null || Array.isArray(rp)) {
-      bad(`points.${String(i)}`);
+      bad(at(''));
       continue;
     }
-    const p = rp as Record<string, unknown>;
-    for (const k of Object.keys(p)) if (!RECEIPT_POINT_KEYS.has(k)) bad(at(k));
-    if (typeof p.key !== 'string' || p.key.length === 0 || p.key.length > 200) bad(at('key'));
-    if (p.packSize !== undefined && p.packSize !== null && typeof p.packSize !== 'number')
-      bad(at('packSize'));
-    if (p.loose !== undefined && typeof p.loose !== 'boolean') bad(at('loose'));
-    if (p.confirm !== undefined && typeof p.confirm !== 'boolean') bad(at('confirm'));
-    if (p.label !== undefined && p.label !== null && typeof p.label !== 'string') bad(at('label'));
-    if (typeof p.priceCents !== 'number') bad(at('priceCents'));
+    const { confidence, ...rest } = rp as Record<string, unknown>;
+    // Receipt points carry no promo fields and never choose their own store or date.
+    for (const k of Object.keys(rest)) if (!RECEIPT_POINT_KEYS.has(k)) bad(at(k));
     if (
-      p.confidence !== undefined &&
-      (typeof p.confidence !== 'string' || !CONFIDENCES.has(p.confidence))
+      confidence !== undefined &&
+      (typeof confidence !== 'string' || !CONFIDENCES.has(confidence))
     )
       bad(at('confidence'));
+    const one = parseBody({ ...rest, storeId: b.storeId, observedOn: b.observedOn });
+    if (!one.ok) {
+      for (const x of one.issues)
+        if (RECEIPT_POINT_KEYS.has(x.path)) issues.push({ code: x.code, path: at(x.path) });
+      continue;
+    }
     points.push({
-      storeId: b.storeId as string,
-      key: p.key as string,
-      ...(typeof p.packSize === 'number' ? { packSize: p.packSize } : {}),
-      ...(p.loose === true ? { loose: true } : {}),
-      label: typeof p.label === 'string' ? p.label : null,
-      priceCents: p.priceCents as number,
-      observedOn: b.observedOn as string,
-      ...(typeof p.confidence === 'string' ? { confidence: p.confidence as ConfidenceLevel } : {}),
-      ...(p.confirm === true ? { confirm: true } : {}),
+      ...one.input,
+      ...(typeof confidence === 'string' ? { confidence: confidence as ConfidenceLevel } : {}),
     });
   }
   if (issues.length > 0) return { ok: false, issues };
   return { ok: true, storeId: b.storeId as string, observedOn: b.observedOn as string, points };
+}
+
+type RecordFailure = Exclude<Awaited<ReturnType<typeof recordPrices>>, { ok: true }>;
+
+/** The one mapping from a failed `recordPrices` to its HTTP answer; `index` rides along when known. */
+function recordError(c: Context, r: RecordFailure) {
+  switch (r.code) {
+    case 'INVALID_BODY':
+      return c.json(
+        {
+          code: r.code,
+          issues: r.issues.map(({ code, path, index }) => ({ code, path, index })),
+        },
+        400,
+      );
+    case 'PRICE_JUMP':
+      return c.json({ code: r.code, index: r.index, previous: r.previous }, 409);
+    case 'STORE_PRODUCT_LIMIT':
+      return c.json({ code: r.code }, 409);
+    default:
+      return c.json({ code: r.code }, 404);
+  }
 }
 
 export function priceRoutes({ requireScope, today }: PricesDeps) {
@@ -159,19 +174,7 @@ export function priceRoutes({ requireScope, today }: PricesDeps) {
       if (!first) throw new Error('no_result');
       return c.json({ storeProductId: first.storeProductId, summary: first.summary }, 201);
     }
-    switch (r.code) {
-      case 'INVALID_BODY':
-        return c.json(
-          { code: r.code, issues: r.issues.map(({ code, path }) => ({ code, path })) },
-          400,
-        );
-      case 'PRICE_JUMP':
-        return c.json({ code: r.code, previous: r.previous }, 409);
-      case 'STORE_PRODUCT_LIMIT':
-        return c.json({ code: r.code }, 409);
-      default:
-        return c.json({ code: r.code }, 404);
-    }
+    return recordError(c, r);
   });
 
   app.post('/receipt', receiptLimit, async (c) => {
@@ -191,22 +194,7 @@ export function priceRoutes({ requireScope, today }: PricesDeps) {
         201,
       );
     }
-    switch (r.code) {
-      case 'INVALID_BODY':
-        return c.json(
-          {
-            code: r.code,
-            issues: r.issues.map(({ code, path, index }) => ({ code, path, index })),
-          },
-          400,
-        );
-      case 'PRICE_JUMP':
-        return c.json({ code: r.code, index: r.index, previous: r.previous }, 409);
-      case 'STORE_PRODUCT_LIMIT':
-        return c.json({ code: r.code }, 409);
-      default:
-        return c.json({ code: r.code }, 404);
-    }
+    return recordError(c, r);
   });
 
   app.post('/receipt/undo', limit, async (c) => {
@@ -226,9 +214,24 @@ export function priceRoutes({ requireScope, today }: PricesDeps) {
       );
     }
     const list = ids as string[];
-    await c.var.sdb.shared.delete('price_point', (t, o) =>
-      o.and(o.inArray(t.id, list), o.eq(t.source, 'receipt')),
-    );
+    // The label fill is part of the receipt: a store product left with no price point loses it too.
+    await c.var.sdb.transaction(async (tx) => {
+      const rows = await tx.shared.select('price_point', {
+        where: (t, o) => o.and(o.inArray(t.id, list), o.eq(t.source, 'receipt')),
+      });
+      if (rows.length === 0) return;
+      await tx.shared.delete('price_point', (t, o) =>
+        o.and(o.inArray(t.id, list), o.eq(t.source, 'receipt')),
+      );
+      for (const spId of new Set(rows.map((x) => x.storeProductId))) {
+        const left = await tx.shared.select('price_point', {
+          where: (t, o) => o.eq(t.storeProductId, spId),
+        });
+        if (left.length === 0) {
+          await tx.shared.update('store_product', { label: null }, (t, o) => o.eq(t.id, spId));
+        }
+      }
+    });
     return c.body(null, 204);
   });
 
