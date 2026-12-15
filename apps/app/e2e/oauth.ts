@@ -41,16 +41,25 @@ export async function registerClient({
   return client_id;
 }
 
-export function authorizePath(clientId: string, redirectUri = CALLBACK): string {
+/** The authorize URL (PKCE S256) and the verifier for the token call; `resource` binds it to the MCP resource. */
+export function authorizeRequest(
+  clientId: string,
+  opts: { redirectUri?: string; resource?: string } = {},
+): { path: string; verifier: string } {
   const verifier = randomBytes(32).toString('base64url');
   const q = new URLSearchParams({
     response_type: 'code',
     client_id: clientId,
-    redirect_uri: redirectUri,
+    redirect_uri: opts.redirectUri ?? CALLBACK,
     state: 'estado-e2e',
     scope: 'prato offline_access',
+    ...(opts.resource ? { resource: opts.resource } : {}),
     code_challenge: createHash('sha256').update(verifier).digest('base64url'),
     code_challenge_method: 'S256',
   });
-  return `/api/auth/oauth2/authorize?${q.toString()}`;
+  return { path: `/api/auth/oauth2/authorize?${q.toString()}`, verifier };
+}
+
+export function authorizePath(clientId: string, redirectUri = CALLBACK): string {
+  return authorizeRequest(clientId, { redirectUri }).path;
 }
