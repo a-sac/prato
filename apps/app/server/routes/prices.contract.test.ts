@@ -585,21 +585,107 @@ describe('POST /api/prices/receipt and undo (062c)', () => {
     }
   });
 
-  it('undo reverses the label fill when the store product is left without points', async () => {
-    const sid = await mkStore(a());
-    const day = { storeId: sid, observedOn: '2026-12-01' };
+  describe('undo labels (compare-and-clear)', () => {
     const labelOf = async () =>
       (
         (await t.query<{ label: string | null }>(`select label from store_product`)) as [
           { label: string | null },
         ]
       )[0].label;
-    const rec = await json<{ pointIds: string[] }>(
-      await receipt(a(), { ...day, points: [pt({ label: 'LEITE MG 1L' })] }),
-    );
-    expect(await labelOf()).toBe('LEITE MG 1L');
-    expect((await undo(a(), { pointIds: rec.pointIds })).status).toBe(204);
-    expect(await labelOf()).toBeNull();
+    const undoBody = (r: Saved) => ({ pointIds: r.pointIds, filledLabels: r.filledLabels });
+    interface Saved {
+      pointIds: string[];
+      filledLabels: { storeProductId: string; label: string }[];
+    }
+
+    it('clears a label the receipt wrote, even when other points remain', async () => {
+      const sid = await mkStore(a());
+      const day = { storeId: sid, observedOn: '2026-12-01' };
+      await post(a(), { storeId: sid, key: KEY, packSize: 1000, priceCents: 89 });
+      const rec = await json<Saved>(
+        await receipt(a(), { ...day, points: [pt({ label: 'LEITE MG 1L', priceCents: 91 })] }),
+      );
+      expect(rec.filledLabels).toHaveLength(1);
+      expect(await labelOf()).toBe('LEITE MG 1L');
+      expect((await undo(a(), undoBody(rec))).status).toBe(204);
+      expect(await labelOf()).toBeNull();
+      expect(await counts()).toBe(1);
+    });
+
+    it('never clears a manual label', async () => {
+      const sid = await mkStore(a());
+      await post(a(), {
+        storeId: sid,
+        key: KEY,
+        packSize: 1000,
+        priceCents: 89,
+        label: 'MEU LEITE',
+      });
+      const rec = await json<Saved>(
+        await receipt(a(), {
+          storeId: sid,
+          observedOn: '2026-12-01',
+          points: [pt({ label: 'LEITE MG 1L', priceCents: 91 })],
+        }),
+      );
+      expect(rec.filledLabels).toEqual([]);
+      expect((await undo(a(), undoBody(rec))).status).toBe(204);
+      expect(await labelOf()).toBe('MEU LEITE');
+      // Even a forged claim does not clear a label that differs from it.
+      const forged = {
+        pointIds: rec.pointIds,
+        filledLabels: [
+          { storeProductId: '00000000-0000-4000-8000-000000000001', label: 'MEU LEITE' },
+        ],
+      };
+      expect((await undo(a(), forged)).status).toBe(204);
+      expect(await labelOf()).toBe('MEU LEITE');
+    });
+
+    it('keeps a label edited after the receipt', async () => {
+      const sid = await mkStore(a());
+      const rec = await json<Saved>(
+        await receipt(a(), {
+          storeId: sid,
+          observedOn: '2026-12-01',
+          points: [pt({ label: 'LEITE MG 1L' })],
+        }),
+      );
+      await t.query(`update store_product set label = 'Leite do dia a dia'`);
+      expect((await undo(a(), undoBody(rec))).status).toBe(204);
+      expect(await labelOf()).toBe('Leite do dia a dia');
+      expect(await counts()).toBe(0);
+    });
+
+    it('another household cannot clear labels or delete points; answer is still 204', async () => {
+      const sid = await mkStore(a());
+      const rec = await json<Saved>(
+        await receipt(a(), {
+          storeId: sid,
+          observedOn: '2026-12-01',
+          points: [pt({ label: 'LEITE MG 1L' })],
+        }),
+      );
+      expect((await undo(c(), undoBody(rec))).status).toBe(204);
+      expect(await labelOf()).toBe('LEITE MG 1L');
+      expect(await counts()).toBe(1);
+    });
+
+    it('validates the shapes and caps', async () => {
+      const id = '00000000-0000-4000-8000-000000000001';
+      const fl = (n: number) =>
+        Array.from({ length: n }, () => ({ storeProductId: id, label: 'X' }));
+      const bads: unknown[] = [
+        { pointIds: [id], filledLabels: 'x' },
+        { pointIds: [id], filledLabels: fl(101) },
+        { pointIds: [id], filledLabels: [{ storeProductId: 'no', label: 'X' }] },
+        { pointIds: [id], filledLabels: [{ storeProductId: id, label: '' }] },
+        { pointIds: [id], filledLabels: [{ storeProductId: id, label: 'X', extra: 1 }] },
+        { pointIds: [id], filledLabels: [null] },
+      ];
+      for (const body of bads) expect((await undo(a(), body)).status).toBe(400);
+      expect((await undo(a(), { pointIds: [id], filledLabels: fl(100) })).status).toBe(204);
+    });
   });
 
   it('household 2 cannot record into household 1 store', async () => {

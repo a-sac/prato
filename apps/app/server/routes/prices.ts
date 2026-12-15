@@ -131,6 +131,40 @@ function parseReceipt(b: Record<string, unknown> | null): ReceiptParsed {
   return { ok: true, storeId: b.storeId as string, observedOn: b.observedOn as string, points };
 }
 
+function parseUndo(
+  b: Record<string, unknown> | null,
+): { pointIds: string[]; filledLabels: { storeProductId: string; label: string }[] } | null {
+  if (!b || Object.keys(b).some((k) => k !== 'pointIds' && k !== 'filledLabels')) return null;
+  const ids = b.pointIds;
+  if (
+    !Array.isArray(ids) ||
+    ids.length < 1 ||
+    ids.length > 100 ||
+    !ids.every((x) => typeof x === 'string' && UUID.test(x))
+  ) {
+    return null;
+  }
+  const raw = b.filledLabels ?? [];
+  if (!Array.isArray(raw) || raw.length > 100) return null;
+  const filledLabels: { storeProductId: string; label: string }[] = [];
+  for (const f of raw) {
+    if (typeof f !== 'object' || f === null || Array.isArray(f)) return null;
+    const o = f as Record<string, unknown>;
+    if (
+      Object.keys(o).some((k) => k !== 'storeProductId' && k !== 'label') ||
+      typeof o.storeProductId !== 'string' ||
+      !UUID.test(o.storeProductId) ||
+      typeof o.label !== 'string' ||
+      o.label.length === 0 ||
+      o.label.length > 400
+    ) {
+      return null;
+    }
+    filledLabels.push({ storeProductId: o.storeProductId, label: o.label });
+  }
+  return { pointIds: ids as string[], filledLabels };
+}
+
 type RecordFailure = Exclude<Awaited<ReturnType<typeof recordPrices>>, { ok: true }>;
 
 /** The one mapping from a failed `recordPrices` to its HTTP answer; `index` rides along when known. */
@@ -189,6 +223,12 @@ export function priceRoutes({ requireScope, today }: PricesDeps) {
       return c.json(
         {
           pointIds: r.results.map((x) => x.pointId),
+          // What the receipt wrote into empty labels; undo clears exactly these (compare-and-clear).
+          filledLabels: r.results.flatMap((x) =>
+            x.filledLabel === null
+              ? []
+              : [{ storeProductId: x.storeProductId, label: x.filledLabel }],
+          ),
           results: r.results.map((x) => ({ storeProductId: x.storeProductId, summary: x.summary })),
         },
         201,
@@ -197,39 +237,25 @@ export function priceRoutes({ requireScope, today }: PricesDeps) {
     return recordError(c, r);
   });
 
-  app.post('/receipt/undo', limit, async (c) => {
+  app.post('/receipt/undo', receiptLimit, async (c) => {
     const b = await readBody(c.req.raw);
-    const ids = b?.pointIds;
-    if (
-      !b ||
-      Object.keys(b).some((k) => k !== 'pointIds') ||
-      !Array.isArray(ids) ||
-      ids.length < 1 ||
-      ids.length > 100 ||
-      !ids.every((x) => typeof x === 'string' && UUID.test(x))
-    ) {
-      return c.json(
-        { code: 'INVALID_BODY', issues: [{ code: 'badShape', path: 'pointIds' }] },
-        400,
-      );
+    const parsed = parseUndo(b);
+    if (!parsed) {
+      return c.json({ code: 'INVALID_BODY', issues: [{ code: 'badShape', path: 'body' }] }, 400);
     }
-    const list = ids as string[];
-    // The label fill is part of the receipt: a store product left with no price point loses it too.
+    const { pointIds, filledLabels } = parsed;
+    // Two statements in one transaction, both scoped to the household. A label is cleared only while
+    // it still equals what the receipt wrote, so a name edited since (or a manual one) is kept.
     await c.var.sdb.transaction(async (tx) => {
-      const rows = await tx.shared.select('price_point', {
-        where: (t, o) => o.and(o.inArray(t.id, list), o.eq(t.source, 'receipt')),
-      });
-      if (rows.length === 0) return;
       await tx.shared.delete('price_point', (t, o) =>
-        o.and(o.inArray(t.id, list), o.eq(t.source, 'receipt')),
+        o.and(o.inArray(t.id, pointIds), o.eq(t.source, 'receipt')),
       );
-      for (const spId of new Set(rows.map((x) => x.storeProductId))) {
-        const left = await tx.shared.select('price_point', {
-          where: (t, o) => o.eq(t.storeProductId, spId),
-        });
-        if (left.length === 0) {
-          await tx.shared.update('store_product', { label: null }, (t, o) => o.eq(t.id, spId));
-        }
+      if (filledLabels.length > 0) {
+        await tx.shared.update('store_product', { label: null }, (t, o) =>
+          o.or(
+            ...filledLabels.map((f) => o.and(o.eq(t.id, f.storeProductId), o.eq(t.label, f.label))),
+          ),
+        );
       }
     });
     return c.body(null, 204);
