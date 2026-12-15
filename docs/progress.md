@@ -154,3 +154,4 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-15 | 060e Store prices screen `/compras/lojas/$id`, "Adicionar preço" with jump confirm, Desfazer, not-found state, API tests; 060 complete | done | PR #179 | 3 | ADR-111 |
 | 2026-12-15 | 066a e2e MCP client over real OAuth + PKCE, acceptance scenarios S1, S2, S9; 1 finding carried to 025b2b | done | PR #178 | 3 | ADR-113 |
 | 2026-12-15 | 066i Perf: LCP e2e (Chromium, throttled, median of 5, own CI step), query-count budgets with no-N+1 property, `Server-Timing` + content-free API log line; privacy review clean | done | PR #182 | 3 | ADR-113, ADR-115 |
+| 2026-12-15 | 066f Backups runbook (encrypted owner dumps outside the repo, no secrets in argv, mandatory drill teardown, operator-access note), `restore-check` with per-entry journal diff; .gitignore backup patterns | done | PR #181 | 4 | ADR-113 |
