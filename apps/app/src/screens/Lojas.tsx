@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from '@tanstack/react-router';
+import { Link, useRouter } from '@tanstack/react-router';
 import { WifiOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
@@ -332,6 +332,9 @@ function StoreRow({
     <li className="flex flex-col gap-2 rounded-input border border-line bg-surface p-3">
       <h3 className="font-semibold">{store.name}</h3>
       <div className="flex flex-wrap gap-2">
+        <Link to="/compras/lojas/$id" params={{ id: store.id }} className={buttonClass}>
+          {s('viewPrices')} <span className="sr-only">{store.name}</span>
+        </Link>
         <button
           type="button"
           ref={editRef}

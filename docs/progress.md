@@ -146,4 +146,5 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-15 | 060c `recordPrices` single write path + price routes (`PRICE_JUMP` confirm, delete, list), contract + isolation tests | done | PR #174 | 2 | ADR-111 |
 | 2026-12-15 | 066h Route splitting (every screen except the tabs and Entrar), domain `sideEffects: false`, bundle budget test on the real build; entry 249.95 → 199.14 kB gzip | in-review | PR pending | 1 | ADR-114 |
 | 2026-12-15 | 060d "Lojas" screen `/compras/lojas` (add, rename, archive), linked from Compras; 2 should-fix findings carried to 060e/066h | done | PR #173 | 3 | ADR-111 |
+| 2026-12-15 | 060e Store prices screen `/compras/lojas/$id` (list, "Adicionar preço" with price-jump confirm, "Apagar preço" with focused "Desfazer"), `StoresApi` price methods, Lojas link, Compras link test, e2e spec | in-review | PR pending | 1 | ADR-111 |
 | 2026-12-15 | 066h Perf: lazy routes and content, domain `sideEffects:false`, bundle budget test (entry 249.95 → 199.14 kB gzip; budget 201 kB, ADR-114) | done | PR #177 | 3 | ADR-113, ADR-114 |
