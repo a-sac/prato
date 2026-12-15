@@ -83,3 +83,29 @@ describe('parseReceipt fixtures (AC4)', () => {
     expect(r.sumMatches).toBe(false);
   });
 });
+
+describe('parseReceipt review flags (062a)', () => {
+  const T = '2026-12-15' as IsoDate;
+  it('does not read a volume as a price', () => {
+    const r = parseReceipt([{ text: 'Agua 1,5l' }, { text: 'Total 0,00' }], T);
+    expect(r.items.some((i) => i.totalCents === 151)).toBe(false);
+  });
+  it('keeps the price of an item that carries a volume', () => {
+    const r = parseReceipt([{ text: 'Leite 1,5l 0,89 A' }, { text: 'Total 0,89' }], T);
+    expect(r.items).toHaveLength(1);
+    expect(r.items[0]?.totalCents).toBe(89);
+    expect(r.items[0]?.flags).toEqual([]);
+  });
+  it('flags a weight line that fits both the item above and the item below', () => {
+    const r = parseReceipt(
+      [
+        { text: 'LEITE 1L 2,00 A' },
+        { text: '0,500 kg x 4,00 EUR/kg' },
+        { text: 'BANANA 2,00 A' },
+        { text: 'Total 4,00' },
+      ],
+      T,
+    );
+    expect(r.items.some((i) => i.flags.includes('checkLine'))).toBe(true);
+  });
+});

@@ -175,12 +175,15 @@ export function parseReceipt(lines: readonly ReceiptLine[], today: IsoDate): Par
       const lineTotal = (m ?? w)?.totalCents ?? null;
       let target: Draft | null = null;
       let fresh = false;
+      let ambiguous = false;
       if (
         prev &&
         !prev.bound &&
         (prev.total === (lineTotal ?? product) || prev.total === product)
       ) {
         target = prev;
+        // The next line could be the owner as well: the bind is a guess, so ask for review.
+        ambiguous = bindTarget(i + 1, product, lineTotal, true) !== null;
       }
       if (!target) {
         const before = bindTarget(i - 1, product, lineTotal, false);
@@ -225,6 +228,7 @@ export function parseReceipt(lines: readonly ReceiptLine[], today: IsoDate): Par
         target.check =
           Math.abs(target.qty * target.unit - target.total) > RECEIPT_BOUNDS.checkToleranceCents;
       }
+      if (ambiguous) target.check = true;
       prev = target;
     } else if (info.cls === 'discount') {
       const amt = [...info.amounts].reverse().find((a) => a !== null);

@@ -33,9 +33,8 @@ function ambiguous(items: readonly GenItem[], layout: Layout): boolean {
     );
   });
 }
-const receiptArb = fc
-  .tuple(fc.array(itemArb, { minLength: 1, maxLength: 12 }), layoutArb)
-  .filter(([items, layout]) => !ambiguous(items, layout));
+const anyReceiptArb = fc.tuple(fc.array(itemArb, { minLength: 1, maxLength: 12 }), layoutArb);
+const receiptArb = anyReceiptArb.filter(([items, layout]) => !ambiguous(items, layout));
 
 const strip = (r: ReturnType<typeof parseReceipt>) => r.items.map((i) => ({ ...i, line: 0 }));
 
@@ -56,6 +55,19 @@ describe('parseReceipt properties (062a)', () => {
         expect(r.sumMatches).toBe(true);
         expect(r.unparsed).toBe(0);
         expect(r.date).toBe('2026-03-12');
+      }),
+      RUN,
+    );
+  });
+
+  it('a wrong weight bind is never silent: a receipt that is not recovered exactly has a flagged item', () => {
+    fc.assert(
+      fc.property(anyReceiptArb, ([items, layout]) => {
+        const r = parseReceipt(buildReceipt(items, layout).lines, TODAY);
+        const exact =
+          r.items.length === items.length &&
+          r.items.every((i, n) => i.name === items[n]?.name && i.weightG === items[n].weightG);
+        expect(exact || r.items.some((i) => i.flags.includes('checkLine'))).toBe(true);
       }),
       RUN,
     );
