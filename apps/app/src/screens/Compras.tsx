@@ -1,9 +1,9 @@
-import { defaultListWeek, listSections, localIsoDate, weekStart } from '@prato/domain';
+import { basketLines, defaultListWeek, listSections, localIsoDate, weekStart } from '@prato/domain';
 import type { HouseholdProduct, IsoDate, ListItem, Product } from '@prato/domain';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@tanstack/react-router';
 import { ChevronRight, Repeat, Store as StoreIcon } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { SectionStatus } from '@/context/SectionStatus';
 import { Button } from '@/components/form';
 import { Notice, NoticeBox } from '@/components/notice';
@@ -18,9 +18,13 @@ import { aisleLabel, QuickAdd } from '@/shopping/QuickAdd';
 import { meQuery } from '@/auth/session';
 import { shoppingKey, shoppingQuery } from '@/shopping/list-query';
 import { productListQuery } from '@/shopping/query';
+import { storeListQuery } from '@/shopping/stores-query';
 import { SeasonalCard } from '@/shopping/SeasonalCard';
 import { useSeasonalDismissed, useSeasonalSuggestion } from '@/shopping/seasonal';
 import { overlayItems, useListSync, useListSyncState } from '@/shopping/sync';
+
+// The estimate card is a lazy chunk, loaded only when it shows (064c).
+const StoreTotalCard = lazy(() => import('@/shopping/StoreTotalCard'));
 
 const s = (key: string, vars?: Record<string, string | number>) =>
   t(`screens.shopping.${key}` as MessageKey, vars);
@@ -33,7 +37,7 @@ const secondaryClass =
 type Status = { tone: 'info' | 'danger' | 'warning'; text: string } | null;
 
 export function Compras() {
-  const { shopping: api, products, offline, auth } = useRouter().options.context;
+  const { shopping: api, products, stores, offline, auth } = useRouter().options.context;
   const client = useQueryClient();
   const online = useOnline();
   const me = useQuery(meQuery(auth)).data;
@@ -128,6 +132,17 @@ export function Compras() {
     const items = overlayItems(data, syncState.pending, sync.product, now);
     return listSections(items, start, localIsoDate(now, 'Europe/Lisbon'));
   }, [data, start, syncState.pending, sync, nowMs]);
+
+  // The estimate follows the server's list (not the optimistic overlay): it refetches once a
+  // write has landed, and a check-off (cart or not, same lines) does not refetch.
+  const basket = useMemo(() => {
+    if (!data || !start) return [];
+    const now = Math.max(sync.now(), nowMs);
+    const items = overlayItems(data, [], sync.product, now);
+    return basketLines(items, start, localIsoDate(now, 'Europe/Lisbon'));
+  }, [data, start, sync, nowMs]);
+  const storeList = useQuery(storeListQuery(stores));
+  const hasStores = (storeList.data?.length ?? 0) > 0;
 
   const openKeys = useMemo(
     () => (view ? [...view.aisles.flatMap((a) => a.items), ...view.toCheck].map((i) => i.key) : []),
@@ -350,6 +365,12 @@ export function Compras() {
             </Button>
           )}
         </div>
+      ) : null}
+
+      {!selecting && basket.length > 0 && hasStores ? (
+        <Suspense fallback={null}>
+          <StoreTotalCard start={start} lines={basket} />
+        </Suspense>
       ) : null}
 
       <QuickAdd
