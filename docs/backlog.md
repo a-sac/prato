@@ -105,7 +105,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 028c | Eu → "Preferências alimentares": Alergias, Intolerâncias, weekly cap, excluded products | 028b, 026h | yes | awaiting-approval | docs/specs/028-onboarding.md |
 | 028d | "Prefiro evitar", personal slots, novelty level in Rotina + planner `maxNew` | 028b, 029d, 027e | yes | awaiting-approval | docs/specs/028-onboarding.md |
 | 028e | Taste: `affinityOf`, deck route, affinity wiring | 028b, 027b, 027e | yes | awaiting-approval | docs/specs/028-onboarding.md |
-| 028f | Guided setup flow: steps, progress, first sign-in redirect, skip/resume | 028c, 028d | no | specced | docs/specs/028-onboarding.md |
+| 028f | Guided setup flow: steps, progress, first sign-in redirect, skip/resume | 028c, 028d | no | specced | docs/specs/028-onboarding.md · add `'shopping'` to `OnboardingStep` and its step list, using `src/shopping/setup-step.ts` from 064d (ADR-118) |
 | 028g | Sample week: dry-run route, shared-cells projection, strip | 028b, 033b, 027e | yes | awaiting-approval | docs/specs/028-onboarding.md |
 | 028h | Dishes step (paste list on device, copy request for own Claude) + taste deck UI | 028e, 028f, 027c, 035a2 | no | specced | docs/specs/028-onboarding.md |
 | 028i | Private mark on the viewer's own cells when a stored week no longer fits their preferences | 028b | yes | todo | docs/specs/028-onboarding.md |
@@ -233,7 +233,11 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 062e | `/compras/talao` screen: pick, read, review, "Guardar N preços", Desfazer | 062b, 062c, 062d | no | specced | docs/specs/062-receipts.md |
 | 062f | e2e with synthetic PDF and photo (Chromium + WebKit, production CSP, no-upload recorder, axe) + owner-only `receipts:check` (counts only) | 062e | no | specced | docs/specs/062-receipts.md |
 | 063 | `prices` MCP tool + "atualizar preços" prompt (rationed web lookup of stale items) | 061 | no | todo · one coarse `prices` tool, no separate `record_receipt`; Claude-read receipt prices save as source `claude` (ADR-117) |
-| 064 | Store totals + split UI in Compras, weekly budget bar | 061 | no | todo · registers its own onboarding step (budget rule, main store) per ADR-110 |
+| 064 | Store totals + split UI in Compras, weekly budget bar | 061 | no | specced · registers its own onboarding step (budget rule, main store) per ADR-110 · split 064a–d; spec docs/specs/064-store-totals.md (ADR-118) |
+| 064a | Domain: `basketLines`, `summariseBasket`, budget status, `household_context.shopping` key + `setBudget`/`setMainStore` ops, `parseEuroCents` bounds | 061 | no | specced | docs/specs/064-store-totals.md |
+| 064b | `GET /api/shopping/estimate` reader + route, main-store check, contract, isolation, query-budget tests | 064a | no | specced | docs/specs/064-store-totals.md |
+| 064c | "Custo estimado" card + budget bar in Compras (lazy) | 064b | no | specced | docs/specs/064-store-totals.md |
+| 064d | Lojas settings section (budget, main store), onboarding step description for 028f, e2e 360px axe | 064a, 064b | no | specced | docs/specs/064-store-totals.md |
 | 065 | "Uso do Claude" card + tips | 015 | no | todo | |
 | 066 | v1 hardening: acceptance scenarios e2e, export/delete data, backups job, perf pass | all M1–M6 | yes | specced | then "v1 ready to test" issue · split 066a–i; spec docs/specs/066-v1-hardening.md (ADR-113) |
 | 066a | e2e MCP client helper (real OAuth + PKCE) + acceptance scenarios S1, S2, S9 | see spec | no | in-review | docs/specs/066-v1-hardening.md · built: `e2e/mcp.ts`, `e2e/acceptance/s1,s2,s9`, chained acceptance projects · deferred until their deps merge: S1 peer-category digests (025b2b), S2 slot edit + "Semana/Hoje flag meals that no longer fit" (issue #180), S9 `GET /api/me/mcp-usage` empty (015b), S9 `log meal` (050c), `plan` tool calls (035c) |
