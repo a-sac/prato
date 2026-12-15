@@ -18,6 +18,8 @@ export const PRICE_BOUNDS = {
   promoMinPacks: { min: 1, max: 10 },
   /** A new unit price this many times above or below the current one needs confirmation. */
   jumpFactor: 3,
+  /** The mixed-pack search is exact up to this many DP states; beyond it, one size only. */
+  coverExactMax: 1000,
   storesMax: 20,
   storeProductsMax: 3000,
   pointsPerCallMax: 100,
