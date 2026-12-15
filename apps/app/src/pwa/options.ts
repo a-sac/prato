@@ -6,10 +6,17 @@ export const THEME = { light: '#fbf7f0', dark: '#1c1915' } as const;
 
 /** Paths owned by the server: never answered with the SPA shell. */
 // Workbox tests these against pathname + search, so anchor on '/', '?' or end.
+/** Workbox `cacheWillUpdate`: keep only non-HTML 200 responses in the receipt cache. */
+export function ocrCacheWillUpdate({ response }: { response: Response }): Promise<Response | null> {
+  const type = response.headers.get('content-type') ?? '';
+  return Promise.resolve(response.status === 200 && !type.includes('text/html') ? response : null);
+}
+
 export const NAVIGATE_DENYLIST: RegExp[] = [
   /^\/api(?:[/?]|$)/,
   /^\/mcp(?:[/?]|$)/,
   /^\/\.well-known\//,
+  /^\/ocr\//,
 ];
 
 export function pwaManifest() {
@@ -70,6 +77,8 @@ export function pwaOptions(): Partial<VitePWAOptions> {
           options: {
             cacheName: RECEIPT_CACHE,
             cacheableResponse: { statuses: [200] },
+            // 062d review: never keep an HTML page (an SPA fallback) as an OCR asset.
+            plugins: [{ cacheWillUpdate: ocrCacheWillUpdate }],
             // /ocr/<versions>/ URLs change on a Tesseract bump; the age cap also drops old entries.
             expiration: { maxEntries: 20, maxAgeSeconds: 30 * 24 * 60 * 60 },
           },

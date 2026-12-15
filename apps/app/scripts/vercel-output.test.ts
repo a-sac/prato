@@ -51,6 +51,7 @@ describe('vercel output', () => {
       },
       { src: '^/mcp$', dest: '/api' },
       { handle: 'filesystem' },
+      { src: '^/ocr/.*$', status: 404 },
       { src: '^/.*$', dest: '/index.html' },
     ]);
     expect(routes[0]).toEqual({ src: '^/.*$', headers: securityHeaders(), continue: true });
@@ -103,6 +104,17 @@ describe('vercel output', () => {
 
   it('CSP allows same-origin workers only', () => {
     expect(buildCsp()).toContain("worker-src 'self'");
+  });
+
+  it('an /ocr/* path that is not a file is a 404, never the SPA fallback (062d review)', () => {
+    const { routes } = buildConfig();
+    const fsIdx = routes.findIndex((r) => r.handle === 'filesystem');
+    const after = routes.slice(fsIdx + 1);
+    const firstMatch = (p: string) => after.find((r) => r.src && new RegExp(r.src).test(p));
+    for (const p of ['/ocr/', '/ocr/nope.js', '/ocr/7.0.0/missing.wasm'])
+      expect(firstMatch(p)).toEqual({ src: '^/ocr/.*$', status: 404 });
+    expect(firstMatch('/semana')?.dest).toBe('/index.html');
+    expect(firstMatch('/ocrx')?.dest).toBe('/index.html');
   });
 
   it('/ocr/* alone gets wasm-unsafe-eval in script-src; the app CSP is unchanged (062d)', () => {

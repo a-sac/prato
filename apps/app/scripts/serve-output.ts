@@ -31,6 +31,7 @@ export function resolveRoute(
       Object.assign(headers, r.headers);
       continue;
     }
+    if (r.status === 404) return { kind: 'static', path: '/404', headers };
     if (r.dest === '/api') return { kind: 'function', headers };
     if (r.dest) path = r.dest;
     if (fs || r.dest) return { kind: 'static', path, headers };

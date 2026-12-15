@@ -10,6 +10,7 @@ export interface Route {
   handle?: string;
   headers?: Record<string, string>;
   continue?: boolean;
+  status?: number;
 }
 
 /**
@@ -92,6 +93,9 @@ export function buildConfig(): { version: 3; routes: Route[] } {
       // MCP (013b): Streamable HTTP, bearer-authenticated, served by the function.
       { src: MCP_ROUTE, dest: '/api' },
       { handle: 'filesystem' },
+      // 062d review: an /ocr/* path that is not a real file must never fall through to the SPA,
+      // which would serve index.html under the OCR CSP and let the service worker cache it.
+      { src: '^/ocr/.*$', status: 404 },
       { src: '^/.*$', dest: '/index.html' },
     ],
   };

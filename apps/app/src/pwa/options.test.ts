@@ -9,6 +9,7 @@ import {
   RECEIPT_PRECACHE_IGNORES,
   RECEIPT_RUNTIME_MATCH,
   THEME,
+  ocrCacheWillUpdate,
   pwaManifest,
   pwaOptions,
 } from './options.ts';
@@ -88,7 +89,15 @@ describe('pwaOptions', () => {
 
   it('denylist: server paths denied, SPA paths fall back', () => {
     expect(wb.navigateFallbackDenylist).toBe(NAVIGATE_DENYLIST);
-    for (const p of ['/api', '/api/auth/x', '/mcp', '/api?x=1', '/mcp?x', '/.well-known/oauth-x']) {
+    for (const p of [
+      '/api',
+      '/api/auth/x',
+      '/mcp',
+      '/api?x=1',
+      '/mcp?x',
+      '/.well-known/oauth-x',
+      '/ocr/x',
+    ]) {
       expect(denied(p)).toBe(true);
     }
     for (const p of [
@@ -130,5 +139,18 @@ describe('pwaOptions', () => {
         expect(denied(['', first, ...rest].join('/'))).toBe(false);
       }),
     );
+  });
+
+  it('receipt cache never keeps HTML or non-200 responses (062d review)', async () => {
+    const rule = wb.runtimeCaching?.[0];
+    expect(rule?.options?.plugins).toEqual([{ cacheWillUpdate: ocrCacheWillUpdate }]);
+    const res = (status: number, type: string) =>
+      new Response(status === 204 ? null : 'x', { status, headers: { 'content-type': type } });
+    const js = res(200, 'text/javascript');
+    expect(await ocrCacheWillUpdate({ response: js })).toBe(js);
+    const gz = res(200, 'application/gzip');
+    expect(await ocrCacheWillUpdate({ response: gz })).toBe(gz);
+    expect(await ocrCacheWillUpdate({ response: res(200, 'text/html; charset=utf-8') })).toBeNull();
+    expect(await ocrCacheWillUpdate({ response: res(404, 'text/plain') })).toBeNull();
   });
 });
