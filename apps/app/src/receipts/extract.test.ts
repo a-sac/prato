@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { linesFromTextItems } from './text-lines.ts';
 import { fitSize, toGrayscale } from './extract-image.ts';
 import { ExtractError, extractReceipt } from './extract.ts';
 import type { ExtractContext } from './types.ts';
@@ -84,29 +83,6 @@ describe('extractReceipt (AC10)', () => {
     await expect(extractReceipt(file('application/pdf'))).rejects.toMatchObject({
       code: 'too-many-pages',
     });
-  });
-});
-
-describe('linesFromTextItems', () => {
-  const it_ = (str: string, x: number, y: number) => ({ str, x, y, h: 10 });
-  it('groups baselines within half the median height, top-down then left-right', () => {
-    const lines = linesFromTextItems([
-      it_('1,89', 200, 100),
-      it_('LEITE', 10, 102),
-      it_('TOTAL', 10, 80),
-      it_('  ', 50, 80),
-      it_('5,00', 200, 79),
-    ]);
-    expect(lines.map((l) => l.text)).toEqual(['LEITE 1,89', 'TOTAL 5,00']);
-  });
-  it('is permutation invariant, uses each item once and bounds its output', () => {
-    const items = Array.from({ length: 500 }, (_, i) => it_(`P${String(i)}`, 10, 1000 - i * 20));
-    const a = linesFromTextItems(items);
-    const b = linesFromTextItems([...items].reverse());
-    expect(a).toEqual(b);
-    expect(a).toHaveLength(400);
-    expect(linesFromTextItems([it_('x'.repeat(500), 0, 0)])[0]?.text).toHaveLength(200);
-    expect(linesFromTextItems([])).toEqual([]);
   });
 });
 

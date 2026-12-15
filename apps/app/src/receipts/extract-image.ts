@@ -1,3 +1,4 @@
+import { RECEIPT_BOUNDS } from '@prato/domain';
 import { createWorker, OEM } from 'tesseract.js';
 import {
   ExtractError,
@@ -72,12 +73,15 @@ export async function ocrCanvases(
       for (const block of data.blocks ?? [])
         for (const para of block.paragraphs)
           for (const line of para.lines) {
-            const text = line.text.replace(/\s+/g, ' ').trim().slice(0, LIMITS.maxLineChars);
+            const text = line.text
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, RECEIPT_BOUNDS.maxLineChars);
             if (text) out.push({ text, conf: Math.round(line.confidence) });
           }
       current++;
     }
-    return out.slice(0, LIMITS.maxLines);
+    return out.slice(0, RECEIPT_BOUNDS.maxLines);
   } finally {
     ctx.signal.removeEventListener('abort', stop);
     stop();

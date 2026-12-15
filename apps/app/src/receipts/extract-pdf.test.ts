@@ -24,7 +24,7 @@ import { extractPdf } from './extract-pdf.ts';
 const ctx = (): ExtractContext => ({ signal: new AbortController().signal, onProgress: vi.fn() });
 const pdf = () => new File([new Uint8Array([1, 2, 3])], 'r.pdf', { type: 'application/pdf' });
 
-const doc = (pages: { items: { str: string; y: number }[] }[]) => ({
+const doc = (pages: { items: { str: string; y: number; x?: number }[] }[]) => ({
   numPages: pages.length,
   getPage: (n: number) =>
     Promise.resolve({
@@ -33,7 +33,7 @@ const doc = (pages: { items: { str: string; y: number }[] }[]) => ({
           items: pages[n - 1]?.items.map((i) => ({
             str: i.str,
             height: 10,
-            transform: [1, 0, 0, 10, 0, i.y],
+            transform: [1, 0, 0, 10, i.x ?? 0, i.y],
           })),
         }),
       getViewport: () => ({ width: 100.7, height: 200.2 }),
@@ -55,7 +55,7 @@ describe('extractPdf (AC10)', () => {
           {
             items: [
               { str: 'LEITE MEIO GORDO 1L', y: 100 },
-              { str: '1,89', y: 100 },
+              { str: '1,89', y: 100, x: 200 },
             ],
           },
         ]),
@@ -69,6 +69,24 @@ describe('extractPdf (AC10)', () => {
     expect(m.destroy).toHaveBeenCalled();
     expect(m.terminate).toHaveBeenCalled();
     expect(m.ocr).not.toHaveBeenCalled();
+  });
+
+  it('orders lines top-down from pdf.js upward y', async () => {
+    m.getDocument.mockReturnValue({
+      promise: Promise.resolve(
+        doc([
+          {
+            items: [
+              { str: 'TOTAL 5,00 EUR', y: 80 },
+              { str: 'LEITE MEIO GORDO 1,89', y: 100 },
+            ],
+          },
+        ]),
+      ),
+      destroy: m.destroy,
+    });
+    const res = await extractPdf(pdf(), ctx());
+    expect(res.lines.map((l) => l.text)).toEqual(['LEITE MEIO GORDO 1,89', 'TOTAL 5,00 EUR']);
   });
 
   it('rejects more than 5 pages', async () => {
@@ -89,7 +107,13 @@ describe('extractPdf (AC10)', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
       {} as CanvasRenderingContext2D,
     );
-    const res = await extractPdf(pdf(), ctx());
+    const c = ctx();
+    const res = await extractPdf(pdf(), c);
+    const pcts = (c.onProgress as ReturnType<typeof vi.fn>).mock.calls.map(
+      (call) => (call[0] as { pct: number }).pct,
+    );
+    expect(pcts).toEqual([...pcts].sort((a, b) => a - b));
+    expect(Math.max(...pcts)).toBeLessThanOrEqual(20);
     expect(res).toEqual({ lines: [{ text: 'LEITE 1,89', conf: 90 }], source: 'ocr' });
     expect(m.ocr).toHaveBeenCalledTimes(1);
     vi.restoreAllMocks();

@@ -45,6 +45,4 @@ export const LIMITS = {
   pdfRenderScale: 2,
   minTextChars: 20,
   timeoutMs: 60_000,
-  maxLines: 400,
-  maxLineChars: 200,
 } as const;

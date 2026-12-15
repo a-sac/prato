@@ -1,6 +1,6 @@
 import * as pdfjs from 'pdfjs-dist';
 import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker';
-import { linesFromTextItems, type TextItem } from './text-lines.ts';
+import { linesFromTextItems, RECEIPT_BOUNDS, type TextItem } from '@prato/domain';
 import {
   ExtractError,
   LIMITS,
@@ -44,16 +44,18 @@ export async function extractPdf(file: File, ctx: ExtractContext): Promise<Extra
         items.push({
           str: it.str,
           x: it.transform[4] ?? 0,
-          y: it.transform[5] ?? 0,
+          // pdf.js y grows upward; the domain groups top-down.
+          y: -(it.transform[5] ?? 0),
           h: it.height || Math.abs(it.transform[3] ?? 0),
         });
       }
-      lines.push(...linesFromTextItems(items));
-      ctx.onProgress({ phase: 'pdf', pct: Math.round((n / doc.numPages) * 100) });
+      lines.push(...linesFromTextItems(items).map((text) => ({ text })));
+      // Only a share of the bar: a scan continues with render (10-20) and OCR (20-100).
+      ctx.onProgress({ phase: 'pdf', pct: Math.round((n / doc.numPages) * 10) });
     }
     const chars = lines.reduce((sum, l) => sum + l.text.length, 0);
     if (chars >= LIMITS.minTextChars)
-      return { lines: lines.slice(0, LIMITS.maxLines), source: 'pdf-text' };
+      return { lines: lines.slice(0, RECEIPT_BOUNDS.maxLines), source: 'pdf-text' };
 
     // Scanned PDF: render each page at 2x, then OCR the canvases.
     const canvases: HTMLCanvasElement[] = [];
@@ -74,7 +76,7 @@ export async function extractPdf(file: File, ctx: ExtractContext): Promise<Extra
       if (!c2d) throw new ExtractError('unreadable');
       await page.render({ canvas, canvasContext: c2d, viewport }).promise;
       canvases.push(canvas);
-      ctx.onProgress({ phase: 'render', pct: Math.round((n / doc.numPages) * 20) });
+      ctx.onProgress({ phase: 'render', pct: 10 + Math.round((n / doc.numPages) * 10) });
     }
     checkAbort();
     const { ocrCanvases } = await import('./extract-image.ts');
