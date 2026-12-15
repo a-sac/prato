@@ -168,3 +168,4 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-15 | 062a Pure pt-PT receipt parser (amounts with OCR digit repair, line grouping, item/qty/weight/discount/summary/total classes, sum check), synthetic generator; property tests | done | PR #188 | 4 | ADR-117 |
 | 2026-12-15 | 061b review follow-up: narrowed prices barrel, split-null property for every unknown verdict | done | PR #194 | 2 | ADR-116 |
 | 2026-12-15 | 064a Domain: `basketLines`, `summariseBasket`, budget status, `household_context.shopping` key + `setBudget`/`setMainStore` ops, `parseEuroCents` bounds | done | PR #195 | 1 | ADR-118 |
+| 2026-12-15 | 064b `GET /api/shopping/estimate` (readEstimate: basket, live stores, products, recent points, household settings; outward-rounded cents), `setMainStore` live-store check, contract + isolation + query budget (11 incl. scope) | in-review | PR pending | 1 | ADR-118 |
