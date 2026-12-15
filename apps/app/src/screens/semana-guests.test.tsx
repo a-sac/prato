@@ -12,7 +12,7 @@ import { weekStarts } from '@/screens/Semana';
 import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
 import { fakeRecipes } from '@/test/fake-recipes';
 import { fakeWeek, weekFor } from '@/test/fake-week';
-import type { WeekApi } from '@/week/api';
+import type { WeekApi, WeekCell } from '@/week/api';
 import { dayLabel } from '@/week/DayCard';
 
 const axeOpts = { rules: { 'color-contrast': { enabled: false } } };
@@ -85,6 +85,43 @@ describe('guests (036c AC12)', () => {
     expect(await main().findByRole('button', { name: openLabel(lunch(), day0) })).toBeVisible();
     // Day 1 lunch: own individual cell (self = Ana) is the home cell; the lunch box is not.
     expect(main().getAllByRole('button', { name: openLabel(lunch(), day1) })).toHaveLength(1);
+  });
+
+  it('offers no button on another member individual cells or a second solo eater', async () => {
+    const base = weekFor(starts.this);
+    const solo = (date: string, owner: string, recipeId: string, suffix = owner): WeekCell => ({
+      key: `${date}:dinner:individual:${suffix}`,
+      date,
+      meal: 'dinner' as const,
+      kind: 'individual' as const,
+      eaters: [owner],
+      recipeId,
+      leftoverOf: null,
+      cooksFor: [],
+      why: ['known'],
+    });
+    // Day 2 dinner: only B's (Rui) individual cell, the home cell. Day 3 dinner: B's cell is the
+    // home cell (its key sorts first) and A's own cell is a second, non-home solo cell.
+    const day2 = new Date(Date.parse(`${starts.this}T00:00:00Z`) + 2 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    const day3 = new Date(Date.parse(`${starts.this}T00:00:00Z`) + 3 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    const week = fakeWeek({
+      [starts.this]: weekFor(starts.this, {
+        meals: [
+          ...base.meals,
+          solo(day2, 'p-b', 'r-001'),
+          solo(day3, 'p-b', 'r-001', 'p-0b'),
+          solo(day3, 'p-a', 'r-002'),
+        ],
+      }),
+    });
+    await setup(week);
+    await main().findByRole('button', { name: openLabel(lunch(), day0) });
+    expect(main().queryAllByRole('button', { name: openLabel(dinner(), day2) })).toHaveLength(0);
+    expect(main().queryAllByRole('button', { name: openLabel(dinner(), day3) })).toHaveLength(0);
   });
 
   it('validates on submit, saves, undoes and removes', async () => {

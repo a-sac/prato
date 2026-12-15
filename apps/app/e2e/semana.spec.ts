@@ -36,8 +36,10 @@ const dayLabel = (date: string) =>
 
 interface ApiWeek {
   rev: number;
+  members: { id: string; isSelf: boolean }[];
   meals: {
     key: string;
+    eaters: string[];
     date: string;
     meal: 'lunch' | 'dinner';
     kind: string;
@@ -221,9 +223,28 @@ test.describe('semana', () => {
       await expect(gsheet).toBeHidden();
       const chip = 'Convidados: 2 adultos e 1 criança · Jantar de anos';
       await expect(pa.getByText(chip)).toBeVisible();
+      // Guests chip plus both buttons must not overflow at 360px, nor with doubled text.
+      const noOverflow = async () => {
+        const width = await pa.evaluate(() => document.documentElement.scrollWidth);
+        expect(width).toBeLessThanOrEqual(360);
+      };
+      await noOverflow();
+      await pa.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+      await noOverflow();
+      await pa.reload();
+      await pa.getByRole('button', { name: w.nextWeek }).click();
+      await expect(pa.getByText(chip)).toBeVisible();
+      await noOverflow();
+      await pa.addStyleTag({ content: 'html { font-size: 100% !important; }' });
       await pb.reload();
       await pb.getByRole('button', { name: w.nextWeek }).click();
       await expect(pb.getByText(chip)).toBeVisible();
+      // B has no guests button on A's individual cells.
+      const bView = await apiWeek(b, start);
+      const bSelf = bView.members.find((m) => m.isSelf)?.id;
+      for (const m of bView.meals.filter((c) => c.kind === 'individual' && c.eaters[0] !== bSelf)) {
+        await expect(pb.locator(`[data-guests-key="${m.key}"]`)).toHaveCount(0);
+      }
       await pa.getByRole('button', { name: w.guests.undo }).click();
       await expect(pa.getByText(chip)).toBeHidden();
 

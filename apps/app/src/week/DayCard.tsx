@@ -1,3 +1,4 @@
+import { homeCellKey } from '@prato/domain';
 import { Link } from '@tanstack/react-router';
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
@@ -56,17 +57,6 @@ function Badge({ children }: { children: string }) {
 
 type OnSwap = ((r: SwapRequest) => void) | undefined;
 type OnGuests = ((r: GuestRequest) => void) | undefined;
-
-/** The home cell of a meal (same rule as the domain's `homeCellKey`): shared, else smallest individual key. */
-function homeKey(week: WeekView, date: string, meal: MealName): string | null {
-  const at = week.meals.filter((m) => m.date === date && m.meal === meal);
-  const first = (kind: WeekCell['kind']) =>
-    at
-      .filter((m) => m.kind === kind)
-      .map((m) => m.key)
-      .sort()[0];
-  return first('shared') ?? first('individual') ?? null;
-}
 
 /** Own-only badges (033d): extra plan components on the viewer's serving and their plan fit. */
 function OwnBadges({ week, mealKey }: { week: WeekView; mealKey: string }) {
@@ -138,7 +128,7 @@ function Cell({
     meal: lower(t(MEAL_LABEL[cell.meal])),
     day: dayLabel(cell.date),
   });
-  const home = homeKey(week, cell.date, cell.meal) === cell.key;
+  const home = homeCellKey(week.meals, cell.date, cell.meal) === cell.key;
   const guests = home
     ? week.guests.find((g) => g.date === cell.date && g.meal === cell.meal)
     : undefined;
@@ -170,7 +160,7 @@ function Cell({
         )}
         {guests ? <GuestChip guests={guests} /> : null}
       </div>
-      <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+      <div className="flex min-w-0 flex-wrap justify-end gap-1.5">
         {openGuests ? (
           <button
             type="button"
