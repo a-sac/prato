@@ -222,7 +222,9 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 060c | `recordPrices` single write path + price routes (`PRICE_JUMP` confirm), contract + isolation tests | 060b | no | done | docs/specs/060-stores-prices.md |
 | 060d | "Lojas" screen `/compras/lojas` | 060b | no | in-review | docs/specs/060-stores-prices.md |
 | 060e | Store prices screen `/compras/lojas/$id` + "Adicionar preço", Desfazer | 060c, 060d | no | done | docs/specs/060-stores-prices.md · carry from 060d review (PR #173): add a test for the Compras → Lojas link (AC9) in `compras.test.tsx`; entry-chunk growth is covered by 066h's bundle budget |
-| 061 | Domain: basket estimate per store, cheapest + split suggestion, pack-size rounding, confidence | 060 | no | todo | property tests |
+| 061 | Domain: basket estimate per store, cheapest + split suggestion, pack-size rounding, confidence | 060 | no | specced | property tests · split 061a/061b; spec docs/specs/061-basket-estimate.md (ADR-116) |
+| 061a | `prices/cover.ts` `coverLine` (cheapest pack cover, then least waste; promo minimum), `estimateStore` uses it; property tests | 060 | no | specced | docs/specs/061-basket-estimate.md |
+| 061b | `prices/compare.ts` `compareBasket`: per-store estimates, cheapest/similar/unknown verdict, two-store split suggestion; property + perf tests | 061a | no | specced | docs/specs/061-basket-estimate.md |
 | 062 | Receipts: digital PDF parse → on-device OCR (Tesseract.js) → PT receipt parser; Claude fallback via `prices.record_receipt` | 060 | no | todo | research the receipt formats of Mercadona/Continente/Lidl |
 | 063 | `prices` MCP tool + "atualizar preços" prompt (rationed web lookup of stale items) | 061 | no | todo | |
 | 064 | Store totals + split UI in Compras, weekly budget bar | 061 | no | todo · registers its own onboarding step (budget rule, main store) per ADR-110 |
