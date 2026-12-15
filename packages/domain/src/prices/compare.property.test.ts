@@ -408,8 +408,8 @@ describe('compareBasket properties', () => {
           compareBasket({ lines, stores: [store('A', {}), store('B', {})], today: TODAY }),
           compareBasket({ lines, stores: [store('A', prices(ks, w.a))], today: TODAY }),
           compareBasket({
-            lines,
-            stores: [store('A', prices(ks, w.a)), store('B', prices(ks.slice(0, 1), w.b))],
+            lines: ks.map((k, i) => line(`l-${k}`, k, i === 0 ? 500 : null)),
+            stores: [store('A', prices(ks, w.a)), store('B', prices(ks, w.b))],
             today: TODAY,
           }),
         ];
