@@ -6,6 +6,7 @@
  * swap, private modes and sharing switches, H2 isolation, no ids in routes).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SHOPPING_RATE_LIMIT } from '../db/mcp-principal.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { api, type Household, seedLinkedHouseholds } from '../http/test/api.ts';
 
@@ -281,6 +282,30 @@ describe('POST /api/shopping/:start/generate (AC3)', () => {
     expect(after.items.map((i) => i.id).sort()).toEqual([ID(1), rice.id].sort());
     expect(after.weeks[0]?.list?.rev).toBe(3);
   });
+
+  it('a refresh with nothing changed writes no line: stored rows keep their updated_at', async () => {
+    await seedWeek(a());
+    await setRecurringMilk(a(), true);
+    const first = await json(await generate(a(), null));
+    expect(first.items.length).toBeGreaterThan(1);
+    const OLD = '2020-01-01T00:00:00.000Z';
+    await t.query(`update shopping_item set updated_at = '${OLD}'`);
+    const again = await json(await generate(b(), 1));
+    expect(again.items).toEqual(first.items);
+    const rows = await t.query<{ updated_at: Date }>('select updated_at from shopping_item');
+    expect(rows.length).toBe(first.items.length);
+    for (const r of rows) expect(new Date(r.updated_at).toISOString()).toBe(OLD);
+  });
+
+  it('shares the per-person limit with /ops: 429 RATE_LIMITED with retry-after, per person', async () => {
+    for (let i = 0; i < SHOPPING_RATE_LIMIT.max; i++) await ops(a(), []);
+    const limited = await generate(a(), null);
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ code: 'RATE_LIMITED' });
+    expect(Number(limited.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
+    expect(await t.query('select * from shopping_list')).toEqual([]);
+    expect((await generate(b(), null)).status).toBe(200);
+  }, 60_000);
 
   it('answers 500 with codes only when a stored week or person doc fails to load', async () => {
     await seedWeek(a());

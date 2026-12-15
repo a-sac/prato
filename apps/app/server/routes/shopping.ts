@@ -33,7 +33,7 @@ export interface ShoppingRouteDeps {
   today: () => IsoDate;
   /** Wall clock in epoch ms. */
   now: () => number;
-  /** The per-person limit of `POST /ops`; `null` when no database is configured. */
+  /** The per-person limit of `POST /ops` and `POST /:start/generate` (one shared bucket); `null` when no database is configured. */
   limit: ((personId: string, nowMs: number) => Promise<RateLimitResult>) | null;
   /** Ids of new generated lines; defaults to random UUIDs. */
   newId?: () => string;
@@ -114,16 +114,21 @@ export function shoppingRoutes({
     return c.json(await readEstimate(c.var.sdb, start, now));
   });
 
-  app.post('/ops', limitBody, async (c) => {
-    const sdb = c.var.sdb;
-    const nowMs = now();
+  /** The per-person bucket shared by `/ops` and generate; a 429 response when it is spent. */
+  const limited: MiddlewareHandler<ScopeEnv> = async (c, next) => {
     if (limit) {
-      const hit = await limit(sdb.scope.personId, nowMs);
+      const hit = await limit(c.var.sdb.scope.personId, now());
       if (!hit.ok) {
         c.header('retry-after', String(hit.retryAfterS));
         return c.json({ code: 'RATE_LIMITED' }, 429);
       }
     }
+    await next();
+  };
+
+  app.post('/ops', limitBody, limited, async (c) => {
+    const sdb = c.var.sdb;
+    const nowMs = now();
     const ops = parseOps(await readJsonObject(c.req.raw));
     if (!ops) return c.json({ code: 'INVALID_BODY' }, 400);
 
@@ -139,7 +144,7 @@ export function shoppingRoutes({
     return c.json({ ...(await readShopping(sdb, today())), ignored: result.ignored });
   });
 
-  app.post('/:start/generate', limitBody, async (c) => {
+  app.post('/:start/generate', limitBody, limited, async (c) => {
     const sdb = c.var.sdb;
     const body = await readJsonObject(c.req.raw);
     if (!body || !hasExactly(body, ['rev']) || !(body.rev === null || isRev(body.rev)))
