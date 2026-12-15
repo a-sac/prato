@@ -20,6 +20,7 @@ import { BackLink } from '@/shell/BackLink';
 import { Screen } from '@/shell/Screen';
 import type { ProductsApi } from '@/shopping/api';
 import { QuickAdd } from '@/shopping/QuickAdd';
+import { StoresLoadError } from '@/shopping/stores-api';
 import type {
   PriceInput,
   PriceSummary,
@@ -111,6 +112,7 @@ export function LojaPrecos() {
 
   const refresh = () => client.invalidateQueries({ queryKey: [...storesKey, 'prices', id] });
   const data = query.data;
+  const notFound = query.error instanceof StoresLoadError && query.error.status === 404;
 
   async function remove(product: StoreProduct, price: PriceSummary) {
     if (!online || busy.current.has(price.pointId)) return;
@@ -153,6 +155,17 @@ export function LojaPrecos() {
       setError(errorText(res.error));
     }
     await refresh();
+  }
+
+  if (notFound && data === undefined) {
+    return (
+      <>
+        <BackLink to="/compras/lojas" label={s('pricesBack')} />
+        <Screen title={s('notFoundTitle')}>
+          <p className="mt-4 text-ink-muted">{s('notFoundBody')}</p>
+        </Screen>
+      </>
+    );
   }
 
   return (
@@ -353,10 +366,22 @@ function AddPriceForm({
   const [saved, setSaved] = useState('');
   const inFlight = useRef(false);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const productBox = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  // Picking or changing the product unmounts the control that had the focus: hand it on.
+  const moveFocus = useRef<'price' | 'product' | null>(null);
 
   useEffect(() => {
     if (jump) confirmRef.current?.focus();
   }, [jump]);
+
+  useEffect(() => {
+    const target = moveFocus.current;
+    if (!target) return;
+    moveFocus.current = null;
+    const root = target === 'price' ? formRef.current : productBox.current;
+    root?.querySelector<HTMLElement>('input:not([type="checkbox"])')?.focus();
+  }, [product]);
 
   function reset() {
     setProduct(null);
@@ -471,12 +496,13 @@ function AddPriceForm({
         {s('addPrice')}
       </h2>
       {product ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div ref={productBox} className="flex flex-wrap items-center gap-2">
           <p className="font-semibold">{s('productChosen', { name: product.name })}</p>
           <button
             type="button"
             className={buttonClass}
             onClick={() => {
+              moveFocus.current = 'product';
               setJump(null);
               setProduct(null);
               setPackText('');
@@ -486,11 +512,12 @@ function AddPriceForm({
           </button>
         </div>
       ) : online ? (
-        <div className="flex flex-col gap-1">
+        <div ref={productBox} className="flex flex-col gap-1">
           <QuickAdd
             label={s('product')}
             exclude={[]}
             onAdd={(p) => {
+              moveFocus.current = 'price';
               setProduct(p);
               setErrors((e) => ({ ...e, product: '' }));
             }}
@@ -501,6 +528,7 @@ function AddPriceForm({
         </div>
       ) : null}
       <form
+        ref={formRef}
         noValidate
         className="flex flex-col gap-3"
         aria-labelledby="adicionar-preco"

@@ -1,5 +1,10 @@
 import { vi } from 'vitest';
-import type { Store, StoreProduct, StoresApi } from '@/shopping/stores-api';
+import {
+  StoresLoadError,
+  type Store,
+  type StoreProduct,
+  type StoresApi,
+} from '@/shopping/stores-api';
 
 /** An in-memory `StoresApi` that behaves like 060b (normalised-name clashes, archive and restore). */
 export function fakeStores(initial: Store[] = [], products: Record<string, StoreProduct[]> = {}) {
@@ -11,7 +16,7 @@ export function fakeStores(initial: Store[] = [], products: Record<string, Store
   const api: StoresApi = {
     prices: vi.fn<StoresApi['prices']>((id) => {
       const store = live.find((x) => x.id === id);
-      if (!store) return Promise.reject(new Error('stores_load_404'));
+      if (!store) return Promise.reject(new StoresLoadError(404));
       return Promise.resolve({ store, products: [...(prices[id] ?? [])] });
     }),
     recordPrice: vi.fn<StoresApi['recordPrice']>(() =>

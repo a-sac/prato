@@ -123,6 +123,31 @@ describe('LojaPrecos (060e)', () => {
     expect(screen.getByRole('button', { name: t('states.error.retry') })).toBeInTheDocument();
   });
 
+  it('shows a not-found state for an unknown or archived store, with no retry', async () => {
+    await setup(fakeStores([]));
+    expect(await screen.findByRole('heading', { name: L('notFoundTitle') })).toBeInTheDocument();
+    expect(screen.getByText(L('notFoundBody'))).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: L('pricesBack') })).toHaveAttribute(
+      'href',
+      '/compras/lojas',
+    );
+    expect(screen.queryByRole('button', { name: t('states.error.retry') })).toBeNull();
+    expect(screen.queryByText(L('pricesLoadFailed'))).toBeNull();
+  });
+
+  it('moves the focus to the price field after picking, and back to the product on change', async () => {
+    await setup(fakeStores([UM]));
+    const user = userEvent.setup();
+    await pickArroz(user);
+    await waitFor(() => {
+      expect(screen.getByLabelText(L('price'))).toHaveFocus();
+    });
+    await user.click(screen.getByRole('button', { name: L('changeProduct') }));
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: L('product') })).toHaveFocus();
+    });
+  });
+
   it('adds a manual price for a product', async () => {
     const api = fakeStores([UM]);
     await setup(api);

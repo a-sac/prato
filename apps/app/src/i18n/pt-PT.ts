@@ -427,6 +427,8 @@ export const ptPT = {
         viewPrices: 'Preços',
         pricesTitle: 'Preços em {store}',
         pricesBack: 'Lojas',
+        notFoundTitle: 'Loja não encontrada',
+        notFoundBody: 'Esta loja já não existe ou foi arquivada. Volte à lista de lojas.',
         pricesLoadFailed: 'Não foi possível carregar os preços.',
         pricesEmptyTitle: 'Ainda não há preços nesta loja',
         pricesEmptyBody: 'Adicionem o primeiro preço no formulário.',
