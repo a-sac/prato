@@ -26,6 +26,8 @@ export const ISSUE_MESSAGE: Record<ContextIssueCode, MessageKey> = {
   duplicateEntry: OTHER,
   lunchboxNotLunch: OTHER,
   badId: OTHER,
+  badBudget: OTHER,
+  unknownStore: OTHER,
 };
 
 export const OFFLINE_FAILURE = {
