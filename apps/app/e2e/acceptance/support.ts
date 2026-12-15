@@ -1,4 +1,6 @@
-import type { Browser, BrowserContext } from '@playwright/test';
+import type { Browser, BrowserContext, Page } from '@playwright/test';
+import { ptPT } from '../../src/i18n/pt-PT.ts';
+import { expect } from '../fixtures.ts';
 
 // Shared by the acceptance scenarios (spec 066): synthetic content only.
 
@@ -165,4 +167,62 @@ export function personContext(a: Args): Promise<BrowserContext> {
     ...(a.extraHTTPHeaders ? { extraHTTPHeaders: a.extraHTTPHeaders } : {}),
     ...(a.viewport ? { viewport: a.viewport } : {}),
   });
+}
+
+/** A synthetic household recipe in the API's content format. */
+export function recipeContent(name: string, tags: string[] = ['rice'], totalMinutes = 30) {
+  return {
+    v: 1,
+    name,
+    servings: 2,
+    meals: ['lunch', 'dinner'],
+    totalMinutes,
+    activeMinutes: Math.min(15, totalMinutes),
+    effort: 'easy',
+    equipment: [],
+    protein: 'none',
+    tags,
+    ingredients: [{ key: 'arroz', name: 'Arroz cozido', qty: 200, unit: 'g' }],
+    steps: ['Passo sintético.'],
+  };
+}
+
+/** Next Lisbon Monday as YYYY-MM-DD (the week the scenarios plan). */
+export function nextMonday(): string {
+  const lisbon = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Lisbon' }).format(new Date());
+  const d = new Date(`${lisbon}T00:00:00Z`);
+  const dow = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() + 7 - dow);
+  return d.toISOString().slice(0, 10);
+}
+
+/** `start` plus `n` days, as YYYY-MM-DD. */
+export function addDays(start: string, n: number): string {
+  return new Date(Date.parse(`${start}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Opens next week in Semana and generates (or regenerates) it: the zero-token app action. */
+export async function generateNextWeek(page: Page): Promise<void> {
+  const w = ptPT.screens.week;
+  await page.goto('/semana');
+  await page.getByRole('button', { name: w.nextWeek }).click();
+  await expect(page.getByRole('button', { name: w.nextWeek })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  const generate = page.getByRole('button', { name: w.generate });
+  const approve = page.getByRole('button', { name: w.approve });
+  await expect(
+    generate.or(approve).or(page.getByRole('button', { name: w.undoApprove })),
+  ).toBeVisible();
+  if (await generate.isVisible()) {
+    await generate.click();
+  } else {
+    await page.getByRole('button', { name: w.regenerate }).click();
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: w.regenerate, exact: true })
+      .click();
+  }
+  await expect(page.getByText(w.proposal, { exact: true })).toBeVisible();
 }
