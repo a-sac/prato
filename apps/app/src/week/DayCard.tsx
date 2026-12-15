@@ -96,6 +96,27 @@ function SwapButton({
   );
 }
 
+/** Feedback for one meal: what to announce (`status`) and an error notice (`error`). */
+export interface Feedback {
+  status: ReactNode;
+  error: ReactNode;
+}
+
+/**
+ * The live region is always mounted next to its meal, so a screen reader hears the text that
+ * arrives in it (a region that mounts together with its text is often not announced).
+ */
+function FeedbackSlot({ feedback }: { feedback: Feedback | null }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <div role="status" aria-live="polite">
+        {feedback?.status}
+      </div>
+      {feedback?.error}
+    </div>
+  );
+}
+
 const lower = (s: string) => s.toLocaleLowerCase('pt-PT');
 
 function Cell({
@@ -209,7 +230,7 @@ function Personal({
   week: WeekView;
   meal: PersonalSlotMeal;
   onSwap: OnSwap;
-  feedback: ReactNode;
+  feedback: Feedback | null;
 }) {
   const label = t('screens.week.swap.swapFor', {
     meal: lower(t(`screens.week.slots.${meal.slot}`)),
@@ -239,7 +260,7 @@ function Personal({
           />
         ) : null}
       </div>
-      {feedback}
+      <FeedbackSlot feedback={feedback} />
     </li>
   );
 }
@@ -259,9 +280,9 @@ export function DayCard({
   /** Opens the guests sheet; absent = no "Convidados" buttons (the chips still show). */
   onGuests?: (r: GuestRequest) => void;
   /** Swap feedback ("Prato trocado.", "Desfazer", errors), shown under the meal it is about. */
-  feedback?: { key: string; node: ReactNode } | null;
+  feedback?: { key: string; node: Feedback } | null;
 }) {
-  const near = (key: string) => (feedback?.key === key ? feedback.node : null);
+  const near = (key: string): Feedback | null => (feedback?.key === key ? feedback.node : null);
   const ids = week.members.map((m) => m.id);
   const personal = week.mine.meals.filter((m) => m.date === date);
   return (
@@ -280,7 +301,7 @@ export function DayCard({
             {cells.map((c) => (
               <Fragment key={c.key}>
                 <Cell week={week} cell={c} onSwap={onSwap} onGuests={onGuests} />
-                {near(c.key)}
+                <FeedbackSlot feedback={near(c.key)} />
               </Fragment>
             ))}
             <AttendanceChips members={week.members} attendance={attendanceOf(cells, ids)} />

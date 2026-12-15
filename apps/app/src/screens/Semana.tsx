@@ -1,8 +1,7 @@
 import { addDays, localIsoDate, weekStart } from '@prato/domain';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@tanstack/react-router';
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { meKey } from '@/auth/session';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
 import { Button } from '@/components/form';
@@ -18,6 +17,7 @@ import { Screen } from '@/shell/Screen';
 import { WeekLoadError } from '@/week/api';
 import type { SwapOption, WeekError, WeekGuests, WeekResult, WeekView } from '@/week/api';
 import { DayCard } from '@/week/DayCard';
+import type { Feedback } from '@/week/DayCard';
 import type { GuestInput, GuestOutcome, GuestRequest } from '@/week/GuestSheet';
 import type { PickOutcome, SwapRequest } from '@/week/SwapSheet';
 import { ProposalBanner } from '@/week/ProposalBanner';
@@ -71,6 +71,9 @@ type SwapNote =
   | { key: string; kind: 'swapped'; previous: string | null }
   | { key: string; kind: 'guests'; removed: boolean; previous: GuestInput | null }
   | { key: string; kind: 'error'; message: MessageKey; tone: 'warning' | 'danger' };
+
+/** How long "Desfazer" stays for a guests change (DR-30: at least 5 s; never while it has focus). */
+const GUESTS_UNDO_MS = 6000;
 
 /** After "Desfazer" goes away, focus returns to the meal's own "Trocar" button. */
 function focusSwapButton(key: string) {
@@ -235,6 +238,21 @@ export function Semana() {
     return outcome;
   };
 
+  // DR-30: the guests "Desfazer" goes away after a while, but not while it has keyboard focus.
+  const guestsNote = note?.kind === 'guests' ? note : null;
+  const undoExpired = useRef(false);
+  useEffect(() => {
+    if (!guestsNote) return;
+    undoExpired.current = false;
+    const id = setTimeout(() => {
+      if (document.activeElement?.hasAttribute('data-guests-undo')) undoExpired.current = true;
+      else setNote((last) => (last === guestsNote ? null : last));
+    }, GUESTS_UNDO_MS);
+    return () => {
+      clearTimeout(id);
+    };
+  }, [guestsNote]);
+
   const undoGuests = async (key: string, previous: GuestInput | null) => {
     setNote({ key, kind: 'busy' });
     const outcome = await putGuests(key, previous);
@@ -255,10 +273,10 @@ export function Semana() {
     focusSwapButton(key);
   };
 
-  function noteFor(n: SwapNote): ReactNode {
-    return (
-      <div className="flex flex-col gap-1">
-        <div role="status" aria-live="polite">
+  function noteFor(n: SwapNote): Feedback {
+    return {
+      status: (
+        <>
           {n.kind === 'busy' ? (
             <p className="text-sm">{t('screens.week.swap.swapping')}</p>
           ) : n.kind === 'guests' ? (
@@ -266,6 +284,13 @@ export function Semana() {
               <p>{t(n.removed ? 'screens.week.guests.removed' : 'screens.week.guests.saved')}</p>
               <Button
                 className={nativeNeutralButtonClass}
+                data-guests-undo=""
+                onBlur={() => {
+                  if (undoExpired.current) {
+                    undoExpired.current = false;
+                    setNote((last) => (last === n ? null : last));
+                  }
+                }}
                 onClick={() => {
                   void undoGuests(n.key, n.previous);
                 }}
@@ -288,12 +313,14 @@ export function Semana() {
               ) : null}
             </div>
           ) : null}
-        </div>
+        </>
+      ),
+      error: (
         <Notice tone={n.kind === 'error' ? n.tone : 'danger'}>
           {n.kind === 'error' ? t(n.message) : null}
         </Notice>
-      </div>
-    );
+      ),
+    };
   }
 
   const generate = () => {

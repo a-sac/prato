@@ -1,6 +1,6 @@
 import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +25,7 @@ const day1 = new Date(Date.parse(`${starts.this}T00:00:00Z`) + 86_400_000)
 afterEach(() => {
   cleanup();
   markSignedOut(false);
+  vi.useRealTimers();
   vi.restoreAllMocks();
   onlineManager.setOnline(true);
   document.title = '';
@@ -201,6 +202,103 @@ describe('guests (036c AC12)', () => {
       within(third).getByRole('button', { name: t('screens.week.guests.remove') }),
     );
     expect(await main().findByText(t('screens.week.guests.removed'))).toBeVisible();
+  });
+
+  it('keeps a persistent live region next to the meal and announces into it', async () => {
+    const week = fakeWeek({ [starts.this]: weekFor(starts.this) });
+    await setup(week);
+    const opener = await main().findByRole('button', { name: openLabel(dinner(), day0) });
+    const slot = () =>
+      opener.closest('div.flex.items-start')?.nextElementSibling?.firstElementChild;
+    const region = slot();
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toHaveAttribute('aria-live', 'polite');
+    expect(region).toBeEmptyDOMElement();
+    await userEvent.click(opener);
+    const sheet = await screen.findByRole('dialog');
+    await userEvent.click(
+      within(sheet).getByRole('button', { name: t('screens.week.guests.save') }),
+    );
+    await waitFor(() => {
+      expect(region).toHaveTextContent(t('screens.week.guests.saved'));
+    });
+    // The very same element received the text (it was not re-mounted).
+    expect(slot()).toBe(region);
+    expect(region).toBeInTheDocument();
+  });
+
+  it('undoing a removal restores the previous guests', async () => {
+    const week = fakeWeek({
+      [starts.this]: weekFor(starts.this, { guests: [g({ label: 'Jantar de anos' })] }),
+    });
+    await setup(week);
+    await userEvent.click(await main().findByRole('button', { name: openLabel(dinner(), day0) }));
+    const sheet = await screen.findByRole('dialog');
+    await userEvent.click(
+      within(sheet).getByRole('button', { name: t('screens.week.guests.remove') }),
+    );
+    expect(await main().findByText(t('screens.week.guests.removed'))).toBeVisible();
+    expect(main().queryByText(/Convidados: /)).toBeNull();
+    await userEvent.click(main().getByRole('button', { name: t('screens.week.guests.undo') }));
+    expect(week.setGuests).toHaveBeenLastCalledWith(
+      starts.this,
+      `${day0}:dinner:shared:all`,
+      { adults: 2, children: 1, scale: 1, label: 'Jantar de anos' },
+      2,
+    );
+    expect(
+      await main().findByText('Convidados: 2 adultos e 1 criança · Jantar de anos'),
+    ).toBeVisible();
+    await waitFor(() => {
+      expect(main().queryByRole('button', { name: t('screens.week.guests.undo') })).toBeNull();
+    });
+  });
+
+  it('offers Desfazer for at least 5 s, then drops it (DR-30)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const week = fakeWeek({ [starts.this]: weekFor(starts.this) });
+    await setup(week);
+    await userEvent.click(await main().findByRole('button', { name: openLabel(dinner(), day0) }));
+    const sheet = await screen.findByRole('dialog');
+    await userEvent.click(
+      within(sheet).getByRole('button', { name: t('screens.week.guests.save') }),
+    );
+    const undoName = { name: t('screens.week.guests.undo') };
+    expect(await main().findByRole('button', undoName)).toBeVisible();
+    // Move focus off the note so it may expire.
+    await userEvent.click(document.body);
+    act(() => {
+      vi.advanceTimersByTime(4900);
+    });
+    expect(main().getByRole('button', undoName)).toBeVisible();
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+    expect(main().queryByRole('button', undoName)).toBeNull();
+    expect(main().getByText('Convidados: 1 adulto')).toBeVisible();
+  });
+
+  it('does not drop Desfazer while it has focus', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const week = fakeWeek({ [starts.this]: weekFor(starts.this) });
+    await setup(week);
+    await userEvent.click(await main().findByRole('button', { name: openLabel(dinner(), day0) }));
+    const sheet = await screen.findByRole('dialog');
+    await userEvent.click(
+      within(sheet).getByRole('button', { name: t('screens.week.guests.save') }),
+    );
+    const undo = await main().findByRole('button', { name: t('screens.week.guests.undo') });
+    act(() => {
+      undo.focus();
+    });
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(undo).toBeVisible();
+    act(() => {
+      undo.blur();
+    });
+    expect(main().queryByRole('button', { name: t('screens.week.guests.undo') })).toBeNull();
   });
 
   it('closes on Escape', async () => {
