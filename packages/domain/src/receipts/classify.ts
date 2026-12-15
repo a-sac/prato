@@ -54,7 +54,7 @@ const RE = {
   totalExclude: word(['descontos?', 'poupanca', 'iva', 'artigos', 'itens', 'produtos']),
   percent: /\d{1,2}(?:[.,]\d+)?\s?%/,
   multi: /^(\d{1,2})\s?[x×X]\s?(\S+)((?:\s+\S+){0,2})$/,
-  weight: /^(\S+)\s?kg\s?[x×X]\s?(\S+?)\s?(?:€|eur)?\/kg((?:\s+\S+){0,2})$/i,
+  weight: /^(\S{1,12})\s?kg\s?[x×X]\s?([^\s/]{1,12})\s?(?:€|eur)?\/kg((?:\s+\S{1,16}){0,2})$/i,
   vatMark: /^(?:\(?[A-F]\)?|(\d{1,2}(?:[.,]\d+)?)%)$/,
 } as const;
 
@@ -122,6 +122,7 @@ function readMulti(text: string): MultiLine | null {
 }
 
 function readWeight(text: string): WeightLine | null {
+  if (text.length > 120) return null;
   const m = RE.weight.exec(text);
   if (!m) return null;
   const kg = parseAmount(m[1] ?? '', 'milli');
