@@ -5,6 +5,7 @@
  */
 import { groceryFoods, productIndex } from '@prato/domain';
 import type {
+  SeasonalCalendar,
   CatalogEntry,
   GroceryContent,
   HouseholdProduct,
@@ -13,6 +14,7 @@ import type {
 } from '@prato/domain';
 import catalogJson from '../../../../content/foods/catalog.json';
 import groceryJson from '../../../../content/foods/grocery.json';
+import seasonalJson from '../../../../content/seasonal/calendar.json';
 import referenceJson from '../../../../content/products/reference.json';
 
 const catalog = catalogJson as unknown as readonly CatalogEntry[];
@@ -23,3 +25,6 @@ const reference = referenceJson as unknown as readonly ProductReferenceEntry[];
 export function buildProductIndex(household: readonly HouseholdProduct[]): ProductIndex {
   return productIndex({ catalog, foods, reference, household });
 }
+
+/** The seasonal calendar (spec 047b), bundled with the lazy index chunk, not the entry. */
+export const seasonalCalendar = seasonalJson as unknown as SeasonalCalendar;

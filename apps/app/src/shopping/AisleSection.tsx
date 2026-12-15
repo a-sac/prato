@@ -25,7 +25,7 @@ export function AisleSection({
   return (
     <section aria-labelledby={id} className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <h2 id={id} className="text-lg">
+        <h2 id={id} tabIndex={-1} className="text-lg">
           {title}
         </h2>
         {action}
