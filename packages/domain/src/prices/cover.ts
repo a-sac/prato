@@ -111,36 +111,75 @@ function byProduct(a: CoverCandidate, b: CoverCandidate): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
+interface MixTable {
+  readonly cost: Float64Array;
+  readonly packs: Int32Array;
+  readonly last: Int32Array;
+}
+
+// The DP table depends only on the sizes and prices, not on the quantity, so lines that share a
+// candidate set reuse it. Memoisation only: the result is the same with or without it.
+const MIX_CACHE = new Map<string, MixTable>();
+const MIX_CACHE_MAX = 256;
+
+function mixTable(sizes: readonly CoverCandidate[], u: readonly number[]): MixTable {
+  const key = sizes.map((c) => String(c.packSize) + '@' + String(c.priceCents)).join('|');
+  const hit = MIX_CACHE.get(key);
+  if (hit) return hit;
+  const top = PRICE_BOUNDS.coverExactMax;
+  const cost = new Float64Array(top + 1).fill(Infinity);
+  const packs = new Int32Array(top + 1);
+  const last = new Int32Array(top + 1).fill(-1);
+  const m = sizes.length;
+  const step = Int32Array.from(u);
+  const price = Float64Array.from(sizes, (c) => c.priceCents);
+  cost[0] = 0;
+  for (let t = 1; t <= top; t++) {
+    let bc = Infinity;
+    let bp = 0;
+    let bi = -1;
+    for (let i = 0; i < m; i++) {
+      const c = step[i] ?? 0;
+      if (c > t) continue;
+      const prev = cost[t - c] ?? Infinity;
+      if (prev === Infinity) continue;
+      const cc = prev + (price[i] ?? 0);
+      const pp = (packs[t - c] ?? 0) + 1;
+      if (cc < bc || (cc === bc && pp < bp)) {
+        bc = cc;
+        bp = pp;
+        bi = i;
+      }
+    }
+    cost[t] = bc;
+    packs[t] = bp;
+    last[t] = bi;
+  }
+  if (MIX_CACHE.size >= MIX_CACHE_MAX) MIX_CACHE.clear();
+  const table = { cost, packs, last };
+  MIX_CACHE.set(key, table);
+  return table;
+}
+
 /** Cheapest mix of integer-size packs (regular prices) covering `n` units; null above the state cap. */
 function packMix(n: number, sizes: readonly CoverCandidate[]): Option | null {
   if (sizes.length < 2) return null;
   const g = sizes.reduce((acc, c) => gcd(acc, c.packSize), 0);
   const u = sizes.map((c) => c.packSize / g);
-  const largest = Math.max(...u);
+  let largest = 0;
+  for (const x of u) if (x > largest) largest = x;
   const nU = Math.ceil(n / g);
   const top = nU + largest - 1;
   if (top > PRICE_BOUNDS.coverExactMax) return null;
-  const cost = new Float64Array(top + 1).fill(Infinity);
-  const packs = new Int32Array(top + 1);
-  const last = new Int32Array(top + 1).fill(-1);
-  cost[0] = 0;
-  for (let t = 1; t <= top; t++) {
-    for (let i = 0; i < sizes.length; i++) {
-      const c = at(u, i);
-      if (c > t || at(cost, t - c) === Infinity) continue;
-      const cc = at(cost, t - c) + nth(sizes, i).priceCents;
-      const pp = at(packs, t - c) + 1;
-      if (cc < at(cost, t) || (cc === at(cost, t) && pp < at(packs, t))) {
-        cost[t] = cc;
-        packs[t] = pp;
-        last[t] = i;
-      }
-    }
-  }
+  const { cost, last } = mixTable(sizes, u);
   let bestT = -1;
+  let bestC = Infinity;
   for (let t = nU; t <= top; t++) {
-    if (at(cost, t) === Infinity) continue;
-    if (bestT < 0 || at(cost, t) < at(cost, bestT)) bestT = t;
+    const c = cost[t] ?? Infinity;
+    if (c < bestC) {
+      bestC = c;
+      bestT = t;
+    }
   }
   if (bestT < 0) return null;
   const counts = new Map<number, number>();
@@ -168,14 +207,17 @@ function packMix(n: number, sizes: readonly CoverCandidate[]): Option | null {
 export function coverLine(qty: number, candidates: readonly CoverCandidate[]): Cover | null {
   if (!(qty > 0) || !Number.isFinite(qty) || candidates.length === 0) return null;
   const state: { best: Option | null } = { best: null };
-  const consider = (o: Option): void => {
+  // `cents` is the option's cost, so a dearer option is never built.
+  const consider = (cents: number, make: () => Option): void => {
+    if (state.best !== null && cents > state.best.cents) return;
+    const o = make();
     if (state.best === null || better(o, state.best)) state.best = o;
   };
 
   const packs = candidates.filter((c) => !c.loose && c.packSize > 0).sort(byProduct);
   for (const c of packs) {
     const count = Math.max(1, Math.ceil(qty / c.packSize - EPS));
-    consider(
+    consider(c.priceCents * count, () =>
       option(
         [
           {
@@ -187,14 +229,15 @@ export function coverLine(qty: number, candidates: readonly CoverCandidate[]): C
         c.packSize * count,
       ),
     );
-    if (c.promo && c.promo.priceCents < c.priceCents) {
-      const k = Math.max(count, c.promo.minPacks);
-      consider(
+    const promo = c.promo;
+    if (promo && promo.priceCents < c.priceCents) {
+      const k = Math.max(count, promo.minPacks);
+      consider(promo.priceCents * k, () =>
         option(
           [
             {
               pick: { storeProductId: c.id, size: c.packSize, count: k, promo: true },
-              cents: c.promo.priceCents * k,
+              cents: promo.priceCents * k,
               spread: c.spread,
             },
           ],
@@ -207,7 +250,7 @@ export function coverLine(qty: number, candidates: readonly CoverCandidate[]): C
   for (const c of candidates.filter((x) => x.loose).sort(byProduct)) {
     const lp = loosePackSize(c.unit);
     const buy = c.unit === 'unit' ? Math.max(1, Math.ceil(qty - EPS)) : qty;
-    consider(
+    consider((c.priceCents * buy) / lp, () =>
       option(
         [
           {
@@ -220,13 +263,14 @@ export function coverLine(qty: number, candidates: readonly CoverCandidate[]): C
       ),
     );
     const k = Math.max(1, Math.ceil(qty / lp - EPS));
-    if (c.promo && c.promo.priceCents < c.priceCents && k >= c.promo.minPacks) {
-      consider(
+    const promo = c.promo;
+    if (promo && promo.priceCents < c.priceCents && k >= promo.minPacks) {
+      consider(promo.priceCents * k, () =>
         option(
           [
             {
               pick: { storeProductId: c.id, size: lp, count: k, promo: true },
-              cents: c.promo.priceCents * k,
+              cents: promo.priceCents * k,
               spread: c.spread,
             },
           ],
@@ -247,7 +291,7 @@ export function coverLine(qty: number, candidates: readonly CoverCandidate[]): C
     .slice(0, GROCERY_BOUNDS.packs.max)
     .sort((a, b) => b.packSize - a.packSize);
   const mix = packMix(Math.ceil(qty - EPS), sizes);
-  if (mix) consider(mix);
+  if (mix) consider(mix.cents, () => mix);
 
   const o = state.best;
   if (o === null) return null;

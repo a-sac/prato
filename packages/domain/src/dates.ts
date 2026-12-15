@@ -24,9 +24,10 @@ export function isIsoDate(s: unknown): s is IsoDate {
 
 /** Days since 1970-01-01 (Howard Hinnant's civil-from-days algorithm). */
 function toDays(date: IsoDate): number {
-  const y0 = Number(date.slice(0, 4));
-  const m = Number(date.slice(5, 7));
-  const d = Number(date.slice(8, 10));
+  const c = (i: number): number => date.charCodeAt(i) - 48;
+  const y0 = c(0) * 1000 + c(1) * 100 + c(2) * 10 + c(3);
+  const m = c(5) * 10 + c(6);
+  const d = c(8) * 10 + c(9);
   const y = m <= 2 ? y0 - 1 : y0;
   const era = Math.floor(y / 400);
   const yoe = y - era * 400;

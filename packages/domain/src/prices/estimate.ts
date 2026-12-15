@@ -63,8 +63,10 @@ export function estimateStore(input: StoreEstimateInput): StoreEstimate {
   }
   const candidatesByLine = new Map<string, Candidate[]>();
   const effById = new Map<string, EffectivePrice>();
+  const wanted = new Set(input.lines.map((l) => `${l.key}\u0000${l.unit}`));
   for (const sp of input.storeProducts) {
-    if (sp.archived) continue;
+    const k = `${sp.key}\u0000${sp.unit}`;
+    if (sp.archived || !wanted.has(k)) continue;
     const eff = effectivePrice(byProduct.get(sp.id) ?? [], input.today);
     if (!eff) continue;
     effById.set(sp.id, eff);
@@ -85,7 +87,6 @@ export function estimateStore(input: StoreEstimateInput): StoreEstimate {
       eff,
       pack: packOf(sp),
     };
-    const k = `${sp.key}\u0000${sp.unit}`;
     const list = candidatesByLine.get(k);
     if (list) list.push(c);
     else candidatesByLine.set(k, [c]);
