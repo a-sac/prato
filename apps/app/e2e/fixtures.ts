@@ -24,6 +24,7 @@ export const ROUTES = [
     auth: true,
     nav: true,
   },
+  { path: '/compras/lojas', h1: ptPT.screens.shopping.stores.title, auth: true, nav: true },
   { path: '/eu', h1: ptPT.nav.me, auth: true, nav: true },
   { path: '/eu/rotina', h1: ptPT.screens.routine.title, auth: true, nav: true },
   { path: '/eu/medicoes', h1: ptPT.screens.body.measurements.title, auth: true, nav: true },

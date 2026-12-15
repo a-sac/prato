@@ -19,8 +19,12 @@ export default defineConfig({
         resolve: { alias },
         test: {
           name: 'web',
+          // Lazy route chunks (066h) are transformed on first import, which can exceed 5 s under load.
+          testTimeout: 20_000,
           environment: 'jsdom',
           include: ['src/**/*.test.{ts,tsx}'],
+          // Runs the real production build, which needs Node (the PWA plugin), not jsdom.
+          exclude: ['src/perf/**', 'node_modules/**'],
           setupFiles: ['src/test/setup.ts'],
         },
       },
@@ -34,7 +38,12 @@ export default defineConfig({
           // exceeded 30 s, so hooks and tests get a wide budget.
           testTimeout: 60_000,
           hookTimeout: 120_000,
-          include: ['server/**/*.test.ts', 'scripts/**/*.test.ts', 'e2e/**/*.test.ts'],
+          include: [
+            'server/**/*.test.ts',
+            'scripts/**/*.test.ts',
+            'e2e/**/*.test.ts',
+            'src/perf/**/*.test.ts',
+          ],
         },
       },
     ],
