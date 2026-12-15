@@ -171,3 +171,4 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-15 | 061b review follow-up: narrowed prices barrel, split-null property for every unknown verdict | done | PR #194 | 2 | ADR-116 |
 | 2026-12-15 | 064a Domain: `basketLines`, `summariseBasket`, budget status, `household_context.shopping` key + `setBudget`/`setMainStore` ops, `parseEuroCents` bounds | done | PR #195 | 1 | ADR-118 |
 | 2026-12-15 | 062b Pure receipt review model: cleaned names, pack size from name, match suggestions (remembered › suggested › none), store guess, confidence, `toReceiptPoints`; 2 findings carried to 062e | done | PR #197 | 3 | ADR-117 |
+| 2026-12-15 | 015c Strip `$schema` from MCP tool definitions: 1,411 → 1,300 tokens (cap 2.5k unchanged) | done | PR #196 | 1 | ADR-119 |
