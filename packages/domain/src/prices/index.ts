@@ -92,6 +92,7 @@ export {
   recordDigest,
   staleDigest,
   staleEmptyWhy,
+  unknownStoreDigest,
   type EstimateDigestInput,
   type PackText,
   type RecordDigestInput,

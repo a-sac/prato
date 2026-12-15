@@ -19,7 +19,7 @@ import type { RateLimitResult } from '../db/mcp-principal.ts';
 import { jsonBodyLimit, readJsonObject } from '../http/body.ts';
 import type { ScopeEnv } from '../http/scope.ts';
 import { indexOf, loadRows, recordBought } from '../products/usage.ts';
-import { readEstimate } from '../shopping/estimate.ts';
+import { appEstimateSource, readEstimate } from '../shopping/estimate.ts';
 import { readShopping, type ShoppingBody } from '../shopping/view.ts';
 
 export const SHOPPING_BODY_LIMIT = 32 * 1024;
@@ -97,7 +97,7 @@ export function shoppingRoutes({ requireScope, today, now, limit }: ShoppingRout
     const thisWeek = weekStart(now);
     if (!start || !isIsoDate(start) || (start !== thisWeek && start !== addDays(thisWeek, 7)))
       return c.json({ code: 'WEEK_OUT_OF_RANGE' }, 400);
-    return c.json(await readEstimate(c.var.sdb, start, now));
+    return c.json(await readEstimate(appEstimateSource(c.var.sdb, now), start, now));
   });
 
   app.post('/ops', limitBody, async (c) => {

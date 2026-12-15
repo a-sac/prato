@@ -305,6 +305,19 @@ export function estimateDigest(input: EstimateDigestInput): string {
   });
 }
 
+/** `{ error: "unknownStore", known }`: store names added while the page fits; one always shows. */
+export function unknownStoreDigest(known: readonly string[]): string {
+  const page = (n: number): string => {
+    const more = known.length - n;
+    return render({
+      error: 'unknownStore',
+      known: known.slice(0, n),
+      ...(more > 0 ? { more } : {}),
+    });
+  };
+  return fit(known.length, page);
+}
+
 export type StaleEmptyWhy = 'emptyList' | 'noStores' | 'allFresh';
 
 /** Why `stale` has nothing to show. */
@@ -368,7 +381,12 @@ export interface RecordDigestInput {
  * within the budget; suggestions inside an entry shrink first; `more` counts what was left out.
  */
 export function recordDigest(input: RecordDigestInput): string {
-  const body = (failed: readonly unknown[], more: number, stores?: readonly string[]): string =>
+  const body = (
+    failed: readonly unknown[],
+    more: number,
+    stores?: readonly string[],
+    shape = false,
+  ): string =>
     render({
       v: 1,
       saved: input.saved,
@@ -376,7 +394,7 @@ export function recordDigest(input: RecordDigestInput): string {
       failed,
       ...(more > 0 ? { more } : {}),
       ...(stores && stores.length > 0 ? { stores } : {}),
-      ...(input.withShape ? { shape: PRICE_RECORD_SHAPE } : {}),
+      ...(shape ? { shape: PRICE_RECORD_SHAPE } : {}),
     });
   const entry = (f: RecordFailure, keepSuggest: number): unknown[] => {
     if (!f.detail) return [f.i, f.code];
@@ -417,5 +435,5 @@ export function recordDigest(input: RecordDigestInput): string {
     }
     stores = acc;
   }
-  return body(shown, more, stores);
+  return body(shown, more, stores, input.withShape === true);
 }
