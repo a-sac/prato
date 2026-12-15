@@ -233,7 +233,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 066c | Acceptance scenarios S6, S7, S8 e2e (after 037, 051, 062–064) | see spec | no | specced | docs/specs/066-v1-hardening.md |
 | 066d | Export: type-exhaustive registries, `GET /api/me/export`, Eu → Conta "Os teus dados" | see spec | yes | awaiting-approval | docs/specs/066-v1-hardening.md |
 | 066e | Account deletion in one transaction, `POST /api/me/account/delete`, `/eu/conta/apagar` | see spec | yes | awaiting-approval | docs/specs/066-v1-hardening.md |
-| 066f | Backups runbook, pre-release snapshot step, `restore-check` script | see spec | no | specced | docs/specs/066-v1-hardening.md |
+| 066f | Backups runbook, pre-release snapshot step, `restore-check` script | see spec | no | in-review | docs/specs/066-v1-hardening.md |
 | 066g | Automated off-site backups | see spec | no | blocked | docs/specs/066-v1-hardening.md |
 | 066h | Perf: lazy routes and content, app bundle budget test | see spec | no | done | docs/specs/066-v1-hardening.md · ADR-114 (entry budget 201 kB, not 170) |
 | 066i | Perf: LCP e2e, query-count budgets, `Server-Timing` + content-free API log line | see spec | no | done | docs/specs/066-v1-hardening.md · ADR-115 |
