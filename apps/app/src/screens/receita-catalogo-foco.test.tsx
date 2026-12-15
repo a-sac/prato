@@ -60,5 +60,5 @@ describe('focus across the lazy swap (026h)', () => {
     });
     expect(box).toHaveValue('arroz');
     expect((box as HTMLInputElement).selectionStart).toBe(5);
-  });
+  }, 20_000); // 066h: the route chunk is lazy, so the first load is slower
 });

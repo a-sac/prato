@@ -2,16 +2,16 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   redirect,
 } from '@tanstack/react-router';
 import type { RouterHistory } from '@tanstack/react-router';
-import { Suspense, lazy } from 'react';
-import type { ReactElement } from 'react';
+import type { RouteComponent } from '@tanstack/react-router';
 import type { QueryClient } from '@tanstack/react-query';
 import type { AuthApi, Me } from '@/auth/api';
 import { HOME, afterAuth, entrarRedirect } from '@/auth/continuation';
 import { meQuery } from '@/auth/session';
-import { DelayedLoadingState, LoadingState, RouteError } from '@/components/states';
+import { LoadingState, RouteError } from '@/components/states';
 import { createClaudeApi } from '@/claude/api';
 import type { ClaudeApi } from '@/claude/api';
 import { createContextApi } from '@/context/api';
@@ -35,13 +35,7 @@ import type { SupplementsApi } from '@/supplements/api';
 import type { LeftoversApi } from '@/me/leftovers';
 import type { HouseholdApi } from '@/household/api';
 import { captureInviteToken, pendingInvite, sessionTokenStorage } from '@/household/invite-token';
-import { Convite } from '@/screens/Convite';
-import { CriarCasa } from '@/screens/CriarCasa';
 import { parseSearch, stringifySearch } from '@/lib/search';
-import { Autorizar } from '@/screens/Autorizar';
-import { LigarClaude } from '@/screens/LigarClaude';
-import { Casa } from '@/screens/Casa';
-import { CriarConta } from '@/screens/CriarConta';
 import { Entrar } from '@/screens/Entrar';
 import { Compras } from '@/screens/Compras';
 import { createProductsApi } from '@/shopping/api';
@@ -50,41 +44,57 @@ import { createShoppingApi } from '@/shopping/list-api';
 import type { ShoppingApi } from '@/shopping/list-api';
 import { OfflineStore, idbKeyValueStore } from '@/shopping/offline-store';
 import type { KeyValueStore } from '@/shopping/offline-store';
-import { Estimativas } from '@/screens/Estimativas';
 import { Eu } from '@/screens/Eu';
-import { Medicoes } from '@/screens/Medicoes';
 import { Hoje } from '@/screens/Hoje';
 import { NotFound } from '@/screens/NotFound';
-import { ReceitaEditar } from '@/screens/ReceitaEditar';
-import { ReceitaNova } from '@/screens/ReceitaNova';
-import { Rotina } from '@/screens/Rotina';
-import { Plano } from '@/screens/Plano';
-import { PlanoEditarGeral } from '@/screens/PlanoEditarGeral';
-import { PlanoEditarGrupo } from '@/screens/PlanoEditarGrupo';
-import { PlanoEditarMetas } from '@/screens/PlanoEditarMetas';
-import { PlanoEditarRegra } from '@/screens/PlanoEditarRegra';
-import { Receita } from '@/screens/Receita';
-import { Receitas } from '@/screens/Receitas';
-import { ReceitaIdeia } from '@/screens/ReceitaIdeia';
-import { ReceitasIdeias } from '@/screens/ReceitasIdeias';
 import { Semana } from '@/screens/Semana';
-import { Suplementos } from '@/screens/Suplementos';
 import { AppError, AppLayout, AppPending } from '@/shell/AppLayout';
 import { AuthLayout } from '@/shell/AuthLayout';
 import { OnboardingLayout } from '@/shell/OnboardingLayout';
 import { RootLayout } from '@/shell/RootLayout';
 
-// Itens recorrentes pulls QuickAdd and the product code: keep them out of the entry chunk (AC10).
-const RecorrentesLazy = lazy(() =>
-  import('@/screens/Recorrentes').then((m) => ({ default: m.Recorrentes })),
+// Route splitting (066h): only the four tabs and Entrar are in the entry chunk; every other screen
+// is its own chunk, loaded on navigation or intent preload.
+const ConviteLazy = lazyRouteComponent(() => import('@/screens/Convite'), 'Convite');
+const CriarCasaLazy = lazyRouteComponent(() => import('@/screens/CriarCasa'), 'CriarCasa');
+const AutorizarLazy = lazyRouteComponent(() => import('@/screens/Autorizar'), 'Autorizar');
+const LigarClaudeLazy = lazyRouteComponent(() => import('@/screens/LigarClaude'), 'LigarClaude');
+const CasaLazy = lazyRouteComponent(() => import('@/screens/Casa'), 'Casa');
+const CriarContaLazy = lazyRouteComponent(() => import('@/screens/CriarConta'), 'CriarConta');
+const EstimativasLazy = lazyRouteComponent(() => import('@/screens/Estimativas'), 'Estimativas');
+const MedicoesLazy = lazyRouteComponent(() => import('@/screens/Medicoes'), 'Medicoes');
+const ReceitaEditarLazy = lazyRouteComponent(
+  () => import('@/screens/ReceitaEditar'),
+  'ReceitaEditar',
 );
-function RecorrentesRoute() {
-  return (
-    <Suspense fallback={<DelayedLoadingState />}>
-      <RecorrentesLazy />
-    </Suspense>
-  );
-}
+const ReceitaNovaLazy = lazyRouteComponent(() => import('@/screens/ReceitaNova'), 'ReceitaNova');
+const RotinaLazy = lazyRouteComponent(() => import('@/screens/Rotina'), 'Rotina');
+const PlanoLazy = lazyRouteComponent(() => import('@/screens/Plano'), 'Plano');
+const PlanoEditarGeralLazy = lazyRouteComponent(
+  () => import('@/screens/PlanoEditarGeral'),
+  'PlanoEditarGeral',
+);
+const PlanoEditarGrupoLazy = lazyRouteComponent(
+  () => import('@/screens/PlanoEditarGrupo'),
+  'PlanoEditarGrupo',
+);
+const PlanoEditarMetasLazy = lazyRouteComponent(
+  () => import('@/screens/PlanoEditarMetas'),
+  'PlanoEditarMetas',
+);
+const PlanoEditarRegraLazy = lazyRouteComponent(
+  () => import('@/screens/PlanoEditarRegra'),
+  'PlanoEditarRegra',
+);
+const ReceitaLazy = lazyRouteComponent(() => import('@/screens/Receita'), 'Receita');
+const ReceitasLazy = lazyRouteComponent(() => import('@/screens/Receitas'), 'Receitas');
+const ReceitaIdeiaLazy = lazyRouteComponent(() => import('@/screens/ReceitaIdeia'), 'ReceitaIdeia');
+const ReceitasIdeiasLazy = lazyRouteComponent(
+  () => import('@/screens/ReceitasIdeias'),
+  'ReceitasIdeias',
+);
+const SuplementosLazy = lazyRouteComponent(() => import('@/screens/Suplementos'), 'Suplementos');
+const RecorrentesLazy = lazyRouteComponent(() => import('@/screens/Recorrentes'), 'Recorrentes');
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -191,13 +201,13 @@ const criarCasaRoute = createRoute({
     // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router redirect contract
     if (context.me.household) throw redirect({ to: HOME, replace: true });
   },
-  component: CriarCasa,
+  component: CriarCasaLazy,
 });
 
 const conviteRoute = createRoute({
   getParentRoute: () => onboardingLayoutRoute,
   path: CONVITE,
-  component: Convite,
+  component: ConviteLazy,
 });
 
 // Public auth screens (Entrar, Criar conta): siblings of `_app`, no bottom nav.
@@ -244,7 +254,7 @@ const criarContaRoute = createRoute({
   path: '/criar-conta',
   validateSearch: (search: Record<string, unknown>): EntrarSearch => search,
   beforeLoad: continueIfSignedIn,
-  component: CriarConta,
+  component: CriarContaLazy,
 });
 
 /**
@@ -255,10 +265,10 @@ const autorizarRoute = createRoute({
   getParentRoute: () => authLayoutRoute,
   path: '/autorizar',
   validateSearch: (search: Record<string, unknown>): Record<string, unknown> => search,
-  component: Autorizar,
+  component: AutorizarLazy,
 });
 
-const tab = <P extends string>(path: P, component: () => ReactElement) =>
+const tab = <P extends string>(path: P, component: RouteComponent) =>
   createRoute({ getParentRoute: () => appLayoutRoute, path, component });
 
 const routeTree = rootRoute.addChildren([
@@ -270,33 +280,33 @@ const routeTree = rootRoute.addChildren([
     tab('/semana', Semana),
     tab('/compras', Compras),
     // Itens recorrentes (041e): under the Compras tab, which stays current.
-    tab('/compras/recorrentes', RecorrentesRoute),
+    tab('/compras/recorrentes', RecorrentesLazy),
     tab('/eu', Eu),
     // Eu → Casa (012e): under the Eu tab, which stays current (`aria-current="page"`).
-    tab('/eu/casa', Casa),
-    tab('/eu/claude', LigarClaude),
+    tab('/eu/casa', CasaLazy),
+    tab('/eu/claude', LigarClaudeLazy),
     // Rotina da casa (029c): the shared household context; the Eu tab stays current.
-    tab('/eu/rotina', Rotina),
+    tab('/eu/rotina', RotinaLazy),
     // Plano alimentar (023c): the person's own plan, read-only review; the Eu tab stays current.
-    tab('/eu/plano', Plano),
+    tab('/eu/plano', PlanoLazy),
     // Editor do plano (023e): one part per screen, under the Eu tab.
     // Suplementos (025g): the person's own list; the Eu tab stays current.
-    tab('/eu/suplementos', Suplementos),
+    tab('/eu/suplementos', SuplementosLazy),
     // Medições and Perfil para estimativas (025b2): the person's own body data.
-    tab('/eu/medicoes', Medicoes),
-    tab('/eu/estimativas', Estimativas),
-    tab('/eu/plano/editar/metas', PlanoEditarMetas),
-    tab('/eu/plano/editar/geral', PlanoEditarGeral),
-    tab('/eu/plano/editar/grupo/$index', PlanoEditarGrupo),
-    tab('/eu/plano/editar/regra/$index', PlanoEditarRegra),
+    tab('/eu/medicoes', MedicoesLazy),
+    tab('/eu/estimativas', EstimativasLazy),
+    tab('/eu/plano/editar/metas', PlanoEditarMetasLazy),
+    tab('/eu/plano/editar/geral', PlanoEditarGeralLazy),
+    tab('/eu/plano/editar/grupo/$index', PlanoEditarGrupoLazy),
+    tab('/eu/plano/editar/regra/$index', PlanoEditarRegraLazy),
     // Receitas da casa (026b): reached from Semana and Eu, so no tab is current.
-    tab('/receitas', Receitas),
-    tab('/receitas/nova', ReceitaNova),
+    tab('/receitas', ReceitasLazy),
+    tab('/receitas/nova', ReceitaNovaLazy),
     // Ideias de receitas (027c): the read-only recipe bank, add-to-household.
-    tab('/receitas/ideias', ReceitasIdeias),
-    tab('/receitas/ideias/$bankId', ReceitaIdeia),
-    tab('/receitas/$id', Receita),
-    tab('/receitas/$id/editar', ReceitaEditar),
+    tab('/receitas/ideias', ReceitasIdeiasLazy),
+    tab('/receitas/ideias/$bankId', ReceitaIdeiaLazy),
+    tab('/receitas/$id', ReceitaLazy),
+    tab('/receitas/$id/editar', ReceitaEditarLazy),
   ]),
 ]);
 

@@ -67,7 +67,7 @@ describe('food autocomplete (026h)', () => {
     expect(options.length).toBeLessThanOrEqual(8);
     expect(options.map((o) => o.textContent).join('|')).toContain('Arroz cru');
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
-  });
+  }, 20_000); // 066h: the route chunk is lazy, so the first load is slower
 
   it('lists allergens in pt-PT list format, in the options and the catalog line', async () => {
     const u = user();
