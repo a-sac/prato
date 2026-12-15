@@ -1,7 +1,8 @@
 /**
  * The household's shopping list as the client reads it (spec 042b AC1). Built from the household's
  * own rows only (`sdb.shopping`, `sdb.shared`); `qty` is the rounded buy, never the exact need, and
- * no row names a person. `weekChanged` stays `false` until generation (042c) stamps list sources.
+ * no row names a person. `weekChanged` compares the week's current source stamp (042c, read by the
+ * trusted `sdb.weekPlanning.stamps`) with the one stored at generation; only the boolean leaves.
  */
 import {
   addDays,
@@ -99,12 +100,17 @@ export async function readShopping(sdb: ScopedDb, today: IsoDate): Promise<Shopp
   const { lists, items } = await sdb.shopping.read();
 
   const statuses = await statusesOf(sdb, starts, memberIds);
+  // A list never stamped (`''`) cannot tell; it reads as unchanged.
+  const stamped = starts.filter((s) => lists.some((l) => l.start === s && l.sourceStamp !== ''));
+  const current = await sdb.weekPlanning.stamps(stamped);
   const weeks = starts.map((start) => {
     const l = lists.find((x) => x.start === start);
+    const weekChanged =
+      l !== undefined && l.sourceStamp !== '' && current.get(start) !== l.sourceStamp;
     return {
       start,
       status: statuses.get(start) ?? 'none',
-      list: l ? { rev: l.rev, generatedAt: l.generatedAt.toISOString(), weekChanged: false } : null,
+      list: l ? { rev: l.rev, generatedAt: l.generatedAt.toISOString(), weekChanged } : null,
     };
   }) as ShoppingBody['weeks'];
 
