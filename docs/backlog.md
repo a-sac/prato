@@ -225,8 +225,14 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 061 | Domain: basket estimate per store, cheapest + split suggestion, pack-size rounding, confidence | 060 | no | specced | property tests · split 061a/061b; spec docs/specs/061-basket-estimate.md (ADR-116) |
 | 061a | `prices/cover.ts` `coverLine` (cheapest pack cover, then least waste; promo minimum), `estimateStore` uses it; property tests | 060 | no | specced | docs/specs/061-basket-estimate.md |
 | 061b | `prices/compare.ts` `compareBasket`: per-store estimates, cheapest/similar/unknown verdict, two-store split suggestion; property + perf tests | 061a | no | specced | docs/specs/061-basket-estimate.md |
-| 062 | Receipts: digital PDF parse → on-device OCR (Tesseract.js) → PT receipt parser; Claude fallback via `prices.record_receipt` | 060 | no | todo | research the receipt formats of Mercadona/Continente/Lidl |
-| 063 | `prices` MCP tool + "atualizar preços" prompt (rationed web lookup of stale items) | 061 | no | todo | |
+| 062 | Receipts: digital PDF parse → on-device OCR (Tesseract.js) → PT receipt parser; Claude fallback via `prices.record_receipt` | 060 | no | specced | research the receipt formats of Mercadona/Continente/Lidl · split 062a–f; spec docs/specs/062-receipts.md (ADR-117) |
+| 062a | Pure pt-PT receipt parser (amounts with OCR digit repair, line grouping, item/qty/weight/discount lines, date, sum check), synthetic generator | 060 | no | specced | docs/specs/062-receipts.md |
+| 062b | Pure review model: cleaned names, pack size from name, match suggestions, store guess, confidence, `toReceiptPoints` | 062a | no | specced | docs/specs/062-receipts.md |
+| 062c | `POST /api/prices/receipt` (batch via `recordPrices`) + `/undo`, label fill-if-empty; contract + isolation tests | 060 | no | specced | docs/specs/062-receipts.md |
+| 062d | Lazy pdf.js + Tesseract.js extraction, self-hosted `/ocr/`, scoped CSP, budget exceptions, licence test | 060 | no | specced | docs/specs/062-receipts.md |
+| 062e | `/compras/talao` screen: pick, read, review, "Guardar N preços", Desfazer | 062b, 062c, 062d | no | specced | docs/specs/062-receipts.md |
+| 062f | e2e with synthetic PDF and photo (Chromium + WebKit, production CSP, no-upload recorder, axe) + owner-only `receipts:check` (counts only) | 062e | no | specced | docs/specs/062-receipts.md |
+| 063 | `prices` MCP tool + "atualizar preços" prompt (rationed web lookup of stale items) | 061 | no | todo · one coarse `prices` tool, no separate `record_receipt`; Claude-read receipt prices save as source `claude` (ADR-117) |
 | 064 | Store totals + split UI in Compras, weekly budget bar | 061 | no | todo · registers its own onboarding step (budget rule, main store) per ADR-110 |
 | 065 | "Uso do Claude" card + tips | 015 | no | todo | |
 | 066 | v1 hardening: acceptance scenarios e2e, export/delete data, backups job, perf pass | all M1–M6 | yes | specced | then "v1 ready to test" issue · split 066a–i; spec docs/specs/066-v1-hardening.md (ADR-113) |
