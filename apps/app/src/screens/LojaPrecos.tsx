@@ -1,0 +1,540 @@
+import {
+  addDays,
+  daysBetween,
+  localIsoDate,
+  parseEuroCents,
+  PRICE_BOUNDS,
+  type Product,
+} from '@prato/domain';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useParams, useRouter } from '@tanstack/react-router';
+import { WifiOff } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { nativeNeutralButtonClass } from '@/components/button-classes';
+import { Button, TextField } from '@/components/form';
+import { Notice, NoticeBox } from '@/components/notice';
+import { DelayedLoadingState, EmptyState } from '@/components/states';
+import { t, type MessageKey } from '@/i18n';
+import { useNowMs } from '@/lib/use-now';
+import { useOnline } from '@/lib/use-online';
+import { BackLink } from '@/shell/BackLink';
+import { Screen } from '@/shell/Screen';
+import type { ProductsApi } from '@/shopping/api';
+import { QuickAdd } from '@/shopping/QuickAdd';
+import type {
+  PriceInput,
+  PriceSummary,
+  StoreProduct,
+  StoresApi,
+  StoresError,
+} from '@/shopping/stores-api';
+import { storePricesQuery, storesKey } from '@/shopping/stores-query';
+
+const s = (key: string, vars?: Record<string, string | number>) =>
+  t(`screens.shopping.stores.${key}` as MessageKey, vars);
+
+const buttonClass = `inline-flex min-h-11 min-w-11 items-center justify-center rounded-input px-4 font-semibold aria-disabled:opacity-50 ${nativeNeutralButtonClass}`;
+const SEP = ' \u00b7 ';
+const euro = new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' });
+const money = (cents: number) => euro.format(cents / 100);
+const unitName = (unit: StoreProduct['unit']) => t(`screens.recipes.units.${unit}` as MessageKey);
+const longDate = (iso: string) =>
+  new Date(`${iso}T12:00:00Z`).toLocaleDateString('pt-PT', {
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
+  });
+
+function packText(p: Pick<StoreProduct, 'loose' | 'packSize' | 'unit'>): string {
+  if (p.loose) return s('loose');
+  return s('packText', {
+    n: new Intl.NumberFormat('pt-PT').format(p.packSize),
+    unit: unitName(p.unit),
+  });
+}
+
+function seenText(observedOn: string, today: string): string {
+  const days = daysBetween(observedOn, today);
+  if (days <= 0) return s('seenToday');
+  if (days === 1) return s('seenYesterday');
+  return s('seenDays', { n: days });
+}
+
+function errorText(error: StoresError): string {
+  if (error === 'network') return s('needsConnection');
+  if (error.code === 'PRODUCT_NOT_FOUND') return s('productNotFound');
+  if (error.code === 'STORE_PRODUCT_LIMIT') return s('productLimit');
+  if (error.status === 400) return s('badPrice');
+  return s('saveFailed');
+}
+
+/** A decimal typed with a comma or a dot; `null` when it is not a plain number. */
+function parseNumber(text: string): number | null {
+  const clean = text.trim().replace(',', '.');
+  if (!/^\d+(\.\d+)?$/.test(clean)) return null;
+  return Number(clean);
+}
+
+/** What an undone deletion needs to put the same regular price back. */
+interface Deleted {
+  storeId: string;
+  product: StoreProduct;
+  price: PriceSummary;
+}
+
+export function LojaPrecos() {
+  const { id } = useParams({ from: '/_app/compras/lojas/$id' });
+  const { stores: api, products } = useRouter().options.context;
+  const client = useQueryClient();
+  const online = useOnline();
+  const query = useQuery(storePricesQuery(api, id));
+  const today = localIsoDate(useNowMs(), 'Europe/Lisbon');
+  const [deleted, setDeleted] = useState<Deleted[]>([]);
+  const [error, setError] = useState('');
+  const undoRefs = useRef(new Map<string, HTMLButtonElement>());
+  const shown = useRef(0);
+  const busy = useRef(new Set<string>());
+  const last = deleted[deleted.length - 1]?.price.pointId;
+
+  // "Desfazer" takes the focus right after deleting (the row, and its button, are gone).
+  useEffect(() => {
+    if (deleted.length > shown.current && last) undoRefs.current.get(last)?.focus();
+    shown.current = deleted.length;
+  }, [deleted.length, last]);
+
+  const refresh = () => client.invalidateQueries({ queryKey: [...storesKey, 'prices', id] });
+  const data = query.data;
+
+  async function remove(product: StoreProduct, price: PriceSummary) {
+    if (!online || busy.current.has(price.pointId)) return;
+    busy.current.add(price.pointId);
+    setError('');
+    setDeleted((list) => [...list, { storeId: id, product, price }]);
+    const res = await api.deletePrice(price.pointId).finally(() => {
+      busy.current.delete(price.pointId);
+    });
+    if (!res.ok) {
+      setDeleted((list) => list.filter((x) => x.price.pointId !== price.pointId));
+      setError(errorText(res.error));
+    }
+    await refresh();
+  }
+
+  async function undo(item: Deleted) {
+    if (!online || busy.current.has(item.price.pointId)) return;
+    busy.current.add(item.price.pointId);
+    setDeleted((list) => list.filter((x) => x !== item));
+    const { product, price } = item;
+    const res = await api
+      .recordPrice({
+        storeId: item.storeId,
+        key: product.key,
+        ...(product.loose ? { loose: true } : { packSize: product.packSize }),
+        label: product.label,
+        priceCents: price.priceCents,
+        observedOn: price.observedOn,
+        confirm: true,
+      })
+      .finally(() => {
+        busy.current.delete(item.price.pointId);
+      });
+    if (!res.ok) {
+      setDeleted((list) => [...list, item]);
+      setError(errorText(res.error));
+    }
+    await refresh();
+  }
+
+  return (
+    <>
+      <BackLink to="/compras/lojas" label={s('pricesBack')} />
+      <Screen title={s('pricesTitle', { store: data?.store.name ?? '' })}>
+        {online ? null : (
+          <div className="mt-4">
+            <NoticeBox tone="warning" icon={<WifiOff aria-hidden="true" className="size-5" />}>
+              {s('needsConnection')}
+            </NoticeBox>
+          </div>
+        )}
+        {query.isError && data === undefined ? (
+          <div className="mt-4 flex flex-col items-start gap-3">
+            <Notice tone="danger">{s('pricesLoadFailed')}</Notice>
+            <button
+              type="button"
+              className={buttonClass}
+              onClick={() => {
+                void query.refetch();
+              }}
+            >
+              {t('states.error.retry')}
+            </button>
+          </div>
+        ) : query.isPending || !data ? (
+          <DelayedLoadingState />
+        ) : (
+          <div className="mt-4 flex flex-col gap-4">
+            {query.isError ? <Notice tone="danger">{s('pricesLoadFailed')}</Notice> : null}
+            <AddPriceForm
+              storeId={id}
+              api={api}
+              productsApi={products}
+              online={online}
+              today={today}
+              onSaved={refresh}
+            />
+            <Notice tone="danger">{error}</Notice>
+            <div role="status">
+              {deleted.length > 0 ? (
+                <ul className="flex flex-col gap-2">
+                  {deleted.map((item) => (
+                    <li key={item.price.pointId}>
+                      <NoticeBox tone="success" className="flex-wrap items-center">
+                        <span>{s('priceDeleted')}</span>{' '}
+                        <button
+                          type="button"
+                          ref={(el) => {
+                            if (el) undoRefs.current.set(item.price.pointId, el);
+                            else undoRefs.current.delete(item.price.pointId);
+                          }}
+                          className={`${buttonClass} ml-2`}
+                          aria-disabled={!online}
+                          onClick={() => void undo(item)}
+                        >
+                          {s('undo')}
+                          <span className="sr-only"> {item.product.name}</span>
+                        </button>
+                      </NoticeBox>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+            {data.products.length === 0 ? (
+              <EmptyState title={s('pricesEmptyTitle')} body={s('pricesEmptyBody')} />
+            ) : (
+              <>
+                <h2 id="precos-list" className="sr-only">
+                  {s('pricesListLabel')}
+                </h2>
+                <ul aria-labelledby="precos-list" className="flex flex-col gap-3">
+                  {data.products.map((p) => (
+                    <PriceRow
+                      key={p.storeProductId}
+                      product={p}
+                      online={online}
+                      today={today}
+                      onDelete={(price) => void remove(p, price)}
+                    />
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+        )}
+      </Screen>
+    </>
+  );
+}
+
+function PriceRow({
+  product,
+  online,
+  today,
+  onDelete,
+}: {
+  product: StoreProduct;
+  online: boolean;
+  today: string;
+  onDelete: (price: PriceSummary) => void;
+}) {
+  const price = product.price;
+  const title = product.label ? `${product.name} (${product.label})` : product.name;
+  return (
+    <li className="flex flex-col gap-1 rounded-input border border-line bg-surface p-3">
+      <h3 className="font-semibold">{title}</h3>
+      <p className="text-ink-muted">{packText(product)}</p>
+      {price ? (
+        <>
+          <p>
+            {s('priceLine', {
+              price: money(price.priceCents),
+              unitPrice: money(price.unitPrice.cents),
+              per: s(`per.${price.unitPrice.per}`),
+            })}
+          </p>
+          <p className="text-sm text-ink-muted">
+            {[
+              seenText(price.observedOn, today),
+              ...(price.freshness === 'stale' ? [s('oldPrice')] : []),
+              s(`source.${price.source}`),
+              s(`confidence.${price.confidence}`),
+            ].join(SEP)}
+          </p>
+          {price.promo ? (
+            <p className="text-sm">
+              {[
+                s('promoUntilLine', { date: longDate(price.promo.until) }),
+                money(price.promo.priceCents),
+                ...(price.promo.minPacks > 1
+                  ? [s('promoMinLine', { n: price.promo.minPacks })]
+                  : []),
+              ].join(SEP)}
+            </p>
+          ) : null}
+          <div>
+            <button
+              type="button"
+              className={buttonClass}
+              aria-disabled={!online}
+              onClick={() => {
+                if (online) onDelete(price);
+              }}
+            >
+              {s('deletePrice')}
+              <span className="sr-only"> {title}</span>
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="text-sm text-ink-muted">{s('noPrice')}</p>
+      )}
+    </li>
+  );
+}
+
+interface FormErrors {
+  product?: string;
+  price?: string;
+  pack?: string;
+  promo?: string;
+  form?: string;
+}
+
+function AddPriceForm({
+  storeId,
+  api,
+  productsApi,
+  online,
+  today,
+  onSaved,
+}: {
+  storeId: string;
+  api: StoresApi;
+  productsApi: ProductsApi;
+  online: boolean;
+  today: string;
+  onSaved: () => Promise<unknown>;
+}) {
+  const [product, setProduct] = useState<Product | null>(null);
+  const [priceText, setPriceText] = useState('');
+  const [packTextValue, setPackText] = useState('');
+  const [loose, setLoose] = useState(false);
+  const [promoUntil, setPromoUntil] = useState('');
+  const [promoMin, setPromoMin] = useState('');
+  const [errors, setErrors] = useState<FormErrors>({});
+  const [jump, setJump] = useState<{ input: PriceInput; previous: PriceSummary | null } | null>(
+    null,
+  );
+  const [saved, setSaved] = useState('');
+  const inFlight = useRef(false);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (jump) confirmRef.current?.focus();
+  }, [jump]);
+
+  function reset() {
+    setProduct(null);
+    setPriceText('');
+    setPackText('');
+    setLoose(false);
+    setPromoUntil('');
+    setPromoMin('');
+    setErrors({});
+    setJump(null);
+  }
+
+  /** Builds the request, or the errors that stop it (the server still validates). */
+  function build(): PriceInput | null {
+    const next: FormErrors = {};
+    if (!product) next.product = s('pickProduct');
+    const cents = parseEuroCents(priceText);
+    if (cents === null) next.price = s('badPrice');
+    const input: Partial<PriceInput> = { storeId };
+    if (product && !loose) {
+      const n = parseNumber(packTextValue);
+      const range = product.unit === 'unit' ? PRICE_BOUNDS.pack.unit : PRICE_BOUNDS.pack.mass;
+      if (
+        n === null ||
+        n < range.min ||
+        n > range.max ||
+        (product.unit === 'unit' && !Number.isInteger(n))
+      ) {
+        next.pack = s('badPack');
+      } else input.packSize = n;
+    }
+    if (loose) input.loose = true;
+    if (promoUntil !== '' || promoMin !== '') {
+      const min = parseNumber(promoMin);
+      const { min: lo, max: hi } = PRICE_BOUNDS.promoMinPacks;
+      if (promoUntil === '' || min === null || !Number.isInteger(min) || min < lo || min > hi) {
+        next.promo = s('promoBoth');
+      } else if (promoUntil < today || promoUntil > addDays(today, PRICE_BOUNDS.promoMaxDays)) {
+        next.promo = s('promoRange');
+      } else {
+        input.promoUntil = promoUntil;
+        input.promoMinPacks = min;
+      }
+    }
+    setErrors(next);
+    if (Object.keys(next).length > 0 || !product || cents === null) return null;
+    return { ...input, key: product.key, priceCents: cents } as PriceInput;
+  }
+
+  async function send(input: PriceInput) {
+    if (!online || inFlight.current) return;
+    inFlight.current = true;
+    setSaved('');
+    const res = await api.recordPrice(input).finally(() => {
+      inFlight.current = false;
+    });
+    if (res.ok) {
+      reset();
+      setSaved(s('saved'));
+      await onSaved();
+    } else if (
+      typeof res.error === 'object' &&
+      res.error.status === 409 &&
+      res.error.code === 'PRICE_JUMP'
+    ) {
+      setJump({ input, previous: res.previous ?? null });
+    } else {
+      setJump(null);
+      setErrors({ form: errorText(res.error) });
+    }
+  }
+
+  return (
+    <form
+      noValidate
+      className="flex flex-col gap-3 rounded-input border border-line bg-surface p-3"
+      aria-labelledby="adicionar-preco"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setJump(null);
+        const input = build();
+        if (input) void send(input);
+      }}
+    >
+      <h2 id="adicionar-preco" className="font-semibold">
+        {s('addPrice')}
+      </h2>
+      {product ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="font-semibold">{s('productChosen', { name: product.name })}</p>
+          <button
+            type="button"
+            className={buttonClass}
+            onClick={() => {
+              setProduct(null);
+              setPackText('');
+            }}
+          >
+            {s('changeProduct')}
+          </button>
+        </div>
+      ) : online ? (
+        <div className="flex flex-col gap-1">
+          <QuickAdd
+            label={s('product')}
+            exclude={[]}
+            onAdd={(p) => {
+              setProduct(p);
+              setErrors((e) => ({ ...e, product: '' }));
+            }}
+            api={productsApi}
+            headingLevel={3}
+          />
+          <Notice tone="danger">{errors.product}</Notice>
+        </div>
+      ) : null}
+      <TextField
+        label={s('price')}
+        value={priceText}
+        error={errors.price}
+        inputMode="decimal"
+        autoComplete="off"
+        disabled={!online}
+        onChange={(e) => {
+          setPriceText(e.target.value);
+        }}
+      />
+      <label className="flex min-h-11 items-center gap-2">
+        <input
+          type="checkbox"
+          className="size-5"
+          checked={loose}
+          disabled={!online}
+          onChange={(e) => {
+            setLoose(e.target.checked);
+          }}
+        />
+        <span>{s('loose')}</span>
+      </label>
+      {loose ? null : (
+        <TextField
+          label={s('packSize', { unit: product ? unitName(product.unit) : unitName('g') })}
+          value={packTextValue}
+          error={errors.pack}
+          inputMode="decimal"
+          autoComplete="off"
+          disabled={!online}
+          onChange={(e) => {
+            setPackText(e.target.value);
+          }}
+        />
+      )}
+      <TextField
+        label={s('promoUntil')}
+        type="date"
+        value={promoUntil}
+        error={errors.promo}
+        disabled={!online}
+        onChange={(e) => {
+          setPromoUntil(e.target.value);
+        }}
+      />
+      <TextField
+        label={s('promoMinPacks')}
+        value={promoMin}
+        inputMode="numeric"
+        autoComplete="off"
+        disabled={!online}
+        onChange={(e) => {
+          setPromoMin(e.target.value);
+        }}
+      />
+      {jump ? (
+        <NoticeBox tone="warning" className="flex-wrap items-center">
+          <span>{s('jump', { price: jump.previous ? money(jump.previous.priceCents) : '' })}</span>{' '}
+          <button
+            type="button"
+            ref={confirmRef}
+            className={`${buttonClass} ml-2`}
+            aria-disabled={!online}
+            onClick={() => {
+              void send({ ...jump.input, confirm: true });
+            }}
+          >
+            {s('confirm')}
+          </button>
+        </NoticeBox>
+      ) : null}
+      <Notice tone="danger">{errors.form}</Notice>
+      <Notice tone="success">{saved}</Notice>
+      <Button type="submit" aria-disabled={!online} className="self-start">
+        {s('savePrice')}
+      </Button>
+    </form>
+  );
+}

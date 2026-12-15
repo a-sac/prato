@@ -97,6 +97,17 @@ function LojasRoute() {
   );
 }
 
+const LojaPrecosLazy = lazy(() =>
+  import('@/screens/LojaPrecos').then((m) => ({ default: m.LojaPrecos })),
+);
+function LojaPrecosRoute() {
+  return (
+    <Suspense fallback={<DelayedLoadingState />}>
+      <LojaPrecosLazy />
+    </Suspense>
+  );
+}
+
 export interface RouterContext {
   queryClient: QueryClient;
   auth: AuthApi;
@@ -285,6 +296,8 @@ const routeTree = rootRoute.addChildren([
     tab('/compras/recorrentes', RecorrentesRoute),
     // Lojas (060d): the household's stores; the Compras tab stays current.
     tab('/compras/lojas', LojasRoute),
+    // Preços de uma loja (060e).
+    tab('/compras/lojas/$id', LojaPrecosRoute),
     tab('/eu', Eu),
     // Eu → Casa (012e): under the Eu tab, which stays current (`aria-current="page"`).
     tab('/eu/casa', Casa),

@@ -279,6 +279,10 @@ describe('Compras (042d)', () => {
     await setup(withList([]));
     expect(await screen.findByText(s('emptyTitle'))).toBeInTheDocument();
     expect(screen.getByRole('link', { name: t('screens.shopping.recurring.link') })).toBeVisible();
+    expect(screen.getByRole('link', { name: t('screens.shopping.stores.link') })).toHaveAttribute(
+      'href',
+      '/compras/lojas',
+    );
   });
 
   it('a rejected load shows the error state and "Tentar de novo" loads again', async () => {
