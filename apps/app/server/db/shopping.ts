@@ -359,18 +359,22 @@ export function shoppingOps(db: Db, scope: Scope): ShoppingStore {
               );
           const inserts: (typeof shoppingItem.$inferInsert)[] = [];
           for (const item of next) {
-            if (!was.has(item.id)) {
+            const prev = was.get(item.id);
+            const cols = generatedColumns(item);
+            if (!prev) {
               inserts.push({
                 id: item.id,
                 householdId: hid,
                 listId: row.id,
-                ...generatedColumns(item),
+                ...cols,
               });
               continue;
             }
+            // Unchanged lines cost no statement while the household lock is held.
+            if (JSON.stringify(generatedColumns(prev)) === JSON.stringify(cols)) continue;
             await tx
               .update(shoppingItem)
-              .set({ ...generatedColumns(item), updatedAt: stamp.at })
+              .set({ ...cols, updatedAt: stamp.at })
               .where(
                 and(
                   eq(shoppingItem.householdId, hid),
