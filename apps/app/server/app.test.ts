@@ -4,6 +4,24 @@ import { createTestAuthApp, ORIGIN, sessionCookie, USER_A } from './auth/test/ha
 import { createTestDb } from './db/test/pglite.ts';
 
 describe('createApp', () => {
+  it('sets Server-Timing on /api and /mcp and logs content-free lines only when given a sink', async () => {
+    const lines: string[] = [];
+    const logged = createApp({ commit: 'x', db: null, auth: null, log: (l) => lines.push(l) });
+    for (const path of ['/api/health', '/mcp', '/api/missing/§SENTINEL?q=§SENTINEL']) {
+      const res = await logged.request(path);
+      expect(res.headers.get('server-timing')).toMatch(/^app;dur=\d+$/);
+    }
+    expect(lines).toHaveLength(3);
+    expect(
+      lines.every((l) => /^\{"evt":"api","route":"[^"]*","status":\d+,"ms":\d+\}$/.test(l)),
+    ).toBe(true);
+    expect(lines.join('')).not.toContain('SENTINEL');
+    expect(JSON.parse(lines[0] ?? '{}')).toMatchObject({ route: '/api/health', status: 200 });
+    // No sink: the header stays, nothing is logged.
+    const quiet = await createApp({ commit: 'x', db: null, auth: null }).request('/api/health');
+    expect(quiet.headers.get('server-timing')).not.toBeNull();
+  });
+
   it('GET /api/health returns status, domain check, commit and db (unconfigured)', async () => {
     const res = await createApp({ commit: 'abc1234', db: null, auth: null }).request('/api/health');
     expect(res.status).toBe(200);

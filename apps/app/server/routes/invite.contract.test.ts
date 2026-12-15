@@ -365,7 +365,11 @@ describe('AC6 accept', () => {
 
 /** The canonical failure, as raw parts, to compare byte for byte. */
 async function parts(res: Response) {
-  return { status: res.status, headers: [...res.headers.entries()], body: await res.text() };
+  return {
+    status: res.status, // server-timing carries a runtime duration, so it is never comparable.
+    headers: [...res.headers.entries()].filter(([k]) => k !== 'server-timing'),
+    body: await res.text(),
+  };
 }
 
 describe('AC7 uniform failure', () => {

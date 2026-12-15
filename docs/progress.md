@@ -150,5 +150,7 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-15 | 060e Store prices screen `/compras/lojas/$id` (list, "Adicionar preço" with price-jump confirm, "Apagar preço" with focused "Desfazer"), `StoresApi` price methods, Lojas link, Compras link test, e2e spec | in-review | PR pending | 1 | ADR-111 |
 | 2026-12-15 | 066h Perf: lazy routes and content, domain `sideEffects:false`, bundle budget test (entry 249.95 → 199.14 kB gzip; budget 201 kB, ADR-114) | done | PR #177 | 3 | ADR-113, ADR-114 |
 | 2026-12-15 | 066f Backups runbook, release snapshot step, `restore-check` script (journal + TABLE_SCOPE tables) | in-review | PR pending | 1 | ADR-113 |
+| 2026-12-15 | 066i Perf gates: LCP project (median of 5, 4x CPU, Slow 4G), query-count ratchet + no-N+1 property, `Server-Timing` and content-free `evt: api` log line, gzip in the local static server | in-review | PR pending | 1 | ADR-115 |
 | 2026-12-15 | 060e Store prices screen `/compras/lojas/$id`, "Adicionar preço" with jump confirm, Desfazer, not-found state, API tests; 060 complete | done | PR #179 | 3 | ADR-111 |
 | 2026-12-15 | 066a e2e MCP client over real OAuth + PKCE, acceptance scenarios S1, S2, S9; 1 finding carried to 025b2b | done | PR #178 | 3 | ADR-113 |
+| 2026-12-15 | 066i Perf: LCP e2e (Chromium, throttled, median of 5, own CI step), query-count budgets with no-N+1 property, `Server-Timing` + content-free API log line; privacy review clean | done | PR #182 | 3 | ADR-113, ADR-115 |

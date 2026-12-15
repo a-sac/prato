@@ -14,6 +14,9 @@ export default getRequestListener(
     commit,
     db: client?.db ?? null,
     auth,
+    log: (line) => {
+      console.log(line);
+    },
     ...(client ? { pool: client.pool } : {}),
   }).fetch,
 );
