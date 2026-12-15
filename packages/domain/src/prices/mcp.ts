@@ -377,7 +377,7 @@ export interface RecordDigestInput {
 }
 
 /**
- * The `record` response. Failures are added in order while the response (shape included) stays
+ * The `record` response. Failures are added in order while the response (shape included when requested) stays
  * within the budget; suggestions inside an entry shrink first; `more` counts what was left out.
  */
 export function recordDigest(input: RecordDigestInput): string {
@@ -405,6 +405,7 @@ export function recordDigest(input: RecordDigestInput): string {
     }
     return [f.i, f.code, d];
   };
+  const withShape = input.withShape === true;
   const total = input.failed.length;
   const shown: unknown[] = [];
   for (const [idx, f] of input.failed.entries()) {
@@ -412,7 +413,7 @@ export function recordDigest(input: RecordDigestInput): string {
     let placed = false;
     for (let k = maxSuggest; k >= 0 && !placed; k--) {
       const e = entry(f, k);
-      const bytes = utf8Bytes(body([...shown, e], total - idx - 1));
+      const bytes = utf8Bytes(body([...shown, e], total - idx - 1, undefined, withShape));
       if (bytes <= PRICES_BRIEF_BYTES) {
         shown.push(e);
         placed = true;
@@ -430,10 +431,10 @@ export function recordDigest(input: RecordDigestInput): string {
     let acc: string[] = [];
     for (const n of input.stores) {
       const next: string[] = [...acc, n];
-      if (utf8Bytes(body(shown, more, next)) > PRICES_BRIEF_BYTES) break;
+      if (utf8Bytes(body(shown, more, next, withShape)) > PRICES_BRIEF_BYTES) break;
       acc = next;
     }
     stores = acc;
   }
-  return body(shown, more, stores, input.withShape === true);
+  return body(shown, more, stores, withShape);
 }

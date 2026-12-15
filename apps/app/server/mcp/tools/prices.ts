@@ -78,8 +78,7 @@ export async function pricesResult(deps: ToolDeps, args: PricesArgs): Promise<Ca
           : JSON.stringify({ v: 1, asOf: today, items: [], why: 'emptyList' }),
       );
     }
-    // The list was read once above; `loadBasket` reads it again inside the same transaction.
-    const loaded = await loadBasket(src, week, today);
+    const loaded = await loadBasket(src, week, today, items);
     const found = recheckCandidates({
       cmp: loaded.cmp,
       input: loaded.input,

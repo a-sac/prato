@@ -124,8 +124,10 @@ export async function loadBasket(
   src: EstimateSource,
   start: IsoDate,
   today: IsoDate,
+  /** The list items when the caller already read them (one read per transaction). */
+  preRead?: readonly ListItem[],
 ): Promise<LoadedBasket> {
-  const { items } = await src.list();
+  const items = preRead ?? (await src.list()).items;
   const lines = basketLines(items, start, today);
   const keys = [...new Set(lines.map((l) => l.key))];
 

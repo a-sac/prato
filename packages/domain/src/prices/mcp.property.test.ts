@@ -6,6 +6,7 @@ import { utf8Bytes } from '../utf8';
 import { PRICE_BOUNDS } from './bounds';
 import {
   PRICE_RECORD_SHAPE,
+  PRICES_BRIEF_BYTES,
   basketWeek,
   packText,
   parsePackText,
@@ -241,7 +242,7 @@ describe('recordDigest', () => {
           const j = JSON.parse(text) as { failed: unknown[]; more?: number; shape: string };
           expect(j.shape).toBe(PRICE_RECORD_SHAPE);
           expect(j.failed.length + (j.more ?? 0)).toBe(failed.length);
-          expect(withoutShape(text)).toBeLessThanOrEqual(610);
+          expect(utf8Bytes(text)).toBeLessThanOrEqual(PRICES_BRIEF_BYTES);
         },
       ),
       RUN,
@@ -257,7 +258,7 @@ describe('recordDigest', () => {
         stores: ['Alfa', 'Beta'],
         withShape,
       });
-      expect(withoutShape(text)).toBeLessThanOrEqual(610);
+      expect(utf8Bytes(text)).toBeLessThanOrEqual(PRICES_BRIEF_BYTES);
       expect(text).not.toMatch(/[<>]/);
     }
     const emoji = '😀'.repeat(60);
