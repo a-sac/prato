@@ -8,7 +8,8 @@ import { recipeContains } from './allergens';
 import { ingredientGrams } from './grams';
 import { matchIngredients } from './mapping';
 import { prepareRecipeInput } from './prepare';
-import { recipePool, toPlannerRecipe } from './pool';
+import { normaliseName } from '../foods/normalise';
+import { bankCandidates, bankIdOf, recipePool, toPlannerRecipe } from './pool';
 import { servingSummary } from './summary';
 import type { Ingredient, RecipeContent } from './types';
 import { validateRecipe } from './validate';
@@ -216,7 +217,8 @@ describe('recipe properties', () => {
         expect(ids).toHaveLength(household.length + bank.filter((x) => !copied.has(x.id)).length);
         for (const r of a.recipes) {
           expect(r.known).toBe(household.some((h) => h.id === r.id));
-          expect(copied.has(r.id)).toBe(false);
+          if (!r.known) expect(copied.has(bankIdOf(r.id))).toBe(false);
+          expect(r.known).toBe(bankIdOf(r.id) === null);
           expect(r.meals.length).toBeLessThanOrEqual(2);
           expect(r.tags.length).toBeLessThanOrEqual(20);
           expect(r.servings).toBeGreaterThanOrEqual(1);
@@ -241,6 +243,49 @@ describe('recipe properties', () => {
   });
 });
 /* eslint-enable @typescript-eslint/no-non-null-assertion -- end of indexing section */
+
+describe('bankCandidates (027d P5)', () => {
+  const nameArb = fc.constantFrom(
+    'Arroz de Pato',
+    'arroz de pato',
+    'Caldo Verde',
+    'Açorda',
+    'Acorda',
+  );
+  const bankArb = fc.uniqueArray(
+    fc.record({
+      id: fc.constantFrom('b-1', 'b-2', 'b-3', 'b-4', 'b-5'),
+      content: fc.record({ name: nameArb }),
+    }),
+    { selector: (b) => b.id, maxLength: 5 },
+  );
+  const householdArb = fc.array(
+    fc.record({
+      bankId: fc.option(fc.constantFrom('b-1', 'b-2', 'b-3', 'b-9'), { nil: null }),
+      nameKey: nameArb.map(normaliseName),
+      archived: fc.boolean(),
+    }),
+    { maxLength: 5 },
+  );
+  it('a subset, order-invariant, exactly the uncopied entries with a free name', () => {
+    fc.assert(
+      fc.property(bankArb, householdArb, (bank, household) => {
+        const out = bankCandidates(bank, household);
+        expect(out.every((b) => bank.includes(b))).toBe(true);
+        const rev = bankCandidates([...bank].reverse(), [...household].reverse());
+        expect([...rev].reverse()).toEqual(out);
+        for (const b of bank) {
+          const copied = household.some((h) => h.bankId === b.id);
+          const named = household.some(
+            (h) => !h.archived && h.nameKey === normaliseName(b.content.name),
+          );
+          expect(out.includes(b)).toBe(!copied && !named);
+        }
+      }),
+      cfg,
+    );
+  });
+});
 
 describe('prepareRecipeInput', () => {
   it('is idempotent and never throws, on valid recipes', () => {

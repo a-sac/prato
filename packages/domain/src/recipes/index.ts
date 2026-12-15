@@ -20,7 +20,15 @@ export {
 } from './validate';
 export { matchIngredients, type IngredientCoverage } from './mapping';
 export { servingSummary, type ServingSummary } from './summary';
-export { recipePool, toPlannerRecipe } from './pool';
+export {
+  BANK_REF_PREFIX,
+  bankCandidates,
+  bankIdOf,
+  bankRef,
+  bankRefRecipes,
+  recipePool,
+  toPlannerRecipe,
+} from './pool';
 export { linkIngredients, normaliseRecipeInput, prepareRecipeInput } from './prepare';
 export {
   fromRecipeInput,
