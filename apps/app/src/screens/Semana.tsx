@@ -346,7 +346,7 @@ export function Semana() {
   return (
     <Screen title={t('nav.week')}>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <div role="group" aria-label={t('screens.week.pickWeek')} className="flex gap-2">
+        <div role="group" aria-label={t('screens.week.pickWeek')} className="flex flex-wrap gap-2">
           {(['this', 'next'] as const).map((w) => (
             <button
               key={w}

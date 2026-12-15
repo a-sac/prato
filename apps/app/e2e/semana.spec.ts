@@ -150,10 +150,19 @@ test.describe('semana', () => {
       } else {
         await expect(pa.getByRole('heading', { name: w.yours })).toHaveCount(0);
       }
+      // Axe does not scroll: take the fixed tab bar and the sticky approve bar out of the flow so
+      // neither covers a button.
+      const floating = pa.locator('nav.fixed, div.sticky');
+      await floating.evaluateAll((els) => {
+        for (const el of els) (el as HTMLElement).style.position = 'static';
+      });
       await expectNoAxeViolations(pa);
       await pa.emulateMedia({ colorScheme: 'dark' });
       await expectNoAxeViolations(pa);
       await pa.emulateMedia({ colorScheme: 'light' });
+      await floating.evaluateAll((els) => {
+        for (const el of els) (el as HTMLElement).style.position = '';
+      });
       expect(await pa.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         360,
       );
