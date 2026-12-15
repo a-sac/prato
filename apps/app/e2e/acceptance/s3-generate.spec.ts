@@ -15,7 +15,9 @@ import {
 // S3 (PRD §5, spec 066b): 12 known recipes -> "Gerar semana". At least 70% of the shared cells
 // are known recipes, a shared dinner carries A's and B's own portions, a lunch-box day shows
 // "Marmita", and A (with an active plan) sees plan-fit badges that B never sees. Local only: it
-// writes the household's synthetic recipes, context and week, and restores them.
+// writes synthetic recipes, context and a generated week. It restores the recipes, B's portion and
+// Tuesday's attendance. It deliberately leaves A's activated plan and the generated week in place:
+// S4 and S5 run against them as a chain (the week's cells may point at deleted recipes afterwards).
 test.skip(EXTERNAL, 'needs the synthetic API and writes the household data');
 
 const w = ptPT.screens.week;
@@ -75,6 +77,7 @@ test('12 known recipes become a week: known dishes, own portions, Marmita, plan 
   const tuesday = addDays(start, 1);
   const created: string[] = [];
   let selfId = '';
+  let originalPortion: { scale: number } | null = null;
   try {
     // Seed: 12 household recipes (two can go in a lunch box), A's portion and an active plan.
     for (let i = 0; i < 12; i++) {
@@ -87,6 +90,10 @@ test('12 known recipes become a week: known dishes, own portions, Marmita, plan 
       created.push(((await res.json()) as { id: string }).id);
     }
     // B has no plan, so B's usual portion applies; with an active plan A's portions follow the plan.
+    const before = (await (await ctxB.request.get('/api/me/portion')).json()) as {
+      portion: { scale: number };
+    };
+    originalPortion = before.portion;
     const portion = await ctxB.request.patch('/api/me/portion', { headers, data: { scale: 1.5 } });
     expect(portion.status()).toBe(200);
     expect(
@@ -174,7 +181,9 @@ test('12 known recipes become a week: known dishes, own portions, Marmita, plan 
     await expectNoAxeViolations(pageB);
   } finally {
     for (const id of created) await ctxA.request.delete(`/api/recipes/${id}`, { headers });
-    await ctxB.request.patch('/api/me/portion', { headers, data: { scale: 1 } });
+    if (originalPortion !== null) {
+      await ctxB.request.patch('/api/me/portion', { headers, data: originalPortion });
+    }
     if (selfId !== '') {
       await ctxA.request.post('/api/household/context/ops', {
         headers,
