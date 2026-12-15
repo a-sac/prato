@@ -7,8 +7,14 @@
  */
 import {
   addDays,
+  type BasketComparison,
+  type EstimateLine,
+  type BasketSummary,
   basketLines,
   compareBasket,
+  type ListItem,
+  type RecheckInput,
+  type ShoppingSettings,
   type BudgetStatus,
   type IngredientUnit,
   type IsoDate,
@@ -21,6 +27,7 @@ import {
 } from '@prato/domain';
 import { readHouseholdContext, StoredContextInvalid } from '../context/store.ts';
 import type { ScopedDb } from '../db/scoped.ts';
+import type { ShoppingSnapshot } from '../db/shopping.ts';
 import { toPricePoint } from '../prices/record.ts';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -74,21 +81,62 @@ function splitOut(s: Split | null): EstimateBody['split'] {
   };
 }
 
-export async function readEstimate(
-  sdb: ScopedDb,
+/**
+ * Where the estimate reads from (spec 063b): the app builds it from `sdb` (`appEstimateSource`),
+ * the MCP tool from one narrowed transaction. Shared household tables only; no person data.
+ */
+export interface EstimateSource {
+  list(): Promise<ShoppingSnapshot>;
+  /** The household's shopping settings, or `null` when they cannot be read (read as unset). */
+  settings(): Promise<ShoppingSettings | null>;
+  shared: Pick<ScopedDb['shared'], 'select'>;
+}
+
+export function appEstimateSource(sdb: ScopedDb, today: IsoDate): EstimateSource {
+  return {
+    list: () => sdb.shopping.read(),
+    shared: sdb.shared,
+    settings: async () => {
+      try {
+        const { context } = await readHouseholdContext(sdb, today);
+        return context.shopping ?? { budgetCents: null, mainStoreId: null };
+      } catch (e) {
+        if (!(e instanceof StoredContextInvalid)) throw e;
+        console.error(['context_doc_invalid', ...e.codes].join(':'));
+        return null;
+      }
+    },
+  };
+}
+
+export interface LoadedBasket {
+  items: readonly ListItem[];
+  lines: readonly EstimateLine[];
+  settings: EstimateBody['settings'];
+  storeRows: readonly { id: string; name: string }[];
+  input: RecheckInput;
+  cmp: BasketComparison;
+  summary: BasketSummary;
+}
+
+/** Reads and compares the basket of `start`'s week; shared by the app route and the MCP tool. */
+export async function loadBasket(
+  src: EstimateSource,
   start: IsoDate,
   today: IsoDate,
-): Promise<EstimateBody> {
-  const { items } = await sdb.shopping.read();
+  /** The list items when the caller already read them (one read per transaction). */
+  preRead?: readonly ListItem[],
+): Promise<LoadedBasket> {
+  const items = preRead ?? (await src.list()).items;
   const lines = basketLines(items, start, today);
   const keys = [...new Set(lines.map((l) => l.key))];
 
-  const storeRows = await sdb.shared.select('store', { where: (t, o) => o.isNull(t.archivedAt) });
+  const storeRows = await src.shared.select('store', { where: (t, o) => o.isNull(t.archivedAt) });
   const liveIds = new Set(storeRows.map((s) => s.id));
   const sps =
     keys.length === 0 || storeRows.length === 0
       ? []
-      : await sdb.shared.select('store_product', {
+      : await src.shared.select('store_product', {
           where: (t, o) => o.and(o.isNull(t.archivedAt), o.inArray(t.itemKey, keys)),
         });
   const liveSps = sps.filter((sp) => liveIds.has(sp.storeId));
@@ -96,7 +144,7 @@ export async function readEstimate(
   const pts =
     liveSps.length === 0
       ? []
-      : await sdb.shared.select('price_point', {
+      : await src.shared.select('price_point', {
           where: (t, o) =>
             o.and(
               o.inArray(
@@ -107,18 +155,11 @@ export async function readEstimate(
             ),
         });
 
-  let settings: EstimateBody['settings'] = { budgetCents: null, mainStoreId: null };
-  try {
-    const { context } = await readHouseholdContext(sdb, today);
-    const s = context.shopping;
-    settings = {
-      budgetCents: s?.budgetCents ?? null,
-      mainStoreId: s?.mainStoreId && liveIds.has(s.mainStoreId) ? s.mainStoreId : null,
-    };
-  } catch (e) {
-    if (!(e instanceof StoredContextInvalid)) throw e;
-    console.error(['context_doc_invalid', ...e.codes].join(':'));
-  }
+  const s = await src.settings();
+  const settings: EstimateBody['settings'] = {
+    budgetCents: s?.budgetCents ?? null,
+    mainStoreId: s?.mainStoreId && liveIds.has(s.mainStoreId) ? s.mainStoreId : null,
+  };
 
   const spsByStore = new Map<string, typeof liveSps>();
   for (const sp of liveSps) {
@@ -136,6 +177,7 @@ export async function readEstimate(
     const own = spsByStore.get(s.id) ?? [];
     return {
       id: s.id,
+      name: s.name,
       storeProducts: own.map((sp) => ({
         id: sp.id,
         key: sp.itemKey,
@@ -148,10 +190,21 @@ export async function readEstimate(
     };
   });
 
-  const summary = summariseBasket(compareBasket({ lines, stores: compareStores, today }), {
+  const input: RecheckInput = { lines, stores: compareStores, today };
+  const cmp = compareBasket(input);
+  const summary = summariseBasket(cmp, {
     mainStoreId: settings.mainStoreId,
     budgetCents: settings.budgetCents,
   });
+  return { items, lines, settings, storeRows, input, cmp, summary };
+}
+
+export async function readEstimate(
+  src: EstimateSource,
+  start: IsoDate,
+  today: IsoDate,
+): Promise<EstimateBody> {
+  const { items, lines, settings, storeRows, summary } = await loadBasket(src, start, today);
 
   const storeName = new Map(storeRows.map((s) => [s.id, s.name] as const));
   const lineName = new Map(items.map((i) => [i.id, i.name] as const));

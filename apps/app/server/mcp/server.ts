@@ -9,6 +9,7 @@ import { registerAdicionarReceitasPrompt } from './prompts/adicionar-receitas.ts
 import { registerImportarPlanoPrompt } from './prompts/importar-plano.ts';
 import { BODY_ACTIONS, registerBodyTool } from './tools/body.ts';
 import { LOG_ACTIONS } from './tools/log.ts';
+import { PRICES_ACTIONS, registerPricesTool } from './tools/prices.ts';
 import { PLAN_RULES_ACTIONS } from './tools/plan-rules.ts';
 import { RECIPES_ACTIONS } from './tools/recipes.ts';
 import { registerContextTool } from './tools/context.ts';
@@ -39,6 +40,7 @@ export const TOOL_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   log: LOG_ACTIONS,
   recipes: RECIPES_ACTIONS,
   body: BODY_ACTIONS,
+  prices: PRICES_ACTIONS,
 };
 
 /** Every tool name, for content-free logging (`tool` is logged only if it is one of these). */
@@ -57,6 +59,7 @@ export function buildMcpServer(deps: ToolDeps): McpServer {
   registerLogTool(server, deps);
   registerRecipesTool(server, deps);
   registerBodyTool(server, deps);
+  registerPricesTool(server, deps);
   registerImportarPlanoPrompt(server);
   registerAdicionarReceitasPrompt(server);
   return server;

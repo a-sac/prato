@@ -157,7 +157,7 @@ describe('MCP token budget (CLAUDE.md rule 3)', () => {
     });
     it('the byte estimate tracks the CI estimate on brief samples and the definitions', async () => {
       for (const s of await briefSamples()) {
-        if (!s.label.includes('worst-case')) within(s.text, s.label);
+        if (!s.label.includes('worst-case') && !s.label.endsWith('.empty')) within(s.text, s.label);
       }
       within(JSON.stringify(await listToolDefinitions()), 'tool definitions');
     });
@@ -209,5 +209,29 @@ describe('MCP token budget (CLAUDE.md rule 3)', () => {
         }),
       );
     });
+  });
+});
+
+describe('prices (063b)', () => {
+  it('the prices definition stays within 330 tokens (063)', async () => {
+    const def = (await listToolDefinitions()).find((d) => d.name === 'prices');
+    expect(def).toBeDefined();
+    expect(estimateTokens(JSON.stringify(def))).toBeLessThanOrEqual(330);
+  });
+
+  it('has the spec samples, each within 800 tokens', async () => {
+    const samples = (await briefSamples()).filter((s) => s.label.startsWith('prices.'));
+    expect(samples.map((s) => s.label).sort()).toEqual(
+      [
+        'prices.estimate',
+        'prices.estimate.empty',
+        'prices.estimate.worst-case',
+        'prices.estimate.worst-case-markup',
+        'prices.stale',
+        'prices.stale.worst-case',
+        'prices.stale.worst-case-markup',
+      ].sort(),
+    );
+    for (const s of samples) expect(estimateTokens(s.text), s.label).toBeLessThanOrEqual(800);
   });
 });

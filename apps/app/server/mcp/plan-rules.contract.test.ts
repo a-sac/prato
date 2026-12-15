@@ -116,7 +116,14 @@ describe('022b tools/list', () => {
     const client = await connectMcp(w.h.app, w.tokens.a);
     try {
       const { tools } = await client.listTools();
-      expect(tools.map((x) => x.name)).toEqual(['context', 'plan_rules', 'log', 'recipes', 'body']);
+      expect(tools.map((x) => x.name)).toEqual([
+        'context',
+        'plan_rules',
+        'log',
+        'recipes',
+        'body',
+        'prices',
+      ]);
       const tool = tools.find((x) => x.name === 'plan_rules');
       expect(tool?.annotations).toEqual({
         readOnlyHint: false,

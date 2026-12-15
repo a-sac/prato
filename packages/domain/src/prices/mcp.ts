@@ -305,6 +305,19 @@ export function estimateDigest(input: EstimateDigestInput): string {
   });
 }
 
+/** `{ error: "unknownStore", known }`: store names added while the page fits; one always shows. */
+export function unknownStoreDigest(known: readonly string[]): string {
+  const page = (n: number): string => {
+    const more = known.length - n;
+    return render({
+      error: 'unknownStore',
+      known: known.slice(0, n),
+      ...(more > 0 ? { more } : {}),
+    });
+  };
+  return fit(known.length, page);
+}
+
 export type StaleEmptyWhy = 'emptyList' | 'noStores' | 'allFresh';
 
 /** Why `stale` has nothing to show. */
@@ -364,11 +377,16 @@ export interface RecordDigestInput {
 }
 
 /**
- * The `record` response. Failures are added in order while the response (shape included) stays
+ * The `record` response. Failures are added in order while the response (shape included when requested) stays
  * within the budget; suggestions inside an entry shrink first; `more` counts what was left out.
  */
 export function recordDigest(input: RecordDigestInput): string {
-  const body = (failed: readonly unknown[], more: number, stores?: readonly string[]): string =>
+  const body = (
+    failed: readonly unknown[],
+    more: number,
+    stores?: readonly string[],
+    shape = false,
+  ): string =>
     render({
       v: 1,
       saved: input.saved,
@@ -376,7 +394,7 @@ export function recordDigest(input: RecordDigestInput): string {
       failed,
       ...(more > 0 ? { more } : {}),
       ...(stores && stores.length > 0 ? { stores } : {}),
-      ...(input.withShape ? { shape: PRICE_RECORD_SHAPE } : {}),
+      ...(shape ? { shape: PRICE_RECORD_SHAPE } : {}),
     });
   const entry = (f: RecordFailure, keepSuggest: number): unknown[] => {
     if (!f.detail) return [f.i, f.code];
@@ -387,6 +405,7 @@ export function recordDigest(input: RecordDigestInput): string {
     }
     return [f.i, f.code, d];
   };
+  const withShape = input.withShape === true;
   const total = input.failed.length;
   const shown: unknown[] = [];
   for (const [idx, f] of input.failed.entries()) {
@@ -394,7 +413,7 @@ export function recordDigest(input: RecordDigestInput): string {
     let placed = false;
     for (let k = maxSuggest; k >= 0 && !placed; k--) {
       const e = entry(f, k);
-      const bytes = utf8Bytes(body([...shown, e], total - idx - 1));
+      const bytes = utf8Bytes(body([...shown, e], total - idx - 1, undefined, withShape));
       if (bytes <= PRICES_BRIEF_BYTES) {
         shown.push(e);
         placed = true;
@@ -412,10 +431,10 @@ export function recordDigest(input: RecordDigestInput): string {
     let acc: string[] = [];
     for (const n of input.stores) {
       const next: string[] = [...acc, n];
-      if (utf8Bytes(body(shown, more, next)) > PRICES_BRIEF_BYTES) break;
+      if (utf8Bytes(body(shown, more, next, withShape)) > PRICES_BRIEF_BYTES) break;
       acc = next;
     }
     stores = acc;
   }
-  return body(shown, more, stores);
+  return body(shown, more, stores, withShape);
 }
