@@ -22,6 +22,7 @@ const QUERY_BUDGET = {
   today: 5,
   shopping: 9,
   shoppingOps: 18,
+  shoppingEstimate: 11,
   mcpContext: 4,
 } as const;
 type Route = keyof typeof QUERY_BUDGET;
@@ -91,6 +92,22 @@ async function measureAt(volume: number): Promise<Record<Route, number>> {
      from generate_series(1, ${String(volume)}) n`,
   );
 
+  // Stores, store products and price points grow with the volume too (064b).
+  await t.query(
+    `insert into store (household_id, name, name_key)
+     select '${h1}', 'Loja ' || n, 'loja ' || n from generate_series(1, ${String(volume)}) n`,
+  );
+  await t.query(
+    `insert into store_product (household_id, store_id, item_key, unit, pack_size)
+     select '${h1}', s.id, 'name:item-' || n, 'g', 100
+     from store s, generate_series(1, ${String(volume)}) n where s.household_id = '${h1}'`,
+  );
+  await t.query(
+    `insert into price_point (household_id, store_product_id, price_cents, observed_on, source, confidence)
+     select household_id, id, 100 + n, '2026-11-20', 'manual', 'high'
+     from store_product, generate_series(1, 2) n where household_id = '${h1}'`,
+  );
+
   const count = async (fn: () => Promise<Response>): Promise<number> => {
     counting = [];
     const res = await fn();
@@ -110,6 +127,7 @@ async function measureAt(volume: number): Promise<Record<Route, number>> {
         ops: [{ op: 'add', id: ID(1), key: 'food:arroz-cru', at: NOW.getTime() }],
       }),
     ),
+    shoppingEstimate: await count(() => call('GET', `/api/shopping/estimate?start=${THIS}`)),
     mcpContext: await count(() => mcpPost(w.h.app, toolsCall('context'), { token: w.tokens.a })),
   };
 }
