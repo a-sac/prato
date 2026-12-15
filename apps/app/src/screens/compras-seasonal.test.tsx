@@ -19,8 +19,11 @@ vi.setConfig({ testTimeout: 30_000 });
 
 beforeEach(() => {
   window.localStorage.clear();
+  // Wednesday of the THIS_START week: the card only shows for the current or a future week.
+  vi.useFakeTimers({ now: Date.parse('2025-12-10T12:00:00Z'), toFake: ['Date'] });
 });
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   onlineManager.setOnline(true);
 });
@@ -125,6 +128,30 @@ describe('Compras seasonal card (047b)', () => {
     const user = userEvent.setup();
     await setup();
     await screen.findByText(t('screens.shopping.addLabel'));
+    expect(screen.queryByRole('region', { name: s('title') })).toBeNull();
+    await user.click(screen.getByRole('button', { name: t('screens.week.nextWeek') }));
+    expect(await card()).toBeTruthy();
+  });
+});
+
+describe('Compras seasonal card by week (047b AC5)', () => {
+  it('shows no card for a week before the current one, and shows it for the current week', async () => {
+    const user = userEvent.setup();
+    await setup(
+      shoppingBody({
+        weeks: [
+          { start: '2025-12-01', status: 'aprovada', list: LIST },
+          { start: THIS_START, status: 'aprovada', list: LIST },
+        ],
+        items: [],
+        recipes: {},
+      }),
+    );
+    expect(await card()).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: t('screens.week.thisWeek') }));
+    expect(screen.getByRole('button', { name: t('screens.week.thisWeek') }).ariaPressed).toBe(
+      'true',
+    );
     expect(screen.queryByRole('region', { name: s('title') })).toBeNull();
     await user.click(screen.getByRole('button', { name: t('screens.week.nextWeek') }));
     expect(await card()).toBeTruthy();

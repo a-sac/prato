@@ -1,4 +1,4 @@
-import { defaultListWeek, listSections, localIsoDate } from '@prato/domain';
+import { defaultListWeek, listSections, localIsoDate, weekStart } from '@prato/domain';
 import type { HouseholdProduct, IsoDate, ListItem, Product } from '@prato/domain';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@tanstack/react-router';
@@ -134,8 +134,11 @@ export function Compras() {
     [view],
   );
   const { dismissed, dismiss: dismissSeasonal } = useSeasonalDismissed(start);
+  // Spec 047b AC5: past weeks show no card. The server's weeks can lag a screen left open, so the
+  // current week comes from the clock.
+  const currentWeek = weekStart(localIsoDate(Math.max(sync.now(), nowMs), 'Europe/Lisbon'));
   const seasonal = useSeasonalSuggestion({
-    enabled: !!data && !!start && !selecting && !dismissed && start >= data.weeks[0].start,
+    enabled: !!data && !!start && !selecting && !dismissed && start >= currentWeek,
     week: start,
     rows: productRows.data,
     onList: openKeys,
