@@ -8,7 +8,7 @@ import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures
 test.skip(EXTERNAL, 'needs the stored synthetic sessions');
 
 const s = ptPT.screens.shopping.seasonal;
-const ADD_NAME = /^Adicionar (.+) à lista$/;
+const ADD_NAME = /^Adicionar à lista: (.+)$/;
 
 test.describe('Compras seasonal card', () => {
   test.skip(({ viewport }) => (viewport?.width ?? 0) > 400, 'mobile-360 only');

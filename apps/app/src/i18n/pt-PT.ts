@@ -267,7 +267,7 @@ export const ptPT = {
         prompt: 'Porque não experimentar {phrase} esta semana?',
         why: 'É da época em Portugal.',
         add: 'Adicionar à lista',
-        addNamed: 'Adicionar {name} à lista',
+        addNamed: 'Adicionar à lista: {name}',
         dismiss: 'Agora não',
         dismissed: 'Fica para outra semana.',
       },
