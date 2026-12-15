@@ -100,12 +100,12 @@ async function setup(
     receipts: api,
   });
   await router.load();
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return { api, stores, router };
+  return { api, stores, router, queryClient, unmount };
 }
 
 const file = (type = 'application/pdf') => new File(['x'], 'talao', { type });
@@ -435,6 +435,53 @@ describe('Talao (062e)', () => {
       'aria-disabled',
       'true',
     );
+  });
+
+  it('locks the store, date, rows and discard while saving, then shows the saved banner', async () => {
+    const api = receiptApi();
+    let release: (v: Awaited<ReturnType<ReceiptApi['record']>>) => void = () => undefined;
+    vi.mocked(api.record).mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    await setup([ARROZ], { api });
+    const user = userEvent.setup();
+    await readReceipt(user);
+    await waitFor(() => {
+      expect(arrozRow()).toBeChecked();
+    });
+    await user.click(screen.getByRole('button', { name: R('saveOne') }));
+    expect(screen.getByRole('combobox', { name: R('store') })).toBeDisabled();
+    expect(screen.getByLabelText(R('date'))).toBeDisabled();
+    expect(screen.getByRole('button', { name: R('discard') })).toBeDisabled();
+    release({ ok: true, pointIds: ['p1'], filledLabels: [] });
+    expect(await screen.findByText(R('savedOne', { store: 'Loja Um' }))).toBeInTheDocument();
+    expect(screen.queryByText(R('discarded'))).toBeNull();
+  });
+
+  it('keeps the receipt out of storage and the query cache, and drops it on unmount', async () => {
+    const view = await setup();
+    const user = userEvent.setup();
+    await readReceipt(user);
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+    const cached = JSON.stringify(
+      view.router.options.context.queryClient
+        .getQueryCache()
+        .getAll()
+        .map((q) => q.state.data),
+    );
+    expect(cached).not.toContain('ARROZ CRU 1KG 1,89');
+    expect(cached).not.toContain('LEITE UHT 1L');
+    view.unmount();
+    render(
+      <QueryClientProvider client={view.queryClient}>
+        <RouterProvider router={view.router} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByLabelText(R('pick'))).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: R('review') })).toBeNull();
   });
 
   it('warns when the sum differs from the total', async () => {

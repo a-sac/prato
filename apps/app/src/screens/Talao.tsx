@@ -2,18 +2,13 @@ import {
   addDays,
   guessStore,
   localIsoDate,
-  loosePackSize,
-  parseEuroCents,
   parseReceipt,
-  priceJump,
-  rowFromItem,
-  suggestMatch,
-  toReceiptPoints,
-  unitPrice,
+  reviewState,
+  type CurrentStoreProduct,
   type ParsedReceipt,
   type Product,
   type ReceiptStoreProduct,
-  type ReviewRow as DomainRow,
+  type RowEdit,
 } from '@prato/domain';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter, useSearch } from '@tanstack/react-router';
@@ -44,18 +39,7 @@ const pickClass = `${buttonClass} cursor-pointer focus-within:outline-2 focus-wi
 
 type Phase = 'pick' | 'reading' | 'review' | 'saving' | 'saved';
 
-/** What the person changed on one line; everything else is derived from the parsed receipt. */
-interface Edit {
-  ticked?: boolean;
-  /** `null` clears a remembered or suggested product. */
-  picked?: { key: string; name: string; unit: 'g' | 'ml' | 'unit'; packSize: number | null } | null;
-  packText?: string;
-  priceText?: string;
-  choosing?: boolean;
-  confirmed?: boolean;
-  /** A 409 `PRICE_JUMP` from the server: the price it differs from. */
-  serverJump?: number | null;
-}
+type Edit = { -readonly [K in keyof RowEdit]: RowEdit[K] };
 
 interface Saved {
   pointIds: string[];
@@ -64,14 +48,6 @@ interface Saved {
   storeId: string;
   storeName: string;
 }
-
-const centsText = (c: number) => (c / 100).toFixed(2).replace('.', ',');
-const packNumber = (text: string): number | null => {
-  const clean = text.trim().replace(',', '.');
-  if (!/^\d+(\.\d+)?$/.test(clean)) return null;
-  const n = Number(clean);
-  return n > 0 ? n : null;
-};
 
 export function Talao() {
   const { loja } = useSearch({ from: '/_app/compras/talao' });
@@ -137,133 +113,23 @@ export function Talao() {
   );
   const pricesReady = storeId === '' || !prices.isPending;
 
+  const current = useMemo<CurrentStoreProduct[]>(
+    () => (prices.data?.products ?? []).map((p) => ({ ...p })),
+    [prices.data],
+  );
   const built = useMemo(() => {
     if (!parsed || !index || !pricesReady) return null;
-    const current = prices.data?.products ?? [];
-    const items = parsed.receipt.items.map((item) => {
-      const match = suggestMatch(item, { index, storeProducts, storeId, today });
-      const base = rowFromItem(item, match, parsed.origin);
-      const e = edits[item.line] ?? {};
-      const picked = e.picked;
-      const remembered = match.kind === 'remembered' ? match : null;
-      const key = picked === undefined ? base.key : (picked?.key ?? null);
-      const unit = picked === undefined ? base.unit : (picked?.unit ?? null);
-      const productName =
-        picked === undefined
-          ? (current.find((p) => p.key === remembered?.key)?.name ?? null)
-          : (picked?.name ?? null);
-      const initialPack =
-        picked === undefined
-          ? base.packSize === null
-            ? ''
-            : String(base.packSize).replace('.', ',')
-          : picked?.packSize == null
-            ? ''
-            : String(picked.packSize).replace('.', ',');
-      const packText = e.packText ?? initialPack;
-      const priceText = e.priceText ?? centsText(item.unitPriceCents);
-      const loose = base.loose;
-      const priceCents = parseEuroCents(priceText);
-      const packSize = loose ? null : packNumber(packText);
-      const existing = current.find(
-        (p) => p.key === key && p.loose === loose && (loose || p.packSize === packSize) && p.price,
-      );
-      const ep = existing?.price;
-      const alreadySaved =
-        key !== null &&
-        priceCents !== null &&
-        ep?.priceCents === priceCents &&
-        ep.observedOn === date &&
-        ep.source === 'receipt';
-      const row: DomainRow = {
-        ...base,
-        ticked: e.ticked ?? (picked ? !alreadySaved : base.ticked && !alreadySaved),
-        key,
-        unit,
-        packSize,
-        priceCents,
-        priceEdited: e.priceText !== undefined,
-      };
-      return { item, match, e, row, productName, packText, priceText, existing, alreadySaved };
+    return reviewState({
+      items: parsed.receipt.items,
+      origin: parsed.origin,
+      match: { index, storeProducts, storeId, today },
+      current,
+      edits,
+      date,
+      dateOk: dateError === '',
     });
-    const ok = dateError === '';
-    const points = toReceiptPoints(
-      items.map((i) => i.row),
-      storeId,
-      ok ? date : today,
-    );
-    return { items, points };
-  }, [
-    parsed,
-    index,
-    pricesReady,
-    prices.data,
-    storeProducts,
-    storeId,
-    today,
-    edits,
-    date,
-    dateError,
-  ]);
-
-  const views = useMemo<RowView[]>(() => {
-    if (!built) return [];
-    const dup = new Set(built.points.duplicates);
-    const skipped = new Set(built.points.skipped);
-    return built.items.map((i, n) => {
-      const { row, e } = i;
-      const priceValid = row.priceCents !== null && row.priceCents > 0;
-      const packValid = row.loose || row.packSize !== null;
-      const looseCount = row.loose && row.unit === 'unit';
-      let jump: RowView['jump'] = null;
-      if (e.confirmed !== true) {
-        if (e.serverJump !== undefined) jump = { previousCents: e.serverJump };
-        else if (
-          row.key !== null &&
-          row.unit !== null &&
-          row.priceCents !== null &&
-          packValid &&
-          i.existing?.price
-        ) {
-          const next = unitPrice({
-            priceCents: row.priceCents,
-            packSize: row.loose ? loosePackSize(row.unit) : (row.packSize ?? 1),
-            unit: row.unit,
-            loose: row.loose,
-          });
-          if (priceJump(i.existing.price.unitPrice, next)) {
-            jump = { previousCents: i.existing.price.priceCents };
-          }
-        }
-      }
-      const duplicate = dup.has(n);
-      const complete =
-        row.key !== null &&
-        priceValid &&
-        packValid &&
-        !looseCount &&
-        !duplicate &&
-        !skipped.has(n) &&
-        jump === null;
-      return {
-        id: i.item.line,
-        item: i.item,
-        match: i.match,
-        row,
-        productName: i.productName,
-        packText: i.packText,
-        priceText: i.priceText,
-        choosing: i.e.choosing === true,
-        alreadySaved: i.alreadySaved,
-        jump,
-        looseCount,
-        duplicate,
-        priceValid,
-        packValid,
-        complete,
-      };
-    });
-  }, [built]);
+  }, [parsed, index, pricesReady, current, storeProducts, storeId, today, edits, date, dateError]);
+  const views: readonly RowView[] = built?.items ?? [];
 
   const tickedViews = views.filter((v) => v.row.ticked);
   const canSave =
@@ -588,6 +454,7 @@ export function Talao() {
                 <SelectField
                   label={r('store')}
                   value={storeId}
+                  disabled={saving}
                   onChange={(e) => {
                     setStoreChoice(e.target.value);
                     setEdits({});
@@ -605,6 +472,7 @@ export function Talao() {
                 label={r('date')}
                 type="date"
                 value={date}
+                disabled={saving}
                 error={dateError}
                 onChange={(e) => {
                   setDateText(e.target.value);
@@ -619,7 +487,7 @@ export function Talao() {
                   <h3 id="talao-lines" className="font-semibold">
                     {r('lines')}
                   </h3>
-                  <ul aria-labelledby="talao-lines" className="flex flex-col gap-3">
+                  <ul aria-labelledby="talao-lines" className="flex flex-col gap-3" inert={saving}>
                     {views.map((v) => (
                       <ReviewRow
                         key={v.id}
@@ -645,7 +513,8 @@ export function Talao() {
                 </Button>
                 <button
                   type="button"
-                  className={buttonClass}
+                  className={`${buttonClass} disabled:opacity-50`}
+                  disabled={saving}
                   onClick={() => {
                     reset(r('discarded'));
                   }}

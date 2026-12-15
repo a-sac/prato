@@ -1,4 +1,4 @@
-import type { ParsedItem, Product, ReceiptMatch, ReviewRow as DomainRow } from '@prato/domain';
+import type { Product, ReviewItemState } from '@prato/domain';
 import { useEffect, useRef } from 'react';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
 import { Notice, NoticeBox } from '@/components/notice';
@@ -17,25 +17,8 @@ const buttonClass = `inline-flex min-h-11 min-w-11 items-center justify-center r
 const inputClass =
   'min-h-11 w-full rounded-input border border-field-border bg-surface px-3 text-ink';
 
-/** Everything the screen derives for one receipt line. */
-export interface RowView {
-  id: number;
-  item: ParsedItem;
-  match: ReceiptMatch;
-  row: DomainRow;
-  productName: string | null;
-  packText: string;
-  priceText: string;
-  choosing: boolean;
-  alreadySaved: boolean;
-  /** The price breaks the ×3 rule against the store's current price and is not confirmed yet. */
-  jump: { previousCents: number | null } | null;
-  looseCount: boolean;
-  duplicate: boolean;
-  priceValid: boolean;
-  packValid: boolean;
-  complete: boolean;
-}
+/** Everything the screen derives for one receipt line (see `reviewState`). */
+export type RowView = ReviewItemState;
 
 export interface RowActions {
   tick: (id: number, ticked: boolean) => void;
