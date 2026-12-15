@@ -68,7 +68,13 @@ interface Body {
     missing: number;
   }[];
   verdict: { kind: string; storeId?: string; reason?: string };
-  split: { primary: string; secondary: string; moved: string[]; fills: string[] } | null;
+  split: {
+    primary: string;
+    secondary: string;
+    moved: string[];
+    fills: string[];
+    saving: { low: number; mid: number; high: number };
+  } | null;
   reference: { storeId: string; low: number; mid: number; high: number } | null;
   missing: string[];
   budget: { status: string; over: unknown } | null;
@@ -295,7 +301,7 @@ describe('GET /api/shopping/estimate', () => {
     else exact(body.verdict, ['kind', 'reason'], 'verdict');
     expect(body.split).not.toBeNull();
     exact(body.split, ['primary', 'secondary', 'moved', 'fills', 'saving'], 'split');
-    exact((body.split as { saving: unknown }).saving, money, 'split.saving');
+    exact(body.split?.saving, money, 'split.saving');
     expect(body.reference).not.toBeNull();
     exact(body.reference, [...money, 'storeId', 'missing'], 'reference');
     expect(body.budget).not.toBeNull();
