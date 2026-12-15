@@ -10,15 +10,16 @@ import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { api, seedLinkedHouseholds, type Household } from '../http/test/api.ts';
 
 // Wednesday 2026-03-04 in Lisbon: this week starts Monday 03-02.
-const NOW = new Date('2026-03-04T10:00:00Z');
+let now = new Date('2026-03-04T10:00:00Z');
 const THIS = '2026-03-02';
 
 let t: TestDb;
 let hh: Household;
 
 beforeEach(async () => {
+  now = new Date('2026-03-04T10:00:00Z');
   t = await createTestDb();
-  hh = await seedLinkedHouseholds(t.db, { app: { clock: () => NOW, newSeed: () => 12345 } });
+  hh = await seedLinkedHouseholds(t.db, { app: { clock: () => now, newSeed: () => 12345 } });
 });
 afterEach(async () => {
   await t.close();
@@ -275,27 +276,63 @@ describe('AC8 route', () => {
   });
 });
 
+/** Every public table as ordered JSON rows, so a leak into any table shows up as a diff. */
+async function snapshot(): Promise<Record<string, unknown[]>> {
+  const tables = await t.query<{ table_name: string }>(
+    `select table_name from information_schema.tables
+     where table_schema = 'public' and table_type = 'BASE TABLE' order by table_name`,
+  );
+  const out: Record<string, unknown[]> = {};
+  for (const { table_name } of tables) {
+    if (table_name === 'session' || table_name === '__drizzle_migrations') continue;
+    out[table_name] = await t.query(
+      `select to_jsonb(x) as r from "${table_name}" x order by to_jsonb(x)::text`,
+    );
+  }
+  return out;
+}
+
 describe('Privacy (G6)', () => {
-  it('only week_plan changes; person rows, mine and approvals stay byte-identical', async () => {
+  it('only week_plan changes; person rows, mine, options and approvals stay byte-identical', async () => {
     const { w, shared } = await setup();
     const rev = (await view(await approve(a(), w.rev))).rev;
-    const personsBefore = await t.query(
-      `select person_id, doc, rev from week_plan_person order by person_id, week_plan_id`,
-    );
-    const mineBefore = [await get(a()), await get(b())].map(async (r) => (await view(r)).mine);
-    const before = await Promise.all(mineBefore);
+    const optionsOf = async (who: Who) =>
+      (
+        await api(
+          who.app,
+          'GET',
+          `/api/weeks/${THIS}/meals/${encodeURIComponent(shared.key)}/options`,
+          { cookie: who.cookie },
+        )
+      ).text();
+    const observe = async () => {
+      const views = [await view(await get(a())), await view(await get(b()))];
+      return {
+        mine: views.map((v) => v.mine),
+        approved: views.map((v) => v.members.map((m) => [m.id, m.approved])),
+        options: [await optionsOf(a()), await optionsOf(b())],
+      };
+    };
+    const tablesBefore = await snapshot();
+    const before = await observe();
     expect((await put(a(), shared.key, rev, G)).status).toBe(200);
-    expect(
-      await t.query(
-        `select person_id, doc, rev from week_plan_person order by person_id, week_plan_id`,
-      ),
-    ).toEqual(personsBefore);
-    const after = await Promise.all(
-      [await get(a()), await get(b())].map(async (r) => (await view(r)).mine),
+    const tablesAfter = await snapshot();
+    expect(await observe()).toEqual(before);
+    const changed = Object.keys(tablesAfter).filter(
+      (k) => JSON.stringify(tablesAfter[k]) !== JSON.stringify(tablesBefore[k]),
     );
-    expect(after).toEqual(before);
-    const doc = JSON.stringify(await storedDoc());
-    expect(doc).not.toContain(hh.ids.personA + '","adults');
+    expect(changed).toEqual(['week_plan']);
+    const stored = (await storedDoc()).guests ?? [];
+    expect(stored).toHaveLength(1);
+    for (const g of stored)
+      expect(Object.keys(g).sort()).toEqual([
+        'adults',
+        'children',
+        'date',
+        'label',
+        'meal',
+        'scale',
+      ]);
   });
 
   it('household C never reads or changes H1', async () => {
@@ -319,5 +356,45 @@ describe('AC9 regenerate', () => {
     const v = await view(res);
     expect(v.guests).toEqual([{ date: shared.date, meal: shared.meal, ...G }]);
     expect((await storedDoc()).guests).toHaveLength(1);
+  });
+
+  it('drops guests dated before today', async () => {
+    await seedRecipes();
+    await lunchboxRoutine();
+    now = new Date('2026-03-02T10:00:00Z'); // Monday: the week still has its first days
+    const w = await generate();
+    const early = w.meals.find((m) => m.kind === 'shared' && m.date === '2026-03-02');
+    if (!early) throw new Error('no Monday shared cell');
+    const set = await put(a(), early.key, w.rev, G);
+    expect(set.status).toBe(200);
+    const rev = (await view(set)).rev;
+    expect((await storedDoc()).guests).toHaveLength(1);
+    now = new Date('2026-03-04T10:00:00Z');
+    const res = await regenerate(a(), rev);
+    expect(res.status).toBe(201);
+    expect((await view(res)).guests).toEqual([]);
+    expect((await storedDoc()).guests).toBeUndefined();
+  });
+
+  it('drops guests whose meal has no eaters at home any more', async () => {
+    const { w, shared } = await setup();
+    const rev = (await view(await put(a(), shared.key, w.rev, G))).rev;
+    const out = await api(a().app, 'POST', '/api/household/context/ops', {
+      cookie: a().cookie,
+      body: {
+        ops: [hh.ids.personA, hh.ids.personB].map((memberId) => ({
+          op: 'setAttendance',
+          memberId,
+          from: '2026-03-04',
+          meals: ['lunch', 'dinner'],
+          value: 'out',
+        })),
+      },
+    });
+    expect(out.status).toBe(200);
+    const res = await regenerate(a(), rev);
+    expect(res.status).toBe(201);
+    expect((await view(res)).guests).toEqual([]);
+    expect((await storedDoc()).guests).toBeUndefined();
   });
 });
