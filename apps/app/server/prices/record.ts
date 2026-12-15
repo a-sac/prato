@@ -266,6 +266,16 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
           sp = row;
           sps.push(row);
         }
+        if (input.source === 'receipt' && label !== null && sp.label === null) {
+          const spId = sp.id;
+          // A receipt names an unnamed store product; an existing label is never overwritten.
+          const [named] = await tx.shared.update('store_product', { label }, (t, o) =>
+            o.eq(t.id, spId),
+          );
+          if (!named) throw new Error('label_failed');
+          sps[sps.indexOf(sp)] = named;
+          sp = named;
+        }
         const [pr] = await tx.shared.insert('price_point', {
           storeProductId: sp.id,
           priceCents: pt.priceCents,

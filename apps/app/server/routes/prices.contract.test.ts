@@ -435,3 +435,160 @@ describe('recordPrices', () => {
     expect(many.ok).toBe(false);
   });
 });
+
+describe('POST /api/prices/receipt and undo (062c)', () => {
+  const receipt = (who: Who, body: unknown) =>
+    api(who.app, 'POST', '/api/prices/receipt', { cookie: who.cookie, body });
+  const undo = (who: Who, body: unknown) =>
+    api(who.app, 'POST', '/api/prices/receipt/undo', { cookie: who.cookie, body });
+  const pt = (o: Record<string, unknown> = {}) => ({
+    key: KEY,
+    packSize: 1000,
+    priceCents: 89,
+    ...o,
+  });
+  const counts = async () =>
+    Number(
+      (
+        (await t.query<{ n: string }>(`select count(*) as n from price_point`)) as [{ n: string }]
+      )[0].n,
+    );
+
+  it('records points with source receipt and returns ids and summaries', async () => {
+    const sid = await mkStore(a());
+    const res = await receipt(a(), {
+      storeId: sid,
+      observedOn: '2026-12-01',
+      points: [pt({ confidence: 'medium' }), pt({ packSize: 500, priceCents: 50 })],
+    });
+    expect(res.status).toBe(201);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const body = await json<{
+      pointIds: string[];
+      results: { storeProductId: string; summary: Summary }[];
+    }>(res);
+    expect(body.pointIds).toHaveLength(2);
+    expect(body.results[0]?.summary).toMatchObject({
+      source: 'receipt',
+      observedOn: '2026-12-01',
+      confidence: 'medium',
+    });
+    expect(JSON.stringify(body)).not.toMatch(/person|userId|householdId/i);
+  });
+
+  it('requires a session and validates the body strictly', async () => {
+    expect((await api(hh.h.app, 'POST', '/api/prices/receipt', { body: {} })).status).toBe(401);
+    expect((await api(hh.h.app, 'POST', '/api/prices/receipt/undo', { body: {} })).status).toBe(
+      401,
+    );
+    const sid = await mkStore(a());
+    const base = { storeId: sid, observedOn: '2026-12-01' };
+    const bads: unknown[] = [
+      { ...base, points: [] },
+      { ...base, points: Array.from({ length: 101 }, () => pt()) },
+      { storeId: sid, points: [pt()] },
+      { ...base, extra: 1, points: [pt()] },
+      { ...base, points: [pt({ nope: 1 })] },
+      { ...base, points: [pt({ priceCents: '1' })] },
+      { ...base, points: [pt({ confidence: 'huge' })] },
+    ];
+    for (const body of bads) {
+      const res = await receipt(a(), body);
+      expect(res.status).toBe(400);
+      expect((await json<{ code: string }>(res)).code).toBe('INVALID_BODY');
+    }
+    expect(await counts()).toBe(0);
+  });
+
+  it('rejects a body over 32 KiB', async () => {
+    const sid = await mkStore(a());
+    const res = await receipt(a(), {
+      storeId: sid,
+      observedOn: '2026-12-01',
+      points: [pt({ label: 'x'.repeat(33 * 1024) })],
+    });
+    expect(res.status).toBe(413);
+  });
+
+  it('is all-or-nothing and reports the index of the bad point', async () => {
+    const sid = await mkStore(a());
+    const res = await receipt(a(), {
+      storeId: sid,
+      observedOn: '2026-12-01',
+      points: [pt(), pt({ packSize: 500, priceCents: 0 })],
+    });
+    expect(res.status).toBe(400);
+    const body = await json<{ issues: { index: number }[] }>(res);
+    expect(body.issues[0]?.index).toBe(1);
+    expect(await counts()).toBe(0);
+  });
+
+  it('answers PRICE_JUMP with the index, then accepts confirm', async () => {
+    const sid = await mkStore(a());
+    await post(a(), { storeId: sid, key: KEY, packSize: 1000, priceCents: 89 });
+    const body = {
+      storeId: sid,
+      observedOn: '2026-12-02',
+      points: [pt({ packSize: 500, priceCents: 50 }), pt({ priceCents: 400 })],
+    };
+    const res = await receipt(a(), body);
+    expect(res.status).toBe(409);
+    const j = await json<{ code: string; index: number; previous: Summary | null }>(res);
+    expect(j).toMatchObject({ code: 'PRICE_JUMP', index: 1 });
+    expect(j.previous?.priceCents).toBe(89);
+    expect(await counts()).toBe(1);
+    const ok = await receipt(a(), {
+      ...body,
+      points: [body.points[0], pt({ priceCents: 400, confirm: true })],
+    });
+    expect(ok.status).toBe(201);
+  });
+
+  it('fills a null label for receipts only and never overwrites one', async () => {
+    const sid = await mkStore(a());
+    const labelOf = async () =>
+      (await json<PriceList>(await listPrices(a(), sid))).products[0]?.label;
+    await post(a(), { storeId: sid, key: KEY, packSize: 1000, priceCents: 89 });
+    await post(a(), { storeId: sid, key: KEY, packSize: 1000, priceCents: 90, label: 'Manual' });
+    expect(await labelOf()).toBeNull();
+    const day = { storeId: sid, observedOn: '2026-12-02' };
+    await receipt(a(), { ...day, points: [pt({ label: 'LEITE MG 1L' })] });
+    expect(await labelOf()).toBe('LEITE MG 1L');
+    await receipt(a(), { ...day, points: [pt({ label: 'OUTRO' })] });
+    expect(await labelOf()).toBe('LEITE MG 1L');
+  });
+
+  it('undo deletes only receipt points of the household and answers 204 always', async () => {
+    const sid = await mkStore(a());
+    const manual = await json<{ summary: Summary }>(
+      await post(a(), { storeId: sid, key: KEY, packSize: 1000, priceCents: 89 }),
+    );
+    const rec = await json<{ pointIds: string[] }>(
+      await receipt(a(), {
+        storeId: sid,
+        observedOn: '2026-12-01',
+        points: [pt({ priceCents: 91 })],
+      }),
+    );
+    const snapshot = async () =>
+      JSON.stringify(await t.query(`select * from price_point order by id`));
+    const ids = [manual.summary.pointId, ...rec.pointIds, '00000000-0000-4000-8000-000000000000'];
+    const before = await snapshot();
+    expect((await undo(c(), { pointIds: ids })).status).toBe(204);
+    expect(await snapshot()).toBe(before);
+    expect((await undo(b(), { pointIds: ids })).status).toBe(204);
+    expect(await counts()).toBe(1);
+    expect((await undo(a(), { pointIds: ids })).status).toBe(204);
+    expect(await counts()).toBe(1);
+    for (const bad of [{ pointIds: [] }, { pointIds: ['nope'] }, { pointIds: ids, x: 1 }]) {
+      expect((await undo(a(), bad)).status).toBe(400);
+    }
+  });
+
+  it('household 2 cannot record into household 1 store', async () => {
+    const sid = await mkStore(a());
+    const res = await receipt(c(), { storeId: sid, observedOn: '2026-12-01', points: [pt()] });
+    expect(res.status).toBe(404);
+    expect(await counts()).toBe(0);
+  });
+});
