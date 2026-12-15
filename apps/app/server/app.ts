@@ -17,6 +17,7 @@ import { HOUSEHOLD_TIME_ZONE, mcpScopeResolver, scopeResolver } from './db/scope
 import type { Db } from './db/types.ts';
 import { errorLogLine } from './http/errors.ts';
 import { originGuard } from './http/origin.ts';
+import { requestTiming, type TimingLog } from './http/timing.ts';
 import { provideGrants, provideOnboarding, requireScope } from './http/scope.ts';
 import { authSessionGate, requireSession, type SessionEnv } from './http/session.ts';
 import { claudeRoutes } from './routes/claude.ts';
@@ -64,6 +65,8 @@ export interface AppOptions {
   recipeReference?: () => FoodReference;
   /** Seed source for week generation (033b); defaults to a random uint32. */
   newSeed?: () => number;
+  /** Sink for the content-free `evt: api` line (066i); `Server-Timing` is always set. Off by default. */
+  log?: TimingLog;
 }
 
 function randomSeed(): number {
@@ -92,9 +95,11 @@ export function createApp({
   newId = () => crypto.randomUUID(),
   recipeReference,
   newSeed = randomSeed,
+  log,
 }: AppOptions) {
   const app = new Hono<SessionEnv>().basePath('/api');
   const root = new Hono();
+  root.use('*', requestTiming({ clock: () => performance.now(), log: log ?? null }));
   // One Better Auth instance per app instance (per serverless instance in production).
   const authInstance = db && auth ? createAuth(db, auth, authOptions) : null;
   const authConfig = authInstance ? auth : null;
