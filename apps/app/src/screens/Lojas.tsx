@@ -48,7 +48,11 @@ export function Lojas() {
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [archived, setArchived] = useState<Store[]>([]);
+  const [restored, setRestored] = useState('');
   const undoRefs = useRef(new Map<string, HTMLButtonElement>());
+  const addRef = useRef<HTMLInputElement>(null);
+  // Where the focus goes once the list shows the result of the last action.
+  const pendingFocus = useRef<{ kind: 'rename' | 'archive'; id: string } | null>(null);
   const shown = useRef(0);
   const lastArchived = archived[archived.length - 1]?.id;
 
@@ -59,6 +63,22 @@ export function Lojas() {
     shown.current = archived.length;
   }, [archived.length, lastArchived]);
 
+  // Moves the focus to the pending target as soon as it is in the DOM; undo falls back to the add field.
+  useEffect(() => {
+    const pending = pendingFocus.current;
+    if (!pending) return;
+    const target = document.querySelector<HTMLElement>(
+      `[data-store-${pending.kind}="${pending.id}"]`,
+    );
+    if (target) {
+      target.focus();
+      pendingFocus.current = null;
+    } else if (pending.kind === 'rename' && !query.isFetching) {
+      addRef.current?.focus();
+      pendingFocus.current = null;
+    }
+  });
+
   const refresh = () => client.invalidateQueries({ queryKey: storesKey });
   const stores = query.data ?? [];
 
@@ -67,10 +87,15 @@ export function Lojas() {
     setAddError(problem);
     if (problem || !online) return;
     setError('');
+    setRestored('');
     const res = await api.create(name.trim());
-    if (res.ok) {
+    if (res.ok && !res.created && stores.some((x) => x.id === res.store.id)) {
+      // Already a live store: nothing was added.
+      setAddError(s('nameTaken'));
+    } else if (res.ok) {
       setName('');
       setArchived((list) => list.filter((x) => x.id !== res.store.id));
+      if (!res.created) setRestored(s('restored', { name: res.store.name }));
     } else setAddError(errorText(res.error));
     await refresh();
   }
@@ -84,6 +109,7 @@ export function Lojas() {
     if (!res.ok) {
       setArchived((list) => list.filter((x) => x.id !== store.id));
       setError(errorText(res.error));
+      pendingFocus.current = { kind: 'archive', id: store.id };
     }
     await refresh();
   }
@@ -96,7 +122,7 @@ export function Lojas() {
     if (!res.ok) {
       setArchived((list) => [...list, store]);
       setError(errorText(res.error));
-    }
+    } else pendingFocus.current = { kind: 'rename', id: store.id };
     await refresh();
   }
 
@@ -115,7 +141,14 @@ export function Lojas() {
       <BackLink to="/compras" label={s('back')} />
       <Screen title={s('title')}>
         <p className="mt-1 text-ink-muted">{s('intro')}</p>
-        {query.isError ? (
+        {online ? null : (
+          <div className="mt-4">
+            <NoticeBox tone="warning" icon={<WifiOff aria-hidden="true" className="size-5" />}>
+              {s('needsConnection')}
+            </NoticeBox>
+          </div>
+        )}
+        {query.isError && query.data === undefined ? (
           <div className="mt-4 flex flex-col items-start gap-3">
             <Notice tone="danger">{s('loadFailed')}</Notice>
             <button
@@ -132,11 +165,7 @@ export function Lojas() {
           <DelayedLoadingState />
         ) : (
           <div className="mt-4 flex flex-col gap-4">
-            {online ? null : (
-              <NoticeBox tone="warning" icon={<WifiOff aria-hidden="true" className="size-5" />}>
-                {s('needsConnection')}
-              </NoticeBox>
-            )}
+            {query.isError ? <Notice tone="danger">{s('loadFailed')}</Notice> : null}
             <form
               noValidate
               className="flex flex-col gap-2"
@@ -151,6 +180,7 @@ export function Lojas() {
                 error={addError}
                 disabled={!online}
                 autoComplete="off"
+                ref={addRef}
                 onChange={(e) => {
                   setName(e.target.value);
                 }}
@@ -161,6 +191,7 @@ export function Lojas() {
             </form>
             <Notice tone="danger">{error}</Notice>
             <div role="status">
+              {restored ? <p>{restored}</p> : null}
               {archived.length > 0 ? (
                 <ul className="flex flex-col gap-2">
                   {archived.map((store) => (
@@ -299,6 +330,7 @@ function StoreRow({
         <button
           type="button"
           ref={editRef}
+          data-store-rename={store.id}
           className={buttonClass}
           aria-disabled={!online}
           onClick={() => {
@@ -309,6 +341,7 @@ function StoreRow({
         </button>
         <button
           type="button"
+          data-store-archive={store.id}
           className={buttonClass}
           aria-disabled={!online}
           onClick={() => {

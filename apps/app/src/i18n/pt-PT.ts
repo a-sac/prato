@@ -416,6 +416,7 @@ export const ptPT = {
         archive: 'Arquivar {name}',
         archived: '{name} foi arquivada.',
         undo: 'Desfazer',
+        restored: '{name} voltou à lista, com os preços que já tinha.',
         nameTaken: 'Já existe uma loja com esse nome.',
         limit: 'Podem ter até 20 lojas.',
         tooLong: 'O nome pode ter até 40 caracteres.',

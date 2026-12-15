@@ -55,4 +55,10 @@ describe('product index bundle budget (041d)', () => {
     expect(router).not.toMatch(/^import .* from '@\/screens\/Recorrentes';/m);
     expect(router).toMatch(/import\('@\/screens\/Recorrentes'\)/);
   });
+
+  it('the Lojas screen stays out of the entry chunk (060d)', () => {
+    const router = readFileSync(join(SRC, 'router.tsx'), 'utf8');
+    expect(router).not.toMatch(/^import .* from '@\/screens\/Lojas';/m);
+    expect(router).toMatch(/import\('@\/screens\/Lojas'\)/);
+  });
 });

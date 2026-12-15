@@ -143,6 +143,71 @@ describe('Lojas (060d)', () => {
     expect(await screen.findByRole('heading', { name: 'Loja Um' })).toBeInTheDocument();
   });
 
+  it('keeps the list and the Desfazer notice when a background refetch fails', async () => {
+    const api = fakeStores([UM, DOIS]);
+    await setup(api);
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole('button', { name: L('archive', { name: 'Loja Um' }) }),
+    );
+    vi.mocked(api.list).mockRejectedValue(new Error('x'));
+    await user.click(
+      await screen.findByRole('button', { name: L('archive', { name: 'Loja Dois' }) }),
+    );
+    expect(await screen.findAllByRole('button', { name: L('undo') })).toHaveLength(2);
+    expect(await screen.findByText(L('loadFailed'))).toBeInTheDocument();
+    expect(screen.getByLabelText(L('name'))).toBeInTheDocument();
+  });
+
+  it('focuses "Mudar o nome" after Desfazer', async () => {
+    await setup(fakeStores([UM]));
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole('button', { name: L('archive', { name: 'Loja Um' }) }),
+    );
+    await user.click(await screen.findByRole('button', { name: L('undo') }));
+    const rename = await screen.findByRole('button', {
+      name: new RegExp(`${L('rename')} Loja Um`),
+    });
+    await waitFor(() => {
+      expect(rename).toHaveFocus();
+    });
+  });
+
+  it('returns focus to the archive button when archiving fails', async () => {
+    const api = fakeStores([UM]);
+    vi.mocked(api.archive).mockResolvedValueOnce({
+      ok: false,
+      error: { status: 500, code: 'X' },
+    });
+    await setup(api);
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole('button', { name: L('archive', { name: 'Loja Um' }) }),
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: L('archive', { name: 'Loja Um' }) })).toHaveFocus();
+    });
+  });
+
+  it('tells the user when the name already exists or an archived store came back', async () => {
+    const api = fakeStores([UM]);
+    await setup(api);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText(L('name')), 'loja um');
+    await user.click(screen.getByRole('button', { name: L('add') }));
+    expect(await screen.findByText(L('nameTaken'))).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: L('archive', { name: 'Loja Um' }) }));
+    await user.click(await screen.findByRole('button', { name: L('undo') }));
+    await screen.findByRole('heading', { name: 'Loja Um' });
+    await user.click(screen.getByRole('button', { name: L('archive', { name: 'Loja Um' }) }));
+    await screen.findByRole('button', { name: L('undo') });
+    await user.clear(screen.getByLabelText(L('name')));
+    await user.type(screen.getByLabelText(L('name')), 'Loja Um');
+    await user.click(screen.getByRole('button', { name: L('add') }));
+    expect(await screen.findByText(L('restored', { name: 'Loja Um' }))).toBeInTheDocument();
+  });
+
   it('offline: notice shown and controls do nothing', async () => {
     const api = fakeStores([UM]);
     await setup(api, true);
