@@ -92,7 +92,7 @@ export class StoresLoadError extends Error {
   }
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
+export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export function parseStore(v: unknown): Store {
@@ -106,71 +106,6 @@ export function parseStore(v: unknown): Store {
 export function parseStoreList(body: unknown): Store[] {
   if (!isRecord(body) || !Array.isArray(body.stores)) throw new StoresLoadError(200);
   return (body.stores as unknown[]).map(parseStore);
-}
-
-const str = (v: unknown): string => {
-  if (typeof v !== 'string') throw new StoresLoadError(200);
-  return v;
-};
-const num = (v: unknown): number => {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new StoresLoadError(200);
-  return v;
-};
-const oneOf = <T extends string>(v: unknown, set: readonly T[]): T => {
-  const found = set.find((x) => x === v);
-  if (found === undefined) throw new StoresLoadError(200);
-  return found;
-};
-
-export function parseSummary(v: unknown): PriceSummary | null {
-  if (v === null) return null;
-  if (!isRecord(v) || !isRecord(v.unitPrice)) throw new StoresLoadError(200);
-  const promo = v.promo;
-  return {
-    pointId: str(v.pointId),
-    priceCents: num(v.priceCents),
-    unitPrice: {
-      cents: num(v.unitPrice.cents),
-      per: oneOf(v.unitPrice.per, ['kg', 'l', 'unit'] as const),
-    },
-    observedOn: str(v.observedOn),
-    source: oneOf(v.source, ['manual', 'receipt', 'claude', 'web'] as const),
-    confidence: oneOf(v.confidence, ['high', 'medium', 'low'] as const),
-    freshness: oneOf(v.freshness, ['fresh', 'aging', 'stale'] as const),
-    promo:
-      promo === null || promo === undefined
-        ? null
-        : isRecord(promo)
-          ? {
-              priceCents: num(promo.priceCents),
-              until: str(promo.until),
-              minPacks: num(promo.minPacks),
-            }
-          : (() => {
-              throw new StoresLoadError(200);
-            })(),
-  };
-}
-
-/** Strict `GET /api/stores/:id/prices` parser. */
-export function parseStorePrices(body: unknown): StorePrices {
-  if (!isRecord(body) || !Array.isArray(body.products)) throw new StoresLoadError(200);
-  return {
-    store: parseStore(body.store),
-    products: (body.products as unknown[]).map((p) => {
-      if (!isRecord(p)) throw new StoresLoadError(200);
-      return {
-        storeProductId: str(p.storeProductId),
-        key: str(p.key),
-        name: str(p.name),
-        label: p.label === null ? null : str(p.label),
-        unit: oneOf(p.unit, ['g', 'ml', 'unit'] as const),
-        packSize: num(p.packSize),
-        loose: p.loose === true,
-        price: parseSummary(p.price ?? null),
-      };
-    }),
-  };
 }
 
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
@@ -240,6 +175,8 @@ export function createStoresApi(fetchImpl: FetchLike = (url, init) => fetch(url,
       const r = await send(`/api/stores/${encodeURIComponent(id)}/prices`, 'GET');
       if (!r) throw new StoresLoadError(0);
       if (r.status !== 200) throw new StoresLoadError(r.status);
+      // The price parsers only serve the lazy prices screen: keep them out of the entry chunk.
+      const { parseStorePrices } = await import('./store-prices-parse');
       return parseStorePrices(r.body);
     },
     recordPrice: async (input) => {
@@ -251,6 +188,7 @@ export function createStoresApi(fetchImpl: FetchLike = (url, init) => fetch(url,
       const failed = failure(r);
       if (r.status === 409 && isRecord(r.body) && r.body.code === 'PRICE_JUMP') {
         try {
+          const { parseSummary } = await import('./store-prices-parse');
           return { ...failed, previous: parseSummary(r.body.previous ?? null) };
         } catch {
           return failed;

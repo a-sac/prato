@@ -1,9 +1,8 @@
 import {
-  addDays,
   daysBetween,
   localIsoDate,
   parseEuroCents,
-  PRICE_BOUNDS,
+  validatePricePoint,
   type Product,
 } from '@prato/domain';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -80,6 +79,8 @@ interface Deleted {
   storeId: string;
   product: StoreProduct;
   price: PriceSummary;
+  /** Undo re-records a manual price; a Claude, web or receipt price must not become manual. */
+  undoable: boolean;
 }
 
 export function LojaPrecos() {
@@ -94,7 +95,8 @@ export function LojaPrecos() {
   const undoRefs = useRef(new Map<string, HTMLButtonElement>());
   const shown = useRef(0);
   const busy = useRef(new Set<string>());
-  const last = deleted[deleted.length - 1]?.price.pointId;
+  const lastItem = deleted[deleted.length - 1];
+  const last = lastItem?.undoable ? lastItem.price.pointId : undefined;
 
   // "Desfazer" takes the focus right after deleting (the row, and its button, are gone).
   useEffect(() => {
@@ -109,7 +111,10 @@ export function LojaPrecos() {
     if (!online || busy.current.has(price.pointId)) return;
     busy.current.add(price.pointId);
     setError('');
-    setDeleted((list) => [...list, { storeId: id, product, price }]);
+    setDeleted((list) => [
+      ...list,
+      { storeId: id, product, price, undoable: price.source === 'manual' },
+    ]);
     const res = await api.deletePrice(price.pointId).finally(() => {
       busy.current.delete(price.pointId);
     });
@@ -190,19 +195,21 @@ export function LojaPrecos() {
                     <li key={item.price.pointId}>
                       <NoticeBox tone="success" className="flex-wrap items-center">
                         <span>{s('priceDeleted')}</span>{' '}
-                        <button
-                          type="button"
-                          ref={(el) => {
-                            if (el) undoRefs.current.set(item.price.pointId, el);
-                            else undoRefs.current.delete(item.price.pointId);
-                          }}
-                          className={`${buttonClass} ml-2`}
-                          aria-disabled={!online}
-                          onClick={() => void undo(item)}
-                        >
-                          {s('undo')}
-                          <span className="sr-only"> {item.product.name}</span>
-                        </button>
+                        {item.undoable ? (
+                          <button
+                            type="button"
+                            ref={(el) => {
+                              if (el) undoRefs.current.set(item.price.pointId, el);
+                              else undoRefs.current.delete(item.price.pointId);
+                            }}
+                            className={`${buttonClass} ml-2`}
+                            aria-disabled={!online}
+                            onClick={() => void undo(item)}
+                          >
+                            {s('undo')}
+                            <span className="sr-only"> {item.product.name}</span>
+                          </button>
+                        ) : null}
                       </NoticeBox>
                     </li>
                   ))}
@@ -359,36 +366,42 @@ function AddPriceForm({
     const next: FormErrors = {};
     if (!product) next.product = s('pickProduct');
     const cents = parseEuroCents(priceText);
-    if (cents === null) next.price = s('badPrice');
-    const input: Partial<PriceInput> = { storeId };
-    if (product && !loose) {
-      const n = parseNumber(packTextValue);
-      const range = product.unit === 'unit' ? PRICE_BOUNDS.pack.unit : PRICE_BOUNDS.pack.mass;
-      if (
-        n === null ||
-        n < range.min ||
-        n > range.max ||
-        (product.unit === 'unit' && !Number.isInteger(n))
-      ) {
-        next.pack = s('badPack');
-      } else input.packSize = n;
-    }
-    if (loose) input.loose = true;
-    if (promoUntil !== '' || promoMin !== '') {
-      const min = parseNumber(promoMin);
-      const { min: lo, max: hi } = PRICE_BOUNDS.promoMinPacks;
-      if (promoUntil === '' || min === null || !Number.isInteger(min) || min < lo || min > hi) {
-        next.promo = s('promoBoth');
-      } else if (promoUntil < today || promoUntil > addDays(today, PRICE_BOUNDS.promoMaxDays)) {
-        next.promo = s('promoRange');
-      } else {
-        input.promoUntil = promoUntil;
-        input.promoMinPacks = min;
+    const pack = loose ? undefined : (parseNumber(packTextValue) ?? Number.NaN);
+    const min = promoMin.trim() === '' ? undefined : (parseNumber(promoMin) ?? Number.NaN);
+    const hasPromo = promoUntil !== '' || promoMin.trim() !== '';
+    const checked = validatePricePoint(
+      {
+        priceCents: cents ?? undefined,
+        packSize: pack,
+        unit: product?.unit ?? 'g',
+        loose,
+        observedOn: today,
+        source: 'manual',
+        ...(hasPromo ? { promoUntil: promoUntil || undefined, promoMinPacks: min } : {}),
+      },
+      { today, previous: null },
+    );
+    if (!checked.ok) {
+      for (const issue of checked.issues ?? []) {
+        if (issue.code === 'badPrice') next.price = s('badPrice');
+        else if (issue.code === 'badUnitPrice') next.price = s('badUnitPrice');
+        else if (issue.code === 'badPack') next.pack = s('badPack');
+        else if (issue.code === 'badPromo') {
+          const rangeOnly = issue.path === 'promoUntil' && promoUntil !== '' && min !== undefined;
+          next.promo = rangeOnly ? s('promoRange') : s('promoBoth');
+        } else next.form = s('badPrice');
       }
     }
     setErrors(next);
     if (Object.keys(next).length > 0 || !product || cents === null) return null;
-    return { ...input, key: product.key, priceCents: cents } as PriceInput;
+    const input: PriceInput = { storeId, key: product.key, priceCents: cents };
+    if (loose) input.loose = true;
+    else if (pack !== undefined) input.packSize = pack;
+    if (hasPromo && promoUntil !== '' && min !== undefined) {
+      input.promoUntil = promoUntil;
+      input.promoMinPacks = min;
+    }
+    return input;
   }
 
   async function send(input: PriceInput) {
@@ -414,17 +427,17 @@ function AddPriceForm({
     }
   }
 
+  const promoFilled = promoUntil !== '' || promoMin.trim() !== '';
+  // Any edit makes a pending jump notice stale: Confirmar would send the old values.
+  const edit = (set: (v: string) => void) => (e: { target: { value: string } }) => {
+    setJump(null);
+    set(e.target.value);
+  };
+
   return (
-    <form
-      noValidate
+    <section
       className="flex flex-col gap-3 rounded-input border border-line bg-surface p-3"
       aria-labelledby="adicionar-preco"
-      onSubmit={(e) => {
-        e.preventDefault();
-        setJump(null);
-        const input = build();
-        if (input) void send(input);
-      }}
     >
       <h2 id="adicionar-preco" className="font-semibold">
         {s('addPrice')}
@@ -436,6 +449,7 @@ function AddPriceForm({
             type="button"
             className={buttonClass}
             onClick={() => {
+              setJump(null);
               setProduct(null);
               setPackText('');
             }}
@@ -458,83 +472,91 @@ function AddPriceForm({
           <Notice tone="danger">{errors.product}</Notice>
         </div>
       ) : null}
-      <TextField
-        label={s('price')}
-        value={priceText}
-        error={errors.price}
-        inputMode="decimal"
-        autoComplete="off"
-        disabled={!online}
-        onChange={(e) => {
-          setPriceText(e.target.value);
+      <form
+        noValidate
+        className="flex flex-col gap-3"
+        aria-labelledby="adicionar-preco"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setJump(null);
+          const input = build();
+          if (input) void send(input);
         }}
-      />
-      <label className="flex min-h-11 items-center gap-2">
-        <input
-          type="checkbox"
-          className="size-5"
-          checked={loose}
-          disabled={!online}
-          onChange={(e) => {
-            setLoose(e.target.checked);
-          }}
-        />
-        <span>{s('loose')}</span>
-      </label>
-      {loose ? null : (
+      >
         <TextField
-          label={s('packSize', { unit: product ? unitName(product.unit) : unitName('g') })}
-          value={packTextValue}
-          error={errors.pack}
+          label={promoFilled ? s('promoPrice') : s('price')}
+          {...(promoFilled ? { hint: s('promoPriceHint') } : {})}
+          value={priceText}
+          error={errors.price}
           inputMode="decimal"
           autoComplete="off"
           disabled={!online}
-          onChange={(e) => {
-            setPackText(e.target.value);
-          }}
+          onChange={edit(setPriceText)}
         />
-      )}
-      <TextField
-        label={s('promoUntil')}
-        type="date"
-        value={promoUntil}
-        error={errors.promo}
-        disabled={!online}
-        onChange={(e) => {
-          setPromoUntil(e.target.value);
-        }}
-      />
-      <TextField
-        label={s('promoMinPacks')}
-        value={promoMin}
-        inputMode="numeric"
-        autoComplete="off"
-        disabled={!online}
-        onChange={(e) => {
-          setPromoMin(e.target.value);
-        }}
-      />
-      {jump ? (
-        <NoticeBox tone="warning" className="flex-wrap items-center">
-          <span>{s('jump', { price: jump.previous ? money(jump.previous.priceCents) : '' })}</span>{' '}
-          <button
-            type="button"
-            ref={confirmRef}
-            className={`${buttonClass} ml-2`}
-            aria-disabled={!online}
-            onClick={() => {
-              void send({ ...jump.input, confirm: true });
+        <label className="flex min-h-11 items-center gap-2">
+          <input
+            type="checkbox"
+            className="size-5"
+            checked={loose}
+            disabled={!online}
+            onChange={(e) => {
+              setJump(null);
+              setLoose(e.target.checked);
             }}
-          >
-            {s('confirm')}
-          </button>
-        </NoticeBox>
-      ) : null}
-      <Notice tone="danger">{errors.form}</Notice>
-      <Notice tone="success">{saved}</Notice>
-      <Button type="submit" aria-disabled={!online} className="self-start">
-        {s('savePrice')}
-      </Button>
-    </form>
+          />
+          <span>{s('loose')}</span>
+        </label>
+        {loose ? null : (
+          <TextField
+            label={s('packSize', { unit: product ? unitName(product.unit) : unitName('g') })}
+            value={packTextValue}
+            error={errors.pack}
+            inputMode="decimal"
+            autoComplete="off"
+            disabled={!online}
+            onChange={edit(setPackText)}
+          />
+        )}
+        <TextField
+          label={s('promoUntil')}
+          type="date"
+          value={promoUntil}
+          error={errors.promo}
+          disabled={!online}
+          onChange={edit(setPromoUntil)}
+        />
+        <TextField
+          label={s('promoMinPacks')}
+          value={promoMin}
+          inputMode="numeric"
+          autoComplete="off"
+          disabled={!online}
+          onChange={edit(setPromoMin)}
+        />
+        {jump ? (
+          <NoticeBox tone="warning" className="flex-wrap items-center">
+            <span>
+              {s('jump', { price: jump.previous ? money(jump.previous.priceCents) : '' })}
+            </span>{' '}
+            <button
+              type="button"
+              ref={confirmRef}
+              className={`${buttonClass} ml-2`}
+              aria-disabled={!online}
+              onClick={() => {
+                void send({ ...jump.input, confirm: true });
+              }}
+            >
+              {s('confirm')}
+            </button>
+          </NoticeBox>
+        ) : null}
+        <Notice tone="danger">{errors.form}</Notice>
+        <Notice tone="success">{saved}</Notice>
+        <Button type="submit" aria-disabled={!online} className="self-start">
+          {s('savePrice')}
+        </Button>
+      </form>
+    </section>
   );
 }

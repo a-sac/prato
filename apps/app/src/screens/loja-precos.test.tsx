@@ -1,6 +1,7 @@
+import { addDays, localIsoDate } from '@prato/domain';
 import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -238,5 +239,136 @@ describe('LojaPrecos (060e)', () => {
       'true',
     );
     expect(screen.getByLabelText(L('price'))).toBeDisabled();
+  });
+
+  const todayIso = () => localIsoDate(Date.now(), 'Europe/Lisbon');
+
+  async function fillBasics(user: ReturnType<typeof userEvent.setup>, price = '1,89') {
+    await pickArroz(user);
+    await user.type(screen.getByLabelText(L('price')), price);
+    await user.type(screen.getByLabelText(L('packSize', { unit: 'g' })), '500');
+  }
+
+  it('does not nest a form inside a form', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await setup(fakeStores([UM]));
+    await screen.findByRole('combobox', { name: L('product') }, { timeout: 15_000 });
+    expect(document.querySelectorAll('form form')).toHaveLength(0);
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it('does not offer to undo deleting a Claude or web price, and never re-records it', async () => {
+    const web = { ...ARROZ, price: summary({ source: 'web', confidence: 'low' }) };
+    const api = fakeStores([UM], { [UM.id]: [web] });
+    await setup(api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Apagar preço/ }));
+    expect(await screen.findByText(L('priceDeleted'))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Desfazer/ })).not.toBeInTheDocument();
+    expect(api.recordPrice).not.toHaveBeenCalled();
+  });
+
+  it('drops a pending jump confirmation when a field is edited', async () => {
+    const api = fakeStores([UM]);
+    api.recordPrice = vi.fn<StoresApi['recordPrice']>().mockResolvedValue({
+      ok: false,
+      error: { status: 409, code: 'PRICE_JUMP' },
+      previous: null,
+    });
+    await setup(api);
+    const user = userEvent.setup();
+    await fillBasics(user, '18,90');
+    await user.click(screen.getByRole('button', { name: L('savePrice') }));
+    expect(await screen.findByRole('button', { name: L('confirm') })).toBeInTheDocument();
+    await user.type(screen.getByLabelText(L('price')), '0');
+    expect(screen.queryByRole('button', { name: L('confirm') })).not.toBeInTheDocument();
+    expect(api.recordPrice).toHaveBeenCalledTimes(1);
+  });
+
+  it('labels the price as a promo price once promo fields are filled', async () => {
+    await setup(fakeStores([UM]));
+    const user = userEvent.setup();
+    await screen.findByLabelText(L('price'));
+    expect(screen.queryByText(L('promoPriceHint'))).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText(L('promoMinPacks')), '2');
+    expect(screen.getByLabelText(L('promoPrice'))).toBeInTheDocument();
+    expect(screen.getByText(L('promoPriceHint'))).toBeInTheDocument();
+  });
+
+  it('rejects a promo end date in the past or more than 62 days ahead', async () => {
+    const api = fakeStores([UM]);
+    await setup(api);
+    const user = userEvent.setup();
+    await fillBasics(user);
+    await user.type(screen.getByLabelText(L('promoMinPacks')), '2');
+    const until = screen.getByLabelText(L('promoUntil'));
+    for (const date of ['2020-01-01', addDays(todayIso(), 63)]) {
+      fireEvent.change(until, { target: { value: date } });
+      await user.click(screen.getByRole('button', { name: L('savePrice') }));
+      expect(await screen.findByText(L('promoRange'))).toBeInTheDocument();
+    }
+    expect(api.recordPrice).not.toHaveBeenCalled();
+  });
+
+  it('rejects a fractional pack for a unit product', async () => {
+    const api = fakeStores([UM]);
+    await setup(api);
+    const user = userEvent.setup();
+    const input = await screen.findByRole('combobox', { name: L('product') }, { timeout: 15_000 });
+    await user.type(input, 'Detergente da loiça');
+    await user.click(await screen.findByRole('option', { name: /Detergente da loiça/ }));
+    await user.type(screen.getByLabelText(L('price')), '2');
+    await user.type(screen.getByLabelText(L('packSize', { unit: 'un.' })), '2,5');
+    await user.click(screen.getByRole('button', { name: L('savePrice') }));
+    expect(await screen.findByText(L('badPack'))).toBeInTheDocument();
+    expect(api.recordPrice).not.toHaveBeenCalled();
+  });
+
+  it('shows an error and no undo when deleting fails', async () => {
+    const api = fakeStores([UM], { [UM.id]: [ARROZ] });
+    api.deletePrice = vi
+      .fn<StoresApi['deletePrice']>()
+      .mockResolvedValue({ ok: false, error: { status: 500 } });
+    await setup(api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Apagar preço/ }));
+    expect(await screen.findByText(L('saveFailed'))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Desfazer/ })).not.toBeInTheDocument();
+  });
+
+  it('puts the undo back when restoring fails', async () => {
+    const api = fakeStores([UM], { [UM.id]: [ARROZ] });
+    api.recordPrice = vi
+      .fn<StoresApi['recordPrice']>()
+      .mockResolvedValue({ ok: false, error: 'network' });
+    await setup(api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Apagar preço/ }));
+    await user.click(await screen.findByRole('button', { name: /Desfazer/ }));
+    expect(await screen.findByText(L('needsConnection'))).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Desfazer/ })).toBeInTheDocument();
+  });
+
+  it('maps PRODUCT_NOT_FOUND to its copy', async () => {
+    const api = fakeStores([UM]);
+    api.recordPrice = vi
+      .fn<StoresApi['recordPrice']>()
+      .mockResolvedValue({ ok: false, error: { status: 404, code: 'PRODUCT_NOT_FOUND' } });
+    await setup(api);
+    const user = userEvent.setup();
+    await fillBasics(user);
+    await user.click(screen.getByRole('button', { name: L('savePrice') }));
+    expect(await screen.findByText(L('productNotFound'))).toBeInTheDocument();
+  });
+
+  it('does not call the API offline from the delete, undo or save buttons', async () => {
+    const api = fakeStores([UM], { [UM.id]: [ARROZ] });
+    await setup(api, true);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: L('savePrice') }));
+    await user.click(screen.getByRole('button', { name: /Apagar preço/ }));
+    expect(api.recordPrice).not.toHaveBeenCalled();
+    expect(api.deletePrice).not.toHaveBeenCalled();
   });
 });

@@ -445,6 +445,11 @@ export const ptPT = {
         promoMinPacks: 'Promoção só a partir de (embalagens)',
         promoRange: 'A promoção pode durar até 62 dias.',
         promoBoth: 'Indica a data e as embalagens da promoção, ou deixa os dois vazios.',
+        badUnitPrice:
+          'Este preço parece muito alto para a embalagem. Confirma o valor e o tamanho.',
+        promoPrice: 'Preço em promoção (€)',
+        promoPriceHint:
+          'Com a data de promoção, este valor fica como preço em promoção. O preço normal regista-se à parte.',
         savePrice: 'Guardar preço',
         saved: 'Preço guardado.',
         productNotFound: 'Este produto já não existe.',

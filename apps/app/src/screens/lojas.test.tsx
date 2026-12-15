@@ -240,4 +240,10 @@ describe('Lojas (060d)', () => {
     await userEvent.setup().click(archive);
     expect(api.archive).not.toHaveBeenCalled();
   });
+
+  it('links each store to its prices screen', async () => {
+    await setup(fakeStores([UM]));
+    const link = await screen.findByRole('link', { name: new RegExp(L('viewPrices')) });
+    expect(link).toHaveAttribute('href', `/compras/lojas/${UM.id}`);
+  });
 });
