@@ -1,4 +1,6 @@
+import { normaliseName } from '../foods/normalise';
 import { recipeContains } from './allergens';
+import { BANK_RULES } from './bank';
 import { SENSITIVITIES } from '../sensitivities';
 import { ingredientGrams } from './grams';
 import type { PlannerRecipe, RecipeContent, RecipeFoods, RecipeProtein } from './types';
@@ -47,12 +49,74 @@ export function toPlannerRecipe(
   };
 }
 
+/** Prefix of a bank recipe's id in the planner and in stored weeks (027d, ADR-109). */
+export const BANK_REF_PREFIX = 'bank:';
+
+/** The planner id of bank entry `id`. */
+export const bankRef = (id: string): string => BANK_REF_PREFIX + id;
+
+/**
+ * The bank id of a ref, or `null` for anything else. A household uuid never matches (no `:`); the
+ * rest must be a valid bank id (`BANK_RULES`).
+ */
+export function bankIdOf(recipeId: string): string | null {
+  if (!recipeId.startsWith(BANK_REF_PREFIX)) return null;
+  const id = recipeId.slice(BANK_REF_PREFIX.length);
+  return id.length <= BANK_RULES.idMax && BANK_RULES.idPattern.test(id) ? id : null;
+}
+
+/**
+ * Bank entries the planner may propose (027d AC2): an entry is dropped when any household row
+ * (archived or not) copied it, so a removed copy is never re-proposed, or when an unarchived row has
+ * the same name key (the house already has that dish). A subset of `bank`, in its order.
+ */
+export function bankCandidates<
+  T extends { readonly id: string; readonly content: { readonly name: string } },
+>(
+  bank: readonly T[],
+  household: readonly {
+    readonly bankId: string | null;
+    readonly nameKey: string;
+    readonly archived: boolean;
+  }[],
+): T[] {
+  const copied = new Set(household.flatMap((h) => (h.bankId === null ? [] : [h.bankId])));
+  const names = new Set(household.filter((h) => !h.archived).map((h) => h.nameKey));
+  return bank.filter((b) => !copied.has(b.id) && !names.has(normaliseName(b.content.name)));
+}
+
+/**
+ * Planner recipes for the refs of a stored week (027d): id = the ref, `known: false`, content from
+ * the household's copy (keyed by bank id) when present and valid, else from the bank. Refs that are
+ * malformed or resolve to nothing valid are skipped. Distinct, sorted by id.
+ */
+export function bankRefRecipes(
+  refs: readonly string[],
+  bank: ReadonlyMap<string, RecipeContent>,
+  copies: ReadonlyMap<string, unknown>,
+  foods: RecipeFoods,
+): PlannerRecipe[] {
+  const out: PlannerRecipe[] = [];
+  for (const ref of [...new Set(refs)].sort()) {
+    const id = bankIdOf(ref);
+    if (id === null) continue;
+    const content = [copies.get(id), bank.get(id)].find(
+      (c) => c !== undefined && validateRecipe(c, foods).ok,
+    );
+    if (content !== undefined)
+      out.push(
+        toPlannerRecipe({ id: ref, content: content as RecipeContent, known: false }, foods),
+      );
+  }
+  return out;
+}
+
 const byId = (a: { id: string }, b: { id: string }): number =>
   a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 
 /**
- * Planner input: household rows are `known`; bank recipes are not, and are dropped when a household
- * row copied them (`bankId`). Invalid content is skipped and counted, never thrown.
+ * Planner input: household rows are `known`; bank recipes are not, carry the id `bankRef(id)`, and
+ * are dropped when a household row copied them (`bankId`). Invalid content is skipped and counted, never thrown.
  */
 export function recipePool(
   input: {
@@ -71,7 +135,9 @@ export function recipePool(
   const copied = new Set(input.household.filter((h) => h.bankId != null).map((h) => h.bankId));
   const rows = [
     ...input.household.map((h) => ({ id: h.id, content: h.content, known: true })),
-    ...input.bank.filter((b) => !copied.has(b.id)).map((b) => ({ ...b, known: false })),
+    ...input.bank
+      .filter((b) => !copied.has(b.id))
+      .map((b) => ({ id: bankRef(b.id), content: b.content, known: false })),
   ];
   const recipes: PlannerRecipe[] = [];
   let skipped = 0;

@@ -13,6 +13,7 @@ import {
   type MealCell,
 } from '../planner/types';
 import { GUEST_BOUNDS, parseGuests } from '../servings/guests';
+import { BANK_REF_PREFIX, bankIdOf } from '../recipes/pool';
 import { INGREDIENT_UNITS } from '../recipes/types';
 import type { Issue, Result } from '../result';
 import { MAX_COMPONENTS } from '../servings/bounds';
@@ -239,7 +240,15 @@ export function loadWeekDoc(raw: unknown, memberIds: readonly PersonId[]): Loade
         JSON.stringify(o.eaters) !== JSON.stringify(cell.eaters))
     )
       r.err('badKey', field('key'));
-    if (o.recipeId !== null) r.id(o.recipeId, field('recipeId'));
+    if (o.recipeId !== null) {
+      const rid = r.id(o.recipeId, field('recipeId'));
+      // 027d AC4: a bank ref is well formed and only ever on a shared cell.
+      if (
+        rid?.startsWith(BANK_REF_PREFIX) === true &&
+        (bankIdOf(rid) === null || o.kind !== 'shared')
+      )
+        r.err('badId', field('recipeId'));
+    }
     const cellRef = (v: unknown, path: string) => {
       const s = r.id(v, path);
       if (s !== undefined && cells && !keys.has(s)) {
@@ -424,7 +433,11 @@ export function loadPersonWeekDoc(
       r.err('badKey', r.at(p, 'key'));
     if (keys.has(o.key)) r.err('duplicateKey', r.at(p, 'key'));
     keys.add(o.key);
-    if (o.recipeId !== null) r.id(o.recipeId, r.at(p, 'recipeId'));
+    if (o.recipeId !== null) {
+      const rid = r.id(o.recipeId, r.at(p, 'recipeId'));
+      // 027d AC4: a person's own meals never hold a bank ref.
+      if (rid?.startsWith(BANK_REF_PREFIX) === true) r.err('badId', r.at(p, 'recipeId'));
+    }
     r.scale(o.scale, r.at(p, 'scale'));
     r.arr(o.items, r.at(p, 'items'), L.maxItems)?.forEach((x, j) => {
       const ip = r.at(r.at(p, 'items'), j);
