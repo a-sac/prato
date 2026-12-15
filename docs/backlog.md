@@ -238,7 +238,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 063c | `recordPrices` `untrusted` mode, `record` action, "atualizar-precos" prompt, docs/mcp-tools.md, e2e via 066a OAuth helper | 063b | no | specced | docs/specs/063-prices-mcp.md |
 | 015c | Strip the SDK `"$schema"` line from `tools/list` definitions (~180 tokens headroom); token-budget test updated; before 043 | 015a | no | specced | docs/specs/015c-strip-schema.md |
 | 064 | Store totals + split UI in Compras, weekly budget bar | 061 | no | specced · registers its own onboarding step (budget rule, main store) per ADR-110 · split 064a–d; spec docs/specs/064-store-totals.md (ADR-118) |
-| 064a | Domain: `basketLines`, `summariseBasket`, budget status, `household_context.shopping` key + `setBudget`/`setMainStore` ops, `parseEuroCents` bounds | 061 | no | in-review | docs/specs/064-store-totals.md |
+| 064a | Domain: `basketLines`, `summariseBasket`, budget status, `household_context.shopping` key + `setBudget`/`setMainStore` ops, `parseEuroCents` bounds | 061 | no | done | docs/specs/064-store-totals.md |
 | 064b | `GET /api/shopping/estimate` reader + route, main-store check, contract, isolation, query-budget tests | 064a | no | specced | docs/specs/064-store-totals.md · 063b changes `readEstimate` to take a data source (MCP has no `sdb.shopping`/members); whichever lands second adapts (ADR-119) |
 | 064c | "Custo estimado" card + budget bar in Compras (lazy) | 064b | no | specced | docs/specs/064-store-totals.md |
 | 064d | Lojas settings section (budget, main store), onboarding step description for 028f, e2e 360px axe | 064a, 064b | no | specced | docs/specs/064-store-totals.md |
