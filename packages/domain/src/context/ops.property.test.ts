@@ -57,6 +57,10 @@ function keys(o: HouseholdOp): string[] {
       return [`ev:${o.event.id ?? 'new-1'}`];
     case 'removeEvent':
       return [`ev:${o.id}`];
+    case 'setBudget':
+      return ['shop:budget'];
+    case 'setMainStore':
+      return ['shop:main'];
   }
 }
 

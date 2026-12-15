@@ -76,7 +76,7 @@ export function clearlyLower(best: Money3, other: Money3): boolean {
   );
 }
 
-interface Entry {
+export interface Entry {
   readonly id: string;
   readonly estimate: StoreEstimate;
   readonly totals: Money3;
