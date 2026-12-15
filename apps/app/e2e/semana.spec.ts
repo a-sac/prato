@@ -212,6 +212,12 @@ test.describe('semana', () => {
       await pa.keyboard.press('Enter');
       const gsheet = pa.getByRole('dialog', { name: w.guests.title });
       await expect(gsheet).toBeVisible();
+      // Escape dismisses the sheet and returns focus to the opener.
+      await pa.keyboard.press('Escape');
+      await expect(gsheet).toBeHidden();
+      await expect(pa.locator(`[data-guests-key="${cell.key}"]`)).toBeFocused();
+      await pa.keyboard.press('Enter');
+      await expect(gsheet).toBeVisible();
       await expectNoAxeViolations(pa);
       await pa.emulateMedia({ colorScheme: 'dark' });
       await expectNoAxeViolations(pa);
@@ -231,10 +237,6 @@ test.describe('semana', () => {
       await noOverflow();
       await pa.addStyleTag({ content: 'html { font-size: 200% !important; }' });
       await noOverflow();
-      await pa.reload();
-      await pa.getByRole('button', { name: w.nextWeek }).click();
-      await expect(pa.getByText(chip)).toBeVisible();
-      await noOverflow();
       await pa.addStyleTag({ content: 'html { font-size: 100% !important; }' });
       await pb.reload();
       await pb.getByRole('button', { name: w.nextWeek }).click();
@@ -245,6 +247,7 @@ test.describe('semana', () => {
       for (const m of bView.meals.filter((c) => c.kind === 'individual' && c.eaters[0] !== bSelf)) {
         await expect(pb.locator(`[data-guests-key="${m.key}"]`)).toHaveCount(0);
       }
+      // A never reloaded, so the undo note is still on screen.
       await pa.getByRole('button', { name: w.guests.undo }).click();
       await expect(pa.getByText(chip)).toBeHidden();
 

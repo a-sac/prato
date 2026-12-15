@@ -206,11 +206,15 @@ describe('guests (036c AC12)', () => {
   it('closes on Escape', async () => {
     const week = fakeWeek({ [starts.this]: weekFor(starts.this) });
     await setup(week);
-    await userEvent.click(await main().findByRole('button', { name: openLabel(dinner(), day0) }));
+    const opener = await main().findByRole('button', { name: openLabel(dinner(), day0) });
+    await userEvent.click(opener);
     await screen.findByRole('dialog');
     await userEvent.keyboard('{Escape}');
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    await waitFor(() => {
+      expect(opener).toHaveFocus();
     });
   });
 
