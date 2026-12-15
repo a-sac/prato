@@ -71,7 +71,13 @@ export interface RecordIssue {
 export type RecordResult =
   | {
       ok: true;
-      results: { storeProductId: string; pointId: string; summary: PriceSummary | null }[];
+      results: {
+        storeProductId: string;
+        pointId: string;
+        summary: PriceSummary | null;
+        /** The label this point wrote (receipt source, label was empty before); else null. */
+        filledLabel: string | null;
+      }[];
     }
   | { ok: false; code: 'INVALID_BODY'; issues: RecordIssue[] }
   | { ok: false; code: 'STORE_NOT_FOUND' | 'PRODUCT_NOT_FOUND' | 'STORE_PRODUCT_LIMIT' }
@@ -238,6 +244,7 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
         }
 
         let sp: StoreProductRow | undefined = existing;
+        let filledLabel: string | null = null;
         if (sp?.archivedAt != null) {
           if (liveCount >= PRICE_BOUNDS.storeProductsMax) {
             throw new Abort({ ok: false, code: 'STORE_PRODUCT_LIMIT' });
@@ -265,6 +272,18 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
           liveCount += 1;
           sp = row;
           sps.push(row);
+          if (input.source === 'receipt') filledLabel = label;
+        }
+        if (input.source === 'receipt' && label !== null && sp.label === null) {
+          const spId = sp.id;
+          // A receipt names an unnamed store product; an existing label is never overwritten.
+          const [named] = await tx.shared.update('store_product', { label }, (t, o) =>
+            o.eq(t.id, spId),
+          );
+          if (!named) throw new Error('label_failed');
+          sps[sps.indexOf(sp)] = named;
+          sp = named;
+          filledLabel = label;
         }
         const [pr] = await tx.shared.insert('price_point', {
           storeProductId: sp.id,
@@ -279,7 +298,7 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
         const list = pointsOf.get(sp.id) ?? [];
         list.push(toPricePoint(pr));
         pointsOf.set(sp.id, list);
-        results.push({ storeProductId: sp.id, pointId: pr.id, summary: null });
+        results.push({ storeProductId: sp.id, pointId: pr.id, summary: null, filledLabel });
       }
       for (const r of results) {
         const sp = sps.find((s) => s.id === r.storeProductId);
