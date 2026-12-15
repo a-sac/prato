@@ -23,7 +23,8 @@ export const ABBREVIATIONS: readonly (readonly [RegExp, string])[] = [
   [/\bDET\b/gi, 'detergente'],
 ];
 
-const AMOUNT = /-?\d{1,3}(?:[.,]\d{3})*[.,]\d{2}\s?(?:€|eur)?-?/giu;
+const AMOUNT =
+  /(?<![\p{L}\p{N}.,])-?\d{1,3}(?:[.,]\d{3})*[.,]\d{2}\s?(?:€|eur)?-?(?![\p{L}\p{N}])/giu;
 const VAT_PCT = /\b\d{1,2}(?:[.,]\d+)?\s?%/gu;
 const VAT_LETTER = /(?:\s\(?[A-F]\)?)+$/u;
 const LEADING_QTY = /^\d{1,2}\s?[x×]\s+/iu;
@@ -152,7 +153,8 @@ export function suggestMatch(item: ParsedItem, ctx: MatchContext): ReceiptMatch 
     .filter((p) => p.storeId === ctx.storeId && !p.archived && p.label !== null)
     .filter((p) => normaliseName(p.label ?? '') === norm)
     .sort((a, b) => cmp(a.key, b.key) || a.packSize - b.packSize);
-  const hit = live.find((p) => p.loose === loose) ?? live[0];
+  // Only the same mode: a per-kg price must never meet a fixed pack, or the reverse.
+  const hit = live.find((p) => p.loose === loose);
   if (hit !== undefined) {
     return {
       kind: 'remembered',

@@ -61,6 +61,11 @@ describe('receiptName (AC6)', () => {
   it('strips VAT marks, quantities and amounts', () => {
     expect(receiptName({ name: '2 x LEITE  UHT 1,78 A' })).toBe('LEITE UHT');
     expect(receiptName({ name: 'BANANA (B) 6%' })).toBe('BANANA');
+    expect(receiptName({ name: 'VINHO TINTO 0,75L' })).toBe('VINHO TINTO 0,75L');
+    expect(receiptName({ name: 'AGUA 0,33L' })).toBe('AGUA 0,33L');
+    expect(receiptName({ name: 'LEITE 1,25L A' })).toBe('LEITE 1,25L');
+    expect(receiptName({ name: 'CERVEJA 6X0,33L 2,99' })).toBe('CERVEJA 6X0,33L');
+    expect(receiptName({ name: 'ARROZ 1,500KG' })).toBe('ARROZ 1,500KG');
     expect(receiptName({ name: 'x'.repeat(200) }).length).toBe(80);
   });
   it('is plain text', () => {
@@ -85,6 +90,9 @@ describe('packFromName (AC6)', () => {
     ['ARROZ 1KG', 'ml', null],
     ['ARROZ 1KG', 'unit', null],
     ['PAO', 'g', null],
+    ['VINHO 0,75L', 'ml', 750],
+    ['AGUA 0,33L', 'ml', 330],
+    ['CERVEJA 6X0,33L', 'ml', 1980],
     ['MG 5', 'g', null],
   ] as const)('%s in %s', (name, unit, expected) => {
     expect(packFromName(name, unit)).toBe(expected);
@@ -101,6 +109,19 @@ describe('suggestMatch (AC6)', () => {
       packSize: 1000,
       loose: false,
     });
+  });
+  it('does not remember a product of the other mode (loose vs packed)', () => {
+    const weighed = item({ name: 'BANANA', weightG: 532, unitPriceCents: 199 });
+    const m = suggestMatch(
+      weighed,
+      ctx([sp({ label: 'BANANA', key: 'name:banana', loose: false })]),
+    );
+    expect(m.kind).not.toBe('remembered');
+    expect(m.loose).toBe(true);
+    const packed = item({ name: 'BANANA', weightG: null });
+    const r = suggestMatch(packed, ctx([sp({ label: 'BANANA', key: 'name:banana', loose: true })]));
+    expect(r.kind).not.toBe('remembered');
+    expect(r.loose).toBe(false);
   });
   it('never remembers archived or other-store products', () => {
     expect(suggestMatch(item(), ctx([sp({ archived: true })])).kind).not.toBe('remembered');
