@@ -227,7 +227,16 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 063 | `prices` MCP tool + "atualizar preços" prompt (rationed web lookup of stale items) | 061 | no | todo | |
 | 064 | Store totals + split UI in Compras, weekly budget bar | 061 | no | todo · registers its own onboarding step (budget rule, main store) per ADR-110 |
 | 065 | "Uso do Claude" card + tips | 015 | no | todo | |
-| 066 | v1 hardening: acceptance scenarios e2e, export/delete data, backups job, perf pass | all M1–M6 | yes | todo | then "v1 ready to test" issue |
+| 066 | v1 hardening: acceptance scenarios e2e, export/delete data, backups job, perf pass | all M1–M6 | yes | specced | then "v1 ready to test" issue · split 066a–i; spec docs/specs/066-v1-hardening.md (ADR-113) |
+| 066a | e2e MCP client helper (real OAuth + PKCE) + acceptance scenarios S1, S2, S9 | see spec | no | specced | docs/specs/066-v1-hardening.md |
+| 066b | Acceptance scenarios S3, S4, S5 e2e | see spec | no | specced | docs/specs/066-v1-hardening.md |
+| 066c | Acceptance scenarios S6, S7, S8 e2e (after 037, 051, 062–064) | see spec | no | specced | docs/specs/066-v1-hardening.md |
+| 066d | Export: type-exhaustive registries, `GET /api/me/export`, Eu → Conta "Os teus dados" | see spec | yes | awaiting-approval | docs/specs/066-v1-hardening.md |
+| 066e | Account deletion in one transaction, `POST /api/me/account/delete`, `/eu/conta/apagar` | see spec | yes | awaiting-approval | docs/specs/066-v1-hardening.md |
+| 066f | Backups runbook, pre-release snapshot step, `restore-check` script | see spec | no | specced | docs/specs/066-v1-hardening.md |
+| 066g | Automated off-site backups | see spec | no | blocked | docs/specs/066-v1-hardening.md |
+| 066h | Perf: lazy routes and content, app bundle budget test | see spec | no | specced | docs/specs/066-v1-hardening.md |
+| 066i | Perf: LCP e2e, query-count budgets, `Server-Timing` + content-free API log line | see spec | no | specced | docs/specs/066-v1-hardening.md |
 
 ## Later (not in the loop until v1 ships)
 - **v1.5**:
