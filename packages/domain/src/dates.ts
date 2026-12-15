@@ -24,10 +24,15 @@ export function isIsoDate(s: unknown): s is IsoDate {
 
 /** Days since 1970-01-01 (Howard Hinnant's civil-from-days algorithm). */
 function toDays(date: IsoDate): number {
-  const c = (i: number): number => date.charCodeAt(i) - 48;
-  const y0 = c(0) * 1000 + c(1) * 100 + c(2) * 10 + c(3);
-  const m = c(5) * 10 + c(6);
-  const d = c(8) * 10 + c(9);
+  // Digits read inline (no helper call): this runs for every price point (spec 061 AC7).
+  const y0 =
+    date.charCodeAt(0) * 1000 +
+    date.charCodeAt(1) * 100 +
+    date.charCodeAt(2) * 10 +
+    date.charCodeAt(3) -
+    48 * 1111;
+  const m = date.charCodeAt(5) * 10 + date.charCodeAt(6) - 48 * 11;
+  const d = date.charCodeAt(8) * 10 + date.charCodeAt(9) - 48 * 11;
   const y = m <= 2 ? y0 - 1 : y0;
   const era = Math.floor(y / 400);
   const yoe = y - era * 400;

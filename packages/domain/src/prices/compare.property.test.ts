@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-non-null-assertion -- indexes into arrays the test just built */
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, inject, it } from 'vitest';
 import type { IsoDate } from '../dates';
 import { PRICE_BOUNDS } from './bounds';
 import { clearlyLower, compareBasket, type CompareStore } from './compare';
@@ -558,6 +558,23 @@ describe('compareBasket properties', () => {
   });
 });
 
+declare module 'vitest' {
+  export interface ProvidedContext {
+    coverage: boolean;
+  }
+}
+
+interface CpuUsage {
+  user: number;
+  system: number;
+}
+/** Node's process CPU clock (microseconds). The domain has no Node types. */
+declare const process: { cpuUsage(previous?: CpuUsage): CpuUsage };
+
+// v8 coverage (CI runs `test:coverage`) counts every block and makes this hot path about 2.7x
+// slower, so the 150 ms budget for the code is scaled while it is instrumented (ADR-116).
+const COVERAGE_SLOWDOWN = 2.5;
+
 describe('perf', () => {
   it('20 stores x 300 lines x 4 candidates under 150 ms', () => {
     const ks = keys(300);
@@ -575,17 +592,19 @@ describe('perf', () => {
       });
       return { id: 's' + String(s), storeProducts, points };
     });
-    // JIT warm-up on a slice, then best of three runs that each start with an empty memo and
-    // distinct prices per product, so the cache cannot help.
-    compareBasket({ lines: lines.slice(0, 30), stores: stores.slice(0, 3), today: TODAY });
+    // JIT warm-up on the full input, then best of five runs that each start with an empty memo
+    // and distinct prices per product, so the cache cannot help. CPU time, not wall time: a busy
+    // runner (parallel test files) delays the run but does not make the code slower.
+    compareBasket({ lines, stores, today: TODAY });
     let ms = Infinity;
-    for (let r = 0; r < 3; r++) {
+    for (let r = 0; r < 5; r++) {
       clearMixCache();
-      const t0 = Date.now();
+      const t0 = process.cpuUsage();
       compareBasket({ lines, stores, today: TODAY });
-      ms = Math.min(ms, Date.now() - t0);
+      const d = process.cpuUsage(t0);
+      ms = Math.min(ms, (d.user + d.system) / 1000);
     }
-    expect(ms).toBeLessThan(150);
+    expect(ms).toBeLessThan(150 * (inject('coverage') ? COVERAGE_SLOWDOWN : 1));
   });
 });
 

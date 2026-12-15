@@ -2,6 +2,8 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
+    // Lets timing tests allow for v8 coverage instrumentation (spec 061 AC7).
+    provide: { coverage: process.argv.includes('--coverage') },
     // Local runs share a 4-CPU machine with parallel agents; CI keeps Vitest's default.
     ...(process.env.CI ? {} : { maxWorkers: 2 }),
     include: ['src/**/*.test.ts', 'test/**/*.test.ts'],

@@ -1,5 +1,6 @@
 import type { IsoDate } from '../dates';
 import type { ItemKey } from '../grocery/types';
+import type { IngredientUnit } from '../recipes/types';
 import { coverLine, type CoverCandidate } from './cover';
 import { effectivePrice, isStale, type EffectivePrice } from './effective';
 import { loosePackSize } from './unit-price';
@@ -23,8 +24,6 @@ export interface StoreEstimateInput {
 interface Candidate {
   readonly cover: CoverCandidate;
   readonly eff: EffectivePrice;
-  /** Smallest pack in the line's unit. */
-  readonly pack: number;
 }
 
 function packOf(p: StoreProduct): number {
@@ -61,15 +60,18 @@ export function estimateStore(input: StoreEstimateInput): StoreEstimate {
     if (list) list.push(pt);
     else byProduct.set(pt.storeProductId, [pt]);
   }
-  const candidatesByLine = new Map<string, Candidate[]>();
-  const effById = new Map<string, EffectivePrice>();
-  const wanted = new Set(input.lines.map((l) => `${l.key}\u0000${l.unit}`));
+  // key -> unit -> candidates. Nested maps, not a joined string key: this loop is hot (AC7).
+  const candidatesByLine = new Map<string, Map<IngredientUnit, Candidate[]>>();
+  const wanted = new Map<string, Set<IngredientUnit>>();
+  for (const l of input.lines) {
+    const units = wanted.get(l.key);
+    if (units) units.add(l.unit);
+    else wanted.set(l.key, new Set([l.unit]));
+  }
   for (const sp of input.storeProducts) {
-    const k = `${sp.key}\u0000${sp.unit}`;
-    if (sp.archived || !wanted.has(k)) continue;
+    if (sp.archived || wanted.get(sp.key)?.has(sp.unit) !== true) continue;
     const eff = effectivePrice(byProduct.get(sp.id) ?? [], input.today);
     if (!eff) continue;
-    effById.set(sp.id, eff);
     const pp = eff.promo;
     const c: Candidate = {
       cover: {
@@ -85,11 +87,15 @@ export function estimateStore(input: StoreEstimateInput): StoreEstimate {
             : null,
       },
       eff,
-      pack: packOf(sp),
     };
-    const list = candidatesByLine.get(k);
+    let byUnit = candidatesByLine.get(sp.key);
+    if (!byUnit) {
+      byUnit = new Map();
+      candidatesByLine.set(sp.key, byUnit);
+    }
+    const list = byUnit.get(sp.unit);
     if (list) list.push(c);
-    else candidatesByLine.set(k, [c]);
+    else byUnit.set(sp.unit, [c]);
   }
 
   const ordered = input.lines
@@ -105,8 +111,8 @@ export function estimateStore(input: StoreEstimateInput): StoreEstimate {
   const missing: { id: string; key: ItemKey }[] = [];
 
   for (const line of ordered) {
-    const cands = candidatesByLine.get(`${line.key}\u0000${line.unit}`);
-    const qty = line.qty ?? (cands ? Math.min(...cands.map((c) => c.pack)) : 0);
+    const cands = candidatesByLine.get(line.key)?.get(line.unit);
+    const qty = line.qty ?? (cands ? Math.min(...cands.map((c) => c.cover.packSize)) : 0);
     const cover = cands
       ? coverLine(
           qty,
@@ -132,7 +138,7 @@ export function estimateStore(input: StoreEstimateInput): StoreEstimate {
       promo,
       assumed: line.qty === null,
       stale: cover.picks.some((p) => {
-        const e = effById.get(p.storeProductId);
+        const e = cands?.find((c) => c.cover.id === p.storeProductId)?.eff;
         return e ? isStale(e) : false;
       }),
     });
