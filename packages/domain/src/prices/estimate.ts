@@ -2,7 +2,7 @@ import type { IsoDate } from '../dates';
 import type { ItemKey } from '../grocery/types';
 import type { IngredientUnit } from '../recipes/types';
 import { coverLine, type CoverCandidate } from './cover';
-import { effectivePrice, isStale, type EffectivePrice } from './effective';
+import { effectivePrice, groupPointsByProduct, isStale, type EffectivePrice } from './effective';
 import { loosePackSize } from './unit-price';
 import type {
   ConfidenceLevel,
@@ -54,12 +54,7 @@ function confidenceOf(
  * canonical order, so the result does not depend on input order.
  */
 export function estimateStore(input: StoreEstimateInput): StoreEstimate {
-  const byProduct = new Map<string, PricePoint[]>();
-  for (const pt of input.points) {
-    const list = byProduct.get(pt.storeProductId);
-    if (list) list.push(pt);
-    else byProduct.set(pt.storeProductId, [pt]);
-  }
+  const byProduct = groupPointsByProduct(input.points);
   // key -> unit -> candidates. Nested maps, not a joined string key: this loop is hot (AC7).
   const candidatesByLine = new Map<string, Map<IngredientUnit, Candidate[]>>();
   const wanted = new Map<string, Set<IngredientUnit>>();

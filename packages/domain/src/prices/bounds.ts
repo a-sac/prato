@@ -26,4 +26,10 @@ export const PRICE_BOUNDS = {
   storesMax: 20,
   storeProductsMax: 3000,
   pointsPerCallMax: 100,
+  /** A price seen on the web is not suggested again for a re-check for this many days (063). */
+  recheckCooldownDays: 30,
+  /** Prices per `record` call over MCP. */
+  mcpRecordMax: 20,
+  /** A `web` price must have been seen at most this many days ago. */
+  webMaxAgeDays: 7,
 } as const;

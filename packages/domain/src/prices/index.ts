@@ -18,7 +18,9 @@ export {
   confidenceOfSpread,
   effectivePrice,
   freshnessOf,
+  groupPointsByProduct,
   isStale,
+  median,
   spreadFor,
   type EffectivePrice,
   type Freshness,
@@ -67,3 +69,36 @@ export {
   type ValidPricePoint,
   type ValidateOptions,
 } from './validate';
+export { STALE_LIMIT, recheckCandidates, recheckDue } from './recheck';
+export type {
+  RecheckCandidate,
+  RecheckInput,
+  RecheckKind,
+  RecheckPack,
+  RecheckResult,
+  RecheckStore,
+} from './recheck';
+export { referenceUnitPrice, type ReferenceInput } from './reference';
+export { shoppingSettingsOf } from './settings';
+export {
+  PRICES_BRIEF_BYTES,
+  PRICE_RECORD_SHAPE,
+  STORE_NAME_MAX,
+  basketWeek,
+  estimateDigest,
+  packText,
+  parsePackText,
+  parseRecordItem,
+  recordDigest,
+  staleDigest,
+  staleEmptyWhy,
+  type EstimateDigestInput,
+  type PackText,
+  type RecordDigestInput,
+  type RecordFailure,
+  type RecordIssueCode,
+  type RecordItem,
+  type RecordOrigin,
+  type StaleDigestInput,
+  type StaleEmptyWhy,
+} from './mcp';
