@@ -208,8 +208,7 @@ describe('guests (036c AC12)', () => {
     const week = fakeWeek({ [starts.this]: weekFor(starts.this) });
     await setup(week);
     const opener = await main().findByRole('button', { name: openLabel(dinner(), day0) });
-    const slot = () =>
-      opener.closest('div.flex.items-start')?.nextElementSibling?.firstElementChild;
+    const slot = () => opener.closest('div.items-start')?.nextElementSibling?.firstElementChild;
     const region = slot();
     expect(region).toHaveAttribute('role', 'status');
     expect(region).toHaveAttribute('aria-live', 'polite');

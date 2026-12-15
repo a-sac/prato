@@ -160,8 +160,8 @@ function Cell({
     day: dayLabel(cell.date),
   });
   return (
-    <div className="flex items-start justify-between gap-2">
-      <div className="flex min-w-0 flex-col gap-0.5">
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex min-w-0 flex-1 basis-40 flex-col gap-0.5">
         {label ? <span className="text-sm text-ink-muted">{label}</span> : null}
         {hidden ? (
           <span>{t('screens.week.hiddenMeal', { name: other })}</span>
@@ -181,7 +181,7 @@ function Cell({
         )}
         {guests ? <GuestChip guests={guests} /> : null}
       </div>
-      <div className="flex min-w-0 flex-wrap justify-end gap-1.5">
+      <div className="flex flex-wrap justify-end gap-1.5">
         {openGuests ? (
           <button
             type="button"
