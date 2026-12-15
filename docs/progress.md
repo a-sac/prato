@@ -182,3 +182,4 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-15 | 027d Bank in planner, domain: `bank:` refs (`bankRef`, `bankIdOf`), `bankCandidates`, `bankRefRecipes`, `novelty.strict` (hard cap, new dishes on shared cells only), loader rule, `bankRefsOf`/`adoptBankRefs`, `recentFrom` alias; no production behaviour change | in-review | PR pending | 1 | ADR-109 |
 | 2026-12-15 | 027d Bank in planner, domain: `bank:` refs on shared cells only, `bankCandidates`, `novelty.strict` (max 2 new), loader rule, `adoptBankRefs`; property tests; security review clean | done | PR #203 | 1 | ADR-109, ADR-120 |
 | 2026-12-15 | 064c "Custo estimado" card + weekly budget bar in Compras (lazy chunk, ranges only, neutral budget states) | done | PR #201 | 3 | ADR-118 |
+| 2026-12-15 | 064d Lojas section "Orçamento e loja principal" (budget, main store), `shoppingSetupStep` descriptor for 028f, e2e | in-review | PR pending | 1 | ADR-118 |

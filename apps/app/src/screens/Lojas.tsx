@@ -11,6 +11,7 @@ import { useOnline } from '@/lib/use-online';
 import { BackLink } from '@/shell/BackLink';
 import { Screen } from '@/shell/Screen';
 import type { Store, StoresError } from '@/shopping/stores-api';
+import { ShoppingSettingsSection } from '@/shopping/ShoppingSettingsSection';
 import { storeListQuery, storesKey } from '@/shopping/stores-query';
 
 const s = (key: string, vars?: Record<string, string | number>) =>
@@ -146,6 +147,9 @@ export function Lojas() {
       <BackLink to="/compras" label={s('back')} />
       <Screen title={s('title')}>
         <p className="mt-1 text-ink-muted">{s('intro')}</p>
+        <div className="mt-4">
+          <ShoppingSettingsSection />
+        </div>
         {online ? null : (
           <div className="mt-4">
             <NoticeBox tone="warning" icon={<WifiOff aria-hidden="true" className="size-5" />}>

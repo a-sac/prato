@@ -241,7 +241,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 064a | Domain: `basketLines`, `summariseBasket`, budget status, `household_context.shopping` key + `setBudget`/`setMainStore` ops, `parseEuroCents` bounds | 061 | no | done | docs/specs/064-store-totals.md |
 | 064b | `GET /api/shopping/estimate` reader + route, main-store check, contract, isolation, query-budget tests | 064a | no | done | docs/specs/064-store-totals.md · 063b changes `readEstimate` to take a data source (MCP has no `sdb.shopping`/members); whichever lands second adapts (ADR-119) |
 | 064c | "Custo estimado" card + budget bar in Compras (lazy) | 064b | no | done | docs/specs/064-store-totals.md |
-| 064d | Lojas settings section (budget, main store), onboarding step description for 028f, e2e 360px axe | 064a, 064b | no | specced | docs/specs/064-store-totals.md |
+| 064d | Lojas settings section (budget, main store), onboarding step description for 028f, e2e 360px axe | 064a, 064b | no | done | docs/specs/064-store-totals.md |
 | 065 | "Uso do Claude" card + tips | 015 | no | todo | |
 | 066 | v1 hardening: acceptance scenarios e2e, export/delete data, backups job, perf pass | all M1–M6 | yes | specced | then "v1 ready to test" issue · split 066a–i; spec docs/specs/066-v1-hardening.md (ADR-113) |
 | 066a | e2e MCP client helper (real OAuth + PKCE) + acceptance scenarios S1, S2, S9 | see spec | no | in-review | docs/specs/066-v1-hardening.md · built: `e2e/mcp.ts`, `e2e/acceptance/s1,s2,s9`, chained acceptance projects · deferred until their deps merge: S1 peer-category digests (025b2b), S2 slot edit + "Semana/Hoje flag meals that no longer fit" (issue #180), S9 `GET /api/me/mcp-usage` empty (015b), S9 `log meal` (050c), `plan` tool calls (035c) |
