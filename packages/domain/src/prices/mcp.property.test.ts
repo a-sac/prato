@@ -206,15 +206,61 @@ describe('recordDigest', () => {
           const text = recordDigest({ saved: 3, dup: 1, failed: fs, stores, withShape: false });
           const j = JSON.parse(text) as { failed: unknown[]; more?: number; stores?: string[] };
           expect(j.failed.length + (j.more ?? 0)).toBe(failed.length);
-          if (failed.length > 1 || (failed[0]?.detail?.suggest.length ?? 0) === 0) {
-            // First failure always fits; beyond it the bound holds.
-          }
-          if (j.failed.length > 1) expect(utf8Bytes(text)).toBeLessThanOrEqual(610);
+          expect(utf8Bytes(text)).toBeLessThanOrEqual(610);
           expect(text).not.toMatch(/[<>]/);
         },
       ),
       RUN,
     );
+  });
+  it('keeps the bound with the shape and many failures', () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.record({
+            i: fc.integer({ min: 0, max: 19 }),
+            code: fc.constantFrom('unknownProduct', 'unknownStore', 'priceJump'),
+            detail: fc.record({
+              suggest: fc.array(
+                fc.string({ maxLength: 60 }).map((s) => `😀<${s}>`),
+                { maxLength: 3 },
+              ),
+            }),
+          }),
+          { minLength: 1, maxLength: 20 },
+        ),
+        fc.array(fc.string({ maxLength: 40 }), { maxLength: 10 }),
+        (failed, stores) => {
+          const text = recordDigest({ saved: 1, dup: 0, failed, stores, withShape: true });
+          const j = JSON.parse(text) as { failed: unknown[]; more?: number; shape: string };
+          expect(j.shape).toBe(PRICE_RECORD_SHAPE);
+          expect(j.failed.length + (j.more ?? 0)).toBe(failed.length);
+          expect(utf8Bytes(text)).toBeLessThanOrEqual(610);
+        },
+      ),
+      RUN,
+    );
+  });
+  it('trims the suggestions of a lone failure made of the longest tag names', () => {
+    const name = `a${'<'.repeat(59)}`;
+    for (const withShape of [false, true]) {
+      const text = recordDigest({
+        saved: 0,
+        dup: 0,
+        failed: [{ i: 0, code: 'unknownProduct', detail: { suggest: [name, name, name] } }],
+        stores: ['Alfa', 'Beta'],
+        withShape,
+      });
+      expect(utf8Bytes(text)).toBeLessThanOrEqual(610);
+      expect(text).not.toMatch(/[<>]/);
+    }
+    const emoji = '😀'.repeat(60);
+    const text = recordDigest({
+      saved: 0,
+      dup: 0,
+      failed: [{ i: 0, code: 'unknownStore', detail: { suggest: [emoji, emoji, emoji] } }],
+    });
+    expect(utf8Bytes(text)).toBeLessThanOrEqual(610);
   });
   it('adds the shape only on request', () => {
     expect(

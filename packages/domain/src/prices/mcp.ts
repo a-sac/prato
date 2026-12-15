@@ -364,7 +364,7 @@ export interface RecordDigestInput {
 }
 
 /**
- * The `record` response. Failures are added in order while the response (without the shape) stays
+ * The `record` response. Failures are added in order while the response (shape included) stays
  * within the budget; suggestions inside an entry shrink first; `more` counts what was left out.
  */
 export function recordDigest(input: RecordDigestInput): string {
@@ -377,15 +377,6 @@ export function recordDigest(input: RecordDigestInput): string {
       ...(more > 0 ? { more } : {}),
       ...(stores && stores.length > 0 ? { stores } : {}),
       ...(input.withShape ? { shape: PRICE_RECORD_SHAPE } : {}),
-    });
-  const withoutShape = (failed: readonly unknown[], more: number, stores?: readonly string[]) =>
-    render({
-      v: 1,
-      saved: input.saved,
-      dup: input.dup,
-      failed,
-      ...(more > 0 ? { more } : {}),
-      ...(stores && stores.length > 0 ? { stores } : {}),
     });
   const entry = (f: RecordFailure, keepSuggest: number): unknown[] => {
     if (!f.detail) return [f.i, f.code];
@@ -403,9 +394,13 @@ export function recordDigest(input: RecordDigestInput): string {
     let placed = false;
     for (let k = maxSuggest; k >= 0 && !placed; k--) {
       const e = entry(f, k);
-      const bytes = utf8Bytes(withoutShape([...shown, e], total - idx - 1));
-      if (bytes <= PRICES_BRIEF_BYTES || idx === 0) {
+      const bytes = utf8Bytes(body([...shown, e], total - idx - 1));
+      if (bytes <= PRICES_BRIEF_BYTES) {
         shown.push(e);
+        placed = true;
+      } else if (idx === 0 && k === 0) {
+        // One row is always shown; a bare entry is the smallest there is.
+        shown.push([f.i, f.code]);
         placed = true;
       }
     }
@@ -417,7 +412,7 @@ export function recordDigest(input: RecordDigestInput): string {
     let acc: string[] = [];
     for (const n of input.stores) {
       const next: string[] = [...acc, n];
-      if (utf8Bytes(withoutShape(shown, more, next)) > PRICES_BRIEF_BYTES) break;
+      if (utf8Bytes(body(shown, more, next)) > PRICES_BRIEF_BYTES) break;
       acc = next;
     }
     stores = acc;

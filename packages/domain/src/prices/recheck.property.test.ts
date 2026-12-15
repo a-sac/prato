@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { addDays, type IsoDate } from '../dates';
 import { summariseBasket } from './basket';
 import { compareBasket } from './compare';
-import { effectivePrice } from './effective';
+import { effectivePrice, MAX_SPREAD } from './effective';
 import { estimateDigest, staleDigest, staleEmptyWhy } from './mcp';
 import { recheckCandidates, recheckDue, STALE_LIMIT, type RecheckStore } from './recheck';
 import { referenceUnitPrice } from './reference';
@@ -228,6 +228,7 @@ describe('digests of recheck candidates', () => {
         expect(j.items.length + (j.more ?? 0)).toBe(r.candidates.length);
         if (r.candidates.length === 0) expect(j.why).toBeDefined();
         expect(text).not.toMatch(/[<>]/);
+        if (j.items.length > 1) expect(utf8Bytes(text)).toBeLessThanOrEqual(610);
       }),
       RUN,
     );
@@ -249,8 +250,7 @@ describe('digests of recheck candidates', () => {
         expect(j.stores.length + (j.more ?? 0)).toBe(summary.stores.length);
         if (summary.stores.length > 0) expect(j.stores.length).toBeGreaterThanOrEqual(1);
         expect(text).not.toMatch(/[<>]/);
-        if (j.more === undefined || j.stores.length > 1)
-          expect(utf8Bytes(text)).toBeLessThanOrEqual(610 + 200);
+        if (j.stores.length > 1) expect(utf8Bytes(text)).toBeLessThanOrEqual(610);
       }),
       RUN,
     );
@@ -341,6 +341,206 @@ describe('shoppingSettingsOf', () => {
       mainStoreId: null,
     });
     expect(shoppingSettingsOf(null)).toEqual({ budgetCents: null, mainStoreId: null });
+  });
+});
+
+const row = (name: string, cells: (number | null)[], age = 0): World['stores'][number] => ({
+  name,
+  cells: cells.map((c) => (c === null ? null : { cents: c, age, conf: 'high' })),
+});
+
+describe('recheckCandidates examples', () => {
+  const w: World = {
+    stores: [
+      row('Álfa Loja', [100, 100, null, null, null], 120),
+      row('Beta', [100, 300, null, null, null]),
+      row('Gama', [null, null, null, null, null]),
+    ],
+    take: 2,
+  };
+  it('rejects an unknown or blank store with the sorted known names', () => {
+    const { input, cmp, summary } = build(w);
+    const known = ['Álfa Loja', 'Beta', 'Gama'];
+    for (const store of ['Nope', '', '   ']) {
+      const r = recheckCandidates({ cmp, input, summary, store });
+      expect(r).toEqual({ ok: false, error: 'unknownStore', known });
+    }
+  });
+  it('matches the store case- and accent-insensitively', () => {
+    const { input, cmp, summary } = build(w);
+    const r = recheckCandidates({ cmp, input, summary, store: ' ALFA loja ' });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.candidates.length).toBeGreaterThan(0);
+      for (const c of r.candidates) expect(c.storeName).toBe('Álfa Loja');
+    }
+  });
+  it('scores a missing line as the median of the other stores mid times the spread, with their pack', () => {
+    const m: World = {
+      stores: [
+        row('Alfa', [100, null, null, null, null]),
+        row('Beta', [100, 400, null, null, null]),
+      ],
+      take: 2,
+    };
+    const { input, cmp, summary } = build(m);
+    const r = recheckCandidates({ cmp, input, summary });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const c = r.candidates.find((x) => x.kind === 'missing');
+    const other = cmp.stores
+      .find((s) => s.id === 'Beta')!
+      .estimate.lines.find((l) => l.id === 'l-k1')!;
+    expect(c).toMatchObject({
+      storeName: 'Alfa',
+      key: 'k1',
+      last: null,
+      pack: { unit: 'g', size: 500, loose: false },
+    });
+    expect(c!.score).toBeCloseTo(other.mid * MAX_SPREAD, 6);
+    expect(c!.score).toBeGreaterThan(0);
+  });
+});
+
+describe('digest contents', () => {
+  const names = (ids: string[]) => new Map(ids.map((i) => [i, i] as const));
+  it('estimate of a cheapest verdict names the best store and the saving', () => {
+    const { summary } = build({
+      stores: [row('Alfa', [100, 100, 100, 100, 100]), row('Beta', [200, 200, 200, 200, 200])],
+      take: 5,
+    });
+    const j = JSON.parse(
+      estimateDigest({
+        week: TODAY,
+        lines: 5,
+        summary,
+        names: names(['Alfa', 'Beta']),
+        recheck: 3,
+      }),
+    ) as Record<string, unknown>;
+    expect(summary.verdict.kind).toBe('cheapest');
+    expect(j).toMatchObject({
+      v: 1,
+      week: TODAY,
+      lines: 5,
+      verdict: 'cheapest',
+      best: 'Alfa',
+      recheck: 3,
+    });
+    expect(j.saving).toHaveLength(2);
+    expect(j.stores).toHaveLength(2);
+  });
+  it('estimate of an unknown verdict gives the reason and null range for ineligible stores', () => {
+    const { summary } = build({
+      stores: [
+        row('Alfa', [100, null, null, null, null]),
+        row('Beta', [null, null, null, null, null]),
+      ],
+      take: 5,
+    });
+    const j = JSON.parse(
+      estimateDigest({
+        week: TODAY,
+        lines: 5,
+        summary,
+        names: names(['Alfa', 'Beta']),
+        recheck: 0,
+      }),
+    ) as { verdict: string; reason?: string; stores: unknown[][] };
+    expect(j.verdict).toBe('unknown');
+    expect(j.reason).toBeDefined();
+    const ineligible = summary.stores.filter((s) => !s.eligible);
+    expect(ineligible.length).toBeGreaterThan(0);
+    for (const s of ineligible) {
+      const r = j.stores.find((x) => x[0] === s.id)!;
+      expect([r[1], r[2]]).toEqual([null, null]);
+    }
+  });
+  it('estimate collapses an approximate range to [x, x]', () => {
+    const { summary } = build({ stores: [row('Alfa', [100, null, null, null, null])], take: 1 });
+    const exact = {
+      ...summary,
+      stores: summary.stores.map((x) => ({ ...x, low: 100, mid: 100, high: 100 })),
+    };
+    const j = JSON.parse(
+      estimateDigest({ week: TODAY, lines: 1, summary: exact, names: names(['Alfa']), recheck: 0 }),
+    ) as { stores: [string, number, number][] };
+    expect(j.stores[0]!.slice(1, 3)).toEqual([1, 1]);
+  });
+  it('estimate reports a split when the summary has one', () => {
+    const { summary } = build({
+      stores: [row('Alfa', [100, 900, 100, 900, 100]), row('Beta', [900, 100, 900, 100, 900])],
+      take: 5,
+    });
+    const j = JSON.parse(
+      estimateDigest({
+        week: TODAY,
+        lines: 5,
+        summary,
+        names: names(['Alfa', 'Beta']),
+        recheck: 0,
+      }),
+    ) as { split?: { with: string; items: number; saving: number[] } };
+    if (summary.split) {
+      expect(j.split).toMatchObject({ items: summary.split.moved.length });
+      expect(j.split!.saving).toHaveLength(2);
+    } else expect(j.split).toBeUndefined();
+  });
+  it('stale rows carry store, product, pack text, cents and date; missing rows carry nulls', () => {
+    const { input, cmp, summary } = build({
+      stores: [
+        row('Alfa', [100, null, null, null, null], 120),
+        row('Beta', [100, 300, null, null, null]),
+      ],
+      take: 3,
+    });
+    const r = recheckCandidates({ cmp, input, summary });
+    if (!r.ok) throw new Error('expected ok');
+    const j = JSON.parse(
+      staleDigest({
+        asOf: TODAY,
+        candidates: r.candidates,
+        productName: (k) => `P-${k}`,
+        empty: 'allFresh',
+      }),
+    ) as {
+      asOf: string;
+      items: [string, string, string | null, number | null, string | null, string][];
+    };
+    expect(j.asOf).toBe(TODAY);
+    const old = j.items.find((x) => x[5] === 'old')!;
+    expect(old).toEqual(['Alfa', 'P-k0', '500 g', 100, addDays(TODAY, -120), 'old']);
+    const missing = j.items.find((x) => x[5] === 'missing')!;
+    expect([missing[3], missing[4]]).toEqual([null, null]);
+    const unpriced = j.items.find((x) => x[5] === 'unpriced')!;
+    expect([unpriced[2], unpriced[3], unpriced[4]]).toEqual([null, null, null]);
+  });
+  it('stale shows loose pieces as kg', () => {
+    const c = {
+      kind: 'old',
+      score: 1,
+      storeId: 's',
+      storeName: 'S',
+      lineId: 'l',
+      key: 'k',
+      pack: { unit: 'g', size: 1000, loose: true },
+      last: { cents: 99, on: TODAY },
+    } as const;
+    const j = JSON.parse(
+      staleDigest({ asOf: TODAY, candidates: [c], productName: () => 'P', empty: 'allFresh' }),
+    ) as { items: unknown[][] };
+    expect(j.items[0]![2]).toBe('kg');
+  });
+  it('stale of nothing says why', () => {
+    expect(staleEmptyWhy(0, 2)).toBe('emptyList');
+    expect(staleEmptyWhy(3, 0)).toBe('noStores');
+    expect(staleEmptyWhy(3, 2)).toBe('allFresh');
+    for (const why of ['emptyList', 'noStores', 'allFresh'] as const) {
+      const j = JSON.parse(
+        staleDigest({ asOf: TODAY, candidates: [], productName: () => '', empty: why }),
+      ) as { items: unknown[]; why: string };
+      expect(j).toMatchObject({ items: [], why });
+    }
   });
 });
 /* eslint-enable @typescript-eslint/no-non-null-assertion -- end of fixture indexing */
