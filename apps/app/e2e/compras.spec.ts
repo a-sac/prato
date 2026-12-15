@@ -1,6 +1,6 @@
-import type { Page } from '@playwright/test';
 import { ptPT } from '../src/i18n/pt-PT.ts';
 import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures.ts';
+import { fmt, quickAdd } from './shopping.ts';
 
 // Compras (spec 042d) against the real /api/shopping: QuickAdd, check-off by keyboard, B seeing
 // A's change within a poll, the week switch, axe at 360px in light and dark. "Fazer lista" needs
@@ -8,22 +8,6 @@ import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures
 test.skip(EXTERNAL, 'needs the stored synthetic sessions');
 
 const s = ptPT.screens.shopping;
-const fmt = (tpl: string, vars: Record<string, string | number>) =>
-  tpl.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k]));
-
-async function quickAdd(page: Page, name: string): Promise<void> {
-  const field = page.getByRole('combobox', { name: s.addLabel });
-  await field.focus();
-  await page.keyboard.type(name);
-  const option = page.getByRole('option', { name: new RegExp(`Adicionar «${name}»`) });
-  await expect(option).toBeVisible();
-  await expect(async () => {
-    await page.keyboard.press('ArrowDown');
-    await expect(option).toHaveAttribute('data-focused', 'true', { timeout: 200 });
-  }).toPass({ timeout: 5000 });
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('checkbox', { name: new RegExp(name) })).toBeVisible();
-}
 
 test.describe('Compras', () => {
   test.skip(({ viewport }) => (viewport?.width ?? 0) > 400, 'mobile-360 only');
