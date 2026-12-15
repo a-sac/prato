@@ -99,6 +99,8 @@ const SuplementosLazy = lazyRouteComponent(() => import('@/screens/Suplementos')
 const RecorrentesLazy = lazyRouteComponent(() => import('@/screens/Recorrentes'), 'Recorrentes');
 const LojasLazy = lazyRouteComponent(() => import('@/screens/Lojas'), 'Lojas');
 
+const LojaPrecosLazy = lazyRouteComponent(() => import('@/screens/LojaPrecos'), 'LojaPrecos');
+
 export interface RouterContext {
   queryClient: QueryClient;
   auth: AuthApi;
@@ -287,6 +289,8 @@ const routeTree = rootRoute.addChildren([
     tab('/compras/recorrentes', RecorrentesLazy),
     // Lojas (060d): the household's stores; the Compras tab stays current.
     tab('/compras/lojas', LojasLazy),
+    // Preços de uma loja (060e).
+    tab('/compras/lojas/$id', LojaPrecosLazy),
     tab('/eu', Eu),
     // Eu → Casa (012e): under the Eu tab, which stays current (`aria-current="page"`).
     tab('/eu/casa', CasaLazy),

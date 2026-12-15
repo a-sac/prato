@@ -14,3 +14,15 @@ export function storeListQuery(api: StoresApi) {
     refetchOnReconnect: true,
   });
 }
+
+/** One store's products and prices (spec 060e). */
+export function storePricesQuery(api: StoresApi, id: string) {
+  return queryOptions({
+    queryKey: [...storesKey, 'prices', id] as const,
+    queryFn: () => api.prices(id),
+    networkMode: 'always',
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+  });
+}
