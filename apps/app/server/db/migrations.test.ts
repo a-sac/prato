@@ -151,6 +151,26 @@ describe('migrations (AC3)', () => {
     );
   });
 
+  it('0018_stores_prices is create-only: three household tables, composite keys and one index (060b)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_stores_prices'));
+    if (!entry) throw new Error('stores_prices migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    const kinds = stmts.map((x) => x.split(/\s+/).slice(0, 3).join(' '));
+    expect(kinds.filter((k) => k.startsWith('CREATE TABLE')).sort()).toEqual([
+      'CREATE TABLE "price_point"',
+      'CREATE TABLE "store"',
+      'CREATE TABLE "store_product"',
+    ]);
+    expect(kinds.every((k) => /^(CREATE TABLE|ALTER TABLE|CREATE INDEX)/.test(k))).toBe(true);
+    expect(file.replace(/ON (DELETE|UPDATE) [a-z ]+/g, '')).not.toMatch(
+      /\b(DROP|RENAME|UPDATE|DELETE)\b/i,
+    );
+  });
+
   it('0017_plan_fit is create-only: one person table and its foreign key (025d)', () => {
     const entry = journal.entries.find((e) => e.tag.endsWith('_plan_fit'));
     if (!entry) throw new Error('plan_fit migration missing');
