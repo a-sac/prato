@@ -86,6 +86,13 @@ describe('coverLine examples', () => {
     expect(coverLine(5, [])).toBeNull();
     expect(coverLine(0, [loose('l', 50)])).toBeNull();
   });
+
+  it('mixes only whole-cent prices; a fractional price falls back to single sizes', () => {
+    expect(coverLine(800, [cand('a', 300, 100), cand('b', 500, 150)])!.cents).toBe(250);
+    const c = coverLine(800, [cand('a', 300, 100.5), cand('b', 500, 150)])!;
+    expect(c.cents).toBe(300);
+    expect(c.picks).toEqual([{ storeProductId: 'b', size: 500, count: 2, promo: false }]);
+  });
 });
 
 describe('coverLine properties', () => {

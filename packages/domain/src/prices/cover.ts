@@ -97,7 +97,16 @@ function better(a: Option, b: Option): boolean {
   return comparePicks(a.picks, b.picks) < 0;
 }
 
-const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+function gcd(a: number, b: number): number {
+  let x = a;
+  let y = b;
+  while (y !== 0) {
+    const r = x % y;
+    x = y;
+    y = r;
+  }
+  return x;
+}
 const at = (a: ArrayLike<number>, i: number): number => a[i] ?? 0;
 function nth<T>(a: readonly T[], i: number): T {
   const v = a[i];
@@ -111,52 +120,115 @@ function byProduct(a: CoverCandidate, b: CoverCandidate): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-/** Cheapest mix of integer-size packs (regular prices) covering `n` units; null above the state cap. */
-function packMix(n: number, sizes: readonly CoverCandidate[]): Option | null {
+// One number per DP state, `cost * KEY + packs`, so a single min orders by cost, then by fewest
+// packs. Exact while costs are integer cents: a state never holds KEY packs (each pack is >= 1
+// unit and states stop at coverExactMax).
+const KEY = 1024;
+
+interface MixTable {
+  /** Largest state the table was built for. */
+  readonly top: number;
+  /** Index of state 0 (the largest size). Entries before it are unreachable: Infinity. */
+  readonly off: number;
+  readonly key: Float64Array;
+}
+
+/**
+ * The DP table over states 0..`top` (in units of the gcd), built per call: no shared state.
+ * `u` has 2 to 4 entries (GROCERY_BOUNDS.packs.max).
+ */
+function mixTable(sizes: readonly CoverCandidate[], u: readonly number[], top: number): MixTable {
+  const m = u.length;
+  if (m < 1 || m > 4) throw new RangeError('mixTable takes 1 to 4 sizes');
+  // Unrolled over four sizes; a missing one repeats the first, which never changes the min.
+  const s0 = at(u, 0);
+  const s1 = at(u, Math.min(1, m - 1));
+  const s2 = at(u, Math.min(2, m - 1));
+  const s3 = at(u, Math.min(3, m - 1));
+  const p0 = nth(sizes, 0).priceCents * KEY + 1;
+  const p1 = nth(sizes, Math.min(1, m - 1)).priceCents * KEY + 1;
+  const p2 = nth(sizes, Math.min(2, m - 1)).priceCents * KEY + 1;
+  const p3 = nth(sizes, Math.min(3, m - 1)).priceCents * KEY + 1;
+  const off = Math.max(s0, s1, s2, s3);
+  const key = new Float64Array(off + top + 1);
+  key.fill(Infinity, 0, off);
+  key[off] = 0;
+  for (let b = off + 1; b <= off + top; b++) {
+    key[b] = Math.min(
+      (key[b - s0] ?? Infinity) + p0,
+      (key[b - s1] ?? Infinity) + p1,
+      (key[b - s2] ?? Infinity) + p2,
+      (key[b - s3] ?? Infinity) + p3,
+    );
+  }
+  return { top, off, key };
+}
+
+/**
+ * Cheapest mix of integer-size packs (regular prices) covering `n` units; null above the state cap,
+ * or when a price is not whole cents within bounds (the DP key needs them; 060 validation
+ * guarantees them).
+ */
+function packMix(n: number, sizes: readonly CoverCandidate[], bound: number): Option | null {
   if (sizes.length < 2) return null;
-  const g = sizes.reduce((acc, c) => gcd(acc, c.packSize), 0);
-  const u = sizes.map((c) => c.packSize / g);
-  const largest = Math.max(...u);
+  let g = 0;
+  for (const c of sizes) {
+    const p = c.priceCents;
+    if (!Number.isInteger(p) || p < 0 || p > PRICE_BOUNDS.priceCents.max) return null;
+    g = gcd(g, c.packSize);
+  }
+  const u: number[] = [];
+  let largest = 0;
+  for (const c of sizes) {
+    const x = c.packSize / g;
+    u.push(x);
+    if (x > largest) largest = x;
+  }
   const nU = Math.ceil(n / g);
   const top = nU + largest - 1;
   if (top > PRICE_BOUNDS.coverExactMax) return null;
-  const cost = new Float64Array(top + 1).fill(Infinity);
-  const packs = new Int32Array(top + 1);
-  const last = new Int32Array(top + 1).fill(-1);
-  cost[0] = 0;
-  for (let t = 1; t <= top; t++) {
-    for (let i = 0; i < sizes.length; i++) {
-      const c = at(u, i);
-      if (c > t || at(cost, t - c) === Infinity) continue;
-      const cc = at(cost, t - c) + nth(sizes, i).priceCents;
-      const pp = at(packs, t - c) + 1;
-      if (cc < at(cost, t) || (cc === at(cost, t) && pp < at(packs, t))) {
-        cost[t] = cc;
-        packs[t] = pp;
-        last[t] = i;
-      }
+  const { key, off } = mixTable(sizes, u, top);
+  // The first state with the lowest cost: a key below `lim` (= best cost * KEY) costs less.
+  let bestT = -1;
+  let lim = Infinity;
+  for (let t = nU; t <= top; t++) {
+    const k = key[off + t] ?? Infinity;
+    if (k < lim) {
+      lim = k - (k % KEY);
+      bestT = t;
     }
   }
-  let bestT = -1;
-  for (let t = nU; t <= top; t++) {
-    if (at(cost, t) === Infinity) continue;
-    if (bestT < 0 || at(cost, t) < at(cost, bestT)) bestT = t;
+  // A mix dearer than `bound` (the best option so far) would be dropped: skip building it.
+  if (bestT < 0 || lim / KEY > bound) return null;
+  // Walk back: the first size that reaches each state's min, as the DP's tie rule.
+  const m = sizes.length;
+  const step: number[] = [];
+  const add: number[] = [];
+  const counts: number[] = [];
+  for (const c of sizes) {
+    step.push(c.packSize / g);
+    add.push(c.priceCents * KEY + 1);
+    counts.push(0);
   }
-  if (bestT < 0) return null;
-  const counts = new Map<number, number>();
   for (let t = bestT; t > 0;) {
-    const i = at(last, t);
-    counts.set(i, (counts.get(i) ?? 0) + 1);
-    t -= at(u, i);
+    const v = key[off + t] ?? Infinity;
+    let i = 0;
+    while (i < m && (key[off + t - (step[i] ?? 0)] ?? Infinity) + (add[i] ?? 0) !== v) i++;
+    if (i === m) throw new RangeError('pack mix walk-back lost its path');
+    counts[i] = (counts[i] ?? 0) + 1;
+    t -= step[i] ?? 0;
   }
-  const parts = [...counts].map(([i, count]) => {
+  const parts: { pick: PackPick; cents: number; spread: number }[] = [];
+  for (let i = 0; i < m; i++) {
+    const count = counts[i] ?? 0;
+    if (count === 0) continue;
     const c = nth(sizes, i);
-    return {
+    parts.push({
       pick: { storeProductId: c.id, size: c.packSize, count, promo: false },
       cents: c.priceCents * count,
       spread: c.spread,
-    };
-  });
+    });
+  }
   return option(parts, bestT * g);
 }
 
@@ -168,14 +240,24 @@ function packMix(n: number, sizes: readonly CoverCandidate[]): Option | null {
 export function coverLine(qty: number, candidates: readonly CoverCandidate[]): Cover | null {
   if (!(qty > 0) || !Number.isFinite(qty) || candidates.length === 0) return null;
   const state: { best: Option | null } = { best: null };
-  const consider = (o: Option): void => {
+  // `cents` is the option's cost, so a dearer option is never built.
+  const consider = (cents: number, make: () => Option): void => {
+    if (state.best !== null && cents > state.best.cents) return;
+    const o = make();
     if (state.best === null || better(o, state.best)) state.best = o;
   };
 
-  const packs = candidates.filter((c) => !c.loose && c.packSize > 0).sort(byProduct);
+  const packs: CoverCandidate[] = [];
+  const loose: CoverCandidate[] = [];
+  for (const c of candidates) {
+    if (c.loose) loose.push(c);
+    else if (c.packSize > 0) packs.push(c);
+  }
+  packs.sort(byProduct);
+  loose.sort(byProduct);
   for (const c of packs) {
     const count = Math.max(1, Math.ceil(qty / c.packSize - EPS));
-    consider(
+    consider(c.priceCents * count, () =>
       option(
         [
           {
@@ -187,14 +269,15 @@ export function coverLine(qty: number, candidates: readonly CoverCandidate[]): C
         c.packSize * count,
       ),
     );
-    if (c.promo && c.promo.priceCents < c.priceCents) {
-      const k = Math.max(count, c.promo.minPacks);
-      consider(
+    const promo = c.promo;
+    if (promo && promo.priceCents < c.priceCents) {
+      const k = Math.max(count, promo.minPacks);
+      consider(promo.priceCents * k, () =>
         option(
           [
             {
               pick: { storeProductId: c.id, size: c.packSize, count: k, promo: true },
-              cents: c.promo.priceCents * k,
+              cents: promo.priceCents * k,
               spread: c.spread,
             },
           ],
@@ -204,10 +287,10 @@ export function coverLine(qty: number, candidates: readonly CoverCandidate[]): C
     }
   }
 
-  for (const c of candidates.filter((x) => x.loose).sort(byProduct)) {
+  for (const c of loose) {
     const lp = loosePackSize(c.unit);
     const buy = c.unit === 'unit' ? Math.max(1, Math.ceil(qty - EPS)) : qty;
-    consider(
+    consider((c.priceCents * buy) / lp, () =>
       option(
         [
           {
@@ -220,13 +303,14 @@ export function coverLine(qty: number, candidates: readonly CoverCandidate[]): C
       ),
     );
     const k = Math.max(1, Math.ceil(qty / lp - EPS));
-    if (c.promo && c.promo.priceCents < c.priceCents && k >= c.promo.minPacks) {
-      consider(
+    const promo = c.promo;
+    if (promo && promo.priceCents < c.priceCents && k >= promo.minPacks) {
+      consider(promo.priceCents * k, () =>
         option(
           [
             {
               pick: { storeProductId: c.id, size: lp, count: k, promo: true },
-              cents: c.promo.priceCents * k,
+              cents: promo.priceCents * k,
               spread: c.spread,
             },
           ],
@@ -238,16 +322,17 @@ export function coverLine(qty: number, candidates: readonly CoverCandidate[]): C
 
   // Mixed packs: cheapest product per integer size, the best few by unit price.
   const bySize = new Map<number, CoverCandidate>();
-  for (const c of packs)
-    if (Number.isInteger(c.packSize) && !bySize.has(c.packSize)) bySize.set(c.packSize, c);
+  if (packs.length >= 2)
+    for (const c of packs)
+      if (Number.isInteger(c.packSize) && !bySize.has(c.packSize)) bySize.set(c.packSize, c);
   const sizes = [...bySize.values()]
     .sort(
       (a, b) => a.priceCents / a.packSize - b.priceCents / b.packSize || b.packSize - a.packSize,
     )
     .slice(0, GROCERY_BOUNDS.packs.max)
     .sort((a, b) => b.packSize - a.packSize);
-  const mix = packMix(Math.ceil(qty - EPS), sizes);
-  if (mix) consider(mix);
+  const mix = packMix(Math.ceil(qty - EPS), sizes, state.best?.cents ?? Infinity);
+  if (mix) consider(mix.cents, () => mix);
 
   const o = state.best;
   if (o === null) return null;
