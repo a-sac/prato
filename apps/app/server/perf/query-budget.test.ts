@@ -138,3 +138,52 @@ describe('query budgets (ratchet)', () => {
     );
   }, 300_000);
 });
+
+describe('receipt undo query count', () => {
+  it('is constant however many points and labels are undone', async () => {
+    const run = async (n: number): Promise<number> => {
+      vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      t = await createTestDb({
+        onQuery: (sql) => {
+          counting?.push(sql);
+        },
+      });
+      const w = await seedMcpWorld(t.db, { clock: () => NOW });
+      const cookie = w.cookies.a;
+      const call = (path: string, body: unknown) => api(w.h.app, 'POST', path, { cookie, body });
+      const store = (await (await call('/api/stores', { name: 'Loja Um' })).json()) as {
+        store: { id: string };
+      };
+      // n distinct food products from the seeded index are not guaranteed, so use one key with n packs.
+      const points = Array.from({ length: n }, (_, i) => ({
+        key: 'food:arroz-cru',
+        packSize: 100 + i,
+        priceCents: 100,
+        label: `ARROZ ${String(i)}`,
+      }));
+      const saved = await call('/api/prices/receipt', {
+        storeId: store.store.id,
+        observedOn: '2026-12-01',
+        points,
+      });
+      expect(saved.status).toBe(201);
+      const body = (await saved.json()) as { pointIds: string[]; filledLabels: unknown[] };
+      expect(body.filledLabels).toHaveLength(n);
+      counting = [];
+      const res = await call('/api/prices/receipt/undo', {
+        pointIds: body.pointIds,
+        filledLabels: body.filledLabels,
+      });
+      const count = counting.length;
+      counting = null;
+      expect(res.status).toBe(204);
+      await t.close();
+      t = null;
+      return count;
+    };
+    const one = await run(1);
+    const many = await run(30);
+    expect(one).toBeGreaterThan(0);
+    expect(many).toBe(one);
+  }, 120_000);
+});
