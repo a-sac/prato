@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import type { RequestListener } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ESM_REQUIRE_BANNER, type Route } from './vercel-output.ts';
@@ -63,6 +64,8 @@ const types: Record<string, string> = {
   '.json': 'application/json',
 };
 
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.json', '.webmanifest']);
+
 /** Request handler: static files and the API function, with the route headers merged in. */
 export function createHandler(opts: {
   routes: Route[];
@@ -88,11 +91,18 @@ export function createHandler(opts: {
       res.end('Not found');
       return;
     }
+    const ext = extname(full);
+    const body = readFileSync(full);
+    // Vercel compresses text assets at the edge; so does this emulation (spec 066i), or the LCP
+    // project would measure raw bytes no visitor downloads.
+    const gz = COMPRESSIBLE.has(ext) && /\bgzip\b/.test(String(req.headers['accept-encoding']));
     res.writeHead(200, {
-      'Content-Type': types[extname(full)] ?? 'application/octet-stream',
+      'Content-Type': types[ext] ?? 'application/octet-stream',
+      ...(COMPRESSIBLE.has(ext) ? { Vary: 'Accept-Encoding' } : {}),
+      ...(gz ? { 'Content-Encoding': 'gzip' } : {}),
       ...result.headers,
     });
-    res.end(readFileSync(full));
+    res.end(gz ? gzipSync(body) : body);
   };
 }
 

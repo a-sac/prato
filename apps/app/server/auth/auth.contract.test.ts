@@ -34,9 +34,10 @@ async function counts() {
   return row;
 }
 
-/** Status, headers and body, for byte-identical comparisons. */
+/** Status, headers (minus the wall-clock server-timing) and body, for byte-identical comparisons. */
 async function snapshot(res: Response) {
-  return { status: res.status, headers: [...res.headers.entries()], body: await res.text() };
+  const headers = [...res.headers.entries()].filter(([k]) => k !== 'server-timing');
+  return { status: res.status, headers, body: await res.text() };
 }
 
 describe('AC2 unconfigured', () => {
