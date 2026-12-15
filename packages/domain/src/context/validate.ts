@@ -23,6 +23,8 @@ export const CONTEXT_ISSUE_CODES = [
   'blank',
   'tooLong',
   'badId',
+  'badBudget',
+  'unknownStore',
 ] as const;
 export type ContextIssueCode = (typeof CONTEXT_ISSUE_CODES)[number];
 export type ContextIssue = Issue<ContextIssueCode>;
@@ -143,6 +145,13 @@ export function checkRange(
 export function checkId(v: unknown, p: string, issues: Issues): string | undefined {
   if (typeof v === 'string' && ID_RE.test(v)) return v;
   add(issues, 'badId', p);
+  return undefined;
+}
+
+export function checkBudget(v: unknown, p: string, issues: Issues): number | undefined {
+  const { min, max } = B.budgetCents;
+  if (typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max) return v;
+  add(issues, 'badBudget', p, { min, max });
   return undefined;
 }
 
@@ -559,6 +568,27 @@ export function validateHouseholdContext(
           list(x, q, issues, B.maxEvents, (item, ip) => {
             const id = checkEvent(item, ip, issues, memberIds, true);
             if (id !== undefined) seenOnce(eventIds, id, issues, 'duplicateId', join(ip, 'id'));
+          });
+        },
+      },
+      shopping: {
+        opt: true,
+        check: (x, q) => {
+          if (!isRec(x)) {
+            add(issues, 'badShape', q);
+            return;
+          }
+          fields(x, q, issues, {
+            budgetCents: {
+              check: (y, yp) => {
+                if (y !== null) checkBudget(y, yp, issues);
+              },
+            },
+            mainStoreId: {
+              check: (y, yp) => {
+                if (y !== null) checkId(y, yp, issues);
+              },
+            },
           });
         },
       },

@@ -69,6 +69,12 @@ export interface HouseholdMode {
   readonly to: IsoDate;
 }
 
+/** Household shopping settings (064). Absent on a document means unset. */
+export interface ShoppingSettings {
+  readonly budgetCents: number | null;
+  readonly mainStoreId: string | null;
+}
+
 export interface HouseholdContext {
   readonly v: 1;
   readonly equipment: readonly Equipment[];
@@ -88,6 +94,7 @@ export interface HouseholdContext {
   }[];
   readonly modes: readonly HouseholdMode[];
   readonly events: readonly RecurringEvent[];
+  readonly shopping?: ShoppingSettings;
 }
 
 export type PrivateMode =
