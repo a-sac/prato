@@ -24,11 +24,17 @@ export async function extractPdf(file: File, ctx: ExtractContext): Promise<Extra
     port.terminate();
   };
   ctx.signal.addEventListener('abort', release, { once: true });
+  const checkAbort = () => {
+    if (ctx.signal.aborted) throw new ExtractError('timeout');
+  };
   try {
+    checkAbort();
     const doc = await task.promise;
+    checkAbort();
     if (doc.numPages > LIMITS.maxPages) throw new ExtractError('too-many-pages');
     const lines: ReceiptLine[] = [];
     for (let n = 1; n <= doc.numPages; n++) {
+      checkAbort();
       const page = await doc.getPage(n);
       const content = await page.getTextContent();
       const items: TextItem[] = [];
@@ -52,8 +58,15 @@ export async function extractPdf(file: File, ctx: ExtractContext): Promise<Extra
     // Scanned PDF: render each page at 2x, then OCR the canvases.
     const canvases: HTMLCanvasElement[] = [];
     for (let n = 1; n <= doc.numPages; n++) {
+      checkAbort();
       const page = await doc.getPage(n);
-      const viewport = page.getViewport({ scale: LIMITS.pdfRenderScale });
+      // 2x, but never past the photo cap: a hostile page size must not allocate a huge canvas.
+      const base = page.getViewport({ scale: 1 });
+      const scale = Math.min(
+        LIMITS.pdfRenderScale,
+        LIMITS.maxLongSidePx / Math.max(base.width, base.height, 1),
+      );
+      const viewport = page.getViewport({ scale });
       const canvas = document.createElement('canvas');
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
@@ -63,6 +76,7 @@ export async function extractPdf(file: File, ctx: ExtractContext): Promise<Extra
       canvases.push(canvas);
       ctx.onProgress({ phase: 'render', pct: Math.round((n / doc.numPages) * 20) });
     }
+    checkAbort();
     const { ocrCanvases } = await import('./extract-image.ts');
     return { lines: await ocrCanvases(canvases, ctx, 20), source: 'ocr' };
   } finally {

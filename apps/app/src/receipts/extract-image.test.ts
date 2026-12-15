@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ExtractContext } from './types.ts';
+import { LIMITS, type ExtractContext } from './types.ts';
 
 const tess = vi.hoisted(() => ({
   createWorker: vi.fn(),
@@ -66,6 +66,43 @@ describe('ocrCanvases (AC10)', () => {
     tess.recognize.mockRejectedValueOnce(new Error('x'));
     await expect(ocrCanvases([document.createElement('canvas')], ctx())).rejects.toThrow();
     expect(tess.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it('terminates and rejects when aborted while the worker is still being created', async () => {
+    const ac = new AbortController();
+    let resolveWorker: (w: unknown) => void = () => undefined;
+    tess.createWorker.mockReturnValueOnce(
+      new Promise((r) => {
+        resolveWorker = r;
+      }),
+    );
+    const p = ocrCanvases([document.createElement('canvas')], {
+      signal: ac.signal,
+      onProgress: () => undefined,
+    });
+    ac.abort();
+    resolveWorker({ recognize: tess.recognize, terminate: tess.terminate });
+    await expect(p).rejects.toMatchObject({ code: 'timeout' });
+    expect(tess.recognize).not.toHaveBeenCalled();
+    expect(tess.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it('terminates and rejects when aborted mid-recognise, without reading further canvases', async () => {
+    const ac = new AbortController();
+    tess.recognize.mockImplementationOnce(() => {
+      ac.abort();
+      return Promise.resolve({ data: { blocks: null } });
+    });
+    const canvases = [document.createElement('canvas'), document.createElement('canvas')];
+    await expect(
+      ocrCanvases(canvases, { signal: ac.signal, onProgress: () => undefined }),
+    ).rejects.toMatchObject({ code: 'timeout' });
+    expect(tess.recognize).toHaveBeenCalledTimes(1);
+    expect(tess.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it('defaults to a 60 s timeout', () => {
+    expect(LIMITS.timeoutMs).toBe(60_000);
   });
 
   it('maps recognising progress to pct while reading', async () => {

@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig, type Plugin } from 'vite';
-import { ocrAssets } from './scripts/ocr-assets.ts';
+import { OCR_VERSION, ocrAssets } from './scripts/ocr-assets.ts';
 import { devServerExclude } from './scripts/routes.ts';
 import { ptPT } from './src/i18n/pt-PT.ts';
 import { pwaOptions, THEME } from './src/pwa/options.ts';
@@ -23,6 +23,7 @@ function htmlCopy(): Plugin {
 }
 
 export default defineConfig({
+  define: { __OCR_VERSION__: JSON.stringify(OCR_VERSION) },
   plugins: [
     react(),
     tailwindcss(),

@@ -160,7 +160,9 @@ describe('receipt libraries are lazy and bounded (062d)', () => {
   it(`a first photo downloads <= ${String(RECEIPT_BUDGET.ocrDownloadMB)} MB from /ocr/ (worker + one core + por)`, () => {
     const ocr = rAssets.filter((a) => a.fileName.startsWith('ocr/'));
     const size = (name: string) => {
-      const a = ocr.find((x) => x.fileName === `ocr/${name}`);
+      const a = ocr.find(
+        (x) => /^ocr\/[^/]+\/[^/]+$/.test(x.fileName) && x.fileName.endsWith(`/${name}`),
+      );
       expect(a).toBeDefined();
       const src = a?.source ?? '';
       // por.traineddata.gz is already compressed; the rest is gzip/brotli at the edge.
@@ -168,7 +170,7 @@ describe('receipt libraries are lazy and bounded (062d)', () => {
     };
     const cores = ocr.filter((a) => /tesseract-core.*-lstm\.wasm\.js$/.test(a.fileName));
     expect(cores.length).toBe(3);
-    const biggestCore = Math.max(...cores.map((a) => size(a.fileName.slice(4))));
+    const biggestCore = Math.max(...cores.map((a) => size(a.fileName.split('/').pop() ?? '')));
     const total = size('worker.min.js') + biggestCore + size('por.traineddata.gz');
     expect(total / 1e6).toBeLessThanOrEqual(RECEIPT_BUDGET.ocrDownloadMB);
     for (const a of ocr) expect(/\.(?:woff2|html)$/.test(a.fileName)).toBe(false);

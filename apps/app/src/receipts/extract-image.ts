@@ -7,7 +7,10 @@ import {
   type ReceiptLine,
 } from './types.ts';
 
-const OCR_DIR = '/ocr';
+declare const __OCR_VERSION__: string | undefined;
+/** Injected by Vite from the pinned Tesseract packages; matches the directory ocr-assets emits. */
+const OCR_VERSION = typeof __OCR_VERSION__ === 'string' ? __OCR_VERSION__ : 'dev';
+const OCR_DIR = `/ocr/${OCR_VERSION}`;
 
 /** Pixels to grayscale in place (Rec. 601 luma). */
 export function toGrayscale(d: Uint8ClampedArray): void {
@@ -31,29 +34,40 @@ export async function ocrCanvases(
 ): Promise<ReceiptLine[]> {
   const base = `${location.origin}${OCR_DIR}`;
   let current = 0;
-  const worker = await createWorker('por', OEM.LSTM_ONLY, {
-    workerPath: `${base}/worker.min.js`,
-    corePath: base,
-    langPath: base,
-    workerBlobURL: false,
-    cacheMethod: 'none',
-    logger: (m) => {
-      if (m.status === 'recognizing text') {
-        const span = 100 - fromPct;
-        ctx.onProgress({
-          phase: 'ocr',
-          pct: Math.round(fromPct + ((current + m.progress) / canvases.length) * span),
-        });
-      }
-    },
-  });
+  let worker: Awaited<ReturnType<typeof createWorker>> | undefined;
+  let stopped = false;
   const stop = () => {
+    if (stopped || !worker) return;
+    stopped = true;
     void worker.terminate().catch(() => undefined);
+  };
+  const checkAbort = () => {
+    if (ctx.signal.aborted) throw new ExtractError('timeout');
   };
   ctx.signal.addEventListener('abort', stop, { once: true });
   try {
+    checkAbort();
+    worker = await createWorker('por', OEM.LSTM_ONLY, {
+      workerPath: `${base}/worker.min.js`,
+      corePath: base,
+      langPath: base,
+      workerBlobURL: false,
+      cacheMethod: 'none',
+      logger: (m) => {
+        if (m.status === 'recognizing text') {
+          const span = 100 - fromPct;
+          ctx.onProgress({
+            phase: 'ocr',
+            pct: Math.round(fromPct + ((current + m.progress) / canvases.length) * span),
+          });
+        }
+      },
+    });
+    // The signal may have fired while the worker was loading: nothing was listening yet to stop it.
+    checkAbort();
     const out: ReceiptLine[] = [];
     for (const canvas of canvases) {
+      checkAbort();
       const { data } = await worker.recognize(canvas, {}, { blocks: true });
       for (const block of data.blocks ?? [])
         for (const para of block.paragraphs)

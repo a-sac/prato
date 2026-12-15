@@ -94,4 +94,45 @@ describe('extractPdf (AC10)', () => {
     expect(m.ocr).toHaveBeenCalledTimes(1);
     vi.restoreAllMocks();
   });
+
+  it('caps the rendered long side at 2,000 px for an oversized page', async () => {
+    const scales: number[] = [];
+    m.getDocument.mockReturnValue({
+      promise: Promise.resolve({
+        numPages: 1,
+        getPage: () =>
+          Promise.resolve({
+            getTextContent: () => Promise.resolve({ items: [] }),
+            getViewport: ({ scale }: { scale: number }) => {
+              scales.push(scale);
+              return { width: 5000 * scale, height: 3000 * scale };
+            },
+            render: () => ({ promise: Promise.resolve() }),
+          }),
+      }),
+      destroy: m.destroy,
+    });
+    m.ocr.mockResolvedValue([]);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      {} as CanvasRenderingContext2D,
+    );
+    await extractPdf(pdf(), ctx());
+    const canvases = m.ocr.mock.calls[0]?.[0] as HTMLCanvasElement[];
+    expect(scales).toEqual([1, 0.4]);
+    expect(canvases[0]?.width).toBeLessThanOrEqual(2000);
+    vi.restoreAllMocks();
+  });
+
+  it('stops with a timeout when the signal is already aborted', async () => {
+    const ac = new AbortController();
+    ac.abort();
+    m.getDocument.mockReturnValue({
+      promise: Promise.resolve(doc([{ items: [] }])),
+      destroy: m.destroy,
+    });
+    await expect(
+      extractPdf(pdf(), { signal: ac.signal, onProgress: vi.fn() }),
+    ).rejects.toMatchObject({ code: 'timeout' });
+    expect(m.terminate).toHaveBeenCalled();
+  });
 });

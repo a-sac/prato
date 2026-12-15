@@ -70,7 +70,8 @@ export function pwaOptions(): Partial<VitePWAOptions> {
           options: {
             cacheName: RECEIPT_CACHE,
             cacheableResponse: { statuses: [200] },
-            expiration: { maxEntries: 20 },
+            // /ocr/<versions>/ URLs change on a Tesseract bump; the age cap also drops old entries.
+            expiration: { maxEntries: 20, maxAgeSeconds: 30 * 24 * 60 * 60 },
           },
         },
       ],

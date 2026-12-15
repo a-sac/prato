@@ -73,9 +73,10 @@ describe('pwaOptions', () => {
     expect(rule?.handler).toBe('CacheFirst');
     expect(rule?.options?.cacheName).toBe(RECEIPT_CACHE);
     expect(RECEIPT_CACHE).toBe('prato-receipt-v1');
+    expect(rule?.options?.expiration?.maxAgeSeconds).toBe(30 * 24 * 60 * 60);
     for (const p of [
-      '/ocr/worker.min.js',
-      '/ocr/por.traineddata.gz',
+      '/ocr/7.0.0-7.0.0-1.0.0/worker.min.js',
+      '/ocr/7.0.0-7.0.0-1.0.0/por.traineddata.gz',
       '/assets/receipt-pdf-AbC123.js',
       '/assets/receipt-ocr-AbC123.js',
       '/assets/pdf.worker.min-AbC123.js',

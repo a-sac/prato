@@ -12,6 +12,18 @@ export const OCR_PATH = '/ocr/';
 
 const require = createRequire(import.meta.url);
 const pkgDir = (name: string): string => dirname(require.resolve(`${name}/package.json`));
+const pkgVersion = (name: string): string =>
+  (JSON.parse(readFileSync(join(pkgDir(name), 'package.json'), 'utf8')) as { version: string })
+    .version;
+
+/**
+ * The files keep fixed names, so the directory carries the pinned versions: a Tesseract bump
+ * changes every URL and the service worker (CacheFirst) cannot pin a stale worker or core.
+ */
+export const OCR_VERSION = ['tesseract.js', 'tesseract.js-core', '@tesseract.js-data/por']
+  .map(pkgVersion)
+  .join('-');
+export const OCR_BASE = `${OCR_PATH}${OCR_VERSION}/`;
 
 interface OcrFile {
   /** File name under `/ocr/`. */
@@ -74,11 +86,11 @@ export function ocrAssets(): Plugin {
       const byName = new Map(ocrFiles().map((f) => [f.name, f]));
       server.middlewares.use((req, res, next) => {
         const url = (req.url ?? '').split('?')[0] ?? '';
-        if (!url.startsWith(OCR_PATH)) {
+        if (!url.startsWith(OCR_BASE)) {
           next();
           return;
         }
-        const file = byName.get(url.slice(OCR_PATH.length));
+        const file = byName.get(url.slice(OCR_BASE.length));
         if (!file) {
           next();
           return;
@@ -92,7 +104,7 @@ export function ocrAssets(): Plugin {
       for (const f of ocrFiles()) {
         this.emitFile({
           type: 'asset',
-          fileName: `ocr/${f.name}`,
+          fileName: `ocr/${OCR_VERSION}/${f.name}`,
           source: f.from ? readFileSync(f.from) : (f.content ?? ''),
         });
       }
