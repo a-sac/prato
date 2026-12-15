@@ -216,7 +216,7 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | id | title | deps | critical | status | notes |
 |---|---|---|---|---|---|
 | 060 | Stores, StoreProduct, PricePoint (source, date, confidence), promotions | 041 | no | specced · split 060a–e; spec docs/specs/060-stores-prices.md (ADR-111) |
-| 060a | Prices domain (pure): unit price, latest price with confidence decay, `isStale`, per-store estimate ranges, `displayRange`, `parseEuroCents`, validation | 041 | no | specced | docs/specs/060-stores-prices.md |
+| 060a | Prices domain (pure): unit price, latest price with confidence decay, `isStale`, per-store estimate ranges, `displayRange`, `parseEuroCents`, validation | 041 | no | done (PR pending) | docs/specs/060-stores-prices.md |
 | 060b | `store`/`store_product`/`price_point` create-only migration (household-scoped, composite FKs), `/api/stores` routes, isolation tests | 060a | no | specced | docs/specs/060-stores-prices.md |
 | 060c | `recordPrices` single write path + price routes (`PRICE_JUMP` confirm), contract + isolation tests | 060b | no | specced | docs/specs/060-stores-prices.md |
 | 060d | "Lojas" screen `/compras/lojas` | 060b | no | specced | docs/specs/060-stores-prices.md |
