@@ -195,7 +195,7 @@ export const ptPT = {
       regenerate: 'Gerar de novo',
       regenerateTitle: 'Gerar a semana de novo?',
       regenerateBody:
-        'A proposta atual e as trocas feitas são substituídas, e as aprovações recomeçam.',
+        'A proposta atual e as trocas feitas são substituídas, e as aprovações recomeçam. Os convidados ficam, exceto em refeições em que já ninguém come em casa.',
       regenerateKeep: 'Manter esta semana',
       proposal: 'Proposta',
       proposalHint: 'Revejam as refeições da casa e cada um as suas. Depois, aprovem a semana.',

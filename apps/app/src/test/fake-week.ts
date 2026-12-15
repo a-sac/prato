@@ -33,6 +33,7 @@ export function weekFor(start: string, patch: Partial<WeekView> = {}): WeekView 
       'r-001': { name: 'Feijoada teste', totalMinutes: 90 },
       'r-002': { name: 'Sopa simples', totalMinutes: 30 },
     },
+    guests: [],
     meals: [
       { ...shared(day(0), 'lunch', 'r-001'), why: ['known', 'new'] },
       { ...shared(day(0), 'dinner', 'r-002'), why: ['known', 'quick'] },
@@ -198,7 +199,25 @@ export function fakeWeek(
       undo: listed !== false && listed.ok && listed.options.some((o) => o.id === previous),
     });
   });
-  return { get, generate, approve, options, swap, weeks } satisfies WeekApi & {
+  const setGuests = vi.fn<WeekApi['setGuests']>((start, key, guests, rev) => {
+    const prev = weeks[start];
+    if (!prev)
+      return Promise.resolve({ ok: false, error: { status: 404, code: 'WEEK_NOT_FOUND' } });
+    if (prev.rev !== rev)
+      return Promise.resolve({ ok: false, error: { status: 409, code: 'WEEK_STALE' } });
+    const cell = prev.meals.find((m) => m.key === key);
+    if (!cell)
+      return Promise.resolve({ ok: false, error: { status: 404, code: 'MEAL_NOT_FOUND' } });
+    const others = prev.guests.filter((g) => g.date !== cell.date || g.meal !== cell.meal);
+    const week: WeekView = {
+      ...prev,
+      rev: prev.rev + 1,
+      guests: guests ? [...others, { date: cell.date, meal: cell.meal, ...guests }] : others,
+    };
+    weeks[start] = week;
+    return Promise.resolve({ ok: true, week: structuredClone(week) });
+  });
+  return { get, generate, approve, options, swap, setGuests, weeks } satisfies WeekApi & {
     weeks: typeof weeks;
   };
 }

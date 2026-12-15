@@ -230,6 +230,7 @@ describe('AC1 generate and AC5 view', () => {
       'relaxed',
       'recipes',
       'meals',
+      'guests',
       'mine',
     ]);
     expect(w).toMatchObject({ start: THIS, rev: 1, status: 'proposta', listReady: false });

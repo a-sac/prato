@@ -58,6 +58,16 @@ export interface PersonalSlotMeal {
   unfilled?: 'noEligibleRecipe';
 }
 
+/** Guests at one meal (036): household data, anonymous counts and an optional note. */
+export interface WeekGuests {
+  date: string;
+  meal: MealName;
+  adults: number;
+  children: number;
+  scale: number;
+  label: string | null;
+}
+
 export interface WeekView {
   start: string;
   rev: number;
@@ -68,6 +78,7 @@ export interface WeekView {
   relaxed: boolean;
   recipes: Record<string, { name: string; totalMinutes: number }>;
   meals: WeekCell[];
+  guests: WeekGuests[];
   mine: {
     meals: PersonalSlotMeal[];
     /** Keys of the viewer's own cells whose serving carries extra plan components ("Adaptado"). */
@@ -110,6 +121,13 @@ export interface WeekApi {
   options(start: string, key: string): Promise<OptionsResult>;
   /** `PATCH /api/weeks/:start/meals/:key { recipeId, rev }`; never throws. */
   swap(start: string, key: string, recipeId: string, rev: number): Promise<WeekResult>;
+  /** `PUT /api/weeks/:start/meals/:key/guests { rev, guests }` (`null` removes); never throws. */
+  setGuests(
+    start: string,
+    key: string,
+    guests: Omit<WeekGuests, 'date' | 'meal'> | null,
+    rev: number,
+  ): Promise<WeekResult>;
 }
 
 export class WeekParseError extends Error {
@@ -190,6 +208,18 @@ function parsePersonal(v: unknown): PersonalSlotMeal {
   };
 }
 
+function parseGuestEntry(v: unknown): WeekGuests {
+  if (!isRecord(v)) fail();
+  return {
+    date: date(v.date),
+    meal: oneOf<MealName>(['lunch', 'dinner'], v.meal),
+    adults: nonNeg(v.adults),
+    children: nonNeg(v.children),
+    scale: nonNeg(v.scale),
+    label: v.label === null || v.label === undefined ? null : str(v.label),
+  };
+}
+
 function parseFits(v: unknown): Record<string, PlanFit> {
   if (v === undefined) return {};
   if (!isRecord(v)) fail();
@@ -238,6 +268,7 @@ export function parseWeekBody(body: unknown): WeekView | null {
     relaxed: bool(w.relaxed),
     recipes,
     meals: arr(w.meals).map(parseCell),
+    guests: w.guests === undefined ? [] : arr(w.guests).map(parseGuestEntry),
     mine: {
       meals: arr(w.mine.meals).map(parsePersonal),
       adapted: parseAdapted(w.mine.servings),
@@ -261,7 +292,11 @@ export function createWeekApi(fetchImpl: FetchLike = (url, init) => fetch(url, i
     };
   };
 
-  async function send(method: 'POST' | 'PATCH', path: string, body: unknown): Promise<WeekResult> {
+  async function send(
+    method: 'POST' | 'PATCH' | 'PUT',
+    path: string,
+    body: unknown,
+  ): Promise<WeekResult> {
     let res: Response;
     try {
       res = await fetchImpl(path, {
@@ -333,6 +368,8 @@ export function createWeekApi(fetchImpl: FetchLike = (url, init) => fetch(url, i
     generate: (start, rev) => send('POST', url(start, '/generate'), { rev }),
     approve: (start, rev, approved) => send('POST', url(start, '/approve'), { rev, approved }),
     swap: (start, key, recipeId, rev) => send('PATCH', meal(start, key), { recipeId, rev }),
+    setGuests: (start, key, guests, rev) =>
+      send('PUT', meal(start, key, '/guests'), { rev, guests }),
     async options(start, key) {
       let res: Response;
       try {
