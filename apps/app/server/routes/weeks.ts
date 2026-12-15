@@ -6,6 +6,7 @@
  * explicit regenerate (`rev: null` when the caller cannot read the stored week).
  */
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
+import { parseGuests } from '@prato/domain';
 import { bodyLimit } from 'hono/body-limit';
 import { StoredContextInvalid } from '../context/store.ts';
 import type { ScopeEnv } from '../http/scope.ts';
@@ -14,6 +15,7 @@ import {
   generate,
   options,
   readWeek,
+  setGuestsFor,
   swap,
   StoredWeekInvalid,
   type WeekDeps,
@@ -153,6 +155,35 @@ export function weekRoutes({ requireScope, ...deps }: WeekRouteDeps) {
       return answer(
         c,
         await swap(c.var.sdb, c.req.param('start'), key, body.recipeId, body.rev, deps),
+      );
+    }),
+  );
+
+  // 036: guests of a meal (household data, anonymous). The same opaque 404 for any key the caller
+  // may not give guests to.
+  app.put('/:start/meals/:key/guests', limit, (c) =>
+    guarded(c, async () => {
+      const body = await readBody(c, ['rev', 'guests']);
+      if (!body || !isRev(body.rev)) return c.json({ code: 'INVALID_BODY' }, 400);
+      const parsed =
+        body.guests === null ? { ok: true as const, value: null } : parseGuests(body.guests);
+      if (!parsed.ok) return c.json({ code: 'INVALID_BODY' }, 400);
+      const key = c.req.param('key');
+      if (key.length > MAX_KEY) {
+        // Same order as the other failures: range and week first, then the opaque meal 404.
+        const r = await setGuestsFor(
+          c.var.sdb,
+          c.req.param('start'),
+          '',
+          parsed.value,
+          body.rev,
+          deps,
+        );
+        return answer(c, r.ok ? { ok: false, code: 'MEAL_NOT_FOUND' } : r);
+      }
+      return answer(
+        c,
+        await setGuestsFor(c.var.sdb, c.req.param('start'), key, parsed.value, body.rev, deps),
       );
     }),
   );

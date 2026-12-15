@@ -5,13 +5,17 @@
  * `sdb.weekPlanning`. Stored docs are untrusted until `load*` accepts them; every generated week
  * passes the full `checkAll` gate before any write. The response is the caller's projection only.
  */
+import { isDeepStrictEqual } from 'node:util';
 import {
   addDays,
   applySwap,
+  carryGuests,
   checkAll,
   contextDrift,
   forCheck,
   generateWeek,
+  guestCell,
+  type GuestsInput,
   type HouseholdContext,
   type HouseholdServing,
   householdServingsFor,
@@ -30,6 +34,7 @@ import {
   recipePool,
   resolveWeek,
   setApproval,
+  setGuests,
   splitDraft,
   dropPastPersonal,
   swapOptions,
@@ -94,6 +99,8 @@ export interface WeekBody {
   relaxed: boolean;
   recipes: Record<string, { name: string; totalMinutes: number }>;
   meals: unknown[];
+  /** Household data: every entry for every member (036 AC7). */
+  guests: unknown[];
   mine: {
     meals: unknown[];
     servings: readonly HouseholdServing[];
@@ -225,8 +232,19 @@ async function viewOf(
     relaxed: view.relaxed,
     recipes,
     meals: [...view.meals],
+    guests: [...view.guests],
     mine: { meals: [...view.mine.meals], servings: view.mine.servings, fits },
   };
+}
+
+/** The stored week, or `null` when absent or unreadable (regenerate may replace either). */
+async function storedOrNull(sdb: ScopedDb, start: IsoDate, memberIds: readonly PersonId[]) {
+  try {
+    return await readStored(sdb, start, memberIds);
+  } catch (e) {
+    if (e instanceof StoredWeekInvalid) return null;
+    throw e;
+  }
 }
 
 /** Whether the stored week and the caller's own person doc both load (no view is built). */
@@ -393,7 +411,14 @@ export async function generate(
     ),
   };
   const servings = servingsFor(input, draft, prefs);
-  const { household: doc, persons } = splitDraft(draft, input.days, servings);
+  const { household: split, persons } = splitDraft(draft, input.days, servings);
+  // Guests of a readable stored week stay on meals that still have a home cell (036 AC9).
+  const carried = carryGuests(
+    (await storedOrNull(sdb, start, memberIds))?.doc.guests,
+    split.meals,
+    today,
+  );
+  const doc = carried.length > 0 ? { ...split, guests: carried } : split;
   if (!isWeekValid(checkAll(...forCheck(doc, persons), input))) throw new WeekGenerateInvalid();
   // Never store a doc the next GET would reject.
   if (
@@ -573,4 +598,40 @@ export async function swap(
     deps,
   );
   return { ok: true, week, undo: r.undo };
+}
+
+/**
+ * `PUT /api/weeks/:start/meals/:key/guests { rev, guests }` (spec 036 AC8): sets or (with `null`)
+ * removes the guests of the meal `key` is the home cell of. Household data: only the shared doc is
+ * written (CAS on `rev`), never a person row. A key the caller may not give guests to is one
+ * `MEAL_NOT_FOUND`. An unchanged value writes nothing.
+ */
+export async function setGuestsFor(
+  sdb: ScopedDb,
+  start: string,
+  key: string,
+  guests: GuestsInput | null,
+  rev: number,
+  deps: WeekDeps,
+): Promise<WeekOutcome> {
+  const today = deps.today();
+  if (!inRange(start, today)) return fail('WEEK_OUT_OF_RANGE');
+  const members = await sdb.members();
+  const memberIds = members.map((m) => m.id);
+  const stored = await readStored(sdb, start, memberIds);
+  if (!stored) return fail('WEEK_NOT_FOUND');
+  const cell = guestCell(stored.doc.meals, key, sdb.scope.personId);
+  if (!cell) return fail('MEAL_NOT_FOUND');
+  if (stored.rev !== rev) return fail('WEEK_STALE');
+  const doc = setGuests(stored.doc, cell, guests);
+  if (isDeepStrictEqual(doc.guests ?? [], stored.doc.guests ?? [])) {
+    return { ok: true, week: await viewOf(sdb, stored, members, today, deps) };
+  }
+  if (!loadWeekDoc(doc, memberIds).ok) throw new WeekGenerateInvalid();
+  const week = await viewOf(sdb, { id: stored.id, rev: rev + 1, doc }, members, today, deps);
+  const written = await sdb.shared.update('week_plan', { doc, rev: rev + 1 }, (t, o) =>
+    o.and(o.eq(t.id, stored.id), o.eq(t.rev, rev)),
+  );
+  if (written.length === 0) return fail('WEEK_STALE');
+  return { ok: true, week };
 }
