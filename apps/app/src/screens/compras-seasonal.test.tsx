@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
 import { createAppRouter } from '@/router';
+import calendarJson from '../../../../content/seasonal/calendar.json';
 import type { ProductsApi } from '@/shopping/api';
 import type { ShoppingBody } from '@/shopping/list-api';
 import { createSeasonalDismissStore, SEASONAL_DISMISS_KEY } from '@/shopping/seasonal';
@@ -38,12 +39,16 @@ const body = (): ShoppingBody =>
     recipes: {},
   });
 
-async function setup(initial = body(), hang = false) {
+async function setup(
+  initial = body(),
+  hang = false,
+  list: ProductsApi['list'] = () => Promise.resolve([]),
+) {
   const fake = fakeShopping(initial);
   // A hanging write keeps the add pending, so the overlay (not a refetch) decides the list.
   const ops = hang ? vi.fn(() => new Promise<never>(() => undefined)) : fake.ops;
   const products: ProductsApi = {
-    list: vi.fn(() => Promise.resolve([])),
+    list: vi.fn(list),
     create: vi.fn(),
     setRecurring: vi.fn(),
   };
@@ -252,6 +257,82 @@ describe('Compras seasonal card states and focus (047b)', () => {
     );
     await new Promise((r) => setTimeout(r, 300));
     expect(screen.queryByRole('region', { name: s('title') })).toBeNull();
+  });
+});
+
+describe('Compras seasonal card needs household usage (047b)', () => {
+  const none = () => {
+    expect(screen.queryByRole('region', { name: s('title') })).toBeNull();
+  };
+
+  it('shows no card while the product rows are pending, then shows it', async () => {
+    let release: (rows: never[]) => void = () => undefined;
+    await setup(
+      body(),
+      false,
+      () =>
+        new Promise<never[]>((r) => {
+          release = r;
+        }),
+    );
+    await screen.findByText(t('screens.shopping.addLabel'));
+    await new Promise((r) => setTimeout(r, 300));
+    none();
+    release([]);
+    expect(await card()).toBeTruthy();
+  });
+
+  it('shows no card when the product rows failed to load', async () => {
+    const list = vi.fn(() => Promise.reject(new Error('down')));
+    await setup(body(), false, list);
+    await screen.findByText(t('screens.shopping.addLabel'));
+    await waitFor(() => {
+      expect(list).toHaveBeenCalled();
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    none();
+  });
+
+  it('shows no card when every in-season item is habitual (null suggestion)', async () => {
+    // Dec 2025: the week of THIS_START has Thursday in month 12.
+    const rows = calendarJson.items
+      .filter((i) => i.buy !== null && i.months.includes(12))
+      .map((i) => ({
+        key: `food:${String(i.buy)}`,
+        custom: null,
+        usage: { freq: 5, lastWeek: THIS_START },
+        recurring: null,
+      }));
+    expect(rows.length).toBeGreaterThan(0);
+    await setup(body(), false, () => Promise.resolve(rows));
+    await screen.findByText(t('screens.shopping.addLabel'));
+    await new Promise((r) => setTimeout(r, 500));
+    none();
+  });
+
+  it('offers the one rarely bought item when all the others are habitual', async () => {
+    const all = calendarJson.items.filter((i) => i.buy !== null && i.months.includes(12));
+    const habitual = (i: (typeof all)[number]) => ({
+      key: `food:${String(i.buy)}`,
+      custom: null,
+      usage: { freq: 5, lastWeek: THIS_START },
+      recurring: null,
+    });
+    // Only the last one stays rarely bought, so it is the one the card must offer.
+    const { ops } = await setup(body(), true, () =>
+      Promise.resolve(all.slice(0, -1).map(habitual)),
+    );
+    const user = userEvent.setup();
+    const c = await card();
+    await user.click(within(c).getByRole('button', { name: /^Adicionar à lista: .+$/ }));
+    await waitFor(() => {
+      expect(ops).toHaveBeenCalled();
+    });
+    const adds = ops.mock.calls
+      .flatMap((x) => [...(x[0] as readonly { op: string; key?: string }[])])
+      .filter((o) => o.op === 'add');
+    expect(adds).toHaveLength(1);
+    expect(adds[0]?.key).toBe(`food:${String(all[all.length - 1]?.buy)}`);
   });
 });
 

@@ -103,7 +103,8 @@ export function useSeasonalSuggestion(input: {
   const { enabled, week, rows, onList } = input;
   const { index, calendar: cal } = useProductIndexState(rows);
   return useMemo(() => {
-    if (!enabled || !week || !cal || !index) return null;
+    // Household usage must be known: an empty fallback index would offer habitual items (AC4).
+    if (!enabled || !week || !cal || !index || !rows) return null;
     const suggestion = seasonalSuggestion({
       cal,
       week,
@@ -112,5 +113,5 @@ export function useSeasonalSuggestion(input: {
     });
     const product = suggestion ? index.products.get(suggestion.key) : undefined;
     return suggestion && product ? { suggestion, product } : null;
-  }, [enabled, week, cal, index, onList]);
+  }, [enabled, week, cal, index, rows, onList]);
 }
