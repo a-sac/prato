@@ -19,6 +19,8 @@ export default defineConfig({
         resolve: { alias },
         test: {
           name: 'web',
+          // Lazy route chunks (066h) are transformed on first import, which can exceed 5 s under load.
+          testTimeout: 20_000,
           environment: 'jsdom',
           include: ['src/**/*.test.{ts,tsx}'],
           // Runs the real production build, which needs Node (the PWA plugin), not jsdom.

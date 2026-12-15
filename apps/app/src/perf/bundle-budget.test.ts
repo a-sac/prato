@@ -1,7 +1,9 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { build, type Rolldown } from 'vite';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 // 066h P1: byte budgets on the real production build (`write: false`, gzip sizes), so no prior
 // `vite build` is needed and a regression fails CI. Measured on develop before route splitting:
@@ -13,6 +15,13 @@ const kB = (code: string | Uint8Array) => gzipSync(code).length / 1000;
 
 let chunks: Rolldown.OutputChunk[] = [];
 let assets: Rolldown.OutputAsset[] = [];
+// vite-plugin-pwa writes sw.js in closeBundle even with `write: false`, so point it at a throwaway
+// outDir instead of the real dist.
+const outDir = mkdtempSync(join(tmpdir(), 'prato-bundle-'));
+
+afterAll(() => {
+  rmSync(outDir, { recursive: true, force: true });
+});
 
 beforeAll(async () => {
   // Vitest sets NODE_ENV=test, which would bundle React's development build.
@@ -22,7 +31,7 @@ beforeAll(async () => {
     mode: 'production',
     configFile: join(import.meta.dirname, '..', '..', 'vite.config.ts'),
     logLevel: 'silent',
-    build: { write: false },
+    build: { write: false, outDir },
   }).finally(() => {
     process.env.NODE_ENV = previous;
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
