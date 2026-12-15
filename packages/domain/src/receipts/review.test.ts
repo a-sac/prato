@@ -59,14 +59,25 @@ const ctx = (storeProducts: ReceiptStoreProduct[] = []) => ({
 
 describe('receiptName (AC6)', () => {
   it('strips VAT marks, quantities and amounts', () => {
-    expect(receiptName({ name: '2 x LEITE  UHT 1,78 A' })).toBe('LEITE UHT');
-    expect(receiptName({ name: 'BANANA (B) 6%' })).toBe('BANANA');
+    expect(receiptName({ name: '2 x LEITE  UHT 1,78 A', vatMark: 'A' })).toBe('LEITE UHT');
+    expect(receiptName({ name: 'BANANA (B) 6%', vatMark: 'B' })).toBe('BANANA');
     expect(receiptName({ name: 'VINHO TINTO 0,75L' })).toBe('VINHO TINTO 0,75L');
     expect(receiptName({ name: 'AGUA 0,33L' })).toBe('AGUA 0,33L');
-    expect(receiptName({ name: 'LEITE 1,25L A' })).toBe('LEITE 1,25L');
+    expect(receiptName({ name: 'LEITE 1,25L A', vatMark: 'A' })).toBe('LEITE 1,25L');
     expect(receiptName({ name: 'CERVEJA 6X0,33L 2,99' })).toBe('CERVEJA 6X0,33L');
     expect(receiptName({ name: 'ARROZ 1,500KG' })).toBe('ARROZ 1,500KG');
     expect(receiptName({ name: 'x'.repeat(200) }).length).toBe(80);
+    expect(receiptName({ name: 'VITAMINA C', vatMark: null })).toBe('VITAMINA C');
+    expect(receiptName({ name: 'SUMO LARANJA E', vatMark: 'A' })).toBe('SUMO LARANJA E');
+  });
+  it('keeps a spaced decimal pack size', () => {
+    expect(receiptName({ name: 'AGUA 0,33 L' })).toBe('AGUA 0,33 L');
+    expect(receiptName({ name: 'ARROZ 1,25 KG' })).toBe('ARROZ 1,25 KG');
+    expect(receiptName({ name: 'LEITE 1,50 L 0,89 A', vatMark: 'A' })).toBe('LEITE 1,50 L');
+    expect(receiptName({ name: 'LEITE 1,25 L A', vatMark: 'A' })).toBe('LEITE 1,25 L');
+    expect(receiptName({ name: 'CERVEJA 6 X 0,33 L 2,99' })).toBe('CERVEJA 6 X 0,33 L');
+    expect(packFromName(receiptName({ name: 'AGUA 0,33 L' }), 'ml')).toBe(330);
+    expect(packFromName(receiptName({ name: 'ARROZ 1,25 KG' }), 'g')).toBe(1250);
   });
   it('is plain text', () => {
     expect(
@@ -283,6 +294,57 @@ describe('toReceiptPoints (AC7)', () => {
         });
       }),
       { numRuns: 200, seed: 62 },
+    );
+  });
+  it('reports ticked rows it cannot save', () => {
+    const out = toReceiptPoints(
+      [base({ loose: true, unit: 'unit', packSize: null }), base({ label: '' }), base()],
+      's1',
+      on,
+    );
+    expect(out.rows).toEqual([2]);
+    expect(out.skipped).toEqual([0, 1]);
+  });
+  it('skips rows past the cap and reports them', () => {
+    const rows = Array.from({ length: 101 }, (_, n) => base({ key: `name:k${String(n)}` }));
+    const out = toReceiptPoints(rows, 's1', on);
+    expect(out.points.length).toBe(100);
+    expect(out.skipped).toEqual([100]);
+  });
+  it('groups rows from a small pool (property)', () => {
+    const rowArb = fc.record({
+      key: fc.constantFrom('name:a', 'name:b'),
+      packSize: fc.constantFrom(500, 1000),
+      loose: fc.boolean(),
+      priceCents: fc.constantFrom(89, 95),
+      ticked: fc.boolean(),
+    });
+    fc.assert(
+      fc.property(fc.array(rowArb, { maxLength: 30 }), (specs) => {
+        const rows = specs.map((s) =>
+          base({ ...s, unit: 'ml', packSize: s.loose ? null : s.packSize }),
+        );
+        const out = toReceiptPoints(rows, 's1', on);
+        const ids = out.points.map((p) => `${p.key}|${p.loose ? 'loose' : String(p.packSize)}`);
+        expect(new Set(ids).size).toBe(ids.length);
+        const asc = (a: readonly number[]) => a.every((v, n) => n === 0 || v > (a[n - 1] ?? 0));
+        expect(asc(out.rows)).toBe(true);
+        expect(asc(out.duplicates)).toBe(true);
+        expect(out.duplicates.filter((d) => out.rows.includes(d))).toEqual([]);
+        rows.forEach((r, i) => {
+          if (!r.ticked) {
+            expect([...out.rows, ...out.duplicates, ...out.skipped]).not.toContain(i);
+            return;
+          }
+          const id = `${String(r.key)}|${r.loose ? 'loose' : String(r.packSize)}`;
+          const p = out.points[ids.indexOf(id)];
+          expect(p).toBeDefined();
+          if (out.rows.includes(i)) return;
+          if (out.duplicates.includes(i)) expect(p?.priceCents).not.toBe(r.priceCents);
+          else expect(p?.priceCents).toBe(r.priceCents);
+        });
+      }),
+      { numRuns: 200, seed: 63 },
     );
   });
 });

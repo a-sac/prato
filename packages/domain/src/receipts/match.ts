@@ -24,20 +24,27 @@ export const ABBREVIATIONS: readonly (readonly [RegExp, string])[] = [
 ];
 
 const AMOUNT =
-  /(?<![\p{L}\p{N}.,])-?\d{1,3}(?:[.,]\d{3})*[.,]\d{2}\s?(?:€|eur)?-?(?![\p{L}\p{N}])/giu;
+  /(?<![\p{L}\p{N}.,])-?\d{1,3}(?:[.,]\d{3})*[.,]\d{2}\s?(?:€|eur)?-?(?![\p{L}\p{N}])(?!\s?(?:kg|g|cl|dl|ml|l|un|ud|unid)(?![\p{L}\p{N}]))/giu;
 const VAT_PCT = /\b\d{1,2}(?:[.,]\d+)?\s?%/gu;
-const VAT_LETTER = /(?:\s\(?[A-F]\)?)+$/u;
+const VAT_LETTER = /\s\(?([A-F])\)?$/iu;
 const LEADING_QTY = /^\d{1,2}\s?[x×]\s+/iu;
 
 /** The receipt text of an item as plain text: no VAT marks, quantities or amounts; at most 80 chars. */
-export function receiptName(item: Pick<ParsedItem, 'name'>): string {
+export function receiptName(
+  item: Pick<ParsedItem, 'name'> & { readonly vatMark?: string | null },
+): string {
   let s = item.name
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ')
     .replace(AMOUNT, ' ')
     .replace(VAT_PCT, ' ')
     .replace(/\s+/gu, ' ')
     .trim();
-  s = s.replace(LEADING_QTY, '').replace(VAT_LETTER, '').replace(/\s+/gu, ' ').trim();
+  s = s.replace(LEADING_QTY, '');
+  // Only the mark the parser read is a VAT mark; a name may end in a letter ("VITAMINA C").
+  const mark = item.vatMark?.replace(/[()\s]/gu, '').toUpperCase() ?? '';
+  const m = VAT_LETTER.exec(s);
+  if (m && mark !== '' && (m[1] ?? '').toUpperCase() === mark) s = s.slice(0, m.index);
+  s = s.replace(/\s+/gu, ' ').trim();
   return s.length <= RECEIPT_BOUNDS.maxNameChars
     ? s
     : s.slice(0, RECEIPT_BOUNDS.maxNameChars).trim();

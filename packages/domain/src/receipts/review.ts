@@ -78,6 +78,8 @@ export interface ReceiptPoints {
   readonly rows: readonly number[];
   /** Ticked rows left out because the same product and pack has an earlier row at another price. */
   readonly duplicates: readonly number[];
+  /** Ticked, complete rows left out without being a duplicate: invalid, no label, loose count unit or past the cap. */
+  readonly skipped: readonly number[];
 }
 
 /** The ticked, complete rows as points: same product, pack and price merge; a different price is a duplicate. */
@@ -89,6 +91,7 @@ export function toReceiptPoints(
   const points: ReceiptPoint[] = [];
   const idx: number[] = [];
   const duplicates: number[] = [];
+  const skipped: number[] = [];
   const seen = new Map<string, number>();
   rows.forEach((r, i) => {
     if (!r.ticked || r.key === null || r.unit === null || r.priceCents === null) return;
@@ -105,16 +108,25 @@ export function toReceiptPoints(
       },
       { today: observedOn, previous: null },
     );
-    if (!valid.ok || r.label === '') return;
+    if (!valid.ok || r.label === '') {
+      skipped.push(i);
+      return;
+    }
     // A loose weight is priced per kg or l, which a count unit cannot carry.
-    if (r.loose && r.unit === 'unit') return;
+    if (r.loose && r.unit === 'unit') {
+      skipped.push(i);
+      return;
+    }
     const id = [r.key, r.loose ? 'loose' : String(valid.value.packSize), String(r.loose)].join('|');
     const first = seen.get(id);
     if (first !== undefined) {
       if (points[first]?.priceCents !== r.priceCents) duplicates.push(i);
       return;
     }
-    if (points.length >= RECEIPT_BOUNDS.maxItems) return;
+    if (points.length >= RECEIPT_BOUNDS.maxItems) {
+      skipped.push(i);
+      return;
+    }
     seen.set(id, points.length);
     points.push({
       key: r.key,
@@ -125,5 +137,5 @@ export function toReceiptPoints(
     });
     idx.push(i);
   });
-  return { points, rows: idx, duplicates };
+  return { points, rows: idx, duplicates, skipped };
 }
