@@ -134,6 +134,28 @@ describe('Lojas (060d)', () => {
     expect(screen.queryByRole('button', { name: L('undo') })).not.toBeInTheDocument();
   });
 
+  it('ignores a second tap on "Arquivar" while the first is pending', async () => {
+    const api = fakeStores([UM]);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const real = vi.mocked(api.archive).getMockImplementation();
+    vi.mocked(api.archive).mockImplementationOnce(async (id) => {
+      await gate;
+      return real ? real(id) : { ok: true };
+    });
+    await setup(api);
+    const user = userEvent.setup();
+    const button = await screen.findByRole('button', { name: L('archive', { name: 'Loja Um' }) });
+    await user.click(button);
+    await user.click(button);
+    release();
+    expect(await screen.findByRole('button', { name: L('undo') })).toBeInTheDocument();
+    expect(api.archive).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(L('saveFailed'))).not.toBeInTheDocument();
+  });
+
   it('shows an error with retry when loading fails', async () => {
     const api = fakeStores([UM]);
     vi.mocked(api.list).mockRejectedValueOnce(new Error('x'));

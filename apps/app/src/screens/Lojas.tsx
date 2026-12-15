@@ -54,6 +54,8 @@ export function Lojas() {
   // Where the focus goes once the list shows the result of the last action.
   const pendingFocus = useRef<{ kind: 'rename' | 'archive'; id: string } | null>(null);
   const shown = useRef(0);
+  // Requests in flight: a second tap or Enter while one is pending is ignored.
+  const busy = useRef(new Set<string>());
   const lastArchived = archived[archived.length - 1]?.id;
 
   // "Desfazer" takes the focus right after archiving (the row, and its button, are gone).
@@ -85,10 +87,11 @@ export function Lojas() {
   async function add() {
     const problem = checkName(name);
     setAddError(problem);
-    if (problem || !online) return;
+    if (problem || !online || busy.current.has('add')) return;
+    busy.current.add('add');
     setError('');
     setRestored('');
-    const res = await api.create(name.trim());
+    const res = await api.create(name.trim()).finally(() => busy.current.delete('add'));
     if (res.ok && !res.created && stores.some((x) => x.id === res.store.id)) {
       // Already a live store: nothing was added.
       setAddError(s('nameTaken'));
@@ -101,11 +104,12 @@ export function Lojas() {
   }
 
   async function archive(store: Store) {
-    if (!online) return;
+    if (!online || busy.current.has(store.id)) return;
+    busy.current.add(store.id);
     setError('');
     // "Desfazer" mounts (and takes the focus) in the same render that removes the row.
     setArchived((list) => [...list.filter((x) => x.id !== store.id), store]);
-    const res = await api.archive(store.id);
+    const res = await api.archive(store.id).finally(() => busy.current.delete(store.id));
     if (!res.ok) {
       setArchived((list) => list.filter((x) => x.id !== store.id));
       setError(errorText(res.error));
@@ -115,10 +119,11 @@ export function Lojas() {
   }
 
   async function undo(store: Store) {
-    if (!online) return;
+    if (!online || busy.current.has(store.id)) return;
+    busy.current.add(store.id);
     setArchived((list) => list.filter((x) => x.id !== store.id));
     // Posting the same name restores the archived store with its products and prices.
-    const res = await api.create(store.name);
+    const res = await api.create(store.name).finally(() => busy.current.delete(store.id));
     if (!res.ok) {
       setArchived((list) => [...list, store]);
       setError(errorText(res.error));
