@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { IsoDate } from '../dates';
 import { PRICE_BOUNDS } from './bounds';
 import { clearlyLower, compareBasket, type CompareStore } from './compare';
+import { clearMixCache } from './cover';
 import { estimateStore } from './estimate';
 import type { EstimateLine, PricePoint, StoreProduct } from './types';
 
@@ -99,7 +100,9 @@ describe('compareBasket verdicts', () => {
     if (cheap.verdict.kind === 'cheapest') {
       expect(cheap.verdict.storeId).toBe('B');
       expect(cheap.verdict.saving.mid).toBe(1000);
-      expect(cheap.verdict.saving.low).toBeGreaterThan(0);
+      // Runner-up A: 5 x 500 +/- 3%; best B: 5 x 300 +/- 3%.
+      expect(cheap.verdict.saving.low).toBeCloseTo(2500 * 0.97 - 1500 * 1.03, 6);
+      expect(cheap.verdict.saving.high).toBeCloseTo(2500 * 1.03 - 1500 * 0.97, 6);
     }
     const same = compareBasket({
       lines,
@@ -146,6 +149,138 @@ describe('split', () => {
     });
     expect(r1.verdict).toMatchObject({ kind: 'cheapest', storeId: 'P' });
     expect(r1.split).toBeNull();
+  });
+});
+
+describe('split cases', () => {
+  const ks = keys(40);
+  const lines = linesOf(ks);
+  /** 10 head lines at `head`, the other 30 at `rest`. */
+  const at = (head: number, rest: number): Record<string, number> =>
+    prices(
+      ks,
+      Array.from({ length: 40 }, (_, i) => (i < 10 ? head : rest)),
+    );
+
+  it('fills lists lines missing at the primary and priced at the secondary, and never counts them', () => {
+    const extra = keys(45).slice(40);
+    const all = [...lines, ...linesOf(extra)];
+    const T = at(100, 150);
+    const base = compareBasket({
+      lines,
+      stores: [store('P', at(160, 100)), store('T', T)],
+      today: TODAY,
+    });
+    const r = compareBasket({
+      lines: all,
+      stores: [
+        store('P', at(160, 100)),
+        store('T', { ...T, ...Object.fromEntries(extra.map((k) => [k, 50])) }),
+      ],
+      today: TODAY,
+    });
+    expect(r.split).not.toBeNull();
+    expect(r.split!.fills).toEqual(extra.map((k) => `l-${k}`));
+    for (const id of r.split!.fills) {
+      expect(r.split!.moved).not.toContain(id);
+      expect(r.compared.ids).not.toContain(id);
+    }
+    expect(r.split!.saving).toEqual(base.split!.saving);
+    expect(r.split!.moved).toEqual(base.split!.moved);
+  });
+  it('missing and assumed lines never enter moved or saving', () => {
+    const withAssumed = [...lines, line('l-null', ks[0]!, null)];
+    const r = compareBasket({
+      lines: withAssumed,
+      stores: [store('P', at(160, 100)), store('T', at(100, 150))],
+      today: TODAY,
+    });
+    const base = compareBasket({
+      lines,
+      stores: [store('P', at(160, 100)), store('T', at(100, 150))],
+      today: TODAY,
+    });
+    expect(r.split!.moved).not.toContain('l-null');
+    expect(r.split!.saving).toEqual(base.split!.saving);
+  });
+  it('with 3 stores the secondary has the highest saving.low, not the first id', () => {
+    const r = compareBasket({
+      lines,
+      stores: [store('P', at(160, 100)), store('T1', at(120, 150)), store('T2', at(100, 150))],
+      today: TODAY,
+    });
+    expect(r.split).toMatchObject({ primary: 'P', secondary: 'T2' });
+  });
+  it('a tie on saving and mid goes to the lower id', () => {
+    const same = compareBasket({
+      lines,
+      stores: [store('P', at(160, 100)), store('T1', at(100, 150)), store('T2', at(100, 150))],
+      today: TODAY,
+    });
+    expect(same.split).toMatchObject({ primary: 'P', secondary: 'T1' });
+  });
+  it('a similar verdict can carry a split', () => {
+    const r = compareBasket({
+      lines,
+      stores: [store('P', at(200, 100)), store('T', at(100, 134))],
+      today: TODAY,
+    });
+    expect(r.verdict).toEqual({ kind: 'similar', storeIds: ['P', 'T'] });
+    expect(r.split).toMatchObject({ primary: 'P', secondary: 'T' });
+    expect(r.split!.moved).toHaveLength(10);
+  });
+  it('lowering the secondary keeps the split and raises the saving', () => {
+    const before = compareBasket({
+      lines,
+      stores: [store('P', at(160, 100)), store('T', at(100, 150))],
+      today: TODAY,
+    });
+    const after = compareBasket({
+      lines,
+      stores: [store('P', at(160, 100)), store('T', at(80, 150))],
+      today: TODAY,
+    });
+    expect(after.split).toMatchObject({ primary: 'P', secondary: 'T' });
+    expect(after.split!.saving.low).toBeGreaterThan(before.split!.saving.low);
+  });
+  it('a split exists exactly when some other store saves at least the threshold', () => {
+    fc.assert(
+      fc.property(worldArb, (w) => {
+        const x = world(w);
+        const r = compareBasket({ lines: x.lines, stores: x.stores, today: TODAY });
+        const common = new Set(r.compared.ids);
+        const total = (id: string): number =>
+          r.stores
+            .find((s) => s.id === id)!
+            .estimate.lines.filter((l) => common.has(l.id))
+            .reduce((a, l) => a + l.mid, 0);
+        const ids = r.stores
+          .map((s) => s.id)
+          .sort((a, b) => total(a) - total(b) || (a < b ? -1 : 1));
+        const prim = r.stores.find((s) => s.id === ids[0])!.estimate;
+        const threshold = Math.max(
+          PRICE_BOUNDS.split.minSavingCents,
+          PRICE_BOUNDS.split.minSavingShare * prim.mid,
+        );
+        const lows = ids.slice(1).map((id) => {
+          const t = r.stores.find((s) => s.id === id)!.estimate;
+          let low = 0;
+          for (const p of prim.lines) {
+            const q = t.lines.find((l) => l.id === p.id);
+            if (q && common.has(p.id) && p.low > q.high) low += p.low - q.high;
+          }
+          return low;
+        });
+        const best = Math.max(...lows);
+        expect(r.split !== null).toBe(best >= threshold);
+        if (r.split) {
+          expect(r.split.saving.low).toBeCloseTo(best, 6);
+          // Raising the thresholds can only remove a split, never create one.
+          expect(best >= 2 * threshold || r.split.saving.low < 2 * threshold).toBe(true);
+        }
+      }),
+      RUN,
+    );
   });
 });
 
@@ -431,22 +566,26 @@ describe('perf', () => {
     const stores: CompareStore[] = Array.from({ length: 20 }, (_, s) => {
       const storeProducts: StoreProduct[] = [];
       const points: PricePoint[] = [];
-      for (const k of ks)
+      ks.forEach((k, ki) => {
         sizes.forEach((sz, j) => {
           const id = ['s', s, k, j].join('-');
           storeProducts.push(prod(id, k, sz * 10 + 1));
-          points.push(pt(`${id}-p`, id, 100 + sz * 13 + s));
+          points.push(pt(`${id}-p`, id, 100 + sz * 13 + s + ((ki * 7 + j * 3) % 29)));
         });
+      });
       return { id: 's' + String(s), storeProducts, points };
     });
-    // Best of five: the budget is for steady state, not JIT compilation or a noisy neighbour.
-    let best = Infinity;
-    for (let i = 0; i < 5; i++) {
+    // JIT warm-up on a slice, then best of three runs that each start with an empty memo and
+    // distinct prices per product, so the cache cannot help.
+    compareBasket({ lines: lines.slice(0, 30), stores: stores.slice(0, 3), today: TODAY });
+    let ms = Infinity;
+    for (let r = 0; r < 3; r++) {
+      clearMixCache();
       const t0 = Date.now();
       compareBasket({ lines, stores, today: TODAY });
-      best = Math.min(best, Date.now() - t0);
+      ms = Math.min(ms, Date.now() - t0);
     }
-    expect(best).toBeLessThan(150);
+    expect(ms).toBeLessThan(150);
   });
 });
 
