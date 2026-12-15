@@ -45,6 +45,8 @@ export type WriteResult<T> =
 export interface WriteDeps {
   today: IsoDate;
   newId: () => string;
+  /** The household's live store ids, loaded only when an op names a main store (064b). */
+  storeIds?: readonly string[];
 }
 
 type Loaded<T> = { ok: true; value: T } | { ok: false; issues?: readonly ContextIssue[] };
@@ -138,13 +140,18 @@ export function readPersonContext(sdb: ScopedDb, today: IsoDate): Promise<Stored
 export async function writeHouseholdOps(
   sdb: ScopedDb,
   ops: unknown,
-  { today, newId }: WriteDeps,
+  { today, newId, storeIds }: WriteDeps,
 ): Promise<WriteResult<HouseholdContext>> {
   const ids = await memberIds(sdb);
   return casWrite(
     householdRow(sdb),
     (raw) => loadHouseholdContext(raw, ids, today),
-    (doc) => applyHouseholdOps(doc, ops as readonly HouseholdOp[], { memberIds: ids, newId }),
+    (doc) =>
+      applyHouseholdOps(doc, ops as readonly HouseholdOp[], {
+        memberIds: ids,
+        newId,
+        ...(storeIds ? { storeIds } : {}),
+      }),
   );
 }
 

@@ -5,13 +5,21 @@
  * household or person id in any request); the household's rows are the only ones visible.
  * Errors are `{ code }` only.
  */
-import { type IsoDate, type ListOp, LIST_BOUNDS } from '@prato/domain';
+import {
+  addDays,
+  isIsoDate,
+  type IsoDate,
+  type ListOp,
+  LIST_BOUNDS,
+  weekStart,
+} from '@prato/domain';
 import { createHash } from 'node:crypto';
 import { Hono, type MiddlewareHandler } from 'hono';
 import type { RateLimitResult } from '../db/mcp-principal.ts';
 import { jsonBodyLimit, readJsonObject } from '../http/body.ts';
 import type { ScopeEnv } from '../http/scope.ts';
 import { indexOf, loadRows, recordBought } from '../products/usage.ts';
+import { readEstimate } from '../shopping/estimate.ts';
 import { readShopping, type ShoppingBody } from '../shopping/view.ts';
 
 export const SHOPPING_BODY_LIMIT = 32 * 1024;
@@ -81,6 +89,15 @@ export function shoppingRoutes({ requireScope, today, now, limit }: ShoppingRout
     if (sent?.split(',').some((t) => t.trim().replace(/^W\//, '') === etag))
       return c.body(null, 304);
     return c.json(body);
+  });
+
+  app.get('/estimate', async (c) => {
+    const start = c.req.query('start');
+    const now = today();
+    const thisWeek = weekStart(now);
+    if (!start || !isIsoDate(start) || (start !== thisWeek && start !== addDays(thisWeek, 7)))
+      return c.json({ code: 'WEEK_OUT_OF_RANGE' }, 400);
+    return c.json(await readEstimate(c.var.sdb, start, now));
   });
 
   app.post('/ops', limitBody, async (c) => {
