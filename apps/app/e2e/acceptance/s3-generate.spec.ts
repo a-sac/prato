@@ -191,7 +191,7 @@ test('12 known recipes become a week: known dishes, own portions, Marmita, plan 
   }
 });
 
-// Deferred: the planner has no recipe bank until 028 (`poolOf` passes `bank: []`), so a generated
+// Tracked in https://github.com/a-sac/prato/issues/184: the planner has no recipe bank until 028 (`poolOf` passes `bank: []`), so a generated
 // week holds only known household recipes and never the 1-3 new ones with steps.
 test.fixme('1 to 3 shared cells are new recipes from the bank, each with steps (028)', () => {
   // Seed the bank copies, generate, expect `why` to include 'new' on 1-3 shared cells and the

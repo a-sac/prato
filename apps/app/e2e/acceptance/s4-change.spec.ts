@@ -1,4 +1,4 @@
-import type { APIRequestContext } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { ptPT } from '../../src/i18n/pt-PT.ts';
 import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from '../fixtures.ts';
 import {
@@ -130,8 +130,10 @@ test('A sets Thursday dinner out and asks for a quick Friday; Semana shows both'
 
     // Semana shows both: Thursday's chip says "Fora" for A, and Friday has a quick dish.
     await expect(page.getByText(`Pessoa A: ${w.attendance.out}`).first()).toBeVisible();
-    const fridayName = `Prato S4 ${run} `;
-    await expect(page.getByText(new RegExp(`^${fridayName}[0-2]$`)).first()).toBeVisible();
+    // The quick dish must be inside Friday's day card, not elsewhere in the week.
+    const quickDish = new RegExp(`^Prato S4 ${run} [0-2]$`);
+    const fridaySection = (p: Page) => p.locator(`section[aria-labelledby="dia-${friday}"]`);
+    await expect(fridaySection(page).getByText(quickDish).first()).toBeVisible();
     await page.locator('nav.fixed, div.sticky').evaluateAll((els) => {
       for (const el of els) (el as HTMLElement).style.position = 'static';
     });
@@ -142,7 +144,7 @@ test('A sets Thursday dinner out and asks for a quick Friday; Semana shows both'
     await pageB.goto('/semana');
     await pageB.getByRole('button', { name: w.nextWeek }).click();
     await expect(pageB.getByText(`Pessoa A: ${w.attendance.out}`).first()).toBeVisible();
-    await expect(pageB.getByText(new RegExp(`^${fridayName}[0-2]$`)).first()).toBeVisible();
+    await expect(fridaySection(pageB).getByText(quickDish).first()).toBeVisible();
   } finally {
     if (selfId !== '') {
       await ctxA.request.post('/api/household/context/ops', {
@@ -172,7 +174,7 @@ test('A sets Thursday dinner out and asks for a quick Friday; Semana shows both'
   }
 });
 
-// Deferred (docs/backlog.md: 035c/035d `plan`, 043 `shopping`, 042c list generation): A's Claude
+// Tracked in https://github.com/a-sac/prato/issues/185 (docs/backlog.md: 035c/035d `plan`, 043 `shopping`, 042c list generation): A's Claude
 // makes the same two changes through `context`, `plan set_attendance`, `plan patch` and `shopping
 // get`, and Compras shows the list diff.
 test.fixme("A's Claude makes both changes through the tools; Compras shows the list diff", () => {
