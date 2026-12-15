@@ -51,7 +51,6 @@ const RE = {
   info: word(KEYWORDS.info),
   subtotal: word(['subtotal']),
   totalFirst: /^total(?![a-z0-9])/,
-  totalExclude: word(['descontos?', 'poupanca', 'iva', 'artigos', 'itens', 'produtos']),
   percent: /\d{1,2}(?:[.,]\d+)?\s?%/,
   multi: /^(\d{1,2})\s?[x×X]\s?(\S+)((?:\s+\S+){0,2})$/,
   weight: /^(\S{1,12})\s?kg\s?[x×X]\s?([^\s/]{1,12})\s?(?:€|eur)?\/kg((?:\s+\S{1,16}){0,2})$/i,
@@ -138,6 +137,15 @@ function readWeight(text: string): WeightLine | null {
   };
 }
 
+/** `total` plus amount(s) and an optional currency only: no product name, no VAT mark. */
+function isBareTotal(
+  tokens: readonly string[],
+  amounts: readonly (ParsedAmount | null)[],
+): boolean {
+  if (!RE.totalFirst.test(fold(tokens[0] ?? ''))) return false;
+  return tokens.slice(1).every((t, i) => amounts[i + 1] !== null || /^(?:eur|€|:)$/i.test(t));
+}
+
 /** Reads one line: its class and the tokens/amounts the item parser needs. */
 export function readLine(text: string): LineInfo {
   const tokens = tokensOf(text);
@@ -152,14 +160,10 @@ export function readLine(text: string): LineInfo {
   };
 
   if (RE.subtotal.test(f)) return { ...base, cls: 'subtotal' };
-  if (hasAmount && (RE.total.test(f) || (RE.totalFirst.test(f) && !RE.totalExclude.test(f)))) {
+  if (hasAmount && (RE.total.test(f) || isBareTotal(tokens, amounts))) {
     return { ...base, cls: 'total' };
   }
-  if (
-    RE.vatAnywhere.test(f) ||
-    (startsWith(RE.vatFirst) && count >= 2) ||
-    (RE.percent.test(f) && count >= 2)
-  ) {
+  if (RE.vatAnywhere.test(f) || (startsWith(RE.vatFirst) && count >= 2)) {
     return { ...base, cls: 'vat' };
   }
   const t = text.trim();
@@ -167,11 +171,20 @@ export function readLine(text: string): LineInfo {
   if (multi) return { ...base, cls: 'multi', multi };
   const weight = readWeight(t);
   if (weight) return { ...base, cls: 'weight', weight };
+  // A % rate with two amounts and no item shape is a VAT summary row.
+  if (RE.percent.test(f) && count >= 2 && !readItemShape(tokens, amounts)) {
+    return { ...base, cls: 'vat' };
+  }
   if (hasAmount && RE.discount.test(f)) {
     const neg = amounts.some((a) => a !== null && a.value < 0);
-    if (neg || count === 1) return { ...base, cls: 'discount' };
+    const lastTok = tokens[tokens.length - 1];
+    const marked =
+      lastTok !== undefined && amounts[tokens.length - 1] === null && isVatMark(lastTok);
+    if (neg || (count === 1 && startsWith(RE.discount) && !marked)) {
+      return { ...base, cls: 'discount' };
+    }
   }
-  if (RE.payment.test(f)) return { ...base, cls: 'payment' };
+  if (startsWith(RE.payment)) return { ...base, cls: 'payment' };
   if (RE.info.test(f) && !hasAmount) {
     return { ...base, cls: 'info' };
   }

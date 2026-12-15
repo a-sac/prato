@@ -100,6 +100,14 @@ describe('classifyLine (AC3)', () => {
     ['CAIXA DE OVOS 12UN 2,59', 'item'],
     ['BASE PARA PIZZA 1,99', 'item'],
     ['Total de artigos 5', 'unknown'],
+    ['TOTAL 0% GREGO 500G 2,49 A', 'item'],
+    ['Total 0% Iogurte Grego 1,99', 'item'],
+    ['QUEIJO VALE DE CAMBRA 3,99 A', 'item'],
+    ['SUMO VISA 1,99', 'item'],
+    ['QUEIJO MB 1,99', 'item'],
+    ['2 IOGURTE 0,50 1,00 13%', 'item'],
+    ['2 x 1,29 2,58 13%', 'multi'],
+    ['0,520 kg x 4,99 €/kg 2,59 13%', 'weight'],
     ['Rua Inventada 1', 'unknown'],
     ['', 'unknown'],
   ];
@@ -132,6 +140,28 @@ describe('findReceiptDate (AC5)', () => {
 });
 
 describe('parseReceipt rules', () => {
+  it('keeps items after a product named like a keyword', () => {
+    const r = parseReceipt(
+      [
+        { text: 'TOTAL 0% GREGO 500G 2,49 A' },
+        { text: 'QUEIJO VALE DE CAMBRA 3,99 A' },
+        { text: 'ARROZ 1,00 A' },
+        { text: 'Total 7,48' },
+      ],
+      TODAY,
+    );
+    expect(r.items.map((i) => i.name)).toEqual([
+      'TOTAL 0% GREGO 500G',
+      'QUEIJO VALE DE CAMBRA',
+      'ARROZ',
+    ]);
+    expect(r.items[2]?.discountCents).toBe(0);
+    expect(r.sumMatches).toBe(true);
+  });
+  it('does not flag a quantity line without a unit price', () => {
+    const r = parseReceipt([{ text: '7 AGUA 1,00' }], TODAY);
+    expect(r.items[0]?.flags).toEqual([]);
+  });
   it('reads nothing after the first total', () => {
     const r = parseReceipt(
       [

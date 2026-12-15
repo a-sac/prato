@@ -73,7 +73,8 @@ function itemFrom(index: number, info: LineInfo, conf: number | undefined): Draf
     discount: 0,
     conf: conf ?? null,
     repaired: shape.repaired,
-    check: Math.abs(qty * unit - shape.totalCents) > tol,
+    // Only a unit price read from the line can disagree with the total; a derived one is rounded.
+    check: shape.unitCents !== null && Math.abs(qty * unit - shape.totalCents) > tol,
     bound: shape.qty !== null,
   };
 }
