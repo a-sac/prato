@@ -158,3 +158,4 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-15 | 066f Backups runbook (encrypted owner dumps outside the repo, no secrets in argv, mandatory drill teardown, operator-access note), `restore-check` with per-entry journal diff; .gitignore backup patterns | done | PR #181 | 4 | ADR-113 |
 | 2026-12-15 | 061a Pack cover `coverLine` (cheapest cover, least waste, promo minimum), pack-aware `estimateStore` with per-line `PricedLine`s and canonical order | in-review | PR pending | 1 | ADR-116 |
 | 2026-12-15 | 066b Acceptance scenarios S3, S4, S5 e2e; 4 review findings in follow-up PR (fix/066b-acceptance-review) | done | PR #183 | 3 | ADR-113 |
+| 2026-12-15 | 061a `coverLine`: cheapest pack cover per line (never under-buys, then least waste, promo minimum); `estimateStore` uses it; property tests | done | PR #187 | 2 | ADR-116 |
