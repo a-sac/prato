@@ -180,6 +180,27 @@ describe('GET /api/shopping/estimate', () => {
     expect(body.stores.map((s) => s.id)).toEqual([two]);
   });
 
+  it('ignores an archived store product: the line goes missing', async () => {
+    const one = await mkStore(a(), 'Loja Um');
+    await add(a(), 1, RICE);
+    await price(a(), one, RICE, 300);
+    expect((await json<Body>(await estimate(a()))).stores[0]?.priced).toBe(1);
+    await t.query(`update store_product set archived_at = now()`);
+    const body = await json<Body>(await estimate(a()));
+    expect(body.stores[0]?.priced).toBe(0);
+    expect(body.missing).toEqual([ID(1)]);
+    expect(body.verdict).toEqual({ kind: 'unknown', reason: 'noPrices' });
+  });
+
+  it('rounds money outward: low floor, mid round, high ceil', async () => {
+    const one = await mkStore(a(), 'Loja Um');
+    await add(a(), 1, RICE);
+    await price(a(), one, RICE, 335);
+    const s = (await json<Body>(await estimate(a()))).stores[0];
+    // The raw spread is about 335 * 0.97 = 324.95 and 335 * 1.03 = 345.05.
+    expect([s?.low, s?.mid, s?.high]).toEqual([324, 335, 346]);
+  });
+
   it('ignores price points older than a year', async () => {
     const one = await mkStore(a(), 'Loja Um');
     await add(a(), 1, RICE);
@@ -224,22 +245,76 @@ describe('GET /api/shopping/estimate', () => {
 
   it('keeps household B independent of household A and free of person or recipe fields', async () => {
     const before = await (await estimate(c())).text();
-    await seedTwoStores(a());
+    await seedTwoStores(a(), [1000, 200, 300, 900]);
     await ctxOps(a(), [{ op: 'setBudget', cents: 1500 }]);
     expect(await (await estimate(c())).text()).toBe(before);
-    const full = await (await estimate(a())).text();
-    const keys = new Set<string>();
-    const walk = (v: unknown, inNames = false): void => {
-      if (Array.isArray(v)) for (const x of v) walk(x);
-      else if (typeof v === 'object' && v !== null)
-        for (const [k, x] of Object.entries(v)) {
-          if (!inNames) keys.add(k);
-          walk(x, k === 'names');
-        }
+    await add(a(), 3, 'food:ovo');
+    const body = await json<Body>(await estimate(a()));
+    const exact = (v: unknown, keys: string[], at: string) => {
+      expect(Object.keys(v as object).sort(), at).toEqual([...keys].sort());
     };
-    walk(JSON.parse(full));
-    for (const bad of ['personId', 'member', 'meal', 'recipe', 'uses', 'origins', 'plan', 'date'])
-      expect([...keys].filter((k) => k.toLowerCase().includes(bad))).toEqual([]);
+    const money = ['low', 'mid', 'high'];
+    exact(
+      body,
+      [
+        'start',
+        'lines',
+        'settings',
+        'stores',
+        'verdict',
+        'split',
+        'reference',
+        'missing',
+        'budget',
+        'names',
+      ],
+      'top',
+    );
+    exact(body.settings, ['budgetCents', 'mainStoreId'], 'settings');
+    expect(body.stores.length).toBeGreaterThan(0);
+    for (const s of body.stores)
+      exact(
+        s,
+        [
+          ...money,
+          'id',
+          'name',
+          'coverage',
+          'eligible',
+          'confidence',
+          'priced',
+          'missing',
+          'assumed',
+          'promoLines',
+        ],
+        'store',
+      );
+    if (body.verdict.kind === 'cheapest')
+      exact(body.verdict, ['kind', 'storeId', 'saving'], 'verdict');
+    else if (body.verdict.kind === 'similar') exact(body.verdict, ['kind', 'storeIds'], 'verdict');
+    else exact(body.verdict, ['kind', 'reason'], 'verdict');
+    expect(body.split).not.toBeNull();
+    exact(body.split, ['primary', 'secondary', 'moved', 'fills', 'saving'], 'split');
+    exact((body.split as { saving: unknown }).saving, money, 'split.saving');
+    expect(body.reference).not.toBeNull();
+    exact(body.reference, [...money, 'storeId', 'missing'], 'reference');
+    expect(body.budget).not.toBeNull();
+    exact(body.budget, ['status', 'over'], 'budget');
+    const allowed = new Set(['Loja Um', 'Loja Dois', 'Arroz', 'Leite', 'Ovo']);
+    const lineNames = await t.query<{ name: string }>(
+      `select name from shopping_item where household_id = '${hh.ids.h1}'`,
+    );
+    for (const n of lineNames) allowed.add(n.name);
+    const values = Object.values(body.names);
+    expect(values.length).toBeGreaterThan(0);
+    for (const v of values) expect(allowed.has(v), v).toBe(true);
+    for (const id of Object.keys(body.names))
+      expect([
+        ...body.stores.map((s) => s.id),
+        ...body.missing,
+        ...(body.split?.moved ?? []),
+        ...(body.split?.fills ?? []),
+      ]).toContain(id);
   });
 });
 
