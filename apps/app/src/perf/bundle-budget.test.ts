@@ -9,10 +9,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // `vite build` is needed and a regression fails CI. Measured on develop before route splitting:
 // entry 249.95 kB gzip. Route splitting plus the domain `sideEffects: false` flag reached
 // 199.14 kB; the rest is React DOM, the router, Query, the auth client, tailwind-merge and the
-// single pt-PT catalog, so the first-render budget is measured + 2 kB (ADR-114, ADR-096 pattern).
+// single pt-PT catalog, so the first-render budget is measured + 2 kB (ADR-114, ADR-096 pattern); 201 -> 202 for 064 catalog strings.
 // First render = entry + its static imports, always >= the entry alone, so it is the single
 // binding JS gate and there is no separate entry check.
-const BUDGET = { firstRender: 201, lazyRoute: 40, css: 10 } as const;
+const BUDGET = { firstRender: 202, lazyRoute: 40, css: 10 } as const;
 // 062d: named exceptions to the 40 kB lazy rule (gzip kB), and the self-hosted OCR download.
 const RECEIPT_BUDGET = { pdfChunk: 150, ocrGlue: 15, pdfWorker: 400, ocrDownloadMB: 6 } as const;
 const kB = (code: string | Uint8Array) => gzipSync(code).length / 1000;
