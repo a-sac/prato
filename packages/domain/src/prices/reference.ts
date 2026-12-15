@@ -1,7 +1,7 @@
 import type { IsoDate } from '../dates';
 import type { ItemKey } from '../grocery/types';
 import type { IngredientUnit } from '../recipes/types';
-import { effectivePrice } from './effective';
+import { effectivePrice, groupPointsByProduct, median } from './effective';
 import type { PricePer, PricePoint, StoreProduct, UnitPrice } from './types';
 import { perOf, unitPrice } from './unit-price';
 
@@ -20,12 +20,7 @@ export interface ReferenceInput {
  */
 export function referenceUnitPrice(input: ReferenceInput): UnitPrice | null {
   const per: PricePer = perOf(input.unit);
-  const byProduct = new Map<string, PricePoint[]>();
-  for (const p of input.points) {
-    const l = byProduct.get(p.storeProductId);
-    if (l) l.push(p);
-    else byProduct.set(p.storeProductId, [p]);
-  }
+  const byProduct = groupPointsByProduct(input.points);
   const prices: number[] = [];
   for (const sp of input.storeProducts) {
     if (sp.archived || sp.key !== input.key || perOf(sp.unit) !== per) continue;
@@ -41,13 +36,5 @@ export function referenceUnitPrice(input: ReferenceInput): UnitPrice | null {
     );
   }
   if (prices.length === 0) return null;
-  prices.sort((a, b) => a - b);
-  const m = prices.length >> 1;
-  const lo = prices[m - 1];
-  const hi = prices[m] ?? 0;
-  const cents = prices.length % 2 === 1 ? hi : ((lo ?? hi) + hi) / 2;
-  return {
-    cents: Math.min(Math.max(cents, prices[0] ?? cents), prices[prices.length - 1] ?? cents),
-    per,
-  };
+  return { cents: median(prices), per };
 }

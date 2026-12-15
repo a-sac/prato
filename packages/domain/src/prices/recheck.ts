@@ -5,8 +5,15 @@ import type { IngredientUnit } from '../recipes/types';
 import type { BasketSummary } from './basket';
 import { PRICE_BOUNDS } from './bounds';
 import type { BasketComparison, CompareInput, CompareStore } from './compare';
-import { effectivePrice, isStale, MAX_SPREAD, type EffectivePrice } from './effective';
-import type { PricedLine, PricePoint, StoreProduct } from './types';
+import {
+  effectivePrice,
+  groupPointsByProduct,
+  isStale,
+  MAX_SPREAD,
+  median,
+  type EffectivePrice,
+} from './effective';
+import type { PricedLine, StoreProduct } from './types';
 import { loosePackSize } from './unit-price';
 
 /** Items `stale` returns per call (063). */
@@ -62,13 +69,6 @@ function packOf(sp: StoreProduct): RecheckPack {
   };
 }
 
-function median(xs: readonly number[]): number {
-  const s = [...xs].sort((a, b) => a - b);
-  const m = s.length >> 1;
-  const hi = s[m] ?? 0;
-  return s.length % 2 === 1 ? hi : ((s[m - 1] ?? hi) + hi) / 2;
-}
-
 /**
  * The (store, line) pairs worth a look, richest first (spec 063 AC4): `old` prices in use,
  * lines `missing` at a store that otherwise prices the basket, and lines `unpriced` anywhere.
@@ -103,15 +103,6 @@ export function recheckCandidates(opts: {
   const out: RecheckCandidate[] = [];
   const spOf = (st: RecheckStore): Map<string, StoreProduct> =>
     new Map(st.storeProducts.map((p) => [p.id, p] as const));
-  const pointsOf = (st: RecheckStore): Map<string, PricePoint[]> => {
-    const m = new Map<string, PricePoint[]>();
-    for (const p of st.points) {
-      const l = m.get(p.storeProductId);
-      if (l) l.push(p);
-      else m.set(p.storeProductId, [p]);
-    }
-    return m;
-  };
   const byStore = new Map(stores.map((s) => [s.id, s] as const));
   const lineMaps = new Map<string, Map<string, PricedLine>>();
   for (const c of opts.cmp.stores)
@@ -125,7 +116,7 @@ export function recheckCandidates(opts: {
     const st = byStore.get(c.id);
     if (!st) continue;
     const sps = spOf(st);
-    const pts = pointsOf(st);
+    const pts = groupPointsByProduct(st.points);
 
     if (keep(c.id)) {
       for (const l of c.estimate.lines) {

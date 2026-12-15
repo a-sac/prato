@@ -78,6 +78,25 @@ export function effectivePrice(
   };
 }
 
+/** Points grouped by the store product they belong to. */
+export function groupPointsByProduct(points: readonly PricePoint[]): Map<string, PricePoint[]> {
+  const m = new Map<string, PricePoint[]>();
+  for (const p of points) {
+    const l = m.get(p.storeProductId);
+    if (l) l.push(p);
+    else m.set(p.storeProductId, [p]);
+  }
+  return m;
+}
+
+/** Median of a list; the mean of the two middle values for an even count; 0 when empty. */
+export function median(xs: readonly number[]): number {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  const hi = s[m] ?? 0;
+  return s.length % 2 === 1 ? hi : ((s[m - 1] ?? hi) + hi) / 2;
+}
+
 /** Worth re-checking: old, or not trusted. */
 export function isStale(e: EffectivePrice): boolean {
   return e.freshness === 'stale' || e.confidence === 'low';
