@@ -84,6 +84,9 @@ jobs:
       - if: steps.pwcache.outputs.cache-hit == 'true'
         run: pnpm --filter @prato/app exec playwright install-deps chromium webkit
       - run: pnpm test:e2e
+      # 066i P2: LCP on a throttled mid phone, serial and Chromium only, after the suite (reuses its build).
+      - name: LCP budget (median of 5)
+        run: pnpm --filter @prato/app test:e2e:perf
       - if: failure()
         uses: actions/upload-artifact@v7
         with:

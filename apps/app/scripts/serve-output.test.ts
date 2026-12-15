@@ -214,6 +214,10 @@ describe('createHandler', () => {
       expect(await esc.text()).not.toContain('root:');
       const idx = await fetch(`${base}/`);
       expect(idx.status).toBe(200);
+      expect(idx.headers.get('content-encoding')).toBe('gzip');
+      expect(await idx.text()).toBe('<p>ok</p>');
+      const plain = await fetch(`${base}/`, { headers: { 'accept-encoding': 'identity' } });
+      expect(plain.headers.get('content-encoding')).toBeNull();
       expect(idx.headers.get('content-security-policy')).toBeTruthy();
     } finally {
       server.close();

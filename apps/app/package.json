@@ -11,6 +11,7 @@
     "bank:summary": "node scripts/recipes/run.ts",
     "icons": "pwa-assets-generator",
     "test:e2e": "playwright test",
+    "test:e2e:perf": "E2E_PERF=1 playwright test --project=perf-lcp",
     "db:generate": "drizzle-kit generate",
     "db:check": "drizzle-kit check && node scripts/check-migrations.ts",
     "db:migrate": "node scripts/db-migrate.ts",
