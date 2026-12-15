@@ -1,40 +1,22 @@
-import type { Page } from '@playwright/test';
 import { ptPT } from '../../src/i18n/pt-PT.ts';
 import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from '../fixtures.ts';
+import { quickAdd } from '../shopping.ts';
 import { personContext, unique } from './support.ts';
 
 // S5 (PRD §5, spec 066b): a shared list. A quick-adds "Detergente" (non-food), B ticks it and A sees
-// it within 5 s of B's 200; a tick made offline syncs on reconnect. Local only: it writes the
-// household list. The meal items and the recurring milk need the list generation from the week
-// (042c), the fixme below.
+// it within 5 s of B's 200. Local only: it writes the household list. What compras.spec already
+// covers is not repeated here (QuickAdd, keyboard tick, offline queue and sync on reconnect, axe in
+// dark); this adds the cross-member timing. The meal items and the recurring milk need the list
+// generation from the week (042c), the fixme below.
 test.skip(EXTERNAL, 'needs the synthetic API and writes the household data');
 
-const s = ptPT.screens.shopping;
-const fmt = (tpl: string, vars: Record<string, string | number>) =>
-  tpl.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k]));
-
-async function quickAdd(page: Page, name: string): Promise<void> {
-  const field = page.getByRole('combobox', { name: s.addLabel });
-  await field.focus();
-  await page.keyboard.type(name);
-  const option = page.getByRole('option', { name: new RegExp(`Adicionar «${name}»`) });
-  await expect(option).toBeVisible();
-  await expect(async () => {
-    await page.keyboard.press('ArrowDown');
-    await expect(option).toHaveAttribute('data-focused', 'true', { timeout: 200 });
-  }).toPass({ timeout: 5000 });
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('checkbox', { name: new RegExp(name) })).toBeVisible();
-}
-
-test('B ticks Detergente and A sees it within 5 s; an offline tick syncs on reconnect', async ({
+test('B ticks Detergente and A sees it within 5 s', async ({
   browser,
   baseURL,
   extraHTTPHeaders,
 }) => {
   const run = unique();
   const detergent = `Detergente S5 ${run}`;
-  const offline = `Esponja S5 ${run}`;
   const phone = { width: 360, height: 640 };
   const ctxA = await personContext({
     browser,
@@ -74,27 +56,14 @@ test('B ticks Detergente and A sees it within 5 s; an offline tick syncs on reco
     await saved;
     await expect.poll(() => boxA.isChecked(), { timeout: 5000 }).toBe(true);
     await expectNoAxeViolations(a);
-
-    // Offline: A adds, goes offline and ticks; "Por sincronizar", then B sees it on reconnect.
-    await quickAdd(a, offline);
-    const boxBOff = b.getByRole('checkbox', { name: new RegExp(offline) });
-    await expect(boxBOff).toBeVisible({ timeout: 10_000 });
-    await ctxA.setOffline(true);
-    await a.getByRole('checkbox', { name: new RegExp(offline) }).click();
-    await expect(a.getByText(fmt(s.pending, { n: 1 }))).toBeVisible();
-    await expect(boxBOff).not.toBeChecked();
-    await expectNoAxeViolations(a);
-    await ctxA.setOffline(false);
-    await expect(a.getByText(fmt(s.pending, { n: 1 }))).toHaveCount(0, { timeout: 15_000 });
-    await expect(boxBOff).toBeChecked({ timeout: 10_000 });
   } finally {
     await ctxA.close();
     await ctxB.close();
   }
 });
 
-// Deferred (docs/backlog.md 042c): "Fazer lista da semana" has no server route yet, so a list
-// holding a meal item next to "Detergente" and a recurring milk cannot be generated.
+// Partially met (#189): docs/backlog.md 042c, "Fazer lista da semana" has no server route yet, so a
+// list holding a meal item next to "Detergente" and a recurring milk cannot be generated.
 test.fixme('the generated list holds a meal item, Detergente and recurring milk (042c)', () => {
   // 1. Recurring milk: PATCH /api/products/food:leite-meio-gordo { recurring: { everyWeeks: 1, qty: 1000 } }.
   // 2. Approve next week, "Fazer lista da semana", quick-add "Detergente".
