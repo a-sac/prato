@@ -12,6 +12,20 @@ export {
   type Freshness,
 } from './effective';
 export { coverLine, type Cover, type CoverCandidate, type PackPick } from './cover';
+export {
+  clearlyLower,
+  commonTotals,
+  compareBasket,
+  splitThreshold,
+  suggestSplit,
+  type BasketComparison,
+  type CompareInput,
+  type CompareStore,
+  type Money3,
+  type Split,
+  type StoreComparison,
+  type Verdict,
+} from './compare';
 export { estimateStore, type StoreEstimateInput } from './estimate';
 export { CONFIDENCE_LEVELS, PRICE_SOURCES } from './types';
 export type {

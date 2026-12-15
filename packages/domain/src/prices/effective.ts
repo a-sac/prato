@@ -51,18 +51,22 @@ export function effectivePrice(
   today: IsoDate,
 ): EffectivePrice | null {
   let best: PricePoint | null = null;
+  let ageDays = 0;
   let promo: PricePoint | null = null;
   for (const p of points) {
     if (p.observedOn > today) continue;
-    if (daysBetween(p.observedOn, today) > PRICE_BOUNDS.maxAgeDays) continue;
+    const age = daysBetween(p.observedOn, today);
+    if (age > PRICE_BOUNDS.maxAgeDays) continue;
     if (p.promoUntil === null) {
-      if (best === null || newer(p, best)) best = p;
+      if (best === null || newer(p, best)) {
+        best = p;
+        ageDays = age;
+      }
     } else if (today <= p.promoUntil) {
       if (promo === null || newer(p, promo)) promo = p;
     }
   }
   if (best === null) return null;
-  const ageDays = daysBetween(best.observedOn, today);
   const spread = spreadFor(best.confidence, ageDays);
   return {
     point: best,

@@ -40,7 +40,7 @@ Answer "where is this week's list cheapest, and is it worth going to two shops?"
   - The secondary is the store with the highest `saving.low`, then `saving.mid`, then id.
   - `split` is `{ primary, secondary, moved: string[], fills: string[], saving } | null`. The type allows two stores only.
 - [ ] AC6 Uncertainty (safety 5). Every total, saving and line cost is a `{ low, mid, high }` in unrounded cents, and callers show it with 060 `displayRange`. No output claims a single exact total. `confidence` and `assumed` travel with each store estimate.
-- [ ] AC7 Bounds and totality (061a/b). Up to 20 stores × 300 lines × 4 candidates, `compareBasket` finishes in < 150 ms on CI (perf test, adversarial gcd-1 sizes). Non-finite or non-positive `qty` lines are skipped as in 060. Inputs are never mutated.
+- [ ] AC7 Bounds and totality (061a/b). Up to 20 stores × 300 lines × 4 candidates, `compareBasket` uses < 150 ms of CPU time (best of five warm runs; x2.5 under v8 coverage, which CI runs; first cold call < 600 ms, same scaling), asserted by the perf test with adversarial gcd-1 sizes (ADR-116 point 6). Non-finite or non-positive `qty` lines are skipped as in 060. Inputs are never mutated.
 - [ ] Privacy: input and output types contain only line ids, item keys, store ids, units, quantities and cents: no person, member, meal, recipe, plan or date field (property test on output keys against an allowlist). Household scoping of the inputs stays with the server reader that 064 adds.
 - [ ] pt-PT copy / a11y: N/A. No UI and no strings (064 renders "≈ 42–46 €", "Parecidos", "Dividir compras").
 - [ ] Token budget: N/A. No MCP change. Shapes are compact so 063's brief digest can reuse them.

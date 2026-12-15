@@ -20,6 +20,9 @@ export const PRICE_BOUNDS = {
   jumpFactor: 3,
   /** The mixed-pack search is exact up to this many DP states; beyond it, one size only. */
   coverExactMax: 1000,
+  /** Store comparison thresholds (spec 061, ADR-116). */
+  compare: { minCoverage: 0.8, minCommonShare: 0.6, clearAbsCents: 100, clearRel: 0.03 },
+  split: { minSavingCents: 300, minSavingShare: 0.05 },
   storesMax: 20,
   storeProductsMax: 3000,
   pointsPerCallMax: 100,

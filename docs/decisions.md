@@ -1128,6 +1128,8 @@ Status: accepted (loop default, not critical: pure domain, household-level data)
 3. A store is "cheapest" only when its range lies wholly below the runner-up's and the mid gap is at least max(1 €, 3 %). Otherwise the stores are "similar".
 4. A split has two stores only: the best store, plus items that are clearly cheaper elsewhere. It is suggested only when the low end of the saving is at least max(3 €, 5 % of the basket).
 5. Gaps are listed, never filled.
+6. AC7's 150 ms budget is measured as CPU time (best of five warm runs after a full-size warm-up, plus a looser first-call bound of 600 ms), not wall time: CI runs test files in parallel, so wall time measured runner load. Under v8 coverage (`test:coverage`, what CI runs) every block is counted and this path runs about 2.5x slower, so both budgets are scaled by 2.5 there. The flag comes from the `--coverage` CLI argument (Vitest exposes no runtime setting). The pack-mix DP keeps one number per state (`cost * 1024 + packs`, exact for whole-cent prices; a fractional price skips the mix) in a table built per call. There is no module-level cache or scratch state: the domain stays pure.
+7. Amended later (review): `suggestSplit` takes optional thresholds and `splitThreshold` is exported, so a property test can prove that raising the thresholds never creates a split.
 
 *Why*: no false precision (safety 5); totals stay comparable; a split is a real trip and must pay for it.
 *Alternatives*:
