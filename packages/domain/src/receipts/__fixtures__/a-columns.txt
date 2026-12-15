@@ -1,0 +1,20 @@
+Loja Exemplo, Lda
+Rua Inventada 1, Cidade
+NIF 999999990
+Fatura simplificada FS A/1234
+Data: 12-03-2026 18:42
+Operador 3 Caixa 2
+LEITE UHT MEIO GORDO 1L 1,78 A
+2 x 0,89
+PAO DE FORMA 500G 1,49 A
+BANANA 1,06 A
+0,532 kg x 1,99 EUR/kg
+IOGURTE NATURAL 4X125G 1,29 A
+Desconto -0,30
+DETERGENTE LOUCA 1L 2,39 C
+Subtotal 7,71
+Total a pagar 7,71
+Multibanco 7,71
+IVA 6% 3,50 0,21
+IVA 23% 2,39 0,55
+Obrigado pela sua visita
