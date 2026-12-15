@@ -1,4 +1,16 @@
 export { PRICE_BOUNDS } from './bounds';
+export {
+  basketLines,
+  budgetStatus,
+  referenceStore,
+  summariseBasket,
+  type BasketReference,
+  type BasketSummary,
+  type BudgetState,
+  type BudgetStatus,
+  type StoreSummary,
+  type SummaryOptions,
+} from './basket';
 export { displayRange, parseEuroCents, type DisplayRange } from './display';
 export {
   DRIFT,
@@ -16,11 +28,11 @@ export {
   clearlyLower,
   commonTotals,
   compareBasket,
-  splitThreshold,
   suggestSplit,
   type BasketComparison,
   type CompareInput,
   type CompareStore,
+  type Entry as CompareEntry,
   type Money3,
   type Split,
   type StoreComparison,
