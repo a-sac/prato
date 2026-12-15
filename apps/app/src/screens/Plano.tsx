@@ -42,12 +42,9 @@ function ItemLinks({
       <ul className="flex flex-col gap-2">
         {items.map((item) => (
           <li key={item.key}>
-            <Link
-              to={item.to}
-              aria-label={t('screens.plan.edit.itemName', { nome: item.label })}
-              className={linkClass}
-            >
-              <span className="line-clamp-2 flex-1">{item.label}</span>
+            {/* No aria-label: the visible text is the name, and the space keeps its words apart (WCAG 2.5.3). */}
+            <Link to={item.to} className={linkClass}>
+              <span className="line-clamp-2 flex-1">{item.label}</span>{' '}
               <span className="text-primary underline">{t('screens.plan.edit.item')}</span>
               <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
             </Link>

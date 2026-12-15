@@ -9,11 +9,38 @@ const dependencies = external ? [] : ['setup'];
 // regular run neither includes it nor shares its CPU with other workers.
 const perf = !!process.env.E2E_PERF;
 
+// Acceptance scenarios (spec 066): they change A's and B's shared synthetic data (plan, week,
+// list), so they run after every other project, one scenario at a time, Chromium first and then
+// WebKit, as a chain of projects.
+const ACCEPTANCE = ['s1', 's2', 's9'] as const;
+const ACCEPTANCE_DIR = /acceptance[\\/]/;
+const PERF_DIR = /perf[\\/]/;
+// A project-level testIgnore replaces the top-level one, so the regular projects list both.
+const SUITE_IGNORE = [ACCEPTANCE_DIR, PERF_DIR];
+const acceptanceProjects = (['chromium', 'webkit'] as const).flatMap((browser, b) =>
+  ACCEPTANCE.map((scenario, i) => {
+    const previous = i > 0 ? `acceptance-${browser}-${ACCEPTANCE[i - 1] ?? ''}` : null;
+    const first =
+      b === 0
+        ? ['mobile-360', 'mobile-360-webkit', 'desktop']
+        : [`acceptance-chromium-${ACCEPTANCE[ACCEPTANCE.length - 1] ?? ''}`];
+    return {
+      name: `acceptance-${browser}-${scenario}`,
+      testMatch: new RegExp(`acceptance[\\\\/]${scenario}-.*\\.spec\\.ts$`),
+      dependencies: previous ? [previous] : first,
+      use:
+        browser === 'chromium'
+          ? { ...devices['Desktop Chrome'], viewport: { width: 360, height: 640 }, hasTouch: true }
+          : { ...devices['Desktop Safari'], viewport: { width: 360, height: 640 } },
+    };
+  }),
+);
+
 export default defineConfig({
   testDir: 'e2e',
   // `*.test.ts` in e2e/ are Vitest unit tests (e.g. ip.test.ts).
   testMatch: /\.spec\.ts$/,
-  testIgnore: /perf\//,
+  testIgnore: PERF_DIR,
   ...(perf ? { workers: 1 } : {}),
   forbidOnly: CI,
   retries: CI ? 1 : 0,
@@ -54,6 +81,7 @@ export default defineConfig({
         ...(external ? [] : [{ name: 'setup', testMatch: /auth\.setup\.ts$/ }]),
         {
           name: 'mobile-360',
+          testIgnore: SUITE_IGNORE,
           dependencies,
           use: {
             ...devices['Desktop Chrome'],
@@ -63,14 +91,17 @@ export default defineConfig({
         },
         {
           name: 'mobile-360-webkit',
+          testIgnore: SUITE_IGNORE,
           dependencies,
           use: { ...devices['Desktop Safari'], viewport: { width: 360, height: 640 } },
         },
         {
           name: 'desktop',
+          testIgnore: SUITE_IGNORE,
           dependencies,
           use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
         },
+        ...acceptanceProjects,
       ],
   ...(external
     ? {}
