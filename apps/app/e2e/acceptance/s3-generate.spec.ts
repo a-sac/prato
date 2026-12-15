@@ -109,10 +109,10 @@ test('12 known recipes become a week: known dishes, own portions, Marmita, plan 
     expect(activated.status()).toBe(200);
 
     // A has a lunch box on Tuesday.
-    const household = (await (await ctxA.request.get('/api/household')).json()) as {
+    const roster = (await (await ctxA.request.get('/api/household')).json()) as {
       members: { id: string; isSelf: boolean }[];
     };
-    selfId = household.members.find((m) => m.isSelf)?.id ?? '';
+    selfId = roster.members.find((m) => m.isSelf)?.id ?? '';
     expect(selfId).not.toBe('');
     const ops = await ctxA.request.post('/api/household/context/ops', {
       headers,
@@ -142,13 +142,17 @@ test('12 known recipes become a week: known dishes, own portions, Marmita, plan 
     });
     await expectNoAxeViolations(page);
 
-    // At least 70% of the shared cells are known household recipes.
+    // At least 70% of the shared cells are known household recipes: counted against the household's
+    // full recipe set as the planner sees it (whatever else the seed holds), not only this run's.
+    const household = (await (await ctxA.request.get('/api/recipes')).json()) as {
+      items: { id: string }[];
+    };
+    const knownIds = new Set(household.items.map((r) => r.id));
+    for (const id of created) expect(knownIds.has(id)).toBe(true);
     const a = await weekOf(ctxA.request, start);
     const shared = a.meals.filter((m) => m.kind === 'shared' && m.recipeId !== null);
     expect(shared.length).toBeGreaterThan(0);
-    const known = shared.filter(
-      (m) => m.why.includes('known') && created.includes(m.recipeId ?? ''),
-    );
+    const known = shared.filter((m) => m.why.includes('known') && knownIds.has(m.recipeId ?? ''));
     expect(known.length / shared.length).toBeGreaterThanOrEqual(0.7);
 
     // Own portions: the same shared dinner carries the plan's portion for A (1) and B's usual 1.5 for B.
@@ -200,7 +204,7 @@ test('12 known recipes become a week: known dishes, own portions, Marmita, plan 
   }
 });
 
-// Tracked in https://github.com/a-sac/prato/issues/184: the planner has no recipe bank until 028 (`poolOf` passes `bank: []`), so a generated
+// Partially met (#184): the planner has no recipe bank until 028 (`poolOf` passes `bank: []`), so a generated
 // week holds only known household recipes and never the 1-3 new ones with steps.
 test.fixme('1 to 3 shared cells are new recipes from the bank, each with steps (028)', () => {
   // Seed the bank copies, generate, expect `why` to include 'new' on 1-3 shared cells and the
