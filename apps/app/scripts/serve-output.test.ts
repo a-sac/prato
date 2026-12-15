@@ -19,7 +19,7 @@ describe('resolveRoute', () => {
   it('a missing /ocr/* file is a 404, never index.html (062d review)', () => {
     const routes = buildConfig().routes;
     const r = resolveRoute(routes, '/ocr/nope.js', () => false);
-    expect(r.path).toBe('/404');
+    expect(r).toMatchObject({ kind: 'static', path: '/404' });
     expect(r.headers['Content-Security-Policy']).toContain('wasm-unsafe-eval');
     expect(resolveRoute(routes, '/ocr/x.js', (p) => p === '/ocr/x.js')).toMatchObject({
       kind: 'static',
