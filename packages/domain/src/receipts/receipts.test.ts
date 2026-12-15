@@ -31,6 +31,8 @@ describe('parseAmount (AC1)', () => {
     expect(parseAmount('l,2S')).toEqual({ value: 125, repaired: true });
     expect(parseAmount('1,8|')).toEqual({ value: 181, repaired: true });
     expect(parseAmount('SOL,99')).toBeNull();
+    expect(parseAmount('1,5l')).toBeNull();
+    expect(parseAmount('0,75l')).toBeNull();
   });
   it('reads kg in thousandths', () => {
     expect(parseAmount('0,532', 'milli')).toEqual({ value: 532, repaired: false });

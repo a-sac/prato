@@ -51,8 +51,9 @@ export function parseAmount(
   let repaired = false;
   if (/[OolI|SB]/.test(t)) {
     if (!REPAIRABLE.test(t)) return null;
-    // A letter right after the decimals is a unit suffix (`1,5l`), not a misread digit.
-    if (/[.,]\d+[lI|]$/.test(t)) return null;
+    // A lowercase `l` right after the decimals is a litre suffix (`1,5l`), not a misread digit.
+    // `I` and `|` are not units, so `1,8|` still repairs to 1,81.
+    if (/[.,]\d+l$/.test(t)) return null;
     t = t.replace(/[OolI|SB]/g, (c) => OCR_DIGIT[c] ?? c);
     repaired = true;
   }
