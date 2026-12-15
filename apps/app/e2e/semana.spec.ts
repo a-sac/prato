@@ -201,6 +201,32 @@ test.describe('semana', () => {
         .poll(async () => (await apiWeek(b, start)).meals.find((m) => m.key === cell.key)?.recipeId)
         .toBe(cell.recipeId);
 
+      // 036c: A adds guests to the same shared meal; B sees the chip (and no button on A's own
+      // individual cells); A undoes it.
+      const guestsLabel = w.guests.openFor
+        .replace('{meal}', mealName)
+        .replace('{day}', dayLabel(cell.date));
+      await pa.getByRole('button', { name: guestsLabel, exact: true }).focus();
+      await pa.keyboard.press('Enter');
+      const gsheet = pa.getByRole('dialog', { name: w.guests.title });
+      await expect(gsheet).toBeVisible();
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'dark' });
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'light' });
+      await gsheet.getByLabel(w.guests.adults).selectOption('2');
+      await gsheet.getByLabel(w.guests.children).selectOption('1');
+      await gsheet.getByLabel(w.guests.note).fill('Jantar de anos');
+      await gsheet.getByRole('button', { name: w.guests.save }).click();
+      await expect(gsheet).toBeHidden();
+      const chip = 'Convidados: 2 adultos e 1 criança · Jantar de anos';
+      await expect(pa.getByText(chip)).toBeVisible();
+      await pb.reload();
+      await pb.getByRole('button', { name: w.nextWeek }).click();
+      await expect(pb.getByText(chip)).toBeVisible();
+      await pa.getByRole('button', { name: w.guests.undo }).click();
+      await expect(pa.getByText(chip)).toBeHidden();
+
       // A approves: waiting for B.
       await pa.getByRole('button', { name: w.approve }).click();
       await expect(pa.getByText(new RegExp(`Falta ${other} aprovar`))).toBeVisible();

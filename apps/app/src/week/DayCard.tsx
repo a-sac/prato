@@ -7,6 +7,8 @@ import { nativeNeutralButtonClass } from '@/components/button-classes';
 import { cn } from '@/lib/utils';
 import type { MealName, PersonalSlotMeal, WeekCell, WeekMember, WeekView } from './api.ts';
 import type { SwapRequest } from './SwapSheet.tsx';
+import type { GuestRequest } from './GuestSheet.tsx';
+import { GuestChip } from './GuestChip.tsx';
 import { attendanceOf } from './attendance.ts';
 import { AttendanceChips } from './AttendanceChips.tsx';
 
@@ -53,6 +55,18 @@ function Badge({ children }: { children: string }) {
 }
 
 type OnSwap = ((r: SwapRequest) => void) | undefined;
+type OnGuests = ((r: GuestRequest) => void) | undefined;
+
+/** The home cell of a meal (same rule as the domain's `homeCellKey`): shared, else smallest individual key. */
+function homeKey(week: WeekView, date: string, meal: MealName): string | null {
+  const at = week.meals.filter((m) => m.date === date && m.meal === meal);
+  const first = (kind: WeekCell['kind']) =>
+    at
+      .filter((m) => m.kind === kind)
+      .map((m) => m.key)
+      .sort()[0];
+  return first('shared') ?? first('individual') ?? null;
+}
 
 /** Own-only badges (033d): extra plan components on the viewer's serving and their plan fit. */
 function OwnBadges({ week, mealKey }: { week: WeekView; mealKey: string }) {
@@ -94,7 +108,17 @@ function SwapButton({
 
 const lower = (s: string) => s.toLocaleLowerCase('pt-PT');
 
-function Cell({ week, cell, onSwap }: { week: WeekView; cell: WeekCell; onSwap: OnSwap }) {
+function Cell({
+  week,
+  cell,
+  onSwap,
+  onGuests,
+}: {
+  week: WeekView;
+  cell: WeekCell;
+  onSwap: OnSwap;
+  onGuests: OnGuests;
+}) {
   const owner = cell.kind === 'shared' ? undefined : cell.eaters[0];
   const self = week.members.find((m) => m.id === owner)?.isSelf === true;
   const selfId = week.members.find((m) => m.isSelf)?.id;
@@ -111,6 +135,16 @@ function Cell({ week, cell, onSwap }: { week: WeekView; cell: WeekCell; onSwap: 
   // Hidden by the other member's sharing: no recipe, no reason, no unfilled code.
   const hidden = cell.recipeId === null && cell.unfilled === undefined && cell.kind !== 'shared';
   const swapLabel = t('screens.week.swap.swapFor', {
+    meal: lower(t(MEAL_LABEL[cell.meal])),
+    day: dayLabel(cell.date),
+  });
+  const home = homeKey(week, cell.date, cell.meal) === cell.key;
+  const guests = home
+    ? week.guests.find((g) => g.date === cell.date && g.meal === cell.meal)
+    : undefined;
+  // Same rule as the server's `guestCell`: a shared cell, or one's own individual home cell.
+  const openGuests = home && (cell.kind === 'shared' || self) ? onGuests : undefined;
+  const guestLabel = t('screens.week.guests.openFor', {
     meal: lower(t(MEAL_LABEL[cell.meal])),
     day: dayLabel(cell.date),
   });
@@ -134,16 +168,44 @@ function Cell({ week, cell, onSwap }: { week: WeekView; cell: WeekCell; onSwap: 
               : t('screens.week.noSuggestion')}
           </span>
         )}
+        {guests ? <GuestChip guests={guests} /> : null}
       </div>
-      {swappable && onSwap ? (
-        <SwapButton
-          label={swapLabel}
-          mealKey={cell.key}
-          onPress={() => {
-            onSwap({ key: cell.key, label: swapLabel });
-          }}
-        />
-      ) : null}
+      <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+        {openGuests ? (
+          <button
+            type="button"
+            aria-label={guestLabel}
+            data-guests-key={cell.key}
+            onClick={() => {
+              openGuests({
+                key: cell.key,
+                date: cell.date,
+                meal: cell.meal,
+                label: guestLabel,
+                subtitle: t('screens.week.guests.subtitle', {
+                  meal: t(MEAL_LABEL[cell.meal]),
+                  day: dayLabel(cell.date),
+                }),
+              });
+            }}
+            className={cn(
+              'inline-flex min-h-11 min-w-11 items-center justify-center rounded-input px-3 font-semibold',
+              nativeNeutralButtonClass,
+            )}
+          >
+            {t('screens.week.guests.open')}
+          </button>
+        ) : null}
+        {swappable && onSwap ? (
+          <SwapButton
+            label={swapLabel}
+            mealKey={cell.key}
+            onPress={() => {
+              onSwap({ key: cell.key, label: swapLabel });
+            }}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -197,12 +259,15 @@ export function DayCard({
   week,
   date,
   onSwap,
+  onGuests,
   feedback,
 }: {
   week: WeekView;
   date: string;
   /** Opens the swap sheet; absent = no swap buttons. */
   onSwap?: (r: SwapRequest) => void;
+  /** Opens the guests sheet; absent = no "Convidados" buttons (the chips still show). */
+  onGuests?: (r: GuestRequest) => void;
   /** Swap feedback ("Prato trocado.", "Desfazer", errors), shown under the meal it is about. */
   feedback?: { key: string; node: ReactNode } | null;
 }) {
@@ -224,7 +289,7 @@ export function DayCard({
             <h3 className="font-semibold">{t(MEAL_LABEL[meal])}</h3>
             {cells.map((c) => (
               <Fragment key={c.key}>
-                <Cell week={week} cell={c} onSwap={onSwap} />
+                <Cell week={week} cell={c} onSwap={onSwap} onGuests={onGuests} />
                 {near(c.key)}
               </Fragment>
             ))}
