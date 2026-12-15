@@ -10,9 +10,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // entry 249.95 kB gzip. Route splitting plus the domain `sideEffects: false` flag reached
 // 199.14 kB; the rest is React DOM, the router, Query, the auth client, tailwind-merge and the
 // single pt-PT catalog, so the first-render budget is measured + 2 kB (ADR-114, ADR-096 pattern).
+// 062e: the receipt screen's pt-PT strings and route stub add ~0.2 kB, so the budget is 203.
 // First render = entry + its static imports, always >= the entry alone, so it is the single
 // binding JS gate and there is no separate entry check.
-const BUDGET = { firstRender: 201, lazyRoute: 40, css: 10 } as const;
+const BUDGET = { firstRender: 203, lazyRoute: 40, css: 10 } as const;
 // 062d: named exceptions to the 40 kB lazy rule (gzip kB), and the self-hosted OCR download.
 const RECEIPT_BUDGET = { pdfChunk: 150, ocrGlue: 15, pdfWorker: 400, ocrDownloadMB: 6 } as const;
 const kB = (code: string | Uint8Array) => gzipSync(code).length / 1000;
@@ -92,7 +93,9 @@ describe('app bundle budget (066h P1)', () => {
   });
 
   it(`every lazy route chunk <= ${String(BUDGET.lazyRoute)} kB gzip`, () => {
-    const lazy = chunks.filter((c) => c.isDynamicEntry && !c.isEntry);
+    const lazy = chunks.filter(
+      (c) => c.isDynamicEntry && !c.isEntry && !/^assets\/receipt-(pdf|ocr)-/.test(c.fileName),
+    );
     expect(lazy.length).toBeGreaterThan(10);
     const over = lazy
       .map((c) => ({ file: c.fileName, kB: kB(c.code) }))
