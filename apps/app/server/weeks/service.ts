@@ -30,6 +30,7 @@ import {
   isWeekValid,
   loadPersonWeekDoc,
   loadWeekDoc,
+  maxNewOf,
   type PersonId,
   type PlanFit,
   planFitsOf,
@@ -60,9 +61,6 @@ import { ownAvoidPrefs } from '../prefs/store.ts';
 import { insertRecipeTx, type PreparedRecipe, type RecipeTxDb } from '../recipes/store.ts';
 
 export { StoredWeekInvalid };
-
-/** `maxNew` until 028 configures novelty (spec 033 AC3). */
-const MAX_NEW = 2;
 
 export const WEEK_ERRORS = [
   'WEEK_OUT_OF_RANGE',
@@ -445,11 +443,12 @@ async function bankRecipesOf(
   }[],
   bank: BankPool,
   fresh: number,
+  maxNew: number,
   deps: WeekDeps,
 ): Promise<readonly PlannerRecipe[]> {
   if (bank !== 'candidates') return (await resolveRefs(sdb, bank, deps)).recipes;
   // The week's cap is spent by copies already adopted for it (027e re-review).
-  if (fresh >= MAX_NEW) return [];
+  if (fresh >= maxNew) return [];
   const entries = [...deps.bank()].map(([id, p]) => ({ id, content: p.content }));
   if (entries.length === 0) return [];
   const candidates = bankCandidates(
@@ -480,14 +479,15 @@ async function plannerInputOf(
   const rows = opts.includeArchived ? all : all.filter((r) => r.archivedAt === null);
   const fresh = freshCopyIds(all, today);
   const pool = poolOf(rows, fresh, deps);
-  const fromBank = await bankRecipesOf(sdb, all, opts.bank, fresh.size, deps);
+  const household = (await readHouseholdContext(sdb, today)).context;
+  const maxNew = maxNewOf(household.novelty);
+  const fromBank = await bankRecipesOf(sdb, all, opts.bank, fresh.size, maxNew, deps);
   // A ref of a past week names the household copy when one exists (027e AC12).
   const alias = Object.fromEntries(
     all.flatMap((r) =>
       r.bankId !== null && r.archivedAt === null ? [[bankRef(r.bankId), r.id] as const] : [],
     ),
   );
-  const household = (await readHouseholdContext(sdb, today)).context;
   const constraints = await sdb.weekPlanning.constraints();
   const input: PlannerInput = {
     start,
@@ -499,8 +499,9 @@ async function plannerInputOf(
     categoryOfFood: Object.fromEntries(catalog.map((c) => [c.id, c.category])),
     containsOfFood: Object.fromEntries([...foods].map(([id, f]) => [id, f.contains])),
     seed,
-    // 027e: `maxNew` is a hard cap and new dishes only go to shared cells (ADR-109).
-    novelty: { maxNew: MAX_NEW, strict: true },
+    // 027e: `maxNew` is a hard cap and new dishes only go to shared cells (ADR-109); the household
+    // novelty level sets it (028d, absent = 2).
+    novelty: { maxNew, strict: true },
     recent: await recentOf(sdb, start, opts.memberIds, alias),
     affinity: {},
     fixed: [],
@@ -597,6 +598,7 @@ export async function approve(
   // load is a 500 with nothing written, never a stored approval answered as a failure.
   const week = await viewOf(sdb, { id: stored.id, rev: rev + 1, doc }, members, today, deps);
   const refs = approved ? bankRefsOf(doc) : [];
+  const maxNew = maxNewOf((await readHouseholdContext(sdb, today)).context.novelty);
   if (refs.length === 0) {
     const written = await sdb.shared.update('week_plan', { doc, rev: rev + 1 }, (t, o) =>
       o.and(o.eq(t.id, stored.id), o.eq(t.rev, rev)),
@@ -608,7 +610,7 @@ export async function approve(
   // 027e AC9/AC10: adopt the refs and store the approval in one transaction (CAS on `rev`). A
   // parallel copy of the same bank entry (`recipe_household_bank_key`) retries once, then is stale.
   const step = () =>
-    sdb.transaction((tx) => adoptAndStore(tx, stored.id, rev, doc, refs, memberIds, deps));
+    sdb.transaction((tx) => adoptAndStore(tx, stored.id, rev, doc, refs, memberIds, maxNew, deps));
   let adopted: Adopted;
   try {
     try {
@@ -658,7 +660,8 @@ class CasMiss extends Error {
  * One adoption step on `tx` (household scope only: `recipe` and `week_plan`). Each distinct ref
  * reuses the unarchived copy with its `bank_id` or inserts one from the prepared bank entry; a ref
  * whose entry is gone, whose name key an unarchived recipe holds, that would pass `RECIPE_LIMIT`
- * or the week's cap of fresh copies (`MAX_NEW`, 027e re-review) stays a ref (027e AC11). Throws
+ * or the week's cap of fresh copies (`maxNew`, the household's novelty level at approval; 027e
+ * re-review, 028d) stays a ref (027e AC11). Throws
  * `CasMiss` when `rev` moved on.
  */
 async function adoptAndStore(
@@ -668,6 +671,7 @@ async function adoptAndStore(
   doc: WeekDoc,
   refs: readonly string[],
   memberIds: readonly PersonId[],
+  maxNew: number,
   deps: WeekDeps,
 ): Promise<Adopted> {
   const bank = deps.bank();
@@ -685,7 +689,7 @@ async function adoptAndStore(
         o.gte(t.createdAt, freshSince(deps.today())),
       ),
   });
-  let room = MAX_NEW - fresh.length;
+  let room = maxNew - fresh.length;
   for (const ref of refs) {
     const bankId = bankIdOf(ref);
     if (bankId === null) continue;
