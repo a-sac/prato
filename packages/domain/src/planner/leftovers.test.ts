@@ -78,6 +78,34 @@ describe('leftoverPlan assignment (032a AC2)', () => {
     ]);
   });
 
+  it('a quick Monday dinner cooked fresh still feeds Tuesday’s lunch box (AC1 sources)', () => {
+    const cells = mealCells(
+      days(['m-a', 'm-b'], (i) =>
+        i === 0
+          ? { lunch: { diners: ['m-b'] }, dinner: { minutes: 20 } }
+          : i === 1
+            ? { lunch: { diners: ['m-b'], lunchboxes: ['m-a'] } }
+            : {},
+      ),
+    );
+    const p = leftoverPlan(cells, rhythm(), all);
+    expect(p.candidates).toContain(shared(0, 'dinner'));
+    // Nothing earlier covers both eaters, so the dinner is cooked fresh and feeds the lunch box.
+    expect(p.groups).toEqual([{ source: shared(0, 'dinner'), leftovers: [box(1)] }]);
+  });
+
+  it('a candidate that became a leftover is never a source (no chains)', () => {
+    // Every cell is quick: Monday lunch is cooked fresh, every later cell reheats it.
+    const cells = mealCells(
+      days(['m-a', 'm-b'], () => ({ lunch: { minutes: 20 }, dinner: { minutes: 20 } })),
+    );
+    const p = leftoverPlan(cells, rhythm({ fridgeDays: 1 }), all);
+    const sources = p.groups.map((g) => g.source);
+    const leftovers = new Set(p.groups.flatMap((g) => g.leftovers));
+    for (const s of sources) expect(leftovers.has(s)).toBe(false);
+    expect(sources[0]).toBe(shared(0, 'lunch'));
+  });
+
   it('a leftover only goes to someone who ate its source', () => {
     // Monday is m-b alone at home: m-a never ate it.
     const cells = mealCells(
@@ -124,7 +152,11 @@ describe('leftoverPlan assignment (032a AC2)', () => {
       { source: shared(0, 'dinner'), leftovers: after.filter((_, i) => i % 2 === 0) },
     ]);
     const one = leftoverPlan(cells, r, all, new Set([shared(0, 'lunch')]));
-    expect(one.groups).toEqual([{ source: shared(0, 'dinner'), leftovers: after.slice(0, 6) }]);
+    // Friday lunch finds Sunday's dinner full, so it is cooked fresh and covers the rest (AC1).
+    expect(one.groups).toEqual([
+      { source: shared(0, 'dinner'), leftovers: after.slice(0, 6) },
+      { source: shared(4, 'lunch'), leftovers: after.slice(7) },
+    ]);
   });
 });
 

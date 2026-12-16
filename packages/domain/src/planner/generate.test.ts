@@ -457,9 +457,14 @@ describe('generateWeek leftovers (032a)', () => {
       }),
     );
     const m = byKey(d);
-    for (const i of [0, 1, 2, 6])
+    for (const i of [2, 6])
       for (const meal of ['lunch', 'dinner'] as const)
         expect(m.get(D(i, meal))?.leftoverOf).toBeNull();
+    // Monday and Tuesday have no batch cook before them: Monday lunch is cooked fresh and, as a
+    // source (AC1), covers the rest of Monday and Tuesday.
+    expect(m.get(D(0, 'lunch'))?.leftoverOf).toBeNull();
+    for (const k of [D(0, 'dinner'), D(1, 'lunch'), D(1, 'dinner')])
+      expect(m.get(k)?.leftoverOf).toBe(D(0, 'lunch'));
     for (const i of [3, 4, 5]) {
       expect(m.get(D(i, 'lunch'))?.leftoverOf).toBe(D(2, 'dinner'));
       expect(m.get(D(i, 'dinner'))?.leftoverOf).toBe(D(2, 'lunch'));

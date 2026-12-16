@@ -39,10 +39,11 @@ export function acceptsOf(eaters: readonly Eater[]): (memberId: PersonId) => boo
  * to anyone's diet: it reads the cells, the household rhythm and who accepts leftovers, nothing
  * else. A candidate needs every eater to accept and is a lunch box, a quick or no-time cell, a
  * `cookOnceEatTwice` lunch, an `everyFewDays` non-cook day or a `batch` non-batch weekday. Sources
- * are the other open home cells with cooking time (never a lunch box, never `fixed`). Candidates,
- * in order, take an earlier source that every one of their eaters ate, within the fridge days (or
- * the freezer's limit) and below `maxLeftovers` dependents: the fewest dependents, then the latest
- * source, then the smaller key. A candidate with no source stays fresh.
+ * are the other home cells with cooking time (never a lunch box, never `fixed`). Candidates, in
+ * chronological order, take an earlier source that every one of their eaters ate, within the fridge
+ * days (or the freezer's limit) and below `maxLeftovers` dependents: the fewest dependents, then the
+ * latest source, then the smaller key. A candidate with no source stays fresh, and when it has
+ * cooking time (not a lunch box) it is a source for later candidates; a leftover never is (no chains).
  */
 export function leftoverPlan(
   cells: readonly MealCell[],
@@ -67,14 +68,18 @@ export function leftoverPlan(
   };
   const candidates = cells.filter(isCandidate);
   const isCand = new Set(candidates.map((c) => c.key));
-  const sources = cells
-    .map((c, i) => ({ c, i }))
-    .filter(
-      ({ c }) => !isCand.has(c.key) && !fixed.has(c.key) && c.kind !== 'lunchbox' && c.minutes > 0,
-    );
+  const canSource = (c: MealCell): boolean =>
+    !fixed.has(c.key) && c.kind !== 'lunchbox' && c.minutes > 0;
+  const indexed = cells.map((c, i) => ({ c, i }));
+  const sources = indexed.filter(({ c }) => !isCand.has(c.key) && canSource(c));
   const limit = maxLeftoverAge(rhythm);
   const deps = new Map<string, string[]>();
-  for (const c of candidates) {
+  // Chronological (stable), so a fresh candidate joins the pool before any later candidate looks.
+  const byTime = [...indexed].sort((x, y) =>
+    isEarlier(x.c, y.c) ? -1 : isEarlier(y.c, x.c) ? 1 : 0,
+  );
+  for (const { c, i: ci } of byTime) {
+    if (!isCand.has(c.key)) continue;
     let best: { key: string; i: number; n: number } | undefined;
     for (const { c: s, i } of sources) {
       if (!isEarlier(s, c) || !c.eaters.every((id) => s.eaters.includes(id))) continue;
@@ -89,13 +94,17 @@ export function leftoverPlan(
         best = { key: s.key, i, n };
     }
     if (best) deps.set(best.key, [...(deps.get(best.key) ?? []), c.key]);
+    // A candidate cooked fresh feeds later candidates (AC1); a leftover never does.
+    else if (canSource(c)) sources.push({ c, i: ci });
   }
   return {
     candidates: candidates.map((c) => c.key),
-    groups: sources.flatMap(({ c }) => {
-      const leftovers = deps.get(c.key);
-      return leftovers ? [{ source: c.key, leftovers }] : [];
-    }),
+    groups: [...sources]
+      .sort((x, y) => x.i - y.i)
+      .flatMap(({ c }) => {
+        const leftovers = deps.get(c.key);
+        return leftovers ? [{ source: c.key, leftovers }] : [];
+      }),
   };
 }
 
