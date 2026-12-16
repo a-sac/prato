@@ -5,11 +5,17 @@
  * `sdb.weekPlanning`; it is never on `McpScopedDb` (until 035) and its read result is branded and
  * refuses JSON serialisation, so it cannot be returned to a client by accident.
  */
+import { createHash } from 'node:crypto';
 import {
   defaultEater,
   type Eater,
   loadPersonWeekDoc,
+  loadWeekDoc,
   type IsoDate,
+  type MealGuests,
+  type PersonalMeal,
+  type PlannedMeal,
+  type HouseholdServing,
   type PersonId,
   type PersonWeekDoc,
   type PlanRulesContent,
@@ -57,6 +63,24 @@ export type SwapWrite =
     }
   | { readonly kind: 'own'; readonly person: PersonWeekDoc };
 
+declare const groceryBrand: unique symbol;
+
+/**
+ * The demand inputs of one stored week (042c): the household cells, servings and guests, and every
+ * member's personal meals flattened with no owner. `week` is `null` when no week is stored. `stamp`
+ * is the week's source stamp (see `stamps`). **Server-only** (other members' personal meals);
+ * `JSON.stringify` on it throws.
+ */
+export type GroceryInput = Readonly<{
+  stamp: string;
+  week: Readonly<{
+    meals: readonly PlannedMeal[];
+    servings: readonly HouseholdServing[];
+    personalMeals: readonly PersonalMeal[];
+    guests: readonly MealGuests[];
+  }> | null;
+}> & { readonly [groceryBrand]: true };
+
 export type SaveGeneratedResult =
   { readonly ok: true; readonly rev: number } | { readonly ok: false; readonly code: 'stale' };
 
@@ -94,6 +118,27 @@ export interface WeekPlanning {
     write: SwapWrite,
     revs: StoredPersons['revs'],
   ): Promise<SaveGeneratedResult>;
+  /**
+   * The week's grocery inputs (042c), read in one snapshot with its stamp. Person rows only of
+   * current members. A household or person doc that fails to load throws `StoredWeekInvalid`.
+   */
+  groceryInput(start: IsoDate): Promise<GroceryInput>;
+  /**
+   * The source stamp of each week (042c AC4): a hash of the household `week_plan.rev` and the
+   * sorted `rev`s of every member's `week_plan_person` row (no person id, so relabelling members
+   * leaves it equal), or of "none" when no week is stored. Opaque: only a comparison leaves the
+   * server.
+   */
+  stamps(starts: readonly IsoDate[]): Promise<ReadonlyMap<IsoDate, string>>;
+}
+
+/** The stamp of a week row and its person rows' revs (see `WeekPlanning.stamps`). */
+export function sourceStamp(weekRev: number | null, personRevs: readonly number[]): string {
+  const src =
+    weekRev === null
+      ? 'none'
+      : `w${String(weekRev)}:${[...personRevs].sort((a, b) => a - b).join(',')}`;
+  return createHash('sha256').update(src).digest('hex').slice(0, 32);
 }
 
 /** A stored plan or week doc that fails its loader. Codes only, never values or paths. */
@@ -125,8 +170,8 @@ const brand = (c: Omit<WeekConstraints, typeof constraintsBrand>): WeekConstrain
   serverOnly(c, 'week_constraints_not_serialisable') as WeekConstraints;
 
 export function weekPlanningOps(db: Db, scope: Scope): WeekPlanning {
-  async function members(): Promise<{ id: string; portionScale: unknown }[]> {
-    const rows = await db
+  async function members(tx: Db = db): Promise<{ id: string; portionScale: unknown }[]> {
+    const rows = await tx
       .select({ id: person.id, role: person.role, portionScale: person.portionScale })
       .from(person)
       .where(eq(person.householdId, scope.householdId));
@@ -273,6 +318,109 @@ export function weekPlanningOps(db: Db, scope: Scope): WeekPlanning {
         if (e instanceof Stale) return { ok: false, code: 'stale' };
         throw e;
       }
+    },
+
+    groceryInput(start) {
+      return db.transaction(
+        async (tx) => {
+          const memberIds = (await members(tx)).map((r) => r.id);
+          const [week] = await tx
+            .select({ id: weekPlan.id, rev: weekPlan.rev, doc: weekPlan.doc })
+            .from(weekPlan)
+            .where(and(eq(weekPlan.householdId, scope.householdId), eq(weekPlan.start, start)))
+            .limit(1);
+          if (!week)
+            return serverOnly(
+              { stamp: sourceStamp(null, []), week: null },
+              'grocery_input_not_serialisable',
+            ) as GroceryInput;
+          const loaded = loadWeekDoc(week.doc, memberIds);
+          if (!loaded.ok) throw new StoredWeekInvalid((loaded.issues ?? []).map((i) => i.code));
+          if (loaded.value.start !== start) throw new StoredWeekInvalid(['badDate']);
+          const rows =
+            memberIds.length === 0
+              ? []
+              : await tx
+                  .select({
+                    personId: weekPlanPerson.personId,
+                    doc: weekPlanPerson.doc,
+                    rev: weekPlanPerson.rev,
+                  })
+                  .from(weekPlanPerson)
+                  .where(
+                    and(
+                      eq(weekPlanPerson.weekPlanId, week.id),
+                      inArray(weekPlanPerson.personId, memberIds),
+                    ),
+                  );
+          const personalMeals: PersonalMeal[] = [];
+          // Membership order (owner first), never the row order.
+          for (const id of memberIds) {
+            const r = rows.find((x) => x.personId === id);
+            if (!r) continue;
+            const p = loadPersonWeekDoc(r.doc, r.personId, start);
+            if (!p.ok) throw new StoredWeekInvalid((p.issues ?? []).map((i) => i.code));
+            personalMeals.push(...p.value.meals);
+          }
+          const doc = loaded.value;
+          return serverOnly(
+            {
+              stamp: sourceStamp(
+                week.rev,
+                rows.map((r) => r.rev),
+              ),
+              week: {
+                meals: doc.meals,
+                servings: doc.servings,
+                personalMeals,
+                guests: doc.guests ?? [],
+              },
+            },
+            'grocery_input_not_serialisable',
+          ) as unknown as GroceryInput;
+        },
+        { isolationLevel: 'repeatable read', accessMode: 'read only' },
+      );
+    },
+
+    async stamps(starts) {
+      const out = new Map<IsoDate, string>();
+      if (starts.length === 0) return out;
+      const weeks = await db
+        .select({ id: weekPlan.id, start: weekPlan.start, rev: weekPlan.rev })
+        .from(weekPlan)
+        .where(
+          and(eq(weekPlan.householdId, scope.householdId), inArray(weekPlan.start, [...starts])),
+        );
+      const persons =
+        weeks.length === 0
+          ? []
+          : await db
+              .select({ weekPlanId: weekPlanPerson.weekPlanId, rev: weekPlanPerson.rev })
+              .from(weekPlanPerson)
+              .innerJoin(person, eq(person.id, weekPlanPerson.personId))
+              .where(
+                and(
+                  inArray(
+                    weekPlanPerson.weekPlanId,
+                    weeks.map((w) => w.id),
+                  ),
+                  eq(person.householdId, scope.householdId),
+                ),
+              );
+      for (const start of starts) {
+        const w = weeks.find((x) => x.start === start);
+        out.set(
+          start,
+          w
+            ? sourceStamp(
+                w.rev,
+                persons.filter((p) => p.weekPlanId === w.id).map((p) => p.rev),
+              )
+            : sourceStamp(null, []),
+        );
+      }
+      return out;
     },
   } satisfies WeekPlanning);
 }
