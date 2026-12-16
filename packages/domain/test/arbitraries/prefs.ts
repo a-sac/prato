@@ -7,7 +7,9 @@ import {
   TASTE_RATINGS,
   type FoodPrefs,
   type FoodPrefsOp,
+  type ValidFoodPrefs,
 } from '../../src/prefs/types';
+import { defaultFoodPrefs, loadFoodPrefs } from '../../src/prefs/validate';
 import { bankRef } from '../../src/recipes/pool';
 import { SENSITIVITIES, SENSITIVITY_LEVELS } from '../../src/sensitivities';
 import { FOOD_IDS } from './planner';
@@ -24,6 +26,13 @@ export const isFood = (id: string): boolean => FOOD_IDS.includes(id);
 
 const levelArb = fc.constantFrom(...SENSITIVITY_LEVELS);
 
+/** Brands a test doc through the real read path (`loadFoodPrefs`); throws if it is invalid. */
+export function asValid(p: FoodPrefs): ValidFoodPrefs {
+  const r = loadFoodPrefs(p);
+  if (!r.ok) throw new Error(`invalid test prefs: ${JSON.stringify(r.issues)}`);
+  return r.value;
+}
+
 export const sensitivitiesArb: fc.Arbitrary<FoodPrefs['sensitivities']> = fc
   .subarray([...SENSITIVITIES])
   .chain((ids) =>
@@ -38,21 +47,50 @@ export const sensitivitiesArb: fc.Arbitrary<FoodPrefs['sensitivities']> = fc
     ),
   );
 
-export const foodPrefsArb: fc.Arbitrary<FoodPrefs> = fc.record({
-  v: fc.constant(1 as const),
-  sensitivities: sensitivitiesArb,
-  excludedFoodIds: fc.subarray([...FOOD_IDS].sort()),
-  smallOkWeeklyCap: fc.option(fc.integer({ min: 0, max: 7 }), { nil: null }),
-  avoidTags: fc.subarray([...AVOIDABLE_TAGS]),
-  personalSlots: fc.option(fc.subarray([...CHOOSABLE_SLOTS]), { nil: null }),
-  taste: fc.dictionary(fc.constantFrom(...REFS), fc.constantFrom(...TASTE_RATINGS), {
-    maxKeys: REFS.length,
-  }),
-  onboarding: fc.record({
-    status: fc.constantFrom(...ONBOARDING_STATUSES),
-    done: fc.subarray([...ONBOARDING_STEPS]),
-  }),
-});
+export const foodPrefsArb: fc.Arbitrary<ValidFoodPrefs> = fc
+  .record({
+    v: fc.constant(1 as const),
+    sensitivities: sensitivitiesArb,
+    excludedFoodIds: fc.subarray([...FOOD_IDS].sort()),
+    smallOkWeeklyCap: fc.option(fc.integer({ min: 0, max: 7 }), { nil: null }),
+    avoidTags: fc.subarray([...AVOIDABLE_TAGS]),
+    personalSlots: fc.option(fc.subarray([...CHOOSABLE_SLOTS]), { nil: null }),
+    taste: fc.dictionary(fc.constantFrom(...REFS), fc.constantFrom(...TASTE_RATINGS), {
+      maxKeys: REFS.length,
+    }),
+    onboarding: fc.record({
+      status: fc.constantFrom(...ONBOARDING_STATUSES),
+      done: fc.subarray([...ONBOARDING_STEPS]),
+    }),
+  })
+  .map(asValid);
+
+/** Sensitivities a dense cap run marks `smallOk`, and the pool its recipes' `contains` come from. */
+export const SMALL_OK_POOL = ['gluten', 'eggs', 'milk', 'lactose'] as const;
+
+/**
+ * Prefs that make the weekly `smallOk` cap bind (P4 dense): 1–3 `smallOk` ids from
+ * `SMALL_OK_POOL`, no hard level, at most one excluded food, a cap of 0–3 or the default.
+ */
+export const denseCapPrefsArb: fc.Arbitrary<ValidFoodPrefs> = fc
+  .record({
+    small: fc.subarray([...SMALL_OK_POOL], { minLength: 1, maxLength: 3 }),
+    excluded: fc.subarray([...FOOD_IDS].sort(), { maxLength: 1 }),
+    cap: fc.option(fc.integer({ min: 0, max: 3 }), { nil: null }),
+    personalSlots: fc.option(fc.subarray([...CHOOSABLE_SLOTS]), { nil: null }),
+  })
+  .map(({ small, excluded, cap, personalSlots }) =>
+    asValid({
+      ...defaultFoodPrefs(),
+      sensitivities: SENSITIVITIES.filter((id) => (small as string[]).includes(id)).map((id) => ({
+        id,
+        level: 'smallOk' as const,
+      })),
+      excludedFoodIds: excluded,
+      smallOkWeeklyCap: cap,
+      personalSlots,
+    }),
+  );
 
 /** Ops that are each valid on their own (lactose never `allergy`, foods from the catalog). */
 export const opArb: fc.Arbitrary<FoodPrefsOp> = fc.oneof(

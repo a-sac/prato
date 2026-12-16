@@ -205,6 +205,38 @@ describe('validateFoodPrefs (AC1)', () => {
   });
 });
 
+describe('validateFoodPrefs on sparse arrays (total)', () => {
+  /** An array of `length` with only the `at` entries set: every other index is a hole. */
+  const sparse = (length: number, at: Readonly<Record<number, unknown>>): unknown[] => {
+    const a = new Array<unknown>(length);
+    for (const [i, v] of Object.entries(at)) a[Number(i)] = v;
+    return a;
+  };
+
+  it.each([
+    [
+      'sensitivities',
+      base({ sensitivities: sparse(2, { 1: { id: 'gluten', level: 'strict' } }) }),
+      'sensitivities[0]',
+    ],
+    [
+      'excludedFoodIds',
+      base({ excludedFoodIds: sparse(3, { 0: 'f-a', 2: 'f-c' }) }),
+      'excludedFoodIds[1]',
+    ],
+    ['avoidTags', base({ avoidTags: sparse(2, { 0: 'spicy' }) }), 'avoidTags[1]'],
+    ['personalSlots', base({ personalSlots: sparse(1, {}) }), 'personalSlots[0]'],
+    [
+      'onboarding.done',
+      base({ onboarding: { status: 'new', done: sparse(2, { 1: 'avoid' }) } }),
+      'onboarding.done[0]',
+    ],
+  ])('a hole in %s is badShape at its index, never a throw', (_name, doc, path) => {
+    expect(issues(doc)).toEqual([{ code: 'badShape', path }]);
+    expect(loadFoodPrefs(doc).ok).toBe(false);
+  });
+});
+
 describe('loadFoodPrefs (AC1, ADR-056)', () => {
   it('null or missing → defaults', () => {
     expect(loadFoodPrefs(null)).toEqual({ ok: true, value: defaultFoodPrefs() });
