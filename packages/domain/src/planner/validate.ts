@@ -1,4 +1,4 @@
-import { EQUIPMENT } from '../context/types';
+import { EQUIPMENT, type CookingRhythm } from '../context/types';
 import { addDays, isIsoDate, weekdayOf } from '../dates';
 import { EXCHANGE_CATEGORIES } from '../foods/types';
 import { DAY_TYPES } from '../plan-rules/types';
@@ -35,6 +35,12 @@ export interface PlannerValidation {
 type Obj = Readonly<Record<string, unknown>>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const MEALS = ['lunch', 'dinner'] as const;
+const RHYTHM_KINDS: readonly CookingRhythm['kind'][] = [
+  'everyMeal',
+  'cookOnceEatTwice',
+  'everyFewDays',
+  'batch',
+];
 
 /**
  * Checks a `PlannerInput` built by the server (or patched by a model). Total over `unknown`: a
@@ -183,7 +189,26 @@ export function validatePlannerInput(input: unknown): PlannerValidation {
   if (h) {
     setOf(h.equipment, 'household.equipment', EQUIPMENT);
     const rhythm = obj(h.rhythm, 'household.rhythm');
-    if (rhythm) num(rhythm.fridgeDays, 'household.rhythm.fridgeDays', B.fridgeDays, true);
+    if (rhythm) {
+      const rp = 'household.rhythm';
+      const kind = oneOf(rhythm.kind, `${rp}.kind`, RHYTHM_KINDS);
+      // 032a: leftovers read the batch days; a `batch` week needs at least one, others may omit them.
+      if (rhythm.batchDays !== undefined || kind === 'batch') {
+        const bd = arr(rhythm.batchDays, `${rp}.batchDays`, B.days);
+        if (bd?.length === 0 && kind === 'batch')
+          err('outOfBounds', `${rp}.batchDays`, { min: 1, max: B.days });
+        const seenDays = new Set<number>();
+        bd?.forEach((x, i) => {
+          const dp = `${rp}.batchDays[${String(i)}]`;
+          const n = num(x, dp, { min: 0, max: B.days - 1 }, true);
+          if (n === undefined) return;
+          if (seenDays.has(n)) err('duplicateId', dp);
+          seenDays.add(n);
+        });
+      }
+      num(rhythm.fridgeDays, `${rp}.fridgeDays`, B.fridgeDays, true);
+      if (typeof rhythm.useFreezer !== 'boolean') err('badShape', `${rp}.useFreezer`);
+    }
   }
 
   // eaters
@@ -220,6 +245,9 @@ export function validatePlannerInput(input: unknown): PlannerValidation {
     if (o.smallOkWeeklyCap !== null)
       num(o.smallOkWeeklyCap, `${p}.smallOkWeeklyCap`, B.smallOkWeeklyCap, true);
     if (o.personalSlots !== null) setOf(o.personalSlots, `${p}.personalSlots`, PERSONAL_SLOTS);
+    // 032a: absent means `true` (the DB default); anything but a boolean is refused.
+    if (o.acceptsLeftovers !== undefined && typeof o.acceptsLeftovers !== 'boolean')
+      err('badShape', `${p}.acceptsLeftovers`);
   });
 
   // recipes

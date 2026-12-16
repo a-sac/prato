@@ -40,6 +40,9 @@ export type RecipeTag = (typeof RECIPE_TAGS)[number];
 /** The tag lunch-box cells require (030). */
 export const PACKABLE_TAG = 'packable' satisfies RecipeTag;
 
+/** The tag a leftover kept beyond the fridge days needs (032a, frozen up to `FROZEN_MAX_DAYS`). */
+export const FREEZES_TAG = 'freezes' satisfies RecipeTag;
+
 /** Tags derived from `protein` (reserved: never stored). */
 export const DERIVED_PROTEIN_TAGS = [
   'fish',
