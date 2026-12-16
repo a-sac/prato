@@ -34,6 +34,8 @@ export interface ShoppingListRow {
   readonly start: IsoDate;
   readonly rev: number;
   readonly generatedAt: Date;
+  /** The week's source stamp at generation (042c); `''` for a list never stamped. Server-only. */
+  readonly sourceStamp: string;
 }
 
 export interface ShoppingSnapshot {
@@ -54,6 +56,45 @@ export interface ShoppingStore {
   read(): Promise<ShoppingSnapshot>;
   /** Applies ops under a household lock, writes the changes and purges old rows. */
   apply(ops: readonly ListOp[], opts: ApplyOptions): Promise<ShoppingApplied>;
+  /**
+   * Stores a generated week list (042c) under the household lock: compare-and-swap on the list's
+   * `rev` (`expectRev: null` = no list yet), `merge` maps the household's current items to the new
+   * ones, and only the week's generated rows are written (manual items and other weeks never).
+   * Returns `stale` when the list moved on.
+   */
+  generate(
+    start: IsoDate,
+    expectRev: number | null,
+    merge: (items: readonly ListItem[]) => readonly ListItem[],
+    stamp: { readonly sourceStamp: string; readonly at: Date },
+  ): Promise<{ readonly ok: true; readonly rev: number } | { readonly ok: false }>;
+}
+
+/** The stored columns of a generated item (everything but ids and household). */
+function generatedColumns(i: ListItem) {
+  return {
+    itemKey: i.key,
+    name: i.name,
+    aisle: i.aisle,
+    unit: i.unit,
+    qty: i.qty,
+    packs: i.packs.map((p) => ({ size: p.size, count: p.count })),
+    cooked: i.cooked,
+    toCheck: i.check,
+    fromMeal: i.origins.includes('meal'),
+    fromRecurring: i.origins.includes('recurring'),
+    uses: [...i.uses],
+    checked: i.checked,
+    checkedAt: i.checkedAt,
+    atHome: i.atHome,
+    atHomeAt: i.atHomeAt,
+    removed: i.removed,
+    removedAt: i.removedAt,
+  };
+}
+
+class StaleList extends Error {
+  override readonly name = 'StaleList';
 }
 
 type ItemRow = typeof shoppingItem.$inferSelect;
@@ -105,7 +146,12 @@ export function snapshotOf(
 ): ShoppingSnapshot {
   const startOf = new Map(lists.map((l) => [l.id, l.start]));
   return {
-    lists: lists.map((l) => ({ start: l.start, rev: l.rev, generatedAt: l.generatedAt })),
+    lists: lists.map((l) => ({
+      start: l.start,
+      rev: l.rev,
+      generatedAt: l.generatedAt,
+      sourceStamp: l.sourceStamp,
+    })),
     items: rows
       .filter((r) => r.listId === null || startOf.has(r.listId))
       .map((r) => toListItem(r, r.listId === null ? null : (startOf.get(r.listId) ?? null))),
@@ -125,6 +171,17 @@ export function shoppingOps(db: Db, scope: Scope): ShoppingStore {
     return snapshotOf(lists, rows);
   }
 
+  /** Serialises every writer of this household's list (ops and generation). */
+  async function lock(tx: Db): Promise<void> {
+    // NO KEY UPDATE, not UPDATE: FK checks on unrelated inserts take FOR KEY SHARE, which only the
+    // latter would block.
+    await tx
+      .select({ id: household.id })
+      .from(household)
+      .where(eq(household.id, hid))
+      .for('no key update');
+  }
+
   return Object.freeze({
     // One consistent snapshot of lists and items, so a concurrent generation is seen whole or not.
     read: () =>
@@ -135,14 +192,7 @@ export function shoppingOps(db: Db, scope: Scope): ShoppingStore {
 
     async apply(ops, opts) {
       return db.transaction(async (tx) => {
-        // Serialises every writer of this household's list (ops, and 042c's generation). NO KEY
-        // UPDATE, not UPDATE: FK checks on unrelated inserts take FOR KEY SHARE, which only the
-        // latter would block.
-        await tx
-          .select({ id: household.id })
-          .from(household)
-          .where(eq(household.id, hid))
-          .for('no key update');
+        await lock(tx);
 
         // Purge first, so expired rows neither count to the caps nor linger: manual items removed
         // or checked more than `purgeDays` ago, and lists older than last week (items cascade).
@@ -248,6 +298,98 @@ export function shoppingOps(db: Db, scope: Scope): ShoppingStore {
           newlyChecked: [...new Set(newlyChecked)],
         };
       });
+    },
+
+    async generate(start, expectRev, merge, stamp) {
+      try {
+        return await db.transaction(async (tx) => {
+          await lock(tx);
+          const [list] = await tx
+            .select()
+            .from(shoppingList)
+            .where(and(eq(shoppingList.householdId, hid), eq(shoppingList.start, start)))
+            .limit(1);
+          if (expectRev === null ? list !== undefined : list?.rev !== expectRev)
+            throw new StaleList();
+          const rev = (list?.rev ?? 0) + 1;
+          const [row] = list
+            ? await tx
+                .update(shoppingList)
+                .set({
+                  rev,
+                  sourceStamp: stamp.sourceStamp,
+                  generatedAt: stamp.at,
+                  updatedAt: stamp.at,
+                })
+                .where(
+                  and(
+                    eq(shoppingList.householdId, hid),
+                    eq(shoppingList.id, list.id),
+                    eq(shoppingList.rev, list.rev),
+                  ),
+                )
+                .returning({ id: shoppingList.id })
+            : await tx
+                .insert(shoppingList)
+                .values({
+                  householdId: hid,
+                  start,
+                  rev,
+                  sourceStamp: stamp.sourceStamp,
+                  generatedAt: stamp.at,
+                })
+                .onConflictDoNothing()
+                .returning({ id: shoppingList.id });
+          if (!row) throw new StaleList();
+
+          const before = (await readIn(tx)).items;
+          const next = merge(before).filter((i) => i.start === start);
+          const was = new Map(before.filter((i) => i.start === start).map((i) => [i.id, i]));
+          const keep = new Set(next.map((i) => i.id));
+          const dropped = [...was.keys()].filter((id) => !keep.has(id));
+          if (dropped.length > 0)
+            await tx
+              .delete(shoppingItem)
+              .where(
+                and(
+                  eq(shoppingItem.householdId, hid),
+                  eq(shoppingItem.listId, row.id),
+                  inArray(shoppingItem.id, dropped),
+                ),
+              );
+          const inserts: (typeof shoppingItem.$inferInsert)[] = [];
+          for (const item of next) {
+            const prev = was.get(item.id);
+            const cols = generatedColumns(item);
+            if (!prev) {
+              inserts.push({
+                id: item.id,
+                householdId: hid,
+                listId: row.id,
+                ...cols,
+              });
+              continue;
+            }
+            // Unchanged lines cost no statement while the household lock is held.
+            if (JSON.stringify(generatedColumns(prev)) === JSON.stringify(cols)) continue;
+            await tx
+              .update(shoppingItem)
+              .set({ ...cols, updatedAt: stamp.at })
+              .where(
+                and(
+                  eq(shoppingItem.householdId, hid),
+                  eq(shoppingItem.listId, row.id),
+                  eq(shoppingItem.id, item.id),
+                ),
+              );
+          }
+          if (inserts.length > 0) await tx.insert(shoppingItem).values(inserts);
+          return { ok: true as const, rev };
+        });
+      } catch (e) {
+        if (e instanceof StaleList) return { ok: false as const };
+        throw e;
+      }
     },
   } satisfies ShoppingStore);
 }
