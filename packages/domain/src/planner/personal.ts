@@ -599,8 +599,42 @@ export function checkPersonal(
   memberId: PersonId,
   input: PlannerInput,
 ): readonly Violation<PersonalViolationCode>[] {
+  return judgePersonal(week, meals, memberId, input).out;
+}
+
+/**
+ * How far `memberId` is over each count-rule `max` (key: rule id and period) and over their weekly
+ * `smallOk` cap (key `smallOk`), with the totals `checkPersonal` tallies (lunches and dinners they
+ * eat plus their judged personal meals; a group counts the plan's portions on a lunch or dinner and
+ * the recipe's on a personal meal). Only overages above zero are listed. Private to that member:
+ * the swap gate compares it before and after a swap of theirs (028b), never shows it.
+ */
+export function personalOverages(
+  week: { readonly meals: readonly CheckedMeal[] },
+  meals: readonly CheckedPersonalMeal[],
+  memberId: PersonId,
+  input: PlannerInput,
+): ReadonlyMap<string, number> {
+  const { x } = judgePersonal(week, meals, memberId, input);
+  const out = new Map<string, number>();
+  if (!x) return out;
+  for (const rule of x.countRules) {
+    if (rule.max === undefined) continue;
+    for (const [k, n] of x.counts)
+      if (k.startsWith(`${rule.id}\u0000`) && n > rule.max + FIT_EPSILON) out.set(k, n - rule.max);
+  }
+  if (x.smallOk > x.cap) out.set('smallOk', x.smallOk - x.cap);
+  return out;
+}
+
+function judgePersonal(
+  week: { readonly meals: readonly CheckedMeal[] },
+  meals: readonly CheckedPersonalMeal[],
+  memberId: PersonId,
+  input: PlannerInput,
+): { readonly out: readonly Violation<PersonalViolationCode>[]; readonly x: Person | null } {
   const p = prepareEaters(input).find((e) => e.eater.memberId === memberId);
-  if (!p) return meals.map((m) => ({ code: 'badSlot' as const, key: m.key }));
+  if (!p) return { out: meals.map((m) => ({ code: 'badSlot' as const, key: m.key })), x: null };
   const x = person(p, input);
   const out: Violation<PersonalViolationCode>[] = [];
   const add = (code: PersonalViolationCode, key: string, ruleId?: string) =>
@@ -683,7 +717,7 @@ export function checkPersonal(
     if (smallOkFull(x, dish)) add('smallOkCap', m.key);
     tally(x, dish);
   }
-  return out;
+  return { out, x };
 }
 
 /**

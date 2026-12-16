@@ -8,8 +8,8 @@ import {
   type PreparedEater,
 } from '../planner/eligible';
 import { cellServing, householdServingsFor, swapWhy } from '../planner/generate';
-import { PERSONAL_LIMITS } from '../planner/bounds';
-import { checkAll, PERSONAL_SLOT_TAG } from '../planner/personal';
+import { FIT_EPSILON, PERSONAL_LIMITS } from '../planner/bounds';
+import { checkAll, PERSONAL_SLOT_TAG, personalOverages } from '../planner/personal';
 import type {
   MealCell,
   PersonalMeal,
@@ -349,10 +349,12 @@ function worseFor(
  * The violations a swap introduces (spec 033d, ADR-042), so that a stored week already broken by
  * someone's later private change (a new plan, a sensitivity) neither blocks nor reveals itself on
  * the viewer's swaps. Counted after the swap: every shared violation not in `before` (code, key and
- * rule) or on the swapped key; for the viewer, and for another member who eats a swapped shared
- * cell, all of their violations when the swap makes their state worse (`worseFor`), none otherwise.
- * On an own single-eater cell or own personal meal no other member's data is judged at all: the
- * swap cannot touch it.
+ * rule) or on the swapped key; for each member who eats the swapped meal (the viewer included),
+ * all of their violations when the swap makes their state worse (`worseFor`, and for the viewer's
+ * own personal meal `ownGrew`: one of their `max` or cap overages grows), none otherwise; for a
+ * member who does not eat it (the viewer included), only a violation new to their baseline. On an
+ * own single-eater cell or own personal meal no other member's data is judged at all: the swap
+ * cannot touch it.
  */
 function introduced(
   before: WeekCheck,
@@ -363,6 +365,7 @@ function introduced(
   next: { meals: readonly PlannedMeal[]; persons: Readonly<Record<PersonId, PersonWeekDoc>> },
   oldRecipe: PlannerRecipe | undefined,
   newRecipe: PlannerRecipe,
+  ownGrew: boolean,
 ): WeekCheck {
   const key = target.meal.key;
   const priorShared = new Set(before.shared.map(violationId));
@@ -371,31 +374,20 @@ function introduced(
   const cellDates = new Map(next.meals.map((m) => [m.key, m.date]));
   const cellKeys = new Set(cellDates.keys());
   const personal: Record<PersonId, WeekCheck['personal'][PersonId]> = {};
+  const eats = (id: PersonId) =>
+    target.kind === 'personal' ? id === viewer : target.meal.eaters.includes(id);
   for (const [id, list] of Object.entries(after.personal)) {
     if (list.length === 0) continue;
+    // On an own cell or personal meal no other member's data is judged: the swap cannot touch it.
+    if (id !== viewer && ownTarget) continue;
     const theirs = new Map((hasOwn(next.persons, id)?.meals ?? []).map((m) => [m.key, m.date]));
     const dateOf = (k: string) => cellDates.get(k) ?? theirs.get(k);
     const p = prepared.find((e) => e.eater.memberId === id);
-    // The viewer's own violations are judged like anyone's: a swap that removes or keeps one the
-    // stored week already had (e.g. after a new allergy) passes, so each offender can be swapped out.
-    if (id === viewer) {
-      const own = worseFor(
-        hasOwn(before.personal, id),
-        list,
-        p,
-        key,
-        target.meal.date,
-        dateOf,
-        cellKeys,
-        oldRecipe,
-        newRecipe,
-      );
-      if (own) personal[id] = list;
-      continue;
-    }
-    if (ownTarget) continue;
-    // Someone who does not eat the cell is not touched by it: only a new violation of theirs counts.
-    const worse = target.meal.eaters.includes(id)
+    // An eater, the viewer included, is judged on whether the swap makes their state worse, so a
+    // stored violation (e.g. after a new allergy) never blocks swapping each offender out. Someone
+    // who does not eat the meal, the viewer included, is not touched by it: only a new violation
+    // of theirs counts.
+    const worse = eats(id)
       ? worseFor(
           hasOwn(before.personal, id),
           list,
@@ -406,13 +398,36 @@ function introduced(
           cellKeys,
           oldRecipe,
           newRecipe,
-        )
+        ) ||
+        (id === viewer && ownGrew)
       : list.some(
           (v) => !new Set((hasOwn(before.personal, id) ?? []).map(violationId)).has(violationId(v)),
         );
     if (worse) personal[id] = list;
   }
   return { shared, personal };
+}
+
+/**
+ * Whether a swap of the viewer's own personal meal grows one of the viewer's `max` or `smallOk`
+ * cap overages (028b). `worseFor` reads a group rule as unchanged by any filled dish, which holds
+ * for a lunch or dinner (the plan's portions) but not for a personal meal (the recipe's portions),
+ * so the totals are compared here: a new or larger overage is refused, a lower one is not.
+ */
+function ownOverageGrew(
+  input: PlannerInput,
+  doc: Pick<WeekDoc, 'meals'>,
+  persons: Persons,
+  next: { meals: readonly PlannedMeal[]; persons: Readonly<Record<PersonId, PersonWeekDoc>> },
+  viewer: PersonId,
+): boolean {
+  const overages = (d: Pick<WeekDoc, 'meals'>, ps: Persons) => {
+    const [week, personal] = forCheck(d, ps);
+    return personalOverages(week, hasOwn(personal, viewer) ?? [], viewer, input);
+  };
+  const before = overages(doc, persons);
+  const after = overages({ meals: next.meals }, next.persons);
+  return [...after].some(([k, n]) => n > (before.get(k) ?? 0) + FIT_EPSILON);
 }
 
 /** `recipe` under `target`: the substituted docs and the gate's answer on what the swap introduces. */
@@ -431,7 +446,17 @@ function verdict(
   const after = checkAll(...forCheck({ meals: next.meals }, next.persons), input);
   const old = input.recipes.find((r) => r.id === target.meal.recipeId);
   const gate = swapGate(
-    introduced(before, after, target, viewer, prepared, next, old, recipe),
+    introduced(
+      before,
+      after,
+      target,
+      viewer,
+      prepared,
+      next,
+      old,
+      recipe,
+      target.kind === 'personal' && ownOverageGrew(input, doc, persons, next, viewer),
+    ),
     viewer,
   );
   return { next, gate };
