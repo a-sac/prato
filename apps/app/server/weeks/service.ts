@@ -234,7 +234,7 @@ async function viewOf(
   let fits: Record<string, PlanFit> = {};
   if (own && (own.servings.length > 0 || own.meals.some((m) => m.fit !== null))) {
     const { catalog, foods } = deps.reference();
-    const pool = poolOf(rows, deps);
+    const pool = poolOf(rows, new Set(), deps);
     fits = planFitsOf(
       self,
       stored.doc,
@@ -339,15 +339,42 @@ function servingsFor(
   });
 }
 
-/** The planner's recipe pool from household recipe rows only (`known`). */
+/**
+ * The cap of 2 new ideas is per week (ADR-109 amendment, 027e re-review): a bank copy adopted for
+ * this week still counts as new. A copy does not record its week, so "fresh" is an unarchived
+ * household row with a `bank_id` created on or after 7 days before `today` (the injected clock).
+ */
+const freshSince = (today: IsoDate) => new Date(`${addDays(today, -7)}T00:00:00Z`);
+
+function freshCopyIds(
+  rows: readonly { id: string; bankId: string | null; archivedAt: Date | null; createdAt: Date }[],
+  today: IsoDate,
+): ReadonlySet<string> {
+  const since = freshSince(today).getTime();
+  return new Set(
+    rows.flatMap((r) =>
+      r.bankId !== null && r.archivedAt === null && r.createdAt.getTime() >= since ? [r.id] : [],
+    ),
+  );
+}
+
+/**
+ * The planner's recipe pool from household recipe rows only: `known`, except fresh bank copies
+ * (`fresh`), which share the strict cap and stay on shared cells (027e re-review).
+ */
 function poolOf(
   rows: readonly { id: string; content: unknown; bankId: string | null }[],
+  fresh: ReadonlySet<string>,
   deps: WeekDeps,
 ) {
-  return recipePool(
+  const pool = recipePool(
     { household: rows.map((r) => ({ id: r.id, content: r.content, bankId: r.bankId })), bank: [] },
     deps.reference().foods,
   );
+  return {
+    ...pool,
+    recipes: pool.recipes.map((r) => (fresh.has(r.id) ? { ...r, known: false } : r)),
+  };
 }
 
 /** `{ name, totalMinutes }` of stored content, or `null` when it lacks them. */
@@ -414,9 +441,12 @@ async function bankRecipesOf(
     archivedAt: Date | null;
   }[],
   bank: BankPool,
+  fresh: number,
   deps: WeekDeps,
 ): Promise<readonly PlannerRecipe[]> {
   if (bank !== 'candidates') return (await resolveRefs(sdb, bank, deps)).recipes;
+  // The week's cap is spent by copies already adopted for it (027e re-review).
+  if (fresh >= MAX_NEW) return [];
   const entries = [...deps.bank()].map(([id, p]) => ({ id, content: p.content }));
   if (entries.length === 0) return [];
   const candidates = bankCandidates(
@@ -445,8 +475,9 @@ async function plannerInputOf(
   const { catalog, foods } = deps.reference();
   const all = await sdb.shared.select('recipe', {});
   const rows = opts.includeArchived ? all : all.filter((r) => r.archivedAt === null);
-  const pool = poolOf(rows, deps);
-  const fromBank = await bankRecipesOf(sdb, all, opts.bank, deps);
+  const fresh = freshCopyIds(all, today);
+  const pool = poolOf(rows, fresh, deps);
+  const fromBank = await bankRecipesOf(sdb, all, opts.bank, fresh.size, deps);
   // A ref of a past week names the household copy when one exists (027e AC12).
   const alias = Object.fromEntries(
     all.flatMap((r) =>
@@ -588,21 +619,23 @@ export async function approve(
     if (err instanceof CasMiss || isUniqueViolation(err)) return fail('WEEK_STALE');
     throw err;
   }
-  if (adopted.count > 0) console.info(`week_bank_adopted:${String(adopted.count)}`);
-  return {
-    ok: true,
-    week:
-      adopted.count === 0
-        ? week
-        : await viewOf(
-            sdb,
-            { id: stored.id, rev: rev + 1, doc: adopted.doc },
-            members,
-            today,
-            deps,
-          ),
-    ...(adopted.count > 0 ? { adopted: adopted.count } : {}),
-  };
+  if (adopted.count === 0) return { ok: true, week };
+  console.info(`week_bank_adopted:${String(adopted.count)}`);
+  // The approval is stored: a view that fails to rebuild now answers the pre-built one (the client
+  // refetches), never a 500 for a write that happened.
+  let after = week;
+  try {
+    after = await viewOf(
+      sdb,
+      { id: stored.id, rev: rev + 1, doc: adopted.doc },
+      members,
+      today,
+      deps,
+    );
+  } catch {
+    console.error('week_adopted_view_failed');
+  }
+  return { ok: true, week: after, adopted: adopted.count };
 }
 
 interface Adopted {
@@ -621,8 +654,9 @@ class CasMiss extends Error {
 /**
  * One adoption step on `tx` (household scope only: `recipe` and `week_plan`). Each distinct ref
  * reuses the unarchived copy with its `bank_id` or inserts one from the prepared bank entry; a ref
- * whose entry is gone, whose name key an unarchived recipe holds, or that would pass
- * `RECIPE_LIMIT` stays a ref (027e AC11). Throws `CasMiss` when `rev` moved on.
+ * whose entry is gone, whose name key an unarchived recipe holds, that would pass `RECIPE_LIMIT`
+ * or the week's cap of fresh copies (`MAX_NEW`, 027e re-review) stays a ref (027e AC11). Throws
+ * `CasMiss` when `rev` moved on.
  */
 async function adoptAndStore(
   tx: RecipeTxDb,
@@ -639,6 +673,16 @@ async function adoptAndStore(
     tx,
     refs.flatMap((r) => bankIdOf(r) ?? []),
   );
+  // Per-week cap (027e re-review): fresh copies already adopted for this week leave fewer inserts.
+  const fresh = await tx.shared.select('recipe', {
+    where: (t, o) =>
+      o.and(
+        o.isNotNull(t.bankId),
+        o.isNull(t.archivedAt),
+        o.gte(t.createdAt, freshSince(deps.today())),
+      ),
+  });
+  let room = MAX_NEW - fresh.length;
   for (const ref of refs) {
     const bankId = bankIdOf(ref);
     if (bankId === null) continue;
@@ -653,10 +697,12 @@ async function adoptAndStore(
       where: (t, o) => o.and(o.eq(t.nameKey, entry.nameKey), o.isNull(t.archivedAt)),
       limit: 1,
     });
-    if (clash) continue;
+    if (clash || room <= 0) continue;
     const r = await insertRecipeTx(tx, entry, 'bank', bankId);
-    if (r.ok) map[ref] = r.value.id;
-    else if (r.error === 'alreadyAdded') map[ref] = r.id;
+    if (r.ok) {
+      map[ref] = r.value.id;
+      room -= 1;
+    } else if (r.error === 'alreadyAdded') map[ref] = r.id;
   }
   const next = adoptBankRefs(doc, map);
   // Never store a doc the next GET would reject.
