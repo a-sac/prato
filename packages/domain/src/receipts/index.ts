@@ -26,10 +26,16 @@ export {
 export {
   defaultTicked,
   receiptConfidence,
+  reviewState,
   rowFromItem,
   toReceiptPoints,
   type ReceiptPoint,
   type ReceiptPoints,
+  type CurrentStoreProduct,
+  type ReviewInput,
+  type ReviewItemState,
+  type ReviewState,
+  type RowEdit,
   type ReviewRow,
   type RowFlag,
 } from './review';

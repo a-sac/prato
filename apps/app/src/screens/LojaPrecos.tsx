@@ -6,7 +6,7 @@ import {
   type Product,
 } from '@prato/domain';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useParams, useRouter } from '@tanstack/react-router';
+import { Link, useParams, useRouter } from '@tanstack/react-router';
 import { WifiOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
@@ -206,6 +206,9 @@ export function LojaPrecos() {
               existing={data.products}
               onSaved={refresh}
             />
+            <Link to="/compras/talao" search={{ loja: id }} className={`${buttonClass} self-start`}>
+              {t('screens.shopping.receipt.link')}
+            </Link>
             <Notice tone="danger">{error}</Notice>
             <div role="status" ref={statusRef} tabIndex={-1} className="outline-none">
               {deleted.length > 0 ? (

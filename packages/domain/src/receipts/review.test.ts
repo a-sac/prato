@@ -10,7 +10,14 @@ import {
   suggestMatch,
   type ReceiptStoreProduct,
 } from './match';
-import { receiptConfidence, rowFromItem, toReceiptPoints, type ReviewRow } from './review';
+import {
+  receiptConfidence,
+  reviewState,
+  rowFromItem,
+  toReceiptPoints,
+  type CurrentStoreProduct,
+  type ReviewRow,
+} from './review';
 import type { ParsedItem } from './types';
 
 const TODAY = '2026-12-15' as IsoDate;
@@ -154,23 +161,28 @@ describe('suggestMatch (AC6)', () => {
       loose: false,
     });
   });
-  it('is deterministic and never offers archived or foreign products (property)', () => {
+  it('is deterministic and never remembers archived or foreign products (property)', () => {
+    // Names and labels come from one small pool so the remembered branch is reached often.
+    const pool = ['LEITE 1L', 'BANANA', 'ARROZ 1KG', 'PAO FORMA', 'Leite 1l'];
+    let remembered = 0;
     fc.assert(
       fc.property(
-        fc.string({ maxLength: 40 }),
+        fc.constantFrom(...pool),
         fc.array(
           fc.record({
             storeId: fc.constantFrom('s1', 's2'),
             archived: fc.boolean(),
-            label: fc.option(fc.string({ maxLength: 20 }), { nil: null }),
+            label: fc.option(fc.constantFrom(...pool), { nil: null }),
+            loose: fc.boolean(),
           }),
-          { maxLength: 5 },
+          { maxLength: 6 },
         ),
         (name, ps) => {
-          const products = ps.map((p) => sp({ ...p, key: `name:${p.label ?? 'x'}` }));
+          const products = ps.map((p, i) => sp({ ...p, key: `name:p${String(i)}` }));
           const a = suggestMatch(item({ name }), ctx(products));
           expect(suggestMatch(item({ name }), ctx(products))).toEqual(a);
           if (a.kind === 'remembered') {
+            remembered++;
             const p = products.find((x) => x.key === a.key);
             expect(p?.archived).toBe(false);
             expect(p?.storeId).toBe('s1');
@@ -179,6 +191,7 @@ describe('suggestMatch (AC6)', () => {
       ),
       { numRuns: 200, seed: 62 },
     );
+    expect(remembered).toBeGreaterThan(0);
   });
 });
 
@@ -346,5 +359,88 @@ describe('toReceiptPoints (AC7)', () => {
       }),
       { numRuns: 200, seed: 63 },
     );
+  });
+});
+
+describe('reviewState', () => {
+  const current = (
+    over: Partial<CurrentStoreProduct['price'] & object> = {},
+  ): CurrentStoreProduct[] => [
+    {
+      key: 'name:leite uht meio gordo',
+      name: 'Leite',
+      packSize: 1000,
+      loose: false,
+      price: {
+        priceCents: 89,
+        unitPrice: { cents: 89, per: 'l' },
+        observedOn: TODAY,
+        source: 'receipt',
+        ...over,
+      },
+    },
+  ];
+  const run = (
+    over: Partial<Parameters<typeof reviewState>[0]> = {},
+    items = [item()],
+    storeProducts = [sp()],
+  ) =>
+    reviewState({
+      items,
+      origin: 'pdf',
+      match: ctx(storeProducts),
+      current: current(),
+      edits: {},
+      date: TODAY,
+      dateOk: true,
+      ...over,
+    });
+
+  it('marks a price already saved for the date as unticked and still complete', () => {
+    const [row] = run().items;
+    expect(row?.alreadySaved).toBe(true);
+    expect(row?.row.ticked).toBe(false);
+    expect(row?.complete).toBe(true);
+  });
+
+  it('flags a price more than x3 away until confirmed, and a server jump likewise', () => {
+    const edits = { 0: { priceText: '5,00' } };
+    expect(run({ edits }).items[0]?.jump).toEqual({ previousCents: 89 });
+    expect(run({ edits: { 0: { ...edits[0], confirmed: true } } }).items[0]?.jump).toBeNull();
+    expect(run({ edits: { 0: { serverJump: 12 } } }).items[0]?.jump).toEqual({ previousCents: 12 });
+    expect(run({ edits: { 0: { serverJump: 12, confirmed: true } } }).items[0]?.jump).toBeNull();
+  });
+
+  it('an incomplete ticked row blocks; complete rows agree with toReceiptPoints', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.constantFrom('0,89', '1,20', 'x', '', '0'), { minLength: 1, maxLength: 4 }),
+        (prices) => {
+          const items = prices.map((_, line) =>
+            item({ line, name: `LEITE UHT M/GORDO ${String(line)}L` }),
+          );
+          const edits = Object.fromEntries(
+            prices.map((priceText, line) => [line, { priceText, ticked: true }]),
+          );
+          const out = run({ edits, current: [] }, items);
+          out.items.forEach((v, n) => {
+            if (v.complete) expect(out.points.rows).toContain(n);
+            if (v.row.key === null) expect(v.complete).toBe(false);
+            if (!v.priceValid) expect(v.complete).toBe(false);
+          });
+        },
+      ),
+      { numRuns: 100, seed: 62 },
+    );
+  });
+
+  it('builds points for today while the date is not acceptable', () => {
+    const out = run({
+      date: '2999-01-01',
+      dateOk: false,
+      current: [],
+      edits: { 0: { ticked: true } },
+    });
+    expect(out.points.points).toHaveLength(1);
   });
 });
