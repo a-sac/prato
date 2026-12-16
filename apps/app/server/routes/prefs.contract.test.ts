@@ -161,6 +161,54 @@ describe('AC6 POST /api/me/food-prefs/ops', () => {
     expect(await prefsRows()).toEqual(before);
   });
 
+  it('028d: a bad setAvoidTag or setPersonalSlots rejects the whole call and writes nothing', async () => {
+    await post('a', { ops: [A_OPS[0]] });
+    const before = await prefsRows();
+    const cases: [unknown, { code: string; path: string }][] = [
+      [
+        { op: 'setAvoidTag', tag: 'nao-existe', avoid: true },
+        { code: 'badCode', path: 'ops[1].tag' },
+      ],
+      [
+        { op: 'setAvoidTag', tag: 'spicy', avoid: 'yes' },
+        { code: 'badShape', path: 'ops[1].avoid' },
+      ],
+      [
+        { op: 'setAvoidTag', tag: 'spicy', avoid: true, personId: hh.ids.personB },
+        { code: 'badShape', path: 'ops[1]' },
+      ],
+      [
+        { op: 'setPersonalSlots', slots: ['breakfast'], personId: hh.ids.personB },
+        { code: 'badShape', path: 'ops[1]' },
+      ],
+      [
+        { op: 'setPersonalSlots', slots: ['lunch'] },
+        { code: 'badCode', path: 'ops[1].slots[0]' },
+      ],
+      [
+        { op: 'setPersonalSlots', slots: ['breakfast', 'breakfast'] },
+        { code: 'badOrder', path: 'ops[1].slots[1]' },
+      ],
+      [
+        {
+          op: 'setPersonalSlots',
+          slots: ['breakfast', 'midMorning', 'afternoonSnack', 'supper', 'breakfast'],
+        },
+        { code: 'badShape', path: 'ops[1].slots' },
+      ],
+      [
+        { op: 'setPersonalSlots', slots: 'breakfast' },
+        { code: 'badShape', path: 'ops[1].slots' },
+      ],
+    ];
+    for (const [bad, issue] of cases) {
+      const res = await post('a', { ops: [A_OPS[1], bad] });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ code: 'PREFS_INVALID', issues: [issue] });
+    }
+    expect(await prefsRows()).toEqual(before);
+  });
+
   it('strict bodies: unknown keys, malformed JSON and non-objects are PREFS_INVALID and write nothing', async () => {
     const bodies: unknown[] = [
       { ops: A_OPS, personId: hh.ids.personB },

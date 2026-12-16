@@ -1320,6 +1320,9 @@ export const ptPT = {
       // Until 028c ships Alergias/Intolerâncias, the intro promises only what the screen does.
       intro:
         'O Prato usa isto para propor menos os pratos que preferes evitar, também nas refeições partilhadas. A outra pessoa da casa não vê as tuas escolhas.',
+      // remove in 028c
+      allergiesLater:
+        'Ainda não é possível indicar alergias e intolerâncias aqui. Chegam numa próxima atualização.',
       private: 'Só tu vês isto.',
       replan:
         'As semanas já planeadas não mudam sozinhas. Para aplicar as alterações, gera a semana de novo em Semana.',

@@ -83,6 +83,8 @@ describe('entry and layout', () => {
       within(screen.getByRole('navigation')).getByRole('link', { name: t('nav.me') }),
     ).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText(t('screens.prefs.intro'))).toBeVisible();
+    // Interim until 028c ships Alergias and Intolerâncias.
+    expect(screen.getByText(t('screens.prefs.allergiesLater'))).toBeVisible();
     expect(screen.getAllByText(t('screens.prefs.private'))).toHaveLength(2);
   });
 
