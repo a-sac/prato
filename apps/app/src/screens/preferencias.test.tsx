@@ -3,7 +3,7 @@ import { AVOIDABLE_TAGS, CHOOSABLE_SLOTS, defaultFoodPrefs } from '@prato/domain
 import type { FoodPrefs } from '@prato/domain';
 import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +11,8 @@ import { markSignedOut } from '@/auth/continuation';
 import { meKey } from '@/auth/session';
 import { t } from '@/i18n';
 import { createQueryClient } from '@/lib/query-client';
-import { PrefsLoadError, createPrefsApi } from '@/prefs/api';
+import { PrefsLoadError, createPrefsApi, parsePrefsWrite } from '@/prefs/api';
+import type { PrefsOpsResult, StoredPrefs } from '@/prefs/api';
 import { AVOID_LABEL, SLOT_LABEL } from '@/prefs/labels';
 import { prefsKey } from '@/prefs/query';
 import { createAppRouter } from '@/router';
@@ -363,4 +364,59 @@ describe('privacy and cache', () => {
     await ready();
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
   }, 15_000);
+
+  it('an identity change drops the private prefs cache but keeps `me`', async () => {
+    const { queryClient } = await setup();
+    await ready();
+    expect(queryClient.getQueryData(prefsKey)).toBeDefined();
+    const other = { ...FAKE_ME, userId: `${FAKE_ME.userId}-other` };
+    act(() => {
+      queryClient.setQueryData(meKey, other);
+    });
+    await waitFor(() => {
+      expect(queryClient.getQueryData(prefsKey)).toBeUndefined();
+    });
+    expect(queryClient.getQueryData(meKey)).toEqual(other);
+  });
+
+  it("a write that lands after an identity change never reaches the new person's cache or screen", async () => {
+    const marker = AVOIDABLE_TAGS.find((tag) => tag !== 'spicy');
+    if (!marker) throw new Error('needs a second avoidable tag');
+    const prefs = fakePrefs();
+    let resolveOld: (r: PrefsOpsResult) => void = () => undefined;
+    prefs.ops.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOld = resolve;
+        }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = await setup({ prefs });
+    await ready();
+    await user.click(avoidChip('spicy'));
+    await waitFor(() => {
+      expect(prefs.ops).toHaveBeenCalledTimes(1);
+    });
+    const getsBefore = prefs.get.mock.calls.length;
+    act(() => {
+      queryClient.setQueryData(meKey, { ...FAKE_ME, userId: `${FAKE_ME.userId}-other` });
+    });
+    // The new identity's own GET lands first.
+    await waitFor(() => {
+      expect(prefs.get.mock.calls.length).toBeGreaterThan(getsBefore);
+      expect(queryClient.getQueryData(prefsKey)).toBeDefined();
+    });
+    await act(async () => {
+      resolveOld({
+        ok: true,
+        ...parsePrefsWrite({ prefs: withPrefs({ avoidTags: [marker] }), rev: 99 }),
+      });
+      await Promise.resolve();
+    });
+    await ready();
+    const cached = queryClient.getQueryData<StoredPrefs>(prefsKey);
+    expect(cached?.prefs.avoidTags).not.toContain(marker);
+    expect(cached?.rev).not.toBe(99);
+    expect(avoidChip(marker)).not.toBeChecked();
+  });
 });
