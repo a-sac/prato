@@ -1,6 +1,13 @@
 import { defaultFoodPrefs } from '@prato/domain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as realApi from './api';
 import { createLazyPrefsApi } from './lazy-api';
+
+// Pass-through by default; one test makes the adapter load fail once.
+vi.mock('./api', async (importOriginal) => {
+  const orig = await importOriginal<typeof realApi>();
+  return { ...orig, createPrefsApi: vi.fn(orig.createPrefsApi) };
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -32,5 +39,23 @@ describe('createLazyPrefsApi', () => {
       '/api/me/food-prefs',
       '/api/me/food-prefs/ops',
     ]);
+  });
+
+  it('a failed adapter load is not cached: the next call loads again', async () => {
+    vi.mocked(realApi.createPrefsApi).mockImplementationOnce(() => {
+      throw new Error('chunk load failed');
+    });
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ prefs: defaultFoodPrefs(), rev: 1, planSlots: false }), {
+          status: 200,
+        }),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const api = createLazyPrefsApi();
+    await expect(api.get()).rejects.toThrow('chunk load failed');
+    expect(await api.get()).toMatchObject({ rev: 1 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
