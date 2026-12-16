@@ -1,5 +1,5 @@
 import { QueryClientProvider, onlineManager } from '@tanstack/react-query';
-import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
+import { RouterContextProvider, RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
@@ -98,7 +98,7 @@ describe('ShoppingSettingsSection (064d)', () => {
     expect(screen.getByLabelText(S('budget'))).toHaveValue('20');
   });
 
-  it('says so on a conflict', async () => {
+  it('on a conflict shows the server budget after a refetch', async () => {
     const ctx = fakeContext();
     ctx.householdOps.mockResolvedValueOnce({
       ok: false,
@@ -106,17 +106,85 @@ describe('ShoppingSettingsSection (064d)', () => {
     });
     await setup(ctx);
     const user = userEvent.setup();
-    await user.type(await screen.findByLabelText(S('budget')), '30');
+    const field = await screen.findByLabelText(S('budget'));
+    await user.type(field, '30');
+    // Another member saved 20 € meanwhile.
+    ctx.state.context = {
+      ...ctx.state.context,
+      shopping: { budgetCents: 2000, mainStoreId: null },
+    };
+    ctx.state.rev += 1;
+    const calls = ctx.household.mock.calls.length;
     await user.click(screen.getByRole('button', { name: S('saveBudget') }));
     expect(await screen.findByText(S('conflict'))).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByLabelText(S('budget'))).toHaveValue('20');
+    });
+    expect(ctx.household.mock.calls.length).toBeGreaterThan(calls);
   });
 
-  it('disables the controls offline and shows the notice', async () => {
-    const ctx = await setup(fakeContext(), true);
+  it('keeps the typed budget when a main-store write fails', async () => {
+    const ctx = fakeContext();
+    ctx.householdOps.mockResolvedValueOnce({
+      ok: false,
+      error: { status: 500, code: 'X' },
+    });
+    await setup(ctx);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText(S('budget')), '30');
+    await user.selectOptions(screen.getByLabelText(S('mainStore')), UM.id);
+    expect(await screen.findByText(S('saveFailed'))).toBeInTheDocument();
+    expect(screen.getByLabelText(S('budget'))).toHaveValue('30');
+  });
+
+  it('follows a changed server budget while the field is untouched', async () => {
+    const ctx = fakeContext();
+    const queryClient = createQueryClient();
+    queryClient.setDefaultOptions({ queries: { staleTime: 30_000, retry: false } });
+    const router = createAppRouter({
+      history: createMemoryHistory({ initialEntries: ['/compras/lojas'] }),
+      queryClient,
+      auth: fakeAuth(FAKE_ME),
+      stores: fakeStores([UM, DOIS]),
+      context: ctx,
+    });
+    await router.load();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByLabelText(S('budget'))).toHaveValue('');
+    ctx.state.context = {
+      ...ctx.state.context,
+      shopping: { budgetCents: 1850, mainStoreId: null },
+    };
+    await queryClient.invalidateQueries({ queryKey: ['context', 'household'] });
+    await waitFor(() => {
+      expect(screen.getByLabelText(S('budget'))).toHaveValue('18,50');
+    });
+  });
+
+  it('disables the controls offline; clicking the buttons writes nothing and keeps the text', async () => {
+    const ctx = fakeContext();
+    ctx.state.context = {
+      ...ctx.state.context,
+      shopping: { budgetCents: 2000, mainStoreId: null },
+    };
+    await setup(ctx, true);
     expect(await screen.findByText(S('needsConnection'))).toBeInTheDocument();
     expect(screen.getByLabelText(S('budget'))).toBeDisabled();
     expect(screen.getByLabelText(S('mainStore'))).toBeDisabled();
+    const save = screen.getByRole('button', { name: S('saveBudget') });
+    const remove = screen.getByRole('button', { name: S('removeBudget') });
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    expect(remove).toHaveAttribute('aria-disabled', 'true');
+    const user = userEvent.setup();
+    await user.click(save);
+    await user.click(remove);
     expect(ctx.householdOps).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(S('budget'))).toHaveValue('20');
+    expect(screen.queryByText(S('badBudget'))).not.toBeInTheDocument();
   });
 
   it('passes axe', async () => {
@@ -128,7 +196,31 @@ describe('ShoppingSettingsSection (064d)', () => {
   it('describes the onboarding step and renders standalone', async () => {
     expect(shoppingSetupStep).toMatchObject({ id: 'shopping', scope: 'household' });
     expect(t(shoppingSetupStep.titleKey)).toBe(S('title'));
-    const mod = await shoppingSetupStep.load();
-    expect(typeof mod.default).toBe('function');
+    const Step = (await shoppingSetupStep.load()).default;
+    const ctx = fakeContext();
+    ctx.state.context = {
+      ...ctx.state.context,
+      shopping: { budgetCents: 2000, mainStoreId: UM.id },
+    };
+    const queryClient = createQueryClient();
+    queryClient.setDefaultOptions({ queries: { staleTime: 30_000, retry: false } });
+    const router = createAppRouter({
+      history: createMemoryHistory({ initialEntries: ['/hoje'] }),
+      queryClient,
+      auth: fakeAuth(FAKE_ME),
+      stores: fakeStores([UM, DOIS]),
+      context: ctx,
+    });
+    await router.load();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterContextProvider router={router}>
+          <Step />
+        </RouterContextProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole('heading', { name: S('title') })).toBeInTheDocument();
+    expect(await screen.findByLabelText(S('budget'))).toHaveValue('20');
+    expect(screen.getByLabelText(S('mainStore'))).toHaveValue(UM.id);
   });
 });

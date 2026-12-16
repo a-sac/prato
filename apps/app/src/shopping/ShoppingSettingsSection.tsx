@@ -5,7 +5,7 @@ import { WifiOff } from 'lucide-react';
 import { useState } from 'react';
 import { Button, SelectField, TextField } from '@/components/form';
 import { Notice, NoticeBox } from '@/components/notice';
-import { contextKey, householdContextQuery, useHouseholdContextWrite } from '@/context/query';
+import { householdContextQuery, useHouseholdContextWrite } from '@/context/query';
 import type { StoredContext } from '@/context/api';
 import { t, type MessageKey } from '@/i18n';
 import { useOnline } from '@/lib/use-online';
@@ -29,7 +29,11 @@ function Form({ stored, stores }: { stored: StoredContext; stores: Store[] }) {
   const client = useQueryClient();
   const { context, save, notice } = useHouseholdContextWrite('shopping', stored);
   const settings = context.shopping ?? { budgetCents: null, mainStoreId: null };
-  const [text, setText] = useState(centsText(settings.budgetCents));
+  const serverText = centsText(stored.context.shopping?.budgetCents ?? null);
+  const [text, setText] = useState(serverText);
+  const [seen, setSeen] = useState(serverText);
+  // A budget write lost to a conflict: show the server's value once the refetch lands.
+  const [adoptServer, setAdoptServer] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const failure =
@@ -38,21 +42,29 @@ function Form({ stored, stores }: { stored: StoredContext; stores: Store[] }) {
       : notice.key === 'screens.routine.errors.conflict'
         ? s('conflict')
         : s('saveFailed');
+  const conflict = notice.kind === 'failed' && notice.key === 'screens.routine.errors.conflict';
+  // Follow the stored budget (another member, a refetch) unless the user has typed over it.
+  if (serverText !== seen) {
+    setSeen(serverText);
+    if (text === seen || (adoptServer && conflict)) {
+      setText(serverText);
+      setAdoptServer(false);
+    }
+  }
   const live = stores.some((x) => x.id === settings.mainStoreId);
 
   async function run(ops: Parameters<typeof save>[0], saved: Saved) {
     if (!online) return;
     setMessage('');
+    setAdoptServer(false);
     const ok = await save(ops);
     if (ok) {
       setMessage(s(saved));
       void client.invalidateQueries({ queryKey: storesKey });
       return;
     }
-    // A conflict or any failure: show what the server has now.
-    await client.invalidateQueries({ queryKey: contextKey });
-    const latest = client.getQueryData<StoredContext>(contextKey);
-    setText(centsText(latest?.context.shopping?.budgetCents ?? null));
+    // The hook already refetches the context. Only a lost budget write may replace the typed text.
+    if (ops.some((o) => o.op === 'setBudget')) setAdoptServer(true);
   }
 
   function validate(): number | null | undefined {
@@ -78,6 +90,7 @@ function Form({ stored, stores }: { stored: StoredContext; stores: Store[] }) {
         className="flex flex-col gap-2"
         onSubmit={(e) => {
           e.preventDefault();
+          if (!online) return;
           const cents = validate();
           if (cents !== undefined) void run([{ op: 'setBudget', cents }], 'budgetSaved');
         }}
@@ -107,6 +120,7 @@ function Form({ stored, stores }: { stored: StoredContext; stores: Store[] }) {
               aria-disabled={!online}
               className="border border-line bg-surface text-ink"
               onClick={() => {
+                if (!online) return;
                 setError('');
                 setText('');
                 void run([{ op: 'setBudget', cents: null }], 'budgetRemoved');

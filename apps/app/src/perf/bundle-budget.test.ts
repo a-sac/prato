@@ -9,7 +9,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // `vite build` is needed and a regression fails CI. Measured on develop before route splitting:
 // entry 249.95 kB gzip. Route splitting plus the domain `sideEffects: false` flag reached
 // 199.14 kB; the rest is React DOM, the router, Query, the auth client, tailwind-merge and the
-// single pt-PT catalog, so the first-render budget is measured + 2 kB (ADR-114, ADR-096 pattern); 201 -> 202 for 064 catalog strings.
+// single pt-PT catalog, so the first-render budget is measured + 2 kB (ADR-114, ADR-096 pattern).
+// 064d: the static 064 catalog strings took first render to 201.14 kB (+0.14 over the 201 budget,
+// under the 1 kB ADR-114 limit), so the budget is 202 kB with 0.86 kB of headroom left.
 // First render = entry + its static imports, always >= the entry alone, so it is the single
 // binding JS gate and there is no separate entry check.
 const BUDGET = { firstRender: 202, lazyRoute: 40, css: 10 } as const;
