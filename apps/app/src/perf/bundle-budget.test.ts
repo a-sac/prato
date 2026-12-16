@@ -19,7 +19,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // under the 1 kB ADR-114 limit), so the budget is 202 kB with 0.86 kB of headroom left.
 // First render = entry + its static imports, always >= the entry alone, so it is the single
 // binding JS gate and there is no separate entry check.
-const BUDGET = { firstRender: 204, lazyRoute: 40, css: 10 } as const;
+// 028d: the Preferências alimentares and Receitas novas strings in the single catalog (the prefs
+// adapter itself loads lazily) measure 204.571, so the cap is 204.6 (measured delta only).
+const BUDGET = { firstRender: 204.6, lazyRoute: 40, css: 10 } as const;
 // 062d: named exceptions to the 40 kB lazy rule (gzip kB), and the self-hosted OCR download.
 const RECEIPT_BUDGET = { pdfChunk: 150, ocrGlue: 15, pdfWorker: 400, ocrDownloadMB: 6 } as const;
 const kB = (code: string | Uint8Array) => gzipSync(code).length / 1000;

@@ -30,7 +30,7 @@ import type { PortionApi } from '@/me/portion';
 import { createLeftoversApi } from '@/me/leftovers';
 import { createBodyApi } from '@/body/api';
 import type { BodyApi } from '@/body/api';
-import { createPrefsApi } from '@/prefs/api';
+import { createLazyPrefsApi } from '@/prefs/lazy-api';
 import type { PrefsApi } from '@/prefs/api';
 import { createSupplementsApi } from '@/supplements/api';
 import type { SupplementsApi } from '@/supplements/api';
@@ -374,7 +374,7 @@ export function createAppRouter({
   offlineStorage,
   week = createWeekApi(),
   context = createContextApi(),
-  prefs = createPrefsApi(),
+  prefs = createLazyPrefsApi(),
   plan = createPlanApi(),
   supplements = createSupplementsApi(),
   body = createBodyApi(),
