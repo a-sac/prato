@@ -1,0 +1,501 @@
+{
+  "version": 2,
+  "reviewedOn": "2026-12-12",
+  "sources": [
+    {
+      "id": "efsaUl",
+      "publisher": "EFSA",
+      "title": "Overview on Tolerable Upper Intake Levels as derived by the SCF and the EFSA NDA Panel (Version 11, August 2025)",
+      "url": "https://www.efsa.europa.eu/sites/default/files/2024-05/ul-summary-report.pdf"
+    },
+    {
+      "id": "efsaVitA",
+      "publisher": "EFSA",
+      "title": "Scientific opinion on the tolerable upper intake level for preformed vitamin A and beta-carotene (2024)",
+      "url": "https://www.efsa.europa.eu/en/efsajournal/pub/8814"
+    },
+    {
+      "id": "efsaVitE",
+      "publisher": "EFSA",
+      "title": "Scientific opinion on the tolerable upper intake level for vitamin E (2024)",
+      "url": "https://www.efsa.europa.eu/en/efsajournal/pub/8953"
+    },
+    {
+      "id": "efsaVitK",
+      "publisher": "EFSA",
+      "title": "Dietary reference values for vitamin K (2017)",
+      "url": "https://www.efsa.europa.eu/en/efsajournal/pub/4780"
+    },
+    {
+      "id": "efsaCaffeine",
+      "publisher": "EFSA",
+      "title": "Caffeine: EFSA explains risk assessment (2015, summary of the Scientific Opinion on the safety of caffeine)",
+      "url": "https://www.efsa.europa.eu/sites/default/files/corporate_publications/files/efsaexplainscaffeine150527.pdf"
+    },
+    {
+      "id": "efsaCatechins",
+      "publisher": "EFSA",
+      "title": "Scientific opinion on the safety of green tea catechins (2018)",
+      "url": "https://www.efsa.europa.eu/en/efsajournal/pub/5239"
+    },
+    {
+      "id": "efsaMonacolins",
+      "publisher": "EFSA",
+      "title": "Scientific opinion on the safety of monacolins in red yeast rice (2018)",
+      "url": "https://www.efsa.europa.eu/en/efsajournal/pub/5368"
+    },
+    {
+      "id": "emaHyperici",
+      "publisher": "EMA",
+      "title": "Hyperici herba: European Union herbal monograph on Hypericum perforatum L., herba (EMA/HMPC/7695/2021, Rev. 1)",
+      "url": "https://www.ema.europa.eu/en/medicines/herbal/hyperici-herba-0"
+    },
+    {
+      "id": "wadaList",
+      "publisher": "WADA",
+      "title": "Prohibited List",
+      "url": "https://www.wada-ama.org/en/prohibited-list"
+    },
+    {
+      "id": "eurFic",
+      "publisher": "EUR-Lex",
+      "title": "Regulation (EU) 1169/2011 on food information to consumers, Annex II",
+      "url": "https://eur-lex.europa.eu/eli/reg/2011/1169/oj"
+    }
+  ],
+  "categories": [
+    {
+      "id": "iron",
+      "name": "Ferro",
+      "aliases": ["ferro", "iron", "bisglicinato de ferro", "sulfato ferroso", "fumarato ferroso"],
+      "sources": ["efsaUl"],
+      "rationale": "EFSA set no UL for iron, only a safe level of intake (40 mg/day for adults); iron supplements are listed at any dose."
+    },
+    {
+      "id": "vitaminA",
+      "name": "Vitamina A",
+      "aliases": ["vitamina a", "retinol", "vitamin a"],
+      "doseAbove": [
+        {
+          "amount": 3000,
+          "unit": "mcg"
+        },
+        {
+          "amount": 10000,
+          "unit": "IU"
+        }
+      ],
+      "sources": ["efsaUl", "efsaVitA"],
+      "rationale": "Supplement doses above the EFSA tolerable upper intake level are a general reason to seek professional review. UL 3000 ug RE/day for preformed vitamin A; 1 IU = 0.3 ug retinol, so 10000 IU."
+    },
+    {
+      "id": "vitaminD",
+      "name": "Vitamina D",
+      "aliases": ["vitamina d", "vitamina d3", "d3", "colecalciferol", "vitamin d"],
+      "doseAbove": [
+        {
+          "amount": 100,
+          "unit": "mcg"
+        },
+        {
+          "amount": 4000,
+          "unit": "IU"
+        }
+      ],
+      "sources": ["efsaUl"],
+      "rationale": "Supplement doses above the EFSA tolerable upper intake level are a general reason to seek professional review. UL 100 ug/day; EFSA states 1 ug = 40 IU, so 4000 IU."
+    },
+    {
+      "id": "vitaminE",
+      "name": "Vitamina E",
+      "aliases": ["vitamina e", "tocoferol", "vitamin e"],
+      "doseAbove": [
+        {
+          "amount": 300,
+          "unit": "mg"
+        },
+        {
+          "amount": 329,
+          "unit": "IU"
+        }
+      ],
+      "sources": ["efsaUl", "efsaVitE"],
+      "rationale": "Supplement doses above the EFSA tolerable upper intake level are a general reason to seek professional review. UL 300 mg alpha-tocopherol/day, retained in 2024 for all stereoisomeric forms. Labels rarely name the form, so the IU threshold uses the synthetic form (0.91 mg per IU): 300/0.91 = 329 IU."
+    },
+    {
+      "id": "vitaminK",
+      "name": "Vitamina K",
+      "aliases": ["vitamina k", "vitamina k2", "k2", "menaquinona", "filoquinona"],
+      "sources": ["efsaUl", "efsaVitK"],
+      "rationale": "No tolerable upper level is set; warfarin-type anticoagulants act by blocking the vitamin K cycle, so any dose is listed."
+    },
+    {
+      "id": "zinc",
+      "name": "Zinco",
+      "aliases": ["zinco", "zinc"],
+      "doseAbove": [
+        {
+          "amount": 25,
+          "unit": "mg"
+        }
+      ],
+      "sources": ["efsaUl"],
+      "rationale": "Supplement doses above the EFSA tolerable upper intake level are a general reason to seek professional review. UL 25 mg/day."
+    },
+    {
+      "id": "selenium",
+      "name": "Selénio",
+      "aliases": ["selenio", "selenium"],
+      "doseAbove": [
+        {
+          "amount": 255,
+          "unit": "mcg"
+        }
+      ],
+      "sources": ["efsaUl"],
+      "rationale": "Supplement doses above the EFSA tolerable upper intake level are a general reason to seek professional review. UL 255 ug/day."
+    },
+    {
+      "id": "magnesium",
+      "name": "Magnésio",
+      "aliases": ["magnesio", "magnesium"],
+      "doseAbove": [
+        {
+          "amount": 250,
+          "unit": "mg"
+        }
+      ],
+      "sources": ["efsaUl"],
+      "rationale": "EFSA upper level for magnesium from readily dissociable salts in food supplements (250 mg/day); it excludes magnesium naturally present in food."
+    },
+    {
+      "id": "stimulant",
+      "name": "Estimulantes e pré-treinos",
+      "aliases": ["cafeina", "caffeine", "pre-treino", "pre-treinos", "pre-workout", "guarana"],
+      "unless": ["sem cafeina", "sem estimulantes", "stim free", "caffeine free", "descafeinado"],
+      "sources": ["efsaCaffeine"],
+      "rationale": "EFSA caffeine assessment: single doses up to 200 mg and 400 mg/day raise no concern for healthy non-pregnant adults; caffeine (also from guarana) appears in supplements marketed for sports performance."
+    },
+    {
+      "id": "weightLoss",
+      "name": "Queimadores de gordura e produtos para emagrecer",
+      "aliases": [
+        "queimador de gordura",
+        "queimadores de gordura",
+        "fat burner",
+        "fat burners",
+        "termogenico",
+        "termogenicos",
+        "emagrecer",
+        "emagrecimento",
+        "extrato de cha verde"
+      ],
+      "sources": ["efsaCatechins", "efsaCaffeine"],
+      "rationale": "EFSA: green tea extract supplements at 800 mg EGCG/day or more raise liver concerns and no safe dose was identified; caffeine with p-synephrine is found in supplements marketed for weight loss."
+    },
+    {
+      "id": "hormonal",
+      "name": "Produtos hormonais e pró-hormonas",
+      "aliases": [
+        "pro-hormona",
+        "prohormone",
+        "testosterona",
+        "booster de testosterona",
+        "dhea",
+        "sarm",
+        "sarms",
+        "ostarine",
+        "ostarina",
+        "enobosarm"
+      ],
+      "sources": ["wadaList"],
+      "rationale": "Testosterone, prasterone (DHEA) and SARMs such as enobosarm (ostarine) are anabolic agents on the WADA Prohibited List (S1)."
+    },
+    {
+      "id": "herbalInteraction",
+      "name": "Plantas com possíveis interações",
+      "aliases": [
+        "hipericao",
+        "erva de sao joao",
+        "hypericum",
+        "st john s wort",
+        "levedura de arroz vermelho",
+        "red yeast rice"
+      ],
+      "sources": ["emaHyperici", "efsaMonacolins"],
+      "rationale": "EMA monograph: St John's wort induces drug-metabolising enzymes and is contraindicated with several medicines (e.g. coumarin-type anticoagulants). EFSA: monacolin K in red yeast rice is identical to the medicine lovastatin and no safe intake was identified."
+    }
+  ],
+  "ingredients": [
+    {
+      "id": "fishOmega",
+      "aliases": ["omega 3", "omega3"],
+      "unless": ["algas", "algae", "vegan", "vegano", "vegana"],
+      "contains": ["fish"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "fish",
+      "aliases": [
+        "peixe",
+        "peixes",
+        "fish",
+        "oleo de peixe",
+        "oleodepeixe",
+        "fish oil",
+        "fishoil",
+        "oleo de figado de bacalhau",
+        "bacalhau",
+        "salmao",
+        "sardinha",
+        "anchova",
+        "atum",
+        "colagenio marinho"
+      ],
+      "contains": ["fish"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "crustaceansChitosan",
+      "aliases": ["glucosamina", "quitosano"],
+      "unless": ["vegan", "vegano", "vegana"],
+      "contains": ["crustaceans"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "crustaceans",
+      "aliases": [
+        "krill",
+        "crustaceo",
+        "crustaceos",
+        "camarao",
+        "camaroes",
+        "lagosta",
+        "caranguejo"
+      ],
+      "contains": ["crustaceans"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "shellfish",
+      "aliases": ["marisco", "mariscos", "shellfish"],
+      "contains": ["crustaceans", "molluscs"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "molluscs",
+      "aliases": [
+        "molusco",
+        "moluscos",
+        "mexilhao",
+        "mexilhoes",
+        "mexilhao de labios verdes",
+        "mexilhoes de labios verdes",
+        "ostra",
+        "ostras",
+        "lula",
+        "polvo"
+      ],
+      "contains": ["molluscs"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "milk",
+      "aliases": [
+        "lacteo",
+        "lacteos",
+        "whey",
+        "soro de leite",
+        "proteina de soro",
+        "caseina",
+        "colostro",
+        "lactoferrina"
+      ],
+      "contains": ["milk", "lactose"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "milkWord",
+      "aliases": ["leite", "leites"],
+      "unless": [
+        "leite de coco",
+        "leite de soja",
+        "leite de amendoa",
+        "leite de aveia",
+        "leite de arroz",
+        "leite vegetal"
+      ],
+      "contains": ["milk", "lactose"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "milkEn",
+      "aliases": ["milk"],
+      "unless": ["milk thistle"],
+      "contains": ["milk", "lactose"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "lactose",
+      "aliases": ["lactose"],
+      "contains": ["lactose"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "eggs",
+      "aliases": ["ovo", "ovos", "egg", "eggs", "membrana de ovo", "membrana de ovos"],
+      "contains": ["eggs"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "soy",
+      "aliases": ["soja", "soya", "soy", "lecitina de soja"],
+      "contains": ["soy"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "wheat",
+      "aliases": ["trigo", "wheat", "germen de trigo"],
+      "unless": ["trigo sarraceno"],
+      "contains": ["gluten"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "gluten",
+      "aliases": [
+        "gluten",
+        "cevada",
+        "barley",
+        "centeio",
+        "rye",
+        "aveia",
+        "oats",
+        "espelta",
+        "spelt",
+        "kamut",
+        "malte",
+        "levedura de cerveja"
+      ],
+      "contains": ["gluten"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "peanuts",
+      "aliases": ["amendoim", "amendoins", "peanut", "peanuts"],
+      "contains": ["peanuts"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "walnuts",
+      "aliases": ["noz", "nozes", "walnut", "walnuts"],
+      "unless": ["noz moscada", "nozes moscadas"],
+      "contains": ["nuts"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "nuts",
+      "aliases": [
+        "frutos de casca rija",
+        "fruto de casca rija",
+        "nuts",
+        "amendoa",
+        "amendoas",
+        "almond",
+        "almonds",
+        "avela",
+        "avelas",
+        "hazelnut",
+        "hazelnuts",
+        "caju",
+        "cajus",
+        "cashew",
+        "cashews",
+        "pistacio",
+        "pistacios",
+        "pistachio",
+        "macadamia",
+        "noz peca",
+        "pecan",
+        "castanha do brasil",
+        "castanhas do brasil",
+        "castanha do para"
+      ],
+      "contains": ["nuts"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "sesame",
+      "aliases": ["sesamo", "sesamos", "sesame", "tahini"],
+      "contains": ["sesame"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "celery",
+      "aliases": ["aipo", "aipos", "salsao", "celery"],
+      "contains": ["celery"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "mustard",
+      "aliases": ["mostarda", "mustard"],
+      "contains": ["mustard"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "sulphites",
+      "aliases": [
+        "sulfito",
+        "sulfitos",
+        "sulphite",
+        "sulphites",
+        "sulfite",
+        "sulfites",
+        "dioxido de enxofre",
+        "metabissulfito",
+        "bissulfito"
+      ],
+      "contains": ["sulphites"],
+      "sources": ["eurFic"]
+    },
+    {
+      "id": "lupin",
+      "aliases": ["tremoco", "tremocos", "lupin", "lupino", "lupinos"],
+      "contains": ["lupin"],
+      "sources": ["eurFic"]
+    }
+  ],
+  "freeFrom": [
+    {
+      "phrase": "sem lactose",
+      "removes": ["lactose"]
+    },
+    {
+      "phrase": "lactose free",
+      "removes": ["lactose"]
+    },
+    {
+      "phrase": "isento de lactose",
+      "removes": ["lactose"]
+    },
+    {
+      "phrase": "sem gluten",
+      "removes": ["gluten"]
+    },
+    {
+      "phrase": "gluten free",
+      "removes": ["gluten"]
+    },
+    {
+      "phrase": "isento de gluten",
+      "removes": ["gluten"]
+    },
+    {
+      "phrase": "sem soja",
+      "removes": ["soy"]
+    },
+    {
+      "phrase": "soy free",
+      "removes": ["soy"]
+    }
+  ]
+}
