@@ -6,6 +6,7 @@ import { weekCaseArb } from '../../test/arbitraries/week';
 import { addDays } from '../dates';
 import { DEFAULT_SHARING, type SharingPrefs } from '../household/visibility';
 import { generateWeek } from '../planner/generate';
+import { cooksForOf } from '../planner/leftovers';
 import type { PlanRulesContent } from '../plan-rules/types';
 import { PERSONAL_SLOTS } from '../planner/types';
 import {
@@ -258,10 +259,11 @@ describe('week module properties (033a)', () => {
             from.recipeId = to.recipeId;
             if ('unfilled' in to) from.unfilled = to.unfilled;
             else delete from.unfilled;
-          } else if (!from.cooksFor.includes(to.key)) {
-            from.cooksFor = [...from.cooksFor, to.key];
-          }
+          } else from.leftoverOf = null;
         }
+        // 032c: `cooksFor` is derived from `leftoverOf` (the loader refuses anything else).
+        const covers = cooksForOf(doc.meals);
+        doc.meals.forEach((m, i) => (m.cooksFor = [...(covers[i] ?? [])]));
         const loaded = loadWeekDoc(doc, c.memberIds);
         if (!loaded.ok) return;
         const hiddenA = new Set(
@@ -297,10 +299,13 @@ describe('week module properties (033a)', () => {
         Object.assign(dst, {
           leftoverOf: src.key,
           recipeId: src.recipeId,
-          cooksFor: [src.key],
+          cooksFor: [],
           why: ['leftover'],
         });
         delete dst.unfilled;
+        // 032c: `cooksFor` is derived from `leftoverOf` (the loader refuses anything else).
+        const covers = cooksForOf(doc.meals);
+        doc.meals.forEach((m, i) => (m.cooksFor = [...(covers[i] ?? [])]));
         const loaded = loadWeekDoc(doc, c.memberIds);
         expect(loaded.ok).toBe(true);
         if (!loaded.ok) return;

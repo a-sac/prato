@@ -698,9 +698,13 @@ describe('AC10 transaction: CAS rollback and unique-violation retry (service lev
 
     // Always violating: one retry, then WEEK_STALE with nothing written.
     await t.query(`delete from recipe where bank_id is not null and archived_at is null`);
-    seed = 1;
-    const again = await withRefsOrSkip(w.rev + 1);
-    if (!again) throw new Error('seed 1 proposes no idea');
+    // Own recipe ids are random uuids, so the planner input (and whether a given seed proposes an
+    // idea) differs between runs; ideas are capped at 2, never guaranteed. Take the first seed
+    // that proposes one, as the parallel "Adicionar" test does.
+    let again: { rev: number } | null = null;
+    for (seed = 1; seed < 40 && !again; seed += 1)
+      again = await withRefsOrSkip((await storedDocRev()) ?? null);
+    if (!again) throw new Error('no seed proposes an idea');
     const mid = await recipeRows();
     fails = Number.POSITIVE_INFINITY;
     const stale = await approveWeek(await serviceDb(flaky), THIS, again.rev, true, deps());
