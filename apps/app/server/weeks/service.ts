@@ -341,6 +341,13 @@ function servingsFor(
 }
 
 /**
+ * Fresh bank copies per week never pass 2, whatever the novelty level (ADR-109 amendment, 028d
+ * follow-up): `adventurous` may allow a 3rd new dish, never a 3rd fresh bank copy.
+ */
+const BANK_FRESH_CAP = 2;
+const bankRoom = (maxNew: number) => Math.min(maxNew, BANK_FRESH_CAP);
+
+/**
  * The cap of 2 new ideas is per week (ADR-109 amendment, 027e re-review): a bank copy adopted for
  * this week still counts as new. A copy does not record its week, so "fresh" is an unarchived
  * household row with a `bank_id` created on or after 7 days before `today` (the injected clock).
@@ -448,7 +455,7 @@ async function bankRecipesOf(
 ): Promise<readonly PlannerRecipe[]> {
   if (bank !== 'candidates') return (await resolveRefs(sdb, bank, deps)).recipes;
   // The week's cap is spent by copies already adopted for it (027e re-review).
-  if (fresh >= maxNew) return [];
+  if (fresh >= bankRoom(maxNew)) return [];
   const entries = [...deps.bank()].map(([id, p]) => ({ id, content: p.content }));
   if (entries.length === 0) return [];
   const candidates = bankCandidates(
@@ -667,8 +674,8 @@ class CasMiss extends Error {
  * One adoption step on `tx` (household scope only: `recipe` and `week_plan`). Each distinct ref
  * reuses the unarchived copy with its `bank_id` or inserts one from the prepared bank entry; a ref
  * whose entry is gone, whose name key an unarchived recipe holds, that would pass `RECIPE_LIMIT`
- * or the week's cap of fresh copies (`maxNew`, the household's novelty level at approval; 027e
- * re-review, 028d) stays a ref (027e AC11). Throws
+ * or the week's cap of fresh copies (`maxNew`, the household's novelty level at approval, never
+ * above `BANK_FRESH_CAP`; 027e re-review, 028d) stays a ref (027e AC11). Throws
  * `CasMiss` when `rev` moved on.
  */
 async function adoptAndStore(
@@ -696,7 +703,7 @@ async function adoptAndStore(
         o.gte(t.createdAt, freshSince(deps.today())),
       ),
   });
-  let room = maxNew - fresh.length;
+  let room = bankRoom(maxNew) - fresh.length;
   for (const ref of refs) {
     const bankId = bankIdOf(ref);
     if (bankId === null) continue;

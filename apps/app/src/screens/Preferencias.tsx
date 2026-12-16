@@ -47,7 +47,10 @@ export function Preferencias() {
       <Screen title={t('screens.prefs.title')}>
         {q.data ? (
           <div className="mt-4 flex flex-col gap-8">
-            <p>{t('screens.prefs.intro')}</p>
+            <div className="flex flex-col gap-2">
+              <p>{t('screens.prefs.intro')}</p>
+              <p>{t('screens.prefs.allergiesLater')}</p>
+            </div>
             <AvoidSection stored={q.data} />
             <SlotsSection stored={q.data} />
           </div>
