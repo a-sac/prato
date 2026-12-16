@@ -1,7 +1,8 @@
 /**
  * The household's shopping list as the client reads it (spec 042b AC1). Built from the household's
  * own rows only (`sdb.shopping`, `sdb.shared`); `qty` is the rounded buy, never the exact need, and
- * no row names a person. `weekChanged` stays `false` until generation (042c) stamps list sources.
+ * no row names a person. `weekChanged` compares the week's current source stamp (042c, read by the
+ * trusted `sdb.weekPlanning.stamps`) with the one stored at generation; only the boolean leaves.
  */
 import {
   addDays,
@@ -16,6 +17,7 @@ import {
   weekStatus,
 } from '@prato/domain';
 import type { ScopedDb } from '../db/scoped.ts';
+import { type Bank, recipeContents } from './recipes.ts';
 
 export interface ShoppingWeek {
   start: IsoDate;
@@ -91,7 +93,12 @@ async function statusesOf(
   return out;
 }
 
-export async function readShopping(sdb: ScopedDb, today: IsoDate): Promise<ShoppingBody> {
+/** `bank` resolves the names of `bank:<id>` refs a proposed week's shared cells may hold (027e). */
+export async function readShopping(
+  sdb: ScopedDb,
+  today: IsoDate,
+  bank: Bank = () => new Map(),
+): Promise<ShoppingBody> {
   const thisWeek = weekStart(today);
   const starts = [thisWeek, addDays(thisWeek, 7)] as const;
   const members = await sdb.members();
@@ -99,12 +106,17 @@ export async function readShopping(sdb: ScopedDb, today: IsoDate): Promise<Shopp
   const { lists, items } = await sdb.shopping.read();
 
   const statuses = await statusesOf(sdb, starts, memberIds);
+  // A list never stamped (`''`) cannot tell; it reads as unchanged.
+  const stamped = starts.filter((s) => lists.some((l) => l.start === s && l.sourceStamp !== ''));
+  const current = await sdb.weekPlanning.stamps(stamped);
   const weeks = starts.map((start) => {
     const l = lists.find((x) => x.start === start);
+    const weekChanged =
+      l !== undefined && l.sourceStamp !== '' && current.get(start) !== l.sourceStamp;
     return {
       start,
       status: statuses.get(start) ?? 'none',
-      list: l ? { rev: l.rev, generatedAt: l.generatedAt.toISOString(), weekChanged: false } : null,
+      list: l ? { rev: l.rev, generatedAt: l.generatedAt.toISOString(), weekChanged } : null,
     };
   }) as ShoppingBody['weeks'];
 
@@ -117,14 +129,12 @@ export async function readShopping(sdb: ScopedDb, today: IsoDate): Promise<Shopp
     .sort(order);
 
   const ids = [...new Set(shown.flatMap((i) => i.uses))];
-  const rows =
-    ids.length === 0
-      ? []
-      : await sdb.shared.select('recipe', { where: (t, o) => o.inArray(t.id, ids) });
+  const contents =
+    ids.length === 0 ? new Map<string, unknown>() : await recipeContents(sdb, ids, bank);
   const recipes: Record<string, string> = {};
-  for (const r of [...rows].sort((a, b) => cmp(a.id, b.id))) {
-    const name = (r.content as Partial<RecipeContent>).name;
-    if (typeof name === 'string') recipes[r.id] = name;
+  for (const [id, content] of [...contents].sort(([a], [b]) => cmp(a, b))) {
+    const name = (content as Partial<RecipeContent> | null)?.name;
+    if (typeof name === 'string') recipes[id] = name;
   }
   return { weeks, items: shown.map(publicItem), recipes };
 }

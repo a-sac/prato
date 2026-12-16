@@ -7,8 +7,14 @@
  */
 import { isDeepStrictEqual } from 'node:util';
 import {
+  adoptBankRefs,
   addDays,
   applySwap,
+  bankCandidates,
+  bankIdOf,
+  bankRef,
+  bankRefRecipes,
+  bankRefsOf,
   carryGuests,
   checkAll,
   contextDrift,
@@ -28,6 +34,7 @@ import {
   type PlanFit,
   planFitsOf,
   type PlannerInput,
+  type PlannerRecipe,
   type PlanRulesContent,
   type RecipeContent,
   recentFrom,
@@ -46,8 +53,10 @@ import {
 } from '@prato/domain';
 import { readHouseholdContext } from '../context/store.ts';
 import type { Member, ScopedDb } from '../db/scoped.ts';
+import { isUniqueViolation } from '../db/errors.ts';
 import { StoredWeekInvalid, type SwapWrite } from '../db/weeks.ts';
 import type { FoodReference } from '../foods/catalog.ts';
+import { insertRecipeTx, type PreparedRecipe, type RecipeTxDb } from '../recipes/store.ts';
 
 export { StoredWeekInvalid };
 
@@ -71,6 +80,11 @@ export interface WeekDeps {
   /** Seed source for generation (stored with the week). */
   newSeed: () => number;
   reference: () => FoodReference;
+  /**
+   * The recipe bank prepared as a household copy would store it (027e, ADR-109): bank id ->
+   * `PreparedRecipe`. Public content only; an empty map turns bank ideas off.
+   */
+  bank: () => ReadonlyMap<string, PreparedRecipe>;
 }
 
 /** A swap whose accepted recipe cannot be served or stored: a server bug, 500. */
@@ -97,7 +111,8 @@ export interface WeekBody {
   listReady: boolean;
   drift: boolean;
   relaxed: boolean;
-  recipes: Record<string, { name: string; totalMinutes: number }>;
+  /** `bankId` only for a bank ref (027e AC7): a dish from "Ideias de receitas" not yet adopted. */
+  recipes: Record<string, { name: string; totalMinutes: number; bankId?: string }>;
   meals: unknown[];
   /** Household data: every entry for every member (036 AC7). */
   guests: unknown[];
@@ -115,6 +130,8 @@ export type WeekOutcome =
       readonly week: WeekBody | null;
       /** Swap only (033d): whether "Desfazer" (a re-swap to the previous recipe) will be accepted. */
       readonly undo?: boolean;
+      /** Approve only (027e AC9): bank refs that became household recipes; absent when none. */
+      readonly adopted?: number;
     }
   | { readonly ok: false; readonly code: WeekError };
 
@@ -189,35 +206,41 @@ async function viewOf(
     start,
   });
   // Names only for the recipes this viewer may see (a hidden cell's recipe is never looked up).
-  const ids = [
+  const visible = [
     ...new Set(
       [...view.meals.map((m) => m.recipeId), ...view.mine.meals.map((m) => m.recipeId)].filter(
         (id): id is string => typeof id === 'string',
       ),
     ),
   ];
+  const ids = visible.filter((id) => bankIdOf(id) === null);
+  const refs = await resolveRefs(
+    sdb,
+    visible.filter((id) => bankIdOf(id) !== null),
+    deps,
+  );
   const rows =
     ids.length === 0
       ? []
       : await sdb.shared.select('recipe', { where: (t, o) => o.inArray(t.id, ids) });
   const recipes: WeekBody['recipes'] = {};
   for (const r of [...rows].sort((a, b) => (a.id < b.id ? -1 : 1))) {
-    const c = r.content as Partial<RecipeContent>;
-    if (typeof c.name === 'string' && typeof c.totalMinutes === 'number')
-      recipes[r.id] = { name: c.name, totalMinutes: c.totalMinutes };
+    const n = nameOf(r.content);
+    if (n) recipes[r.id] = n;
   }
+  for (const [ref, n] of refs.names) recipes[ref] = n;
   // Own badges (033d): computed from the viewer's own docs and plan only, and only when they hold
   // diet data (a no-plan viewer costs no extra read).
   let fits: Record<string, PlanFit> = {};
   if (own && (own.servings.length > 0 || own.meals.some((m) => m.fit !== null))) {
     const { catalog, foods } = deps.reference();
-    const pool = poolOf(rows, deps);
+    const pool = poolOf(rows, new Set(), deps);
     fits = planFitsOf(
       self,
       stored.doc,
       own,
       await ownRules(sdb),
-      pool.recipes,
+      [...pool.recipes, ...refs.recipes],
       Object.fromEntries(catalog.map((c) => [c.id, c.category])),
       Object.fromEntries([...foods].map(([id, f]) => [id, f.contains])),
     );
@@ -279,7 +302,12 @@ export async function readWeek(sdb: ScopedDb, start: string, deps: WeekDeps) {
 }
 
 /** Shared dishes of stored weeks in the 7 days before `start` (AC3); an invalid old week is skipped. */
-async function recentOf(sdb: ScopedDb, start: IsoDate, memberIds: readonly PersonId[]) {
+async function recentOf(
+  sdb: ScopedDb,
+  start: IsoDate,
+  memberIds: readonly PersonId[],
+  alias: Readonly<Record<string, string>>,
+) {
   const rows = await sdb.shared.select('week_plan', {
     where: (t, o) => o.and(o.gte(t.start, addDays(start, -7)), o.lt(t.start, start)),
   });
@@ -287,7 +315,7 @@ async function recentOf(sdb: ScopedDb, start: IsoDate, memberIds: readonly Perso
     const loaded = loadWeekDoc(r.doc, memberIds);
     return loaded.ok ? [loaded.value] : [];
   });
-  return recentFrom(docs, start);
+  return recentFrom(docs, start, alias);
 }
 
 /** Household servings of every filled cell (031), sized by the domain's `householdServingsFor`. */
@@ -311,20 +339,127 @@ function servingsFor(
   });
 }
 
-/** The planner's recipe pool from household recipe rows (no bank until 028). */
-function poolOf(
-  rows: readonly { id: string; content: unknown; bankId: string | null }[],
-  deps: WeekDeps,
-) {
-  return recipePool(
-    { household: rows.map((r) => ({ id: r.id, content: r.content, bankId: r.bankId })), bank: [] },
-    deps.reference().foods,
+/**
+ * The cap of 2 new ideas is per week (ADR-109 amendment, 027e re-review): a bank copy adopted for
+ * this week still counts as new. A copy does not record its week, so "fresh" is an unarchived
+ * household row with a `bank_id` created on or after 7 days before `today` (the injected clock).
+ */
+const freshSince = (today: IsoDate) => new Date(`${addDays(today, -7)}T00:00:00Z`);
+
+function freshCopyIds(
+  rows: readonly { id: string; bankId: string | null; archivedAt: Date | null; createdAt: Date }[],
+  today: IsoDate,
+): ReadonlySet<string> {
+  const since = freshSince(today).getTime();
+  return new Set(
+    rows.flatMap((r) =>
+      r.bankId !== null && r.archivedAt === null && r.createdAt.getTime() >= since ? [r.id] : [],
+    ),
   );
 }
 
 /**
+ * The planner's recipe pool from household recipe rows only: `known`, except fresh bank copies
+ * (`fresh`), which share the strict cap and stay on shared cells (027e re-review).
+ */
+function poolOf(
+  rows: readonly { id: string; content: unknown; bankId: string | null }[],
+  fresh: ReadonlySet<string>,
+  deps: WeekDeps,
+) {
+  const pool = recipePool(
+    { household: rows.map((r) => ({ id: r.id, content: r.content, bankId: r.bankId })), bank: [] },
+    deps.reference().foods,
+  );
+  return {
+    ...pool,
+    recipes: pool.recipes.map((r) => (fresh.has(r.id) ? { ...r, known: false } : r)),
+  };
+}
+
+/** `{ name, totalMinutes }` of stored content, or `null` when it lacks them. */
+function nameOf(content: unknown): { name: string; totalMinutes: number } | null {
+  const c = content as Partial<RecipeContent> | null;
+  return typeof c?.name === 'string' && typeof c.totalMinutes === 'number'
+    ? { name: c.name, totalMinutes: c.totalMinutes }
+    : null;
+}
+
+/** The household's unarchived copies of bank entries: bank id -> row (027e). */
+async function copiesOf(sdb: Pick<ScopedDb, 'shared'>, bankIds: readonly string[]) {
+  const rows =
+    bankIds.length === 0
+      ? []
+      : await sdb.shared.select('recipe', {
+          where: (t, o) => o.and(o.inArray(t.bankId, [...bankIds]), o.isNull(t.archivedAt)),
+        });
+  return new Map(rows.flatMap((r) => (r.bankId === null ? [] : [[r.bankId, r] as const])));
+}
+
+const bankContent = (deps: WeekDeps): ReadonlyMap<string, RecipeContent> =>
+  new Map([...deps.bank()].map(([id, p]) => [id, p.content]));
+
+/**
+ * Stored bank refs resolved (027e AC7): the household's unarchived copy with that `bank_id` when
+ * one exists, else the prepared bank entry. Planner recipes keep the ref as id (`known: false`) so
+ * a stored ref is never `unknownRecipe`; names carry `bankId`. Public content and household rows only.
+ */
+async function resolveRefs(sdb: Pick<ScopedDb, 'shared'>, refs: readonly string[], deps: WeekDeps) {
+  const ids = refs.flatMap((r) => {
+    const id = bankIdOf(r);
+    return id === null ? [] : [id];
+  });
+  const copies = await copiesOf(sdb, ids);
+  const bank = deps.bank();
+  const recipes = bankRefRecipes(
+    refs,
+    bankContent(deps),
+    new Map([...copies].map(([id, r]) => [id, r.content])),
+    deps.reference().foods,
+  );
+  const names = new Map<string, { name: string; totalMinutes: number; bankId: string }>();
+  for (const ref of [...refs].sort()) {
+    const id = bankIdOf(ref);
+    if (id === null) continue;
+    const n = nameOf(copies.get(id)?.content) ?? nameOf(bank.get(id)?.content);
+    if (n) names.set(ref, { ...n, bankId: id });
+  }
+  return { recipes, names };
+}
+
+/** What the planner may draw from the bank: fresh candidates (generate) or a stored week's refs. */
+type BankPool = 'candidates' | readonly string[];
+
+/** `known: false` planner recipes from the bank (027e AC6/AC7). `all` = every household row. */
+async function bankRecipesOf(
+  sdb: ScopedDb,
+  all: readonly {
+    id: string;
+    content: unknown;
+    nameKey: string;
+    bankId: string | null;
+    archivedAt: Date | null;
+  }[],
+  bank: BankPool,
+  fresh: number,
+  deps: WeekDeps,
+): Promise<readonly PlannerRecipe[]> {
+  if (bank !== 'candidates') return (await resolveRefs(sdb, bank, deps)).recipes;
+  // The week's cap is spent by copies already adopted for it (027e re-review).
+  if (fresh >= MAX_NEW) return [];
+  const entries = [...deps.bank()].map(([id, p]) => ({ id, content: p.content }));
+  if (entries.length === 0) return [];
+  const candidates = bankCandidates(
+    entries,
+    all.map((r) => ({ bankId: r.bankId, nameKey: r.nameKey, archived: r.archivedAt !== null })),
+  );
+  return recipePool({ household: [], bank: candidates }, deps.reference().foods).recipes;
+}
+
+/**
  * The one `PlannerInput` both generation and the swap gate judge (033b/033d): household recipes
- * (unarchived only unless `includeArchived`), the global catalog and allergen map, every member's
+ * (unarchived only unless `includeArchived`), bank recipes (027e: `candidates` for generation, the
+ * stored week's refs for the gate), the global catalog and allergen map, every member's
  * constraints, the household context and the week's recent dishes. `days` picks the days from the
  * household context; `seed` is the generation seed.
  */
@@ -334,15 +469,21 @@ async function plannerInputOf(
   days: (household: HouseholdContext) => PlannerInput['days'],
   seed: number,
   deps: WeekDeps,
-  opts: { includeArchived: boolean; memberIds: readonly PersonId[] },
+  opts: { includeArchived: boolean; memberIds: readonly PersonId[]; bank: BankPool },
 ) {
   const today = deps.today();
   const { catalog, foods } = deps.reference();
-  const rows = await sdb.shared.select(
-    'recipe',
-    opts.includeArchived ? {} : { where: (t, o) => o.isNull(t.archivedAt) },
+  const all = await sdb.shared.select('recipe', {});
+  const rows = opts.includeArchived ? all : all.filter((r) => r.archivedAt === null);
+  const fresh = freshCopyIds(all, today);
+  const pool = poolOf(rows, fresh, deps);
+  const fromBank = await bankRecipesOf(sdb, all, opts.bank, fresh.size, deps);
+  // A ref of a past week names the household copy when one exists (027e AC12).
+  const alias = Object.fromEntries(
+    all.flatMap((r) =>
+      r.bankId !== null && r.archivedAt === null ? [[bankRef(r.bankId), r.id] as const] : [],
+    ),
   );
-  const pool = poolOf(rows, deps);
   const household = (await readHouseholdContext(sdb, today)).context;
   const constraints = await sdb.weekPlanning.constraints();
   const input: PlannerInput = {
@@ -350,13 +491,14 @@ async function plannerInputOf(
     days: days(household),
     household: { equipment: household.equipment, rhythm: household.rhythm },
     eaters: constraints.eaters,
-    recipes: pool.recipes,
+    recipes: [...pool.recipes, ...fromBank],
     // The global 021 catalog and 026 allergen map, never a plan (031 contract).
     categoryOfFood: Object.fromEntries(catalog.map((c) => [c.id, c.category])),
     containsOfFood: Object.fromEntries([...foods].map(([id, f]) => [id, f.contains])),
     seed,
-    novelty: { maxNew: MAX_NEW },
-    recent: await recentOf(sdb, start, opts.memberIds),
+    // 027e: `maxNew` is a hard cap and new dishes only go to shared cells (ADR-109).
+    novelty: { maxNew: MAX_NEW, strict: true },
+    recent: await recentOf(sdb, start, opts.memberIds, alias),
     affinity: {},
     fixed: [],
   };
@@ -391,9 +533,10 @@ export async function generate(
     (household) => withoutPastDays(resolveWeek({ household, memberIds, start }).days, today),
     deps.newSeed(),
     deps,
-    { includeArchived: false, memberIds },
+    { includeArchived: false, memberIds, bank: 'candidates' },
   );
-  if (input.recipes.length === 0) return fail('NO_RECIPES');
+  // The bank alone never makes a week (027e AC6).
+  if (!input.recipes.some((r) => r.known)) return fail('NO_RECIPES');
   const generated = generateWeek(input);
   if (!generated.ok) throw new WeekGenerateInvalid();
   const noPlan = new Set(input.eaters.filter((e) => e.rules === null).map((e) => e.memberId));
@@ -450,11 +593,125 @@ export async function approve(
   // The view (incl. the caller's own person doc) is built before the write, so a doc that fails to
   // load is a 500 with nothing written, never a stored approval answered as a failure.
   const week = await viewOf(sdb, { id: stored.id, rev: rev + 1, doc }, members, today, deps);
-  const written = await sdb.shared.update('week_plan', { doc, rev: rev + 1 }, (t, o) =>
-    o.and(o.eq(t.id, stored.id), o.eq(t.rev, rev)),
+  const refs = approved ? bankRefsOf(doc) : [];
+  if (refs.length === 0) {
+    const written = await sdb.shared.update('week_plan', { doc, rev: rev + 1 }, (t, o) =>
+      o.and(o.eq(t.id, stored.id), o.eq(t.rev, rev)),
+    );
+    if (written.length === 0) return fail('WEEK_STALE');
+    return { ok: true, week };
+  }
+
+  // 027e AC9/AC10: adopt the refs and store the approval in one transaction (CAS on `rev`). A
+  // parallel copy of the same bank entry (`recipe_household_bank_key`) retries once, then is stale.
+  const step = () =>
+    sdb.transaction((tx) => adoptAndStore(tx, stored.id, rev, doc, refs, memberIds, deps));
+  let adopted: Adopted;
+  try {
+    try {
+      adopted = await step();
+    } catch (err) {
+      if (!isUniqueViolation(err)) throw err;
+      adopted = await step();
+    }
+  } catch (err) {
+    // A CAS miss threw inside the transaction, so its inserts are rolled back (AC10).
+    if (err instanceof CasMiss || isUniqueViolation(err)) return fail('WEEK_STALE');
+    throw err;
+  }
+  if (adopted.count === 0) return { ok: true, week };
+  console.info(`week_bank_adopted:${String(adopted.count)}`);
+  // The approval is stored: a view that fails to rebuild now answers the pre-built one (the client
+  // refetches), never a 500 for a write that happened.
+  let after = week;
+  try {
+    after = await viewOf(
+      sdb,
+      { id: stored.id, rev: rev + 1, doc: adopted.doc },
+      members,
+      today,
+      deps,
+    );
+  } catch {
+    console.error('week_adopted_view_failed');
+  }
+  return { ok: true, week: after, adopted: adopted.count };
+}
+
+interface Adopted {
+  readonly doc: WeekDoc;
+  readonly count: number;
+}
+
+/** Thrown inside the adoption transaction on a CAS miss, so its inserts roll back. */
+class CasMiss extends Error {
+  override readonly name = 'CasMiss';
+  constructor() {
+    super('week_cas_miss');
+  }
+}
+
+/**
+ * One adoption step on `tx` (household scope only: `recipe` and `week_plan`). Each distinct ref
+ * reuses the unarchived copy with its `bank_id` or inserts one from the prepared bank entry; a ref
+ * whose entry is gone, whose name key an unarchived recipe holds, that would pass `RECIPE_LIMIT`
+ * or the week's cap of fresh copies (`MAX_NEW`, 027e re-review) stays a ref (027e AC11). Throws
+ * `CasMiss` when `rev` moved on.
+ */
+async function adoptAndStore(
+  tx: RecipeTxDb,
+  id: string,
+  rev: number,
+  doc: WeekDoc,
+  refs: readonly string[],
+  memberIds: readonly PersonId[],
+  deps: WeekDeps,
+): Promise<Adopted> {
+  const bank = deps.bank();
+  const map: Record<string, string> = {};
+  const copies = await copiesOf(
+    tx,
+    refs.flatMap((r) => bankIdOf(r) ?? []),
   );
-  if (written.length === 0) return fail('WEEK_STALE');
-  return { ok: true, week };
+  // Per-week cap (027e re-review): fresh copies already adopted for this week leave fewer inserts.
+  const fresh = await tx.shared.select('recipe', {
+    where: (t, o) =>
+      o.and(
+        o.isNotNull(t.bankId),
+        o.isNull(t.archivedAt),
+        o.gte(t.createdAt, freshSince(deps.today())),
+      ),
+  });
+  let room = MAX_NEW - fresh.length;
+  for (const ref of refs) {
+    const bankId = bankIdOf(ref);
+    if (bankId === null) continue;
+    const copy = copies.get(bankId);
+    if (copy) {
+      map[ref] = copy.id;
+      continue;
+    }
+    const entry = bank.get(bankId);
+    if (!entry) continue;
+    const [clash] = await tx.shared.select('recipe', {
+      where: (t, o) => o.and(o.eq(t.nameKey, entry.nameKey), o.isNull(t.archivedAt)),
+      limit: 1,
+    });
+    if (clash || room <= 0) continue;
+    const r = await insertRecipeTx(tx, entry, 'bank', bankId);
+    if (r.ok) {
+      map[ref] = r.value.id;
+      room -= 1;
+    } else if (r.error === 'alreadyAdded') map[ref] = r.id;
+  }
+  const next = adoptBankRefs(doc, map);
+  // Never store a doc the next GET would reject.
+  if (!loadWeekDoc(next, memberIds).ok) throw new WeekGenerateInvalid();
+  const written = await tx.shared.update('week_plan', { doc: next, rev: rev + 1 }, (t, o) =>
+    o.and(o.eq(t.id, id), o.eq(t.rev, rev)),
+  );
+  if (written.length === 0) throw new CasMiss();
+  return { doc: next, count: Object.keys(map).length };
 }
 
 /** Whatever a swap reads (033d): the stored week, every member's person docs, the gate input. */
@@ -476,7 +733,7 @@ async function swapContext(sdb: ScopedDb, start: string, deps: WeekDeps) {
     () => stored.doc.days,
     stored.doc.seed,
     deps,
-    { includeArchived: true, memberIds },
+    { includeArchived: true, memberIds, bank: bankRefsOf(stored.doc) },
   );
   const active = new Set(rows.filter((r) => r.archivedAt === null).map((r) => r.id));
   return {

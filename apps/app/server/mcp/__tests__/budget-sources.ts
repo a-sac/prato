@@ -22,6 +22,7 @@ import { scopeForPerson } from '../../db/test/scope.ts';
 import { saveDraftFor } from '../../plan-rules/store.ts';
 import { createSupplement } from '../../supplements/store.ts';
 import { connectMcp, seedMcpWorld, textOf, type McpWorld } from '../test/mcp-client.ts';
+import { addItem, mkProduct, mkStore, setPrice, type Who } from '../test/prices-seed.ts';
 import { MAX_TOOL_ISSUES } from '../tools/plan-rules.ts';
 import { MAX_BATCH } from '../tools/recipes.ts';
 import type { BriefSample, ToolDefinition } from './tokens.ts';
@@ -560,6 +561,80 @@ function bodyTexts(): Promise<BriefSample[]> {
   })());
 }
 
+/**
+ * `prices` samples (063b): household C of each world, so A's data stays as the other samples need
+ * it. 20 stores of 40-character names (`more`), 5 stale items of 60-character products, the same
+ * with worst-case scripts (astral CJK, emoji) and with names that escape (`<`), and the empty list.
+ */
+function pricesTexts(): Promise<BriefSample[]> {
+  return (pricesSamples ??= (async () => {
+    const out: BriefSample[] = [];
+    let n = 100;
+    const tag = (i: number): string => String(i + 10);
+    const make = async (
+      label: string,
+      worldOf: Promise<{ w: McpWorld }>,
+      storeName: (i: number) => string,
+      productName: (i: number) => string,
+    ) => {
+      const { w } = await worldOf;
+      const who: Who = { app: w.hc.app, cookie: w.cookies.c };
+      const c = await connectMcp(w.hc.app, w.tokens.c);
+      const call = async (args: Record<string, unknown>) => {
+        const res = await c.callTool({ name: 'prices', arguments: args });
+        return res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+      };
+      try {
+        if (label === 'prices')
+          out.push({ label: 'prices.estimate.empty', text: await call({ action: 'estimate' }) });
+        const ids = await Promise.all(
+          Array.from({ length: 20 }, (_, i) => mkStore(who, storeName(i))),
+        );
+        const old = new Date(Date.now() - 100 * 86_400_000).toISOString().slice(0, 10);
+        for (let p = 0; p < 6; p++) {
+          const key = await mkProduct(who, productName(p));
+          await addItem(who, n++, key, Date.now());
+          // Priced (old) at the first store only: `old` at one, `missing` at the rest.
+          if (ids[0]) await setPrice(who, ids[0], key, 100 + p * 37, old, 6);
+          if (ids[1]) await setPrice(who, ids[1], key, 90 + p * 31, old, 6);
+        }
+        const estimate = await call({ action: 'estimate' });
+        const stale = await call({ action: 'stale' });
+        if (!estimate.includes('"more"') || !stale.includes('"more"'))
+          throw new Error('prices fixture not applied');
+        const suffix =
+          label === 'prices' ? '' : `.worst-case${label === 'markup' ? '-markup' : ''}`;
+        out.push({ label: `prices.estimate${suffix}`, text: estimate });
+        out.push({ label: `prices.stale${suffix}`, text: stale });
+      } finally {
+        await c.close();
+      }
+    };
+    const pad = (s: string, len: number) => Array.from(s).slice(0, len).join('');
+    await make(
+      'prices',
+      maxSizeWorld(),
+      (i) => pad(`Supermercado de teste numero ${tag(i)} `.padEnd(40, 'x'), 40),
+      (i) => pad(`Produto sintetico ${tag(i)} `.padEnd(60, 'y'), 60),
+    );
+    await make(
+      'worst',
+      (worstWorld ??= seedNames([WORST_NAME, WORST_OTHER, WORST_HOUSEHOLD])),
+      (i) => `${'𠮷'.repeat(10)}${'😀'.repeat(9)}${tag(i)}`,
+      (i) => `${'😀'.repeat(14)}${'𠮷'.repeat(14)}${tag(i)}`,
+    );
+    await make(
+      'markup',
+      (markupWorld ??= seedNames([MARKUP_NAME, MARKUP_NAME, MARKUP_HOUSEHOLD])),
+      (i) => `${'<a'.repeat(19)}${tag(i)}`,
+      (i) => `${'<a'.repeat(29)}${tag(i)}`,
+    );
+    return out;
+  })());
+}
+
+let pricesSamples: Promise<BriefSample[]> | undefined;
+
 /** `pending.planReview` at its max size (025d): every kind, the max weeks. */
 export const MAX_PLAN_REVIEW: PlanReviewPending = {
   k: 'planReview',
@@ -646,11 +721,13 @@ async function buildBriefSamples(): Promise<BriefSample[]> {
   const log = [...(await logTexts()), ...(await logWorstTexts())];
   const recipes = await recipesTexts();
   const body = await bodyTexts();
+  const prices = await pricesTexts();
   if (!text.includes('"supplements":{"due":')) throw new Error('supplement fixture not applied');
   return [
     ...log,
     ...recipes,
     ...body,
+    ...prices,
     { label: 'plan_rules.get', text: plan.get },
     { label: 'plan_rules.save_draft', text: plan.saved },
     { label: 'plan_rules.save_draft.invalid', text: plan.invalid },

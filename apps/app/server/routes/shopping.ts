@@ -1,7 +1,8 @@
 /**
  * `/api/shopping` (spec 042b, ADR-091): the household's shared list for this and next Lisbon week.
  * `GET` reads it (ETag, `If-None-Match` answers 304); `POST /ops` applies check-off, "at home",
- * remove and add ops as last-write-wins registers. The scope comes only from the session (no
+ * remove and add ops as last-write-wins registers; `POST /:start/generate` (042c) builds the week's
+ * lines from the stored week and the recurring items and merges them into the list. The scope comes only from the session (no
  * household or person id in any request); the household's rows are the only ones visible.
  * Errors are `{ code }` only.
  */
@@ -13,13 +14,16 @@ import {
   LIST_BOUNDS,
   weekStart,
 } from '@prato/domain';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Hono, type MiddlewareHandler } from 'hono';
 import type { RateLimitResult } from '../db/mcp-principal.ts';
 import { jsonBodyLimit, readJsonObject } from '../http/body.ts';
 import type { ScopeEnv } from '../http/scope.ts';
 import { indexOf, loadRows, recordBought } from '../products/usage.ts';
-import { readEstimate } from '../shopping/estimate.ts';
+import { StoredWeekInvalid } from '../db/weeks.ts';
+import { appEstimateSource, readEstimate } from '../shopping/estimate.ts';
+import { generateList } from '../shopping/generate.ts';
+import type { Bank } from '../shopping/recipes.ts';
 import { readShopping, type ShoppingBody } from '../shopping/view.ts';
 
 export const SHOPPING_BODY_LIMIT = 32 * 1024;
@@ -30,9 +34,15 @@ export interface ShoppingRouteDeps {
   today: () => IsoDate;
   /** Wall clock in epoch ms. */
   now: () => number;
-  /** The per-person limit of `POST /ops`; `null` when no database is configured. */
+  /** The per-person limit of `POST /ops` and `POST /:start/generate` (one shared bucket); `null` when no database is configured. */
   limit: ((personId: string, nowMs: number) => Promise<RateLimitResult>) | null;
+  /** Ids of new generated lines; defaults to random UUIDs. */
+  newId?: () => string;
+  /** The prepared recipe bank (027e) that resolves bank refs on proposed shared cells; empty by default. */
+  bank?: Bank;
 }
+
+const NO_BANK: Bank = () => new Map();
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEY = /^(food|name):.{1,200}$/s;
@@ -70,7 +80,17 @@ function parseOps(body: Record<string, unknown> | null): ListOp[] | null {
   return ops.every((o): o is ListOp => o !== null) ? ops : null;
 }
 
-export function shoppingRoutes({ requireScope, today, now, limit }: ShoppingRouteDeps) {
+const isRev = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+
+export function shoppingRoutes({
+  requireScope,
+  today,
+  now,
+  limit,
+  newId = randomUUID,
+  bank = NO_BANK,
+}: ShoppingRouteDeps) {
   const app = new Hono<ScopeEnv>();
   app.use('*', async (c, next) => {
     c.header('cache-control', 'no-store');
@@ -82,7 +102,7 @@ export function shoppingRoutes({ requireScope, today, now, limit }: ShoppingRout
     `"${createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 32)}"`;
 
   app.get('/', async (c) => {
-    const body = await readShopping(c.var.sdb, today());
+    const body = await readShopping(c.var.sdb, today(), bank);
     const etag = etagOf(body);
     c.header('etag', etag);
     const sent = c.req.header('if-none-match');
@@ -97,19 +117,24 @@ export function shoppingRoutes({ requireScope, today, now, limit }: ShoppingRout
     const thisWeek = weekStart(now);
     if (!start || !isIsoDate(start) || (start !== thisWeek && start !== addDays(thisWeek, 7)))
       return c.json({ code: 'WEEK_OUT_OF_RANGE' }, 400);
-    return c.json(await readEstimate(c.var.sdb, start, now));
+    return c.json(await readEstimate(appEstimateSource(c.var.sdb, now), start, now));
   });
 
-  app.post('/ops', limitBody, async (c) => {
-    const sdb = c.var.sdb;
-    const nowMs = now();
+  /** The per-person bucket shared by `/ops` and generate; a 429 response when it is spent. */
+  const limited: MiddlewareHandler<ScopeEnv> = async (c, next) => {
     if (limit) {
-      const hit = await limit(sdb.scope.personId, nowMs);
+      const hit = await limit(c.var.sdb.scope.personId, now());
       if (!hit.ok) {
         c.header('retry-after', String(hit.retryAfterS));
         return c.json({ code: 'RATE_LIMITED' }, 429);
       }
     }
+    await next();
+  };
+
+  app.post('/ops', limitBody, limited, async (c) => {
+    const sdb = c.var.sdb;
+    const nowMs = now();
     const ops = parseOps(await readJsonObject(c.req.raw));
     if (!ops) return c.json({ code: 'INVALID_BODY' }, 400);
 
@@ -122,7 +147,28 @@ export function shoppingRoutes({ requireScope, today, now, limit }: ShoppingRout
       },
     });
     await recordBought(sdb, result.newlyChecked, today());
-    return c.json({ ...(await readShopping(sdb, today())), ignored: result.ignored });
+    return c.json({ ...(await readShopping(sdb, today(), bank)), ignored: result.ignored });
+  });
+
+  app.post('/:start/generate', limitBody, limited, async (c) => {
+    const sdb = c.var.sdb;
+    const body = await readJsonObject(c.req.raw);
+    if (!body || !hasExactly(body, ['rev']) || !(body.rev === null || isRev(body.rev)))
+      return c.json({ code: 'INVALID_BODY' }, 400);
+    try {
+      const r = await generateList(sdb, c.req.param('start'), body.rev, {
+        today: today(),
+        now: now(),
+        newId,
+        bank,
+      });
+      if (!r.ok) return c.json({ code: r.code }, r.code === 'LIST_STALE' ? 409 : 400);
+    } catch (e) {
+      if (!(e instanceof StoredWeekInvalid)) throw e;
+      console.error(['week_doc_invalid', ...e.codes].join(':'));
+      return c.json({ error: 'internal' }, 500);
+    }
+    return c.json(await readShopping(sdb, today(), bank));
   });
 
   return app;

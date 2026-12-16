@@ -6,12 +6,19 @@ import { utf8Bytes } from '../utf8';
 import { PRICE_BOUNDS } from './bounds';
 import {
   PRICE_RECORD_SHAPE,
+  PRICES_BRIEF_BYTES,
   basketWeek,
   packText,
   parsePackText,
   parseRecordItem,
   recordDigest,
+  unknownStoreDigest,
 } from './mcp';
+
+/** The response size without its `shape` hint, which the 610-byte bound does not count (AC9). */
+const SHAPE_BYTES = utf8Bytes(`,"shape":${JSON.stringify(PRICE_RECORD_SHAPE)}`);
+const withoutShape = (text: string): number =>
+  utf8Bytes(text) - (text.includes('"shape"') ? SHAPE_BYTES : 0);
 
 const RUN = { numRuns: 200, seed: 63_002 } as const;
 const TODAY = '2026-06-17' as IsoDate; // a Wednesday
@@ -206,7 +213,7 @@ describe('recordDigest', () => {
           const text = recordDigest({ saved: 3, dup: 1, failed: fs, stores, withShape: false });
           const j = JSON.parse(text) as { failed: unknown[]; more?: number; stores?: string[] };
           expect(j.failed.length + (j.more ?? 0)).toBe(failed.length);
-          expect(utf8Bytes(text)).toBeLessThanOrEqual(610);
+          expect(withoutShape(text)).toBeLessThanOrEqual(610);
           expect(text).not.toMatch(/[<>]/);
         },
       ),
@@ -235,7 +242,7 @@ describe('recordDigest', () => {
           const j = JSON.parse(text) as { failed: unknown[]; more?: number; shape: string };
           expect(j.shape).toBe(PRICE_RECORD_SHAPE);
           expect(j.failed.length + (j.more ?? 0)).toBe(failed.length);
-          expect(utf8Bytes(text)).toBeLessThanOrEqual(610);
+          expect(utf8Bytes(text)).toBeLessThanOrEqual(PRICES_BRIEF_BYTES);
         },
       ),
       RUN,
@@ -251,7 +258,7 @@ describe('recordDigest', () => {
         stores: ['Alfa', 'Beta'],
         withShape,
       });
-      expect(utf8Bytes(text)).toBeLessThanOrEqual(610);
+      expect(utf8Bytes(text)).toBeLessThanOrEqual(PRICES_BRIEF_BYTES);
       expect(text).not.toMatch(/[<>]/);
     }
     const emoji = '😀'.repeat(60);
@@ -276,5 +283,25 @@ describe('recordDigest', () => {
       dup: 0,
       failed: [],
     });
+  });
+});
+
+describe('unknownStoreDigest', () => {
+  it('lists known names within the bound, one at least, and counts the rest', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.string({ minLength: 1, maxLength: 40 }), { minLength: 1, maxLength: 20 }),
+        (known) => {
+          const text = unknownStoreDigest(known);
+          const j = JSON.parse(text) as { error: string; known: string[]; more?: number };
+          expect(j.error).toBe('unknownStore');
+          expect(j.known.length).toBeGreaterThanOrEqual(1);
+          expect(j.known.length + (j.more ?? 0)).toBe(known.length);
+          expect(text).not.toMatch(/[<>]/);
+          if (j.known.length > 1) expect(utf8Bytes(text)).toBeLessThanOrEqual(610);
+        },
+      ),
+      RUN,
+    );
   });
 });
