@@ -190,6 +190,7 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-16 | 063c `prices` `record` (untrusted `recordPrices`), `atualizar-precos` prompt, docs, budget samples; AC2/AC3/AC4/AC5 contract tests, record privacy tests and e2e added after review | in-review | | 1 | ADR-119 |
 
 | 2026-12-16 | 027e Bank in planner, server: generation, view, swap gate, adoption on approval (one CAS tx); per-week cap of 2 counting fresh copies (Fable re-review fix, ADR-109 amendment); non-shared-cell and twin-run tests | done | PR #205 | 2 | ADR-109, ADR-120 |
+| 2026-12-16 | 027f Semana ideas: "Novo · Ideias de receitas" badge and link, proposal hint, adopted status line, strict `bankId`/`adopted` parsing, `app.ts` wires the committed bank | in-review | PR pending | 1 | ADR-109 |
 | 2026-12-16 | 042c Generate the shared shopping list from the week ("Fazer lista da semana", "Atualizar lista" diff, personal-only lines labelled "Refeições"); post-merge Fable privacy review running | done | PR #204 | 3 | ADR-091, ADR-120 |
 | 2026-12-16 | 042c privacy review follow-up: bank refs resolved in list generation/view (was a latent 500), lunch-box/individual-cell and H2 contract tests, nested `week` server-only, source stamp never sent (tests), ADR-121 amendment | done | PR #210 | 1 | ADR-121 |
 | 2026-12-16 | 028a Food preferences domain: prefs doc, validation, ops, `eaterFromPrefs`, `blockedOf`; Fable safety review clean | done | PR #209 | 1 | ADR-110, ADR-120 |

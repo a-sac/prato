@@ -42,6 +42,7 @@ import { supplementRoutes } from './routes/supplements.ts';
 import { mcpRoutes } from './mcp/routes.ts';
 
 import type { FoodReference } from './foods/catalog.ts';
+import { preparedBank } from './recipes/bank.ts';
 import type { PreparedRecipe } from './recipes/store.ts';
 
 export interface AppOptions {
@@ -68,16 +69,13 @@ export interface AppOptions {
   /** Seed source for week generation (033b); defaults to a random uint32. */
   newSeed?: () => number;
   /**
-   * Bank ideas "Gerar semana" may propose (027e, ADR-109): bank id -> prepared entry. Empty until
-   * 027f wires `preparedBank`; tests inject a synthetic bank.
+   * Bank ideas "Gerar semana" may propose (027e, ADR-109): bank id -> prepared entry. Defaults to the committed
+   * bank (`preparedBank`); tests inject a synthetic one.
    */
   weekBank?: () => ReadonlyMap<string, PreparedRecipe>;
   /** Sink for the content-free `evt: api` line (066i); `Server-Timing` is always set. Off by default. */
   log?: TimingLog;
 }
-
-/** 027e wires no bank ideas yet (027f wires `preparedBank`). */
-const NO_BANK: ReadonlyMap<string, PreparedRecipe> = new Map();
 
 /** Membership in the food catalog, built once on first use. */
 function catalogHas(reference: () => FoodReference): (foodId: string) => boolean {
@@ -111,7 +109,7 @@ export function createApp({
   newId = () => crypto.randomUUID(),
   recipeReference,
   newSeed = randomSeed,
-  weekBank = () => NO_BANK,
+  weekBank = () => preparedBank(),
   log,
 }: AppOptions) {
   const app = new Hono<SessionEnv>().basePath('/api');
