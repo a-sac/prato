@@ -171,6 +171,23 @@ describe('migrations (AC3)', () => {
     );
   });
 
+  it('0019_food_prefs is create-only: one person table and its foreign key (028b)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_food_prefs'));
+    if (!entry) throw new Error('food_prefs migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    expect(stmts.map((x) => x.split(/\s+/).slice(0, 3).join(' '))).toEqual([
+      'CREATE TABLE "food_prefs"',
+      'ALTER TABLE "food_prefs"',
+    ]);
+    expect(file.replace(/ON (DELETE|UPDATE) [a-z ]+/g, '')).not.toMatch(
+      /\b(DROP|RENAME|UPDATE|DELETE)\b/i,
+    );
+  });
+
   it('0017_plan_fit is create-only: one person table and its foreign key (025d)', () => {
     const entry = journal.entries.find((e) => e.tag.endsWith('_plan_fit'));
     if (!entry) throw new Error('plan_fit migration missing');

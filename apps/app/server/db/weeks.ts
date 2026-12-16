@@ -1,14 +1,18 @@
 /**
  * Trusted planner capability (spec 033b/033d, ADR-067). The only module that reads every household
- * member's planning constraints (active plan rules, usual portion) and stored person week docs, and
+ * member's planning constraints (active plan rules, usual portion, food prefs: 028b) and stored
+ * person week docs, and
  * writes every member's `week_plan_person` row of a generated week (or a swapped cell's servings). Routes reach it through
  * `sdb.weekPlanning`; it is never on `McpScopedDb` (until 035) and its read result is branded and
  * refuses JSON serialisation, so it cannot be returned to a client by accident.
  */
 import { createHash } from 'node:crypto';
 import {
-  defaultEater,
+  bankRef,
+  defaultFoodPrefs,
   type Eater,
+  eaterFromPrefs,
+  loadFoodPrefs,
   loadPersonWeekDoc,
   loadWeekDoc,
   type IsoDate,
@@ -22,11 +26,12 @@ import {
   type PortionPref,
   toPortionPref,
   validatePlanRules,
+  type ValidFoodPrefs,
   type WeekDoc,
 } from '@prato/domain';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { isUniqueViolation } from './errors.ts';
-import { person, planRulesVersion, weekPlan, weekPlanPerson } from './schema.ts';
+import { foodPrefs, person, planRulesVersion, recipe, weekPlan, weekPlanPerson } from './schema.ts';
 import { type Scope, ScopeViolation } from './scoped.ts';
 import type { Db } from './types.ts';
 
@@ -196,11 +201,46 @@ export function weekPlanningOps(db: Db, scope: Scope): WeekPlanning {
         if (!v.ok) throw new StoredWeekInvalid(v.errors.map((e) => `plan:${e.code}`));
         rulesOf.set(r.personId, r.content as PlanRulesContent);
       }
+      // 028b: each member's own food prefs. A doc that fails to load fails generation, sample and
+      // swap closed (never "no allergies"); no row is the defaults.
+      const stored = await db
+        .select({ personId: foodPrefs.personId, doc: foodPrefs.doc })
+        .from(foodPrefs)
+        .where(inArray(foodPrefs.personId, memberIds));
+      const foodPrefsOf = new Map<string, ValidFoodPrefs>();
+      for (const r of stored) {
+        // A present row with a nullish doc is invalid too (never read as the defaults).
+        if (r.doc === null || r.doc === undefined) throw new StoredWeekInvalid(['prefs:nullDoc']);
+        const loaded = loadFoodPrefs(r.doc);
+        if (!loaded.ok)
+          throw new StoredWeekInvalid((loaded.issues ?? []).map((i) => `prefs:${i.code}`));
+        foodPrefsOf.set(r.personId, loaded.value);
+      }
+      // A `pass` on an idea and on the household copy with that `bank_id` block each other (027d).
+      const copies = await db
+        .select({ id: recipe.id, bankId: recipe.bankId })
+        .from(recipe)
+        .where(
+          and(
+            eq(recipe.householdId, scope.householdId),
+            isNotNull(recipe.bankId),
+            isNull(recipe.archivedAt),
+          ),
+        );
+      const alias: Record<string, string> = {};
+      for (const r of copies) if (r.bankId !== null) alias[bankRef(r.bankId)] = r.id;
       const prefs: Record<PersonId, PortionPref> = {};
       for (const r of rows) prefs[r.id] = toPortionPref(r.portionScale);
       return brand({
         memberIds,
-        eaters: memberIds.map((id) => defaultEater(id, rulesOf.get(id) ?? null)),
+        eaters: memberIds.map((id) =>
+          eaterFromPrefs(
+            id,
+            rulesOf.get(id) ?? null,
+            foodPrefsOf.get(id) ?? defaultFoodPrefs(),
+            alias,
+          ),
+        ),
         prefs,
       });
     },

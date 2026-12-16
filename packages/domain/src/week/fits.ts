@@ -1,11 +1,10 @@
 import type { PersonId } from '../context/types';
 import type { ExchangeCategory } from '../foods/types';
 import type { PlanRulesContent } from '../plan-rules/types';
-import type { PlannerRecipe } from '../planner/types';
+import type { Eater, PlannerRecipe } from '../planner/types';
 import type { Sensitivity } from '../sensitivities';
 import { componentAvoid } from '../servings/components';
 import { servingsForMeal } from '../servings/serve';
-import { defaultEater } from './input';
 import type { PersonWeekDoc, WeekDoc } from './types';
 
 /** Own-only plan-fit badge codes on Semana (spec 033d): 031's compliance minus `noSlot`. */
@@ -16,8 +15,10 @@ export type PlanFit = (typeof PLAN_FITS)[number];
  * The viewer's own plan fit per meal key (spec 033d badges), computed on read and never stored:
  * for each cell the viewer eats with a stored private `Serving`, 031's `mealCompliance` of their
  * serving (components included); for each own personal meal, its stored fit (`gaps` reads as
- * `outside`: below the slot's band). Empty without a plan. Only the viewer's own data goes in;
- * the result must only ever be sent to the viewer.
+ * `outside`: below the slot's band). Empty without a plan. `person` is the viewer's own stored
+ * sensitivities and excluded foods (028b): a plan equivalent they avoid is not served, so a meal
+ * that falls below the plan without it reads `outside`. Only the viewer's own data goes in; the
+ * result must only ever be sent to the viewer.
  */
 export function planFitsOf(
   viewer: PersonId,
@@ -27,11 +28,12 @@ export function planFitsOf(
   recipes: readonly PlannerRecipe[],
   categoryOfFood: Readonly<Record<string, ExchangeCategory>>,
   containsOfFood: Readonly<Record<string, readonly Sensitivity[]>>,
+  person: Pick<Eater, 'sensitivities' | 'excludedFoodIds'>,
 ): Record<string, PlanFit> {
   const out: Record<string, PlanFit> = {};
   if (!rules || !own) return out;
   const byId = new Map(recipes.map((r) => [r.id, r]));
-  const avoid = componentAvoid(rules, defaultEater(viewer, rules), containsOfFood);
+  const avoid = componentAvoid(rules, person, containsOfFood);
   for (const serving of own.servings) {
     const m = doc.meals.find((x) => x.key === serving.key);
     if (!m?.recipeId || !m.eaters.includes(viewer)) continue;

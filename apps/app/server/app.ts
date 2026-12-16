@@ -29,6 +29,7 @@ import { meRoutes } from './routes/me.ts';
 import { oauthRoutes } from './routes/oauth.ts';
 import { planRoutes } from './routes/plan.ts';
 import { planFitRoutes } from './routes/plan-fit.ts';
+import { prefsRoutes } from './routes/prefs.ts';
 import { productRoutes } from './routes/products.ts';
 import { priceRoutes } from './routes/prices.ts';
 import { storeRoutes } from './routes/stores.ts';
@@ -74,6 +75,12 @@ export interface AppOptions {
   weekBank?: () => ReadonlyMap<string, PreparedRecipe>;
   /** Sink for the content-free `evt: api` line (066i); `Server-Timing` is always set. Off by default. */
   log?: TimingLog;
+}
+
+/** Membership in the food catalog, built once on first use. */
+function catalogHas(reference: () => FoodReference): (foodId: string) => boolean {
+  let ids: ReadonlySet<string> | undefined;
+  return (foodId) => (ids ??= new Set(reference().catalog.map((c) => c.id))).has(foodId);
 }
 
 function randomSeed(): number {
@@ -201,6 +208,10 @@ export function createApp({
       requireScope: scoped,
       today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
     }),
+  );
+  app.route(
+    '/me/food-prefs',
+    prefsRoutes({ requireScope: scoped, isFood: catalogHas(recipeReference ?? foodReference) }),
   );
   app.route(
     '/me/plan',
