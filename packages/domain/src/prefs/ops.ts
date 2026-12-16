@@ -10,6 +10,7 @@ import {
   type FoodPrefs,
   type FoodPrefsOp,
   type TasteRating,
+  type ValidFoodPrefs,
 } from './types';
 import {
   isFoodIdShape,
@@ -87,12 +88,15 @@ function checkOp(o: unknown, p: string, ctx: FoodPrefsOpsContext, issues: FoodPr
       if (!Array.isArray(s) || s.length > CHOOSABLE_SLOTS.length)
         return void err('badShape', `${p}.slots`);
       const seen = new Set<unknown>();
-      s.forEach((x: unknown, i) => {
+      // Index loop: a hole in a sparse array is `badShape` (`forEach` would skip it).
+      for (let i = 0; i < s.length; i += 1) {
         const q = `${p}.slots[${String(i)}]`;
-        if (!inList(CHOOSABLE_SLOTS, x)) err('badCode', q);
+        const x: unknown = s[i];
+        if (!(i in s)) err('badShape', q);
+        else if (!inList(CHOOSABLE_SLOTS, x)) err('badCode', q);
         else if (seen.has(x)) err('badOrder', q);
         seen.add(x);
-      });
+      }
       return;
     }
     case 'rate':
@@ -127,7 +131,7 @@ export function applyFoodPrefsOps(
   prefs: FoodPrefs,
   ops: unknown,
   ctx: FoodPrefsOpsContext,
-): Result<FoodPrefs, 'invalid', FoodPrefsIssueCode> {
+): Result<ValidFoodPrefs, 'invalid', FoodPrefsIssueCode> {
   const invalid = (issues: readonly FoodPrefsIssue[]) =>
     ({ ok: false, error: 'invalid', issues }) as const;
   const before = validateFoodPrefs(prefs);
@@ -136,9 +140,11 @@ export function applyFoodPrefsOps(
   if (ops.length > B.maxOps)
     return invalid([{ code: 'tooMany', path: 'ops', params: { max: B.maxOps } }]);
   const issues: FoodPrefsIssue[] = [];
-  ops.forEach((o: unknown, i) => {
+  // Index loop: a hole in a sparse array is checked too (as `undefined`, so `badShape`).
+  for (let i = 0; i < ops.length; i += 1) {
+    const o: unknown = i in ops ? (ops as readonly unknown[])[i] : undefined;
     checkOp(o, `ops[${String(i)}]`, ctx, issues);
-  });
+  }
   if (issues.length > 0) return invalid(issues);
 
   const levels = new Map(prefs.sensitivities.map((s) => [s.id as string, s.level]));
@@ -195,5 +201,5 @@ export function applyFoodPrefsOps(
     onboarding: { status, done: inOrder(ONBOARDING_STEPS, done) },
   };
   const after = validateFoodPrefs(next);
-  return after.ok ? { ok: true, value: next } : invalid(after.issues);
+  return after.ok ? { ok: true, value: next as ValidFoodPrefs } : invalid(after.issues);
 }
