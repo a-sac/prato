@@ -15,7 +15,7 @@ test.describe('Orçamento e loja principal', () => {
     browser,
     baseURL,
   }, testInfo) => {
-    const STORE = `Loja Um ${testInfo.project.name.replaceAll('-', ' ')} ${String(testInfo.repeatEachIndex)} ${String(testInfo.retry)}`;
+    const STORE = `Loja Orçamento ${testInfo.project.name.replaceAll('-', ' ')} ${String(testInfo.repeatEachIndex)} ${String(testInfo.retry)}`;
     const ctxA = await browser.newContext({ storageState: STATE.a });
     const ctxB = await browser.newContext({ storageState: STATE.b });
     const a = await ctxA.newPage();
@@ -70,8 +70,8 @@ test.describe('Orçamento e loja principal', () => {
     baseURL,
   }, testInfo) => {
     const tag = `${testInfo.project.name.replaceAll('-', ' ')} ${String(testInfo.repeatEachIndex)} ${String(testInfo.retry)}`;
-    const UM = `Loja Um ${tag}`;
-    const DOIS = `Loja Dois ${tag}`;
+    const UM = `Loja Barra Um ${tag}`;
+    const DOIS = `Loja Barra Dois ${tag}`;
     const headers = { origin: baseURL ?? '' };
     const ctxA = await browser.newContext({ storageState: STATE.a });
     const ctxB = await browser.newContext({ storageState: STATE.b });
@@ -108,8 +108,8 @@ test.describe('Orçamento e loja principal', () => {
         });
       }
       // The household list is shared with the rest of the suite: lines other specs left behind
-      // would push Loja Um under the comparison coverage and hide the budget sentence. Price them
-      // in Loja Um too (loose, cheap); the store and its prices are archived in `finally`.
+      // would push Loja Barra Um under the comparison coverage and hide the budget sentence. Price them
+      // in Loja Barra Um too (loose, cheap); the store and its prices are archived in `finally`.
       const listRes = await a.request.get('/api/shopping');
       expect(listRes.ok()).toBe(true);
       const { items } = (await listRes.json()) as { items: { key: string }[] };

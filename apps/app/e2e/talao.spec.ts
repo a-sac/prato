@@ -181,12 +181,18 @@ test.describe('Importar talão', () => {
         await expect(b.getByRole('heading', { name: it.product })).toBeVisible();
       await expect(b.getByRole('heading', { name: new RegExp(left.name, 'i') })).toHaveCount(0);
 
-      // Undo: A's prices go, B sees the empty store after a reload.
+      // Undo: A's prices go (AC9 deletes the points; the store products stay, without a price and
+      // without the receipt label), B sees that after a reload.
       await a.getByRole('button', { name: r.undo }).click();
       await expect(a.getByText(r.undone)).toBeVisible();
       await b.reload();
-      await expect(b.getByText(st.pricesEmptyTitle)).toBeVisible();
-      await expect(b.getByRole('heading', { name: ticked[0]?.product ?? '' })).toHaveCount(0);
+      for (const it of ticked) {
+        const card = b
+          .getByRole('listitem')
+          .filter({ has: b.getByRole('heading', { name: it.product, exact: true }) });
+        await expect(card.getByText(st.noPrice)).toBeVisible();
+      }
+      await expect(b.getByRole('button', { name: new RegExp(st.deletePrice) })).toHaveCount(0);
 
       // Photo: real OCR on the production CSP reaches the review. Nothing is saved.
       const draw = await ctxA.newPage();
