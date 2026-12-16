@@ -137,6 +137,24 @@ describe('ShoppingSettingsSection (064d)', () => {
     expect(screen.getByLabelText(S('budget'))).toHaveValue('30');
   });
 
+  it('restores the stored budget and shows the error when removal fails', async () => {
+    const ctx = fakeContext();
+    ctx.state.context = {
+      ...ctx.state.context,
+      shopping: { budgetCents: 2000, mainStoreId: null },
+    };
+    ctx.householdOps.mockResolvedValueOnce({ ok: false, error: { status: 500, code: 'X' } });
+    await setup(ctx);
+    const user = userEvent.setup();
+    expect(await screen.findByLabelText(S('budget'))).toHaveValue('20');
+    await user.click(screen.getByRole('button', { name: S('removeBudget') }));
+    expect(await screen.findByText(S('saveFailed'))).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByLabelText(S('budget'))).toHaveValue('20');
+    });
+    expect(screen.queryByText(S('budgetRemoved'))).not.toBeInTheDocument();
+  });
+
   it('follows a changed server budget while the field is untouched', async () => {
     const ctx = fakeContext();
     const queryClient = createQueryClient();
@@ -172,8 +190,8 @@ describe('ShoppingSettingsSection (064d)', () => {
       shopping: { budgetCents: 2000, mainStoreId: null },
     };
     await setup(ctx, true);
-    expect(await screen.findByText(S('needsConnection'))).toBeInTheDocument();
-    expect(screen.getByLabelText(S('budget'))).toBeDisabled();
+    expect(await screen.findByLabelText(S('budget'))).toBeDisabled();
+    expect(screen.queryByRole('img', { hidden: true })).not.toBeInTheDocument();
     expect(screen.getByLabelText(S('mainStore'))).toBeDisabled();
     const save = screen.getByRole('button', { name: S('saveBudget') });
     const remove = screen.getByRole('button', { name: S('removeBudget') });

@@ -1,10 +1,9 @@
 import { CONTEXT_BOUNDS, parseEuroCents } from '@prato/domain';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { WifiOff } from 'lucide-react';
 import { useState } from 'react';
 import { Button, SelectField, TextField } from '@/components/form';
-import { Notice, NoticeBox } from '@/components/notice';
+import { Notice } from '@/components/notice';
 import { householdContextQuery, useHouseholdContextWrite } from '@/context/query';
 import type { StoredContext } from '@/context/api';
 import { t, type MessageKey } from '@/i18n';
@@ -64,7 +63,11 @@ function Form({ stored, stores }: { stored: StoredContext; stores: Store[] }) {
       return;
     }
     // The hook already refetches the context. Only a lost budget write may replace the typed text.
-    if (ops.some((o) => o.op === 'setBudget')) setAdoptServer(true);
+    if (ops.some((o) => o.op === 'setBudget')) {
+      setAdoptServer(true);
+      // A failed removal cleared the field optimistically: the budget is still set, so show it.
+      if (ops.some((o) => o.op === 'setBudget' && o.cents === null)) setText(serverText);
+    }
   }
 
   function validate(): number | null | undefined {
@@ -80,11 +83,6 @@ function Form({ stored, stores }: { stored: StoredContext; stores: Store[] }) {
 
   return (
     <div className="flex flex-col gap-4">
-      {online ? null : (
-        <NoticeBox tone="warning" icon={<WifiOff aria-hidden="true" className="size-5" />}>
-          {s('needsConnection')}
-        </NoticeBox>
-      )}
       <form
         noValidate
         className="flex flex-col gap-2"
