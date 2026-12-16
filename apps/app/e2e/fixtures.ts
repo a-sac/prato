@@ -100,12 +100,6 @@ export async function expectNoAxeViolations(page: Page, include?: string[]): Pro
     'wcag22aa',
     'best-practice',
   ]);
-  // Axe does not scroll: on /semana (taller since the ideas hint, 027f) the sticky approve bar and
-  // the fixed tab bar sit over the lower cells at 360x640, so take them out of the flow.
-  if (new URL(page.url()).pathname === '/semana')
-    await page.locator('nav.fixed, div.sticky').evaluateAll((els) => {
-      for (const el of els) (el as HTMLElement).style.position = 'static';
-    });
   for (const selector of include ?? []) builder = builder.include(selector);
   const { violations } = await builder.analyze();
   const report = violations.map(
