@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, extname, join } from 'node:path';
 import {
@@ -167,8 +167,8 @@ export async function checkDirectory(dir: string, today: string): Promise<Summar
       if (!isPdf && !IMAGE.has(ext)) continue;
       const path = join(dir, name);
       try {
-        if ((await stat(path)).size > LIMITS.maxBytes) throw new Error('too large');
         const data = new Uint8Array(await readFile(path));
+        if (data.byteLength > LIMITS.maxBytes) throw new Error('too large');
         if (isPdf) {
           const lines = await pdfLines(data);
           const chars = lines.reduce((n, l) => n + l.text.length, 0);
