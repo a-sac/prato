@@ -3,25 +3,17 @@ import { addDays, type IsoDate } from '../dates';
 import type { PlanRulesContent } from '../plan-rules/types';
 import { PLANNER_BOUNDS, PLANNER_QUOTAS } from '../planner/bounds';
 import type { Eater, PlannerInput } from '../planner/types';
+import { eaterFromPrefs } from '../prefs/eater';
+import { defaultFoodPrefs } from '../prefs/validate';
 import type { WeekDoc } from './types';
 
 /**
- * A member as a planner eater until 028 (spec 033 AC3): their active plan's rules or `null`; no
- * sensitivities, blocked dishes, excluded foods or avoided tags; default caps and slots; every day
- * a rest day until 039.
+ * A member as a planner eater with no stored food prefs (spec 033 AC3, 028 AC3): their active plan's
+ * rules or `null`; no sensitivities, blocked dishes, excluded foods or avoided tags; default caps and
+ * slots; every day a rest day until 039. Delegates to `eaterFromPrefs`, the one mapping.
  */
 export function defaultEater(memberId: PersonId, rules: PlanRulesContent | null): Eater {
-  return {
-    memberId,
-    rules,
-    dayTypes: ['rest', 'rest', 'rest', 'rest', 'rest', 'rest', 'rest'],
-    sensitivities: [],
-    avoidTags: [],
-    blocked: [],
-    excludedFoodIds: [],
-    smallOkWeeklyCap: null,
-    personalSlots: null,
-  };
+  return eaterFromPrefs(memberId, rules, defaultFoodPrefs(), {});
 }
 
 /**
