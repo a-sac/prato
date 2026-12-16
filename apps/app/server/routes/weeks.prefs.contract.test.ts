@@ -479,7 +479,9 @@ describe('Privacy: twin runs', () => {
     const one = (await first.text()).replace(/"rev":\d+/g, '"rev":0');
     await prefsOps('a', [
       { op: 'setSensitivity', id: 'lupin', level: 'allergy' },
-      { op: 'setExcludedFood', foodId: 'pepino', excluded: true },
+      // A food no committed bank recipe uses: excluding one that a bank idea uses would shrink the
+      // shared candidate pool and change the shared picks (the accepted ADR-042 residual).
+      { op: 'setExcludedFood', foodId: 'alperce', excluded: true },
       { op: 'setOnboarding', status: 'skipped' },
       { op: 'rate', ref: '00000000-0000-4000-8000-0000000000ff', rating: 'pass' },
       { op: 'rate', ref: bankRef('ideia-desconhecida'), rating: 'love' },
@@ -488,7 +490,7 @@ describe('Privacy: twin runs', () => {
     expect(second.status).toBe(201);
     const two = (await second.text()).replace(/"rev":\d+/g, '"rev":0');
     expect(two).toBe(one);
-    expect(two).not.toMatch(/lupin|pepino|skipped|ideia-desconhecida/);
+    expect(two).not.toMatch(/lupin|alperce|skipped|ideia-desconhecida/);
   });
 });
 
