@@ -181,7 +181,7 @@ test.describe('Importar talão', () => {
       for (const it of ticked) {
         const card = b
           .getByRole('listitem')
-          .filter({ has: b.getByRole('heading', { name: it.product, exact: true }) });
+          .filter({ has: b.getByRole('heading', { name: new RegExp(`^${it.product}( \\(|$)`) }) });
         await expect(card.getByText(new RegExp(it.price)).first()).toBeVisible();
         await expect(card.getByText(st.noPrice)).toHaveCount(0);
       }
@@ -195,7 +195,7 @@ test.describe('Importar talão', () => {
       for (const it of ticked) {
         const card = b
           .getByRole('listitem')
-          .filter({ has: b.getByRole('heading', { name: it.product, exact: true }) });
+          .filter({ has: b.getByRole('heading', { name: new RegExp(`^${it.product}( \\(|$)`) }) });
         await expect(card.getByText(st.noPrice)).toBeVisible();
       }
       await expect(b.getByRole('button', { name: new RegExp(st.deletePrice) })).toHaveCount(0);
