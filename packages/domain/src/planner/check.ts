@@ -1,10 +1,11 @@
 import type { PersonId } from '../context/types';
 import { daysBetween } from '../dates';
 import type { CountRule } from '../plan-rules/types';
-import { PACKABLE_TAG, type PlannerRecipe } from '../recipes/types';
-import { SMALL_OK_WEEKLY_CAP_DEFAULT } from './bounds';
+import { FREEZES_TAG, PACKABLE_TAG, type PlannerRecipe } from '../recipes/types';
+import { PLANNER_QUOTAS, SMALL_OK_WEEKLY_CAP_DEFAULT } from './bounds';
 import { mealCells } from './cells';
 import { fitFor, hardHit, prepareEaters, smallOkHit, type PreparedEater } from './eligible';
+import { isEarlier, leftoverRoot, leftoverState } from './leftovers';
 import type {
   CheckedMeal,
   MealCell,
@@ -18,9 +19,8 @@ import type {
 const sameList = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((x, i) => x === b[i]);
 
-/** `a` is strictly before `b`: an earlier date, or lunch then dinner on the same date. */
-const earlier = (a: CheckedMeal, b: CheckedMeal): boolean =>
-  a.date < b.date || (a.date === b.date && a.meal === 'lunch' && b.meal === 'dinner');
+/** Chronological order of meals: date, lunch before dinner, then key. */
+const order = (x: CheckedMeal) => `${x.date}:${x.meal === 'lunch' ? '0' : '1'}:${x.key}`;
 
 const tagMaxRules = (p: PreparedEater): readonly (CountRule & { readonly max: number })[] =>
   (p.eater.rules?.rules ?? []).filter(
@@ -58,6 +58,18 @@ export function checkWeek(
   const firstByKey = new Map<string, CheckedMeal>();
   for (const m of week.meals) if (!firstByKey.has(m.key)) firstByKey.set(m.key, m);
 
+  // 032a: a fresh cook covers at most `maxLeftovers` reheated meals; later ones are refused.
+  const overCap = new Set<string>();
+  const dependents = new Map<string, number>();
+  for (const m of [...firstByKey.values()].sort((a, b) => (order(a) < order(b) ? -1 : 1))) {
+    if (m.leftoverOf === null) continue;
+    const root = leftoverRoot(m, firstByKey);
+    if (!root) continue;
+    const n = (dependents.get(root.key) ?? 0) + 1;
+    dependents.set(root.key, n);
+    if (n > PLANNER_QUOTAS.maxLeftovers) overCap.add(m.key);
+  }
+
   const seen = new Set<string>();
   const eaten: { meal: CheckedMeal; recipe: PlannerRecipe }[] = [];
   for (const m of week.meals) {
@@ -91,13 +103,20 @@ export function checkWeek(
     const leftover = m.leftoverOf !== null;
     if (m.leftoverOf !== null) {
       const src = firstByKey.get(m.leftoverOf);
-      const root = rootCook(m, firstByKey);
+      const root = leftoverRoot(m, firstByKey);
+      const age = root ? daysBetween(root.date, m.date) : Infinity;
+      // Beyond the fridge days only from the freezer: a `freezes` dish, at most 7 days old.
+      const ageOk =
+        leftoverState(age, input.household.rhythm, recipe.tags.includes(FREEZES_TAG)) !== 'expired';
       if (
         !src ||
         !root ||
-        !earlier(src, m) ||
+        !isEarlier(src, m) ||
         src.recipeId !== m.recipeId ||
-        daysBetween(root.date, m.date) > input.household.rhythm.fridgeDays
+        !ageOk ||
+        // Never to someone who did not eat the cook: a hidden dish stays hidden (032a privacy).
+        !m.eaters.every((id) => root.eaters.includes(id)) ||
+        overCap.has(m.key)
       ) {
         addShared('badLeftover', m.key);
       }
@@ -128,6 +147,10 @@ export function checkWeek(
         notForEveryone = true;
         addPersonal(id, { code: hit, key: m.key });
       }
+      if (leftover && p.eater.acceptsLeftovers === false) {
+        notForEveryone = true;
+        addPersonal(id, { code: 'noLeftovers', key: m.key });
+      }
       const fit = fitFor(p, recipe, m.date, m.meal);
       if (fit && !fit.ok) addPersonal(id, { code: 'excess', key: m.key });
     }
@@ -139,8 +162,7 @@ export function checkWeek(
   }
   for (const c of cells) if (!seen.has(c.key)) addShared('wrongEaters', c.key);
 
-  // Tag `max` rules over the cells each member eats, per day or per week.
-  const order = (x: CheckedMeal) => `${x.date}:${x.meal === 'lunch' ? '0' : '1'}:${x.key}`;
+  // Tag `max` rules over the cells each member eats (leftovers included), per day or per week.
   const sorted = [...eaten].sort((a, b) => (order(a.meal) < order(b.meal) ? -1 : 1));
   for (const p of prepared) {
     const id = p.eater.memberId;
@@ -179,26 +201,6 @@ export function checkWeek(
       }),
     ),
   };
-}
-
-/**
- * The fresh cook a leftover chain starts from, walking `leftoverOf` (a leftover of a leftover is as
- * old as the first cook). `undefined` when a link is missing or the chain loops.
- */
-function rootCook(
-  m: CheckedMeal,
-  byKey: ReadonlyMap<string, CheckedMeal>,
-): CheckedMeal | undefined {
-  const seen = new Set<string>([m.key]);
-  let cur = m;
-  while (cur.leftoverOf !== null) {
-    if (seen.has(cur.leftoverOf)) return undefined;
-    seen.add(cur.leftoverOf);
-    const next = byKey.get(cur.leftoverOf);
-    if (!next) return undefined;
-    cur = next;
-  }
-  return cur;
 }
 
 /** `true` iff the week has no shared violation and no personal violation for anyone. */

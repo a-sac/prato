@@ -110,17 +110,20 @@ async function seedRecipes(): Promise<Seeded> {
   for (const name of ['Arroz um', 'Arroz dois', 'Arroz três', 'Arroz quatro', 'Arroz cinco'])
     await addRecipe(recipe(name));
   await addRecipe(recipe('Torrada', { meals: ['lunch'], tags: ['breakfast', 'snack'] }));
+  // The quickest dish, so it ranks first among equals in swap options (deterministic under the
+  // 8-option cap, whatever order the random ids fall in).
   const peanut = await addRecipe(
-    recipe(
-      'Caril de amendoim',
-      withIngredient({
+    recipe('Caril de amendoim', {
+      totalMinutes: 10,
+      activeMinutes: 5,
+      ...withIngredient({
         key: 'amendoim',
         name: 'Amendoim',
         qty: 30,
         unit: 'g',
         contains: ['peanuts'],
       }),
-    ),
+    }),
   );
   const tomato = await addRecipe(
     recipe(
@@ -197,12 +200,15 @@ async function storedPerson(personId: string): Promise<PersonWeekDoc> {
   if (!loaded.ok) throw new Error('stored person doc invalid');
   return loaded.value;
 }
-/** The stored week passes `checkAll` against the generate's input, whose eaters are constraints()'s. */
+/** The stored week passes `checkAll` against the generate's input, whose eaters are constraints()'s (leftovers off). */
 async function expectStoredValid(doc: WeekDoc) {
   const input = planned.input;
   if (!input) throw new Error('no generate input');
   const sdb = scopedDb(t.db, await scopeForPerson(t.db, hh.ids.personA));
-  expect(input.eaters).toEqual((await sdb.weekPlanning.constraints()).eaters);
+  // Generation opts every eater out of leftovers until 032c wires `eats_leftovers`.
+  expect(input.eaters).toEqual(
+    (await sdb.weekPlanning.constraints()).eaters.map((e) => ({ ...e, acceptsLeftovers: false })),
+  );
   const persons = {
     [hh.ids.personA]: await storedPerson(hh.ids.personA),
     [hh.ids.personB]: await storedPerson(hh.ids.personB),

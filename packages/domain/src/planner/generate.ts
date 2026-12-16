@@ -5,10 +5,12 @@ import type { CountRule } from '../plan-rules/types';
 import { nextFloat, seedRng } from '../random';
 import type { PlannerRecipe } from '../recipes/types';
 import type { Issue, Result } from '../result';
+import { FREEZES_TAG } from '../recipes/types';
 import { PLANNER_QUOTAS as Q, PLANNER_WEIGHTS as W, SMALL_OK_WEEKLY_CAP_DEFAULT } from './bounds';
 import { mealCells } from './cells';
 import { checkWeek } from './check';
 import { eligible, fitFor, prepareEaters, smallOkHit, type PreparedEater } from './eligible';
+import { acceptsOf, cooksForOf, leftoverPlan, leftoverRoot } from './leftovers';
 import { planPersonal } from './personal';
 import type { Fit } from './fit';
 import {
@@ -42,6 +44,12 @@ interface Placed {
 interface Option {
   readonly recipe: PlannerRecipe;
   readonly fits: Readonly<Record<PersonId, Fit | null>>;
+}
+
+/** What the search places at once: a fresh cook, then the cells it covers as leftovers. */
+interface Unit {
+  readonly cells: readonly MealCell[];
+  readonly opts: readonly Option[];
 }
 
 type CountRuleWith<K extends 'min' | 'max'> = CountRule & Readonly<Record<K, number>>;
@@ -122,6 +130,12 @@ export function fixedRefusalFor(
  * `novelty.strict` (027d) novelty never relaxes and new dishes only go to `shared` cells. Relaxation is
  * then reported from the picks alone (so explanations never depend on anyone's private data beyond
  * the pick), and diet details go to `personal` only.
+ *
+ * Leftovers (032a, ADR-094): `leftoverPlan` groups a fresh cook with the reheated meals it covers,
+ * and the search places each group as one unit: options must suit the cook and every reheated cell
+ * (`freezes` past the fridge days), and the hard caps count every cell of the unit. A unit with no
+ * pick is retried as its cook alone, its other cells queued as fresh singletons. With no candidate
+ * cell (nobody accepts leftovers) the output is the same as 030a's.
  */
 export function generateWeek(input: PlannerInput): GenerateResult {
   const v = validatePlannerInput(input);
@@ -180,23 +194,62 @@ export function generateWeek(input: PlannerInput): GenerateResult {
   }
 
   const strict = input.novelty.strict === true;
-  const fillable = cells.filter((c) => !noCookTime(c));
-  const targetKnown = Math.ceil(Q.knownShare * fillable.length);
-  const options = new Map<MealCell, Option[]>();
-  for (const c of fillable) {
-    if (fixedByKey.has(c.key)) continue;
+  const { rhythm } = input.household;
+  const cellByKey = new Map(cells.map((c) => [c.key, c]));
+
+  /**
+   * Options of a unit (a fresh cook plus the cells it covers, 032a AC3): eligible for the cook as
+   * today, and reheated (no time or equipment) on every leftover cell; `freezes` when one of them
+   * is past the fridge days. Fits are the cook's, for scoring only.
+   */
+  const optionsFor = (unit: readonly MealCell[]): Option[] => {
+    const [src, ...rest] = unit;
+    if (!src) return [];
+    const frozen = rest.some((c) => daysBetween(src.date, c.date) > rhythm.fridgeDays);
     const opts: Option[] = [];
     for (const r of recipes) {
       // 027d AC4: under `strict` a new dish only goes to a meal everyone at home shares.
-      if (strict && !r.known && c.kind !== 'shared') continue;
-      const e = eligible(r, c, prepared, input.household);
-      if (e.ok) opts.push({ recipe: r, fits: e.fits });
+      if (strict && !r.known && unit.some((c) => c.kind !== 'shared')) continue;
+      if (frozen && !r.tags.includes(FREEZES_TAG)) continue;
+      const e = eligible(r, src, prepared, input.household);
+      if (!e.ok) continue;
+      if (rest.every((c) => eligible(r, c, prepared, input.household, { reheat: true }).ok))
+        opts.push({ recipe: r, fits: e.fits });
     }
-    options.set(c, opts);
+    return opts;
+  };
+
+  // Leftover groups first (032a AC1/AC2): a group with no option drops its latest leftover.
+  const plan = leftoverPlan(cells, rhythm, acceptsOf(input.eaters), new Set(fixedByKey.keys()));
+  const units: Unit[] = [];
+  const grouped = new Set<string>();
+  for (const g of plan.groups) {
+    const src = cellByKey.get(g.source);
+    if (!src) continue;
+    let rest = g.leftovers.flatMap((k) => {
+      const c = cellByKey.get(k);
+      return c ? [c] : [];
+    });
+    let opts = optionsFor([src, ...rest]);
+    while (opts.length === 0 && rest.length > 0) {
+      rest = rest.slice(0, -1);
+      opts = optionsFor([src, ...rest]);
+    }
+    units.push({ cells: [src, ...rest], opts });
+    for (const c of [src, ...rest]) grouped.add(c.key);
   }
-  const order = [...options.entries()]
-    .sort(([a, x], [b, y]) => x.length - y.length || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
-    .map(([c]) => c);
+  for (const c of cells)
+    if (!fixedByKey.has(c.key) && !grouped.has(c.key) && !noCookTime(c))
+      units.push({ cells: [c], opts: optionsFor([c]) });
+
+  const fillable = cells.filter((c) => !noCookTime(c) || grouped.has(c.key));
+  const targetKnown = Math.ceil(Q.knownShare * fillable.length);
+  const byUnitKey = (a: Unit, b: Unit) => {
+    const x = a.cells[0]?.key ?? '';
+    const y = b.cells[0]?.key ?? '';
+    return x < y ? -1 : x > y ? 1 : 0;
+  };
+  const order = [...units].sort((a, b) => a.opts.length - b.opts.length || byUnitKey(a, b));
 
   const eatersOf = (c: MealCell) =>
     c.eaters.flatMap((id) => {
@@ -207,24 +260,31 @@ export function generateWeek(input: PlannerInput): GenerateResult {
   const inPeriod = (rule: CountRule, a: MealCell, b: MealCell) =>
     rule.per === 'week' || a.date === b.date;
 
-  /** Hard, never relaxed: tag `max` rules and the weekly `smallOk` cap of every eater. */
-  const hardOk = (r: PlannerRecipe, c: MealCell): boolean => {
-    for (const p of eatersOf(c)) {
+  /**
+   * Hard, never relaxed: tag `max` rules and the weekly `smallOk` cap of every eater, counting every
+   * cell of the unit (reheated meals are eaten too).
+   */
+  const hardOk = (r: PlannerRecipe, unit: readonly MealCell[]): boolean => {
+    for (const p of prepared) {
+      const mine = unit.filter((c) => eats(p, c));
+      if (mine.length === 0) continue;
       for (const rule of tagRules(p, 'max')) {
         if (!r.tags.includes(rule.subject.id)) continue;
-        let n = 1;
-        for (const x of placed)
-          if (
-            eats(p, x.cell) &&
-            inPeriod(rule, x.cell, c) &&
-            x.recipe.tags.includes(rule.subject.id)
-          )
-            n += 1;
-        if (n > rule.max) return false;
+        for (const c of mine) {
+          let n = mine.filter((u) => inPeriod(rule, u, c)).length;
+          for (const x of placed)
+            if (
+              eats(p, x.cell) &&
+              inPeriod(rule, x.cell, c) &&
+              x.recipe.tags.includes(rule.subject.id)
+            )
+              n += 1;
+          if (n > rule.max) return false;
+        }
       }
       if (p.smallOk.size > 0 && smallOkHit(p, r)) {
         const cap = p.eater.smallOkWeeklyCap ?? SMALL_OK_WEEKLY_CAP_DEFAULT;
-        let n = 1;
+        let n = mine.length;
         for (const x of placed) if (eats(p, x.cell) && smallOkHit(p, x.recipe)) n += 1;
         if (n > cap) return false;
       }
@@ -232,14 +292,21 @@ export function generateWeek(input: PlannerInput): GenerateResult {
     return true;
   };
 
-  const varietyOk = (r: PlannerRecipe, c: MealCell): boolean => {
+  /** One fresh cook (the unit's first cell); one protein per day on every date the unit covers. */
+  const varietyOk = (r: PlannerRecipe, unit: readonly MealCell[]): boolean => {
+    const src = unit[0];
+    if (!src) return false;
     let cooks = 0;
     for (const x of placed) {
       if (x.leftoverOf === null && x.recipe.id === r.id) {
         cooks += 1;
-        if (Math.abs(daysBetween(x.cell.date, c.date)) < Q.minRepeatGapDays) return false;
+        if (Math.abs(daysBetween(x.cell.date, src.date)) < Q.minRepeatGapDays) return false;
       }
-      if (x.cell.date === c.date && !FREE_PROTEINS.has(r.protein) && x.recipe.protein === r.protein)
+      if (
+        !FREE_PROTEINS.has(r.protein) &&
+        x.recipe.protein === r.protein &&
+        unit.some((c) => c.date === x.cell.date)
+      )
         return false;
     }
     return cooks < Q.maxFreshCooks;
@@ -247,21 +314,24 @@ export function generateWeek(input: PlannerInput): GenerateResult {
 
   const knownCount = () => placed.filter((x) => x.recipe.known).length;
   const newIds = () => new Set(placed.filter((x) => !x.recipe.known).map((x) => x.recipe.id));
+  const place = (cell: MealCell, recipe: PlannerRecipe, leftoverOf: string | null) =>
+    placed.push({ cell, idx: cellIdx.get(cell.key) ?? 0, recipe, leftoverOf, fixed: false });
 
   let rng = seedRng(input.seed);
   for (let i = 0; i < order.length; i += 1) {
-    const cell = order[i];
-    if (!cell) continue;
-    const opts = options.get(cell) ?? [];
+    const unit = order[i];
+    const cell = unit?.cells[0];
+    if (!unit || !cell) continue;
+    const opts = unit.opts;
     const jitter = opts.map(() => {
       const [x, next] = nextFloat(rng);
       rng = next;
       return x;
     });
-    const knownOnly = knownCount() + (order.length - i - 1) < targetKnown;
+    const later = order.slice(i).flatMap((u) => u.cells);
+    const knownOnly = knownCount() + (later.length - unit.cells.length) < targetKnown;
     const seenNew = newIds();
     const noveltyFull = seenNew.size >= input.novelty.maxNew;
-    const later = order.slice(i);
     const mine = eatersOf(cell);
 
     const score = (o: Option, j: number): number => {
@@ -312,20 +382,22 @@ export function generateWeek(input: PlannerInput): GenerateResult {
         const r = o.recipe;
         if (!drop.knownRatio && knownOnly && !r.known) return;
         if (!drop.novelty && noveltyFull && !r.known && !seenNew.has(r.id)) return;
-        if (!drop.variety && !varietyOk(r, cell)) return;
-        if (!hardOk(r, cell)) return;
+        if (!drop.variety && !varietyOk(r, unit.cells)) return;
+        if (!hardOk(r, unit.cells)) return;
         const s = score(o, j);
         if (!best || s > best.s) best = { o, s };
       });
     }
-    if (best)
-      placed.push({
-        cell,
-        idx: cellIdx.get(cell.key) ?? 0,
-        recipe: best.o.recipe,
-        leftoverOf: null,
-        fixed: false,
-      });
+    if (best) {
+      place(cell, best.o.recipe, null);
+      for (const c of unit.cells.slice(1)) place(c, best.o.recipe, cell.key);
+    } else if (unit.cells.length > 1) {
+      // AC3: retry the cook alone; its leftover cells are queued as fresh singletons.
+      order[i] = { cells: [cell], opts: optionsFor([cell]) };
+      for (const c of unit.cells.slice(1))
+        if (!noCookTime(c)) order.push({ cells: [c], opts: optionsFor([c]) });
+      i -= 1;
+    }
   }
 
   return { ok: true, value: draftOf(input, cells, placed, prepared, isRecent, recipes) };
@@ -356,7 +428,10 @@ function draftOf(
     relaxed.push('novelty');
   if (known < Math.ceil(Q.knownShare * filled)) relaxed.push('knownRatio');
 
-  const meals: PlannedMeal[] = cells.map((c) => {
+  const cooksFor = cooksForOf(
+    cells.map((c) => ({ key: c.key, leftoverOf: byKey.get(c.key)?.leftoverOf ?? null })),
+  );
+  const meals: PlannedMeal[] = cells.map((c, i) => {
     const x = byKey.get(c.key);
     const base = {
       key: c.key,
@@ -366,7 +441,7 @@ function draftOf(
       eaters: c.eaters,
       cook: c.cook,
       minutes: c.minutes,
-      cooksFor: [c.key],
+      cooksFor: cooksFor[i] ?? [c.key],
     };
     if (!x)
       return {
@@ -376,9 +451,12 @@ function draftOf(
         why: [],
         unfilled: noCookTime(c) ? 'noCookTime' : 'noEligibleRecipe',
       };
+    const relax = flags.get(c.key) ?? [];
     const why: SharedWhy[] = x.fixed
       ? [x.leftoverOf === null ? 'fixed' : 'leftover']
-      : sharedWhy(x, placed, flags.get(c.key) ?? [], input, isRecent);
+      : x.leftoverOf !== null
+        ? [...relax, 'leftover']
+        : sharedWhy(x, placed, relax, input, isRecent);
     return { ...base, recipeId: x.recipe.id, leftoverOf: x.leftoverOf, why };
   });
 
@@ -426,10 +504,19 @@ function relaxFlags(placed: readonly Placed[], maxNew: number): Map<string, Shar
     if (!list.includes(w)) list.push(w);
     flags.set(x.cell.key, list);
   };
+  // Meals of one cook (a dish and its leftovers) never conflict with each other.
+  const byKey = new Map(
+    placed.map((x) => [x.cell.key, { key: x.cell.key, leftoverOf: x.leftoverOf }]),
+  );
+  const rootOf = (x: Placed) => {
+    const m = byKey.get(x.cell.key);
+    return (m && leftoverRoot(m, byKey)?.key) ?? x.cell.key;
+  };
   placed.forEach((m, i) => {
     for (let j = 0; j < i; j += 1) {
       const o = placed[j];
       if (!o) continue;
+      if (m.leftoverOf !== null && rootOf(m) === rootOf(o)) continue;
       const repeat =
         m.leftoverOf === null &&
         o.leftoverOf === null &&
