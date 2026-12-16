@@ -10,6 +10,8 @@ test.skip(EXTERNAL, 'needs the synthetic API; never registers clients on a deplo
 
 const s = ptPT.screens.shopping.stores;
 
+// Own store and own product: the household shares prices across stores, and a price far from what
+// other specs recorded for the same product is held back as a jump (×3), so Arroz cru is avoided.
 test('A records a web price through Claude; B sees it as a low-confidence web price', async ({
   browser,
   playwright,
@@ -46,13 +48,13 @@ test('A records a web price through Claude; B sees it as a low-confidence web pr
     const saved = await claudeA.call('prices', {
       action: 'record',
       origin: 'web',
-      prices: [{ store, product: 'Arroz cru', cents: 189, pack: '1 kg' }],
+      prices: [{ store, product: 'Flocos de aveia', cents: 189, pack: '1 kg' }],
     });
     expect(saved.json).toMatchObject({ saved: 1, failed: [] });
 
     const b = await ctxB.newPage();
     await b.goto(`/compras/lojas/${created.id}`);
-    await expect(b.getByRole('heading', { name: 'Arroz cru' })).toBeVisible();
+    await expect(b.getByRole('heading', { name: 'Flocos de aveia' })).toBeVisible();
     await expect(b.getByText(s.source.web).first()).toBeVisible();
     await expect(b.getByText(s.confidence.low).first()).toBeVisible();
     await expectNoAxeViolations(b);
