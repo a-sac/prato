@@ -72,7 +72,7 @@ describe('affinityOf (spec 028 AC12, P8)', () => {
           const p = partnerOf(ref, alias);
           if (p !== undefined) expect(out[p]).toBe(out[ref]);
           // Independent statement of the rule.
-          const per = tastes.map((t) => {
+          const per = tastes.map((t): number => {
             const rs = [t[ref], p === undefined ? undefined : t[p]];
             if (rs.includes('pass')) return 0;
             return rs.includes('love') ? 1 : rs.includes('like') ? 0.5 : 0;
