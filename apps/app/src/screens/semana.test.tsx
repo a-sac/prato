@@ -420,4 +420,18 @@ describe('bank ideas (027f)', () => {
         .closest('[role="status"]'),
     ).not.toBeNull();
   });
+
+  it('drops the adopted line when switching to the other week', async () => {
+    const week = fakeWeek({ [starts.this]: ideaWeek() });
+    const real = week.approve.getMockImplementation();
+    week.approve.mockImplementationOnce(async (...args) => {
+      const r = await real?.(...args);
+      return r?.ok ? { ...r, adopted: 2 } : (r ?? { ok: false, error: 'network' });
+    });
+    await setup({ week });
+    await userEvent.click(await main().findByRole('button', { name: t('screens.week.approve') }));
+    await main().findByText(t('screens.week.ideas.adopted.other', { n: 2 }));
+    await userEvent.click(main().getByRole('button', { name: t('screens.week.nextWeek') }));
+    expect(main().queryByText(t('screens.week.ideas.adopted.other', { n: 2 }))).toBeNull();
+  });
 });

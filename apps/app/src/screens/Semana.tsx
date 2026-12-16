@@ -114,10 +114,11 @@ export function Semana() {
   const [note, setNote] = useState<SwapNote | null>(null);
   const [guesting, setGuesting] = useState<GuestRequest | null>(null);
   const [noRecipes, setNoRecipes] = useState(false);
-  const [adopted, setAdopted] = useState(0);
+  const [adoptedFor, setAdopted] = useState<{ start: string; n: number } | null>(null);
   const nowMs = useNowMs();
   const today = localIsoDate(nowMs, 'Europe/Lisbon');
   const start = weekStarts(nowMs)[which];
+  const adopted = adoptedFor?.start === start ? adoptedFor.n : 0;
   const query = useQuery(weekQuery(api, start));
   const loadOptions = useCallback((key: string) => api.options(start, key), [api, start]);
   const week: WeekView | null | undefined = query.data;
@@ -151,12 +152,12 @@ export function Semana() {
     setBusy(kind);
     setMessage(null);
     setNote(null);
-    setAdopted(0);
+    setAdopted(null);
     const res = await action();
     setBusy(null);
     if (res.ok) {
       await store(res);
-      if (kind === 'approve') setAdopted(res.adopted ?? 0);
+      if (kind === 'approve') setAdopted({ start, n: res.adopted ?? 0 });
       return true;
     }
     if (isCode(res.error, 'NO_RECIPES')) {
@@ -180,6 +181,7 @@ export function Semana() {
     if (!online || rev === undefined)
       return { ok: false, message: 'screens.week.swap.needsConnection', tone: 'danger' };
     setMessage(null);
+    setAdopted(null);
     const res = await api.swap(start, key, recipeId, rev);
     if (res.ok) {
       await store(res);
@@ -218,6 +220,7 @@ export function Semana() {
     if (!online || rev === undefined)
       return { ok: false, message: 'screens.week.guests.needsConnection', tone: 'warning' };
     setMessage(null);
+    setAdopted(null);
     const res = await api.setGuests(start, key, input, rev);
     if (res.ok) {
       await store(res);
@@ -360,6 +363,7 @@ export function Semana() {
                 setMessage(null);
                 setNoRecipes(false);
                 setNote(null);
+                setAdopted(null);
               }}
               className={cn(
                 'min-h-11 min-w-11 rounded-input border px-3 font-semibold',
