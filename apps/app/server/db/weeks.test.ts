@@ -54,7 +54,23 @@ describe('weekPlanning.constraints', () => {
     );
     const c = await (await sdbOf(ids.personA)).weekPlanning.constraints();
     expect(c.memberIds).toEqual([ids.personA, ids.personB]);
-    expect(Object.keys(c).sort()).toEqual(['eaters', 'memberIds', 'prefs']);
+    expect(Object.keys(c).sort()).toEqual(['eaters', 'leftovers', 'memberIds', 'prefs']);
+  });
+
+  it('032c: reads eats_leftovers of the household members only, never onto the eaters', async () => {
+    await t.query(`update person set eats_leftovers = false where id = '${ids.personB}'`);
+    await t.query(`update person set eats_leftovers = false where id = '${ids.personC}'`);
+    try {
+      for (const id of [ids.personA, ids.personB]) {
+        const c = await (await sdbOf(id)).weekPlanning.constraints();
+        expect(c.leftovers).toEqual({ [ids.personA]: true, [ids.personB]: false });
+        expect(c.eaters.every((e) => !('acceptsLeftovers' in e))).toBe(true);
+      }
+      const c = await (await sdbOf(ids.personC)).weekPlanning.constraints();
+      expect(c.leftovers).toEqual({ [ids.personC]: false });
+    } finally {
+      await t.query(`update person set eats_leftovers = true`);
+    }
   });
 });
 

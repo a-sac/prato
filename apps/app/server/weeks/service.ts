@@ -49,6 +49,7 @@ import {
   weekStart,
   type WeekDoc,
   weekViewFor,
+  withLeftoverSnapshot,
   withoutPastDays,
 } from '@prato/domain';
 import { readHouseholdContext } from '../context/store.ts';
@@ -505,7 +506,7 @@ async function plannerInputOf(
     affinity: {},
     fixed: [],
   };
-  return { input, rows, prefs: constraints.prefs };
+  return { input, rows, prefs: constraints.prefs, leftovers: constraints.leftovers };
 }
 
 export async function generate(
@@ -530,7 +531,7 @@ export async function generate(
     expected = current.rev;
   if ((current?.rev ?? null) !== expected) return fail('WEEK_STALE');
 
-  const { input, prefs } = await plannerInputOf(
+  const planned = await plannerInputOf(
     sdb,
     start,
     (household) => withoutPastDays(resolveWeek({ household, memberIds, start }).days, today),
@@ -538,15 +539,19 @@ export async function generate(
     deps,
     { includeArchived: false, memberIds, bank: 'candidates' },
   );
+  const { prefs, leftovers } = planned;
+  // 032c: leftovers go only to members who accept them now; each value is snapshotted in that
+  // member's own person doc, which later edit gates read (a change in Eu applies to new weeks).
+  const input: PlannerInput = {
+    ...planned.input,
+    eaters: planned.input.eaters.map((e) => ({
+      ...e,
+      acceptsLeftovers: leftovers[e.memberId] ?? true,
+    })),
+  };
   // The bank alone never makes a week (027e AC6).
   if (!input.recipes.some((r) => r.known)) return fail('NO_RECIPES');
-  // 032a plans leftovers for eaters who accept them; until 032c wires each member's
-  // `eats_leftovers` (and its week snapshot), every week is generated fresh as before. Only
-  // generation opts out: the gates leave it absent (= accepts), so stored leftovers stay valid.
-  const generated = generateWeek({
-    ...input,
-    eaters: input.eaters.map((e) => ({ ...e, acceptsLeftovers: false })),
-  });
+  const generated = generateWeek(input);
   if (!generated.ok) throw new WeekGenerateInvalid();
   const noPlan = new Set(input.eaters.filter((e) => e.rules === null).map((e) => e.memberId));
   // From today on; a no-plan member's slot recipes at their usual portion (031b).
@@ -563,7 +568,7 @@ export async function generate(
     ),
   };
   const servings = servingsFor(input, draft, prefs);
-  const { household: split, persons } = splitDraft(draft, input.days, servings);
+  const { household: split, persons } = splitDraft(draft, input.days, servings, leftovers);
   // Guests of a readable stored week stay on meals that still have a home cell (036 AC9).
   const carried = carryGuests(
     (await storedOrNull(sdb, start, memberIds))?.doc.guests,
@@ -753,7 +758,9 @@ async function swapContext(sdb: ScopedDb, start: string, deps: WeekDeps) {
     stored,
     persons,
     prefs,
-    input,
+    // 032c AC8: who accepts leftovers is the week's snapshot, never the current preference, so a
+    // later change in Eu never blocks an edit of this week.
+    input: { ...input, eaters: withLeftoverSnapshot(input.eaters, persons.docs) },
     offered: (id: string) => active.has(id),
     names: new Map(
       rows.flatMap((r) => {
