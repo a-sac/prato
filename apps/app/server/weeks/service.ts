@@ -598,7 +598,6 @@ export async function approve(
   // load is a 500 with nothing written, never a stored approval answered as a failure.
   const week = await viewOf(sdb, { id: stored.id, rev: rev + 1, doc }, members, today, deps);
   const refs = approved ? bankRefsOf(doc) : [];
-  const maxNew = maxNewOf((await readHouseholdContext(sdb, today)).context.novelty);
   if (refs.length === 0) {
     const written = await sdb.shared.update('week_plan', { doc, rev: rev + 1 }, (t, o) =>
       o.and(o.eq(t.id, stored.id), o.eq(t.rev, rev)),
@@ -607,6 +606,8 @@ export async function approve(
     return { ok: true, week };
   }
 
+  // Only an approval that adopts reads the novelty level (028d).
+  const maxNew = maxNewOf((await readHouseholdContext(sdb, today)).context.novelty);
   // 027e AC9/AC10: adopt the refs and store the approval in one transaction (CAS on `rev`). A
   // parallel copy of the same bank entry (`recipe_household_bank_key`) retries once, then is stale.
   const step = () =>
