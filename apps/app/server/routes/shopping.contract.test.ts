@@ -376,7 +376,8 @@ describe('household isolation (H2 = C)', () => {
     const paths = hh.h.app.routes
       .filter((r) => r.path.startsWith('/api/shopping'))
       .map((r) => `${r.method} ${r.path}`);
-    expect(paths.filter((p) => p.includes(':'))).toEqual([]);
+    // `:start` (042c generate) is a Monday, never an id.
+    expect(paths.filter((p) => p.replace('/:start/', '/').includes(':'))).toEqual([]);
   });
 });
 
