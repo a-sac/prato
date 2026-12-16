@@ -28,6 +28,7 @@ interface Cell {
   date: string;
   minutes: number;
   recipeId: string | null;
+  leftoverOf?: string | null;
   why: string[];
   eaters: string[];
 }
@@ -143,27 +144,48 @@ test('A sets Thursday dinner out and asks for a quick Friday; Semana shows both'
     const quickIds = created.slice(0, 3);
     const friday2 = after.filter((c) => c.date === friday && c.recipeId !== null);
     expect(friday2.length).toBeGreaterThan(0);
-    // Every Friday dish is within the 20 minutes. A household dish there is one of the three quick
-    // recipes; since 027f the planner may also place up to 2 "Ideias de receitas" (bank:) dishes in
-    // shared cells, which are quick too but are not among this run's recipes. Other days are not
-    // limited (the planner places slow dishes there).
+    // Every Friday meal fits the 20 minutes: either one of the three quick recipes cooked fresh, or
+    // leftovers reheated from an earlier cook of the same dish (032c; busy meals may get leftovers,
+    // spec 032 open question 3). Since 027f the planner may also place up to 2 "Ideias de receitas"
+    // (bank:) dishes in shared cells, which are quick too but are not among this run's recipes.
+    // Other days are not limited (the planner places slow dishes there).
     const isBank = (id: string | null) => id?.startsWith('bank:') === true;
     const fridayHouse = friday2.filter((c) => !isBank(c.recipeId));
     for (const c of friday2) {
-      if (!isBank(c.recipeId)) expect(quickIds, c.key).toContain(c.recipeId);
       expect(c.minutes, c.key).toBeLessThanOrEqual(20);
+      const leftoverOf = c.leftoverOf ?? null;
+      if (leftoverOf === null) {
+        if (!isBank(c.recipeId)) expect(quickIds, c.key).toContain(c.recipeId);
+      } else {
+        const source = after.find((s) => s.key === leftoverOf);
+        expect(source?.recipeId, c.key).toBe(c.recipeId);
+        // A same-day source is itself a fresh Friday meal, so it is checked as quick above.
+        expect(source !== undefined && source.date <= friday, c.key).toBe(true);
+      }
     }
+    // The name Semana must show inside Friday's card (a reheated dish may come from any recipe);
+    // a shared household cell, so B sees it too.
+    const fridayCell = fridayHouse.find((c) => c.kind === 'shared') ?? fridayHouse[0];
+    const fridayDish =
+      fridayCell === undefined
+        ? null
+        : (
+            (await (
+              await ctxA.request.get(`/api/recipes/${fridayCell.recipeId ?? ''}`)
+            ).json()) as { recipe: { content: { name: string } } }
+          ).recipe.content.name;
     expect(
       after.some((c) => c.date !== friday && c.recipeId !== null && !quickIds.includes(c.recipeId)),
     ).toBe(true);
 
-    // Semana shows both: Thursday's chip says "Fora" for A, and Friday has a quick dish.
+    // Semana shows both: Thursday's chip says "Fora" for A, and Friday has its quick (or reheated)
+    // dish inside Friday's day card, not elsewhere in the week.
     await expect(page.getByText(`Pessoa A: ${w.attendance.out}`).first()).toBeVisible();
-    // The quick dish must be inside Friday's day card, not elsewhere in the week.
-    const quickDish = new RegExp(`^Prato S4 ${run} [0-2]$`);
     const fridaySection = (p: Page) => p.locator(`section[aria-labelledby="dia-${friday}"]`);
-    if (fridayHouse.length > 0)
-      await expect(fridaySection(page).getByText(quickDish).first()).toBeVisible();
+    if (fridayDish !== null)
+      await expect(
+        fridaySection(page).getByText(fridayDish, { exact: true }).first(),
+      ).toBeVisible();
     await page.locator('nav.fixed, div.sticky').evaluateAll((els) => {
       for (const el of els) (el as HTMLElement).style.position = 'static';
     });
@@ -174,8 +196,10 @@ test('A sets Thursday dinner out and asks for a quick Friday; Semana shows both'
     await pageB.goto('/semana');
     await pageB.getByRole('button', { name: w.nextWeek }).click();
     await expect(pageB.getByText(`Pessoa A: ${w.attendance.out}`).first()).toBeVisible();
-    if (fridayHouse.length > 0)
-      await expect(fridaySection(pageB).getByText(quickDish).first()).toBeVisible();
+    if (fridayDish !== null)
+      await expect(
+        fridaySection(pageB).getByText(fridayDish, { exact: true }).first(),
+      ).toBeVisible();
   } finally {
     if (selfId !== '') {
       await ctxA.request.post('/api/household/context/ops', {

@@ -70,8 +70,13 @@ const validWith = (
   key: string,
   id: string,
 ) => {
+  // A cook's leftovers follow it (032c).
   const meals = doc.meals.map((m) =>
-    m.key === key ? { ...m, recipeId: id, leftoverOf: null } : m,
+    m.key === key
+      ? { ...m, recipeId: id, leftoverOf: null }
+      : m.leftoverOf === key
+        ? { ...m, recipeId: id }
+        : m,
   );
   const ps = Object.fromEntries(
     Object.entries(persons).map(([pid, p]) => [

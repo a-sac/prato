@@ -16,3 +16,21 @@ export {
   type SupplementDigest,
   type SupplementDigestEntry,
 } from './digest';
+export {
+  prepareReview,
+  REVIEW_CATEGORY_IDS,
+  REVIEW_DOSE_UNITS,
+  REVIEW_ISSUE_CODES,
+  reviewCategories,
+  sensitivityConflicts,
+  SOURCE_HOSTS,
+  supplementReview,
+  validateReviewContent,
+  type PreparedReview,
+  type ReviewCategory,
+  type ReviewCategoryId,
+  type ReviewContent,
+  type ReviewIssueCode,
+  type SensitivityConflict,
+  type SupplementReview,
+} from './review';

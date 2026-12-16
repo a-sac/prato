@@ -24,7 +24,7 @@ import { EQUIPMENT } from '../context/types';
 import { PERSONAL_LIMITS, SMALL_OK_WEEKLY_CAP_DEFAULT } from '../planner/bounds';
 import { mealCells } from '../planner/cells';
 import { isWeekValid } from '../planner/check';
-import { eligible, matchedBy, prepareEaters } from '../planner/eligible';
+import { eligible, prepareEaters } from '../planner/eligible';
 import { generateWeek } from '../planner/generate';
 import { checkAll } from '../planner/personal';
 import type {
@@ -38,7 +38,7 @@ import type {
 import { validatePlannerInput } from '../planner/validate';
 import { bankRef } from '../recipes/pool';
 import { RECIPE_PROTEINS } from '../recipes/types';
-import { SENSITIVITIES, SENSITIVITY_LEVELS, type Sensitivity } from '../sensitivities';
+import { matchedBy, SENSITIVITIES, SENSITIVITY_LEVELS, type Sensitivity } from '../sensitivities';
 import { componentAvoid } from '../servings/components';
 import { defaultEater } from '../week/input';
 import { blockedOf, eaterFromPrefs } from './eater';
