@@ -22,3 +22,4 @@ export * from './plan-fit';
 export * from './seasonal';
 export * from './prices';
 export * from './receipts';
+export * from './prefs';
