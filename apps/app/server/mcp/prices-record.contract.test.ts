@@ -5,6 +5,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MCP_CAPABILITY_KEYS } from '../db/scoped.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { estimateTokens } from './__tests__/tokens.ts';
 import { connectMcp, seedMcpWorld, type McpWorld } from './test/mcp-client.ts';
@@ -198,5 +199,115 @@ describe('prices record', () => {
   it('a bad shape returns the shape once', async () => {
     const r = await call('a', rec([{ store: 'x', nope: 1 }]));
     expect(r.json.shape).toEqual(expect.stringContaining('store,product,cents'));
+  });
+
+  it('a bad shape item does not hide the other failures (AC9)', async () => {
+    const r = await call(
+      'a',
+      rec([
+        { store: 'x', nope: 1 },
+        ...Array.from({ length: 6 }, () => row({ product: 'Nenhum produto assim' })),
+      ]),
+    );
+    const failed = r.json.failed as unknown[][];
+    expect(failed).toHaveLength(7);
+    expect(r.json.more).toBeUndefined();
+    expect(failed.map((f) => f[0])).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(r.json.shape).toEqual(expect.stringContaining('store,product,cents'));
+  });
+
+  it('unknownProduct suggests at most 3 names', async () => {
+    const r = await call('a', rec([row({ product: 'Leite meio' })]));
+    const f = (r.json.failed as [number, string, { suggest?: string[] }?][])[0];
+    expect(f?.[1]).toBe('unknownProduct');
+    expect((f?.[2]?.suggest ?? []).length).toBeLessThanOrEqual(3);
+  });
+
+  it('a cross-store jump reports the median unit price of the key as ref', async () => {
+    const r = await call(
+      'a',
+      rec([row({ store: 'Loja H1 Alfa', product: 'Arroz cru', cents: 5000, pack: '500 g' })]),
+    );
+    const f = (r.json.failed as [number, string, { ref: unknown; new: unknown }][])[0];
+    expect(f?.[2].ref).toEqual([110, 'kg']);
+    expect(f?.[2].new).toEqual([10000, 'kg']);
+  });
+
+  it('user prices accept dates up to 730 days back and refuse older ones', async () => {
+    const ok = await call('a', rec([row({ cents: 480, pack: '5 l', on: '2024-12-10' })], 'user'));
+    expect(ok.json).toMatchObject({ saved: 1, failed: [] });
+    const old = await call('a', rec([row({ cents: 590, pack: '6 l', on: '2024-11-01' })], 'user'));
+    expect(JSON.stringify(old.json.failed)).toContain('tooOld');
+    expect(old.json.saved).toBe(0);
+  });
+
+  it('B records as well, and C gets the same bytes for an H1 product as for a missing one', async () => {
+    const b = await call('b', rec([row({ cents: 690, pack: '7 l' })]));
+    expect(b.json).toMatchObject({ saved: 1 });
+    const c = (product: string) =>
+      call('c', rec([{ store: 'Loja H2 Alfa', product, cents: 95, pack: '1 l' }]));
+    const h1 = await c(custom('H1'));
+    const none = await c('Produto H9 sintetico');
+    expect(h1.isError).toBe(true);
+    expect(h1.text).toBe(none.text);
+    expect(h1.text).not.toContain('H1');
+    const sug = (h1.json.failed as [number, string, { suggest?: string[] }?][])[0]?.[2]?.suggest;
+    expect((sug ?? []).length).toBeLessThanOrEqual(3);
+  });
+
+  it('record responses carry only allow-listed keys', async () => {
+    const keys = new Set<string>();
+    const walk = (v: unknown) => {
+      if (Array.isArray(v)) v.forEach(walk);
+      else if (v && typeof v === 'object')
+        for (const [k, x] of Object.entries(v)) {
+          keys.add(k);
+          walk(x);
+        }
+    };
+    walk(
+      (
+        await call(
+          'a',
+          rec([
+            row({ product: 'Nenhum produto assim' }),
+            row({ store: 'Loja inexistente' }),
+            { store: 'x', nope: 1 },
+            row({ cents: 900, pack: '1 l' }),
+          ]),
+        )
+      ).json,
+    );
+    const allowed = new Set([
+      'v',
+      'saved',
+      'dup',
+      'failed',
+      'more',
+      'stores',
+      'shape',
+      'suggest',
+      'ref',
+      'new',
+      'issues',
+      'code',
+      'path',
+      'unit',
+      'max',
+    ]);
+    for (const k of keys) expect(allowed.has(k), k).toBe(true);
+    for (const bad of ['person', 'meal', 'recipe', 'plan', 'id'])
+      expect([...keys].some((k) => k.toLowerCase().includes(bad))).toBe(false);
+  });
+
+  it('the MCP capability keys are unchanged after record', () => {
+    expect([...MCP_CAPABILITY_KEYS]).toEqual([
+      'scope',
+      'own',
+      'shared',
+      'household',
+      'members',
+      'transaction',
+    ]);
   });
 });

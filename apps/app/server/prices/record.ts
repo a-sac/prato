@@ -188,7 +188,6 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
       const results: Extract<RecordResult, { ok: true }>['results'] = [];
       const skipped: SkippedPoint[] = [];
       const untrusted = input.untrusted === true;
-      let allLoaded = false;
       const pointsOf = new Map<string, PricePoint[]>();
       const load = async (spId: string): Promise<PricePoint[]> => {
         const have = pointsOf.get(spId);
@@ -199,22 +198,6 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
         const pts = rows.map(toPricePoint);
         pointsOf.set(spId, pts);
         return pts;
-      };
-
-      /** Every live store product's points, for the reference price (untrusted mode only). */
-      const loadAll = async (): Promise<void> => {
-        if (allLoaded) return;
-        allLoaded = true;
-        const rows = await tx.shared.select('price_point', {});
-        const fresh = new Map<string, PricePoint[]>();
-        for (const r of rows) {
-          if (pointsOf.has(r.storeProductId)) continue;
-          const l = fresh.get(r.storeProductId) ?? [];
-          l.push(toPricePoint(r));
-          fresh.set(r.storeProductId, l);
-        }
-        for (const [id, l] of fresh) pointsOf.set(id, l);
-        for (const sp of sps) if (!pointsOf.has(sp.id)) pointsOf.set(sp.id, []);
       };
 
       for (const [i, p] of input.points.entries()) {
@@ -269,22 +252,22 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
             : null;
         if (untrusted && previous === null) {
           // No price for this very pack: compare with what the household pays elsewhere.
-          await loadAll();
-          const live: StoreProduct[] = sps
-            .filter((s) => s.archivedAt === null)
-            .map((s) => ({
-              id: s.id,
-              key: s.itemKey,
-              unit: s.unit as IngredientUnit,
-              packSize: s.packSize,
-              loose: s.loose,
-              archived: false,
-            }));
+          // Only the live store products of this item, not the household's whole price history.
+          const sameKey = sps.filter((s) => s.archivedAt === null && s.itemKey === p.key);
+          for (const s of sameKey) await load(s.id);
+          const live: StoreProduct[] = sameKey.map((s) => ({
+            id: s.id,
+            key: s.itemKey,
+            unit: s.unit as IngredientUnit,
+            packSize: s.packSize,
+            loose: s.loose,
+            archived: false,
+          }));
           previous = referenceUnitPrice({
             key: p.key,
             unit,
             storeProducts: live,
-            points: [...pointsOf.values()].flat(),
+            points: sameKey.flatMap((s) => pointsOf.get(s.id) ?? []),
             today: input.today,
           });
         }
