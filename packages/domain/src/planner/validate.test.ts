@@ -100,6 +100,17 @@ describe('validatePlannerInput (AC1)', () => {
     );
   });
 
+  it('validates the leftover preference (032a): a boolean when present', () => {
+    expect(codes(input({ eaters: [EA, { ...EB, acceptsLeftovers: false }] }))).toEqual([]);
+    expect(codes(input({ eaters: [EA, { ...EB, acceptsLeftovers: true }] }))).toEqual([]);
+    expect(codes(input({ eaters: [EA, { ...EB, acceptsLeftovers: 'no' as never }] }))).toEqual([
+      'badShape@eaters[1].acceptsLeftovers',
+    ]);
+    expect(codes(input({ eaters: [EA, { ...EB, acceptsLeftovers: null as never }] }))).toEqual([
+      'badShape@eaters[1].acceptsLeftovers',
+    ]);
+  });
+
   it('reports bounds, steps and finiteness with numeric params only', () => {
     const bad = input({
       recipes: [

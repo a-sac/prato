@@ -220,6 +220,9 @@ export function validatePlannerInput(input: unknown): PlannerValidation {
     if (o.smallOkWeeklyCap !== null)
       num(o.smallOkWeeklyCap, `${p}.smallOkWeeklyCap`, B.smallOkWeeklyCap, true);
     if (o.personalSlots !== null) setOf(o.personalSlots, `${p}.personalSlots`, PERSONAL_SLOTS);
+    // 032a: absent means `true` (the DB default); anything but a boolean is refused.
+    if (o.acceptsLeftovers !== undefined && typeof o.acceptsLeftovers !== 'boolean')
+      err('badShape', `${p}.acceptsLeftovers`);
   });
 
   // recipes
