@@ -510,7 +510,8 @@ async function plannerInputOf(
     // novelty level sets it (028d, absent = 2).
     novelty: { maxNew, strict: true },
     recent: await recentOf(sdb, start, opts.memberIds, alias),
-    // The household's mean taste (028e): never one member's ratings on their own.
+    // The household's mean taste (028e) ranks shared cells only; each member's own single-eater
+    // cells use that member's own `Eater.affinity` (ADR-110).
     affinity: constraints.affinity,
     fixed: [],
   };

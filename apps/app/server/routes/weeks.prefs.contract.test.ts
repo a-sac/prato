@@ -347,6 +347,71 @@ describe('AC12 (028e) affinity wiring', () => {
   });
 });
 
+describe("Privacy (028e): the other member's ratings never steer my personal cells", () => {
+  /** Everyone out for lunch and dinner: no shared cells, only each member's personal slots. */
+  async function nobodyHome() {
+    const res = await api(hh.h.app, 'POST', '/api/household/context/ops', {
+      cookie: cookie('a'),
+      body: {
+        ops: [hh.ids.personA, hh.ids.personB].map((memberId) => ({
+          op: 'setAttendance',
+          memberId,
+          from: NEXT,
+          to: '2026-03-15',
+          meals: ['lunch', 'dinner'],
+          value: 'out',
+        })),
+      },
+    });
+    expect(res.status).toBe(200);
+  }
+  const norm = (text: string) => text.replace(/"rev":\d+/g, '"rev":0');
+
+  it("B's like and love of a breakfast dish leave A's personal week and A's reads byte-identical", async () => {
+    const dishes: string[] = [];
+    for (const name of ['Papas um', 'Papas dois', 'Papas três', 'Papas quatro'])
+      dishes.push(
+        await addRecipe(recipe(name, { meals: ['lunch'], tags: ['breakfast', 'snack'] })),
+      );
+    await nobodyHome();
+    await prefsOps('b', [{ op: 'setPersonalSlots', slots: [] }]);
+    let rev: number | null = null;
+    const readA = async () => {
+      const gen = await generate('a', rev);
+      expect(gen.status).toBe(201);
+      const text = await gen.text();
+      rev = (JSON.parse(text) as { week: { rev: number } }).week.rev;
+      const week = await (
+        await api(hh.h.app, 'GET', `/api/weeks/${NEXT}`, { cookie: cookie('a') })
+      ).text();
+      return {
+        bodies: [text, week].map(norm),
+        mine: await storedPerson(hh.ids.personA),
+        shared: (await storedDoc()).meals,
+      };
+    };
+    const before = await readA();
+    expect(before.shared).toEqual([]);
+    const picked = before.mine.meals.map((m) => m.recipeId);
+    // The dish A gets least: any pull towards it would show in A's picks.
+    const [target = ''] = [...dishes].sort(
+      (x, y) => picked.filter((id) => id === x).length - picked.filter((id) => id === y).length,
+    );
+    for (const rating of ['like', 'love'] as const) {
+      await prefsOps('b', [{ op: 'rate', ref: target, rating }]);
+      expect(await readA()).toEqual(before);
+    }
+    // Not vacuous: A's own love of the same dish does move A's picks and reads as a favourite.
+    await prefsOps('b', [{ op: 'rate', ref: target, rating: null }]);
+    await prefsOps('a', [{ op: 'rate', ref: target, rating: 'love' }]);
+    const own = await readA();
+    expect(own.mine).not.toEqual(before.mine);
+    expect(own.mine.meals.some((m) => m.recipeId === target && m.why.includes('favourite'))).toBe(
+      true,
+    );
+  });
+});
+
 describe('A new allergy on a stored week', () => {
   it('A can list options for and swap out each shared cell holding a dish A became allergic to', async () => {
     const s = await seedRecipes();

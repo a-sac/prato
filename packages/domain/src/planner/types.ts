@@ -122,6 +122,12 @@ export interface Eater {
    * leftovers. Absent means `true`, the DB default. A leftover cell needs every eater to accept.
    */
   readonly acceptsLeftovers?: boolean;
+  /**
+   * This person's own taste (028e, ADR-110), in [0, 1] per recipe id: ranks only their single-eater
+   * personal cells, so another member's ratings never steer (or show through) them. Absent means no
+   * taste. Shared cells use the household's `PlannerInput.affinity`.
+   */
+  readonly affinity?: Readonly<Record<string, number>>;
 }
 
 export interface FixedMeal {
@@ -155,6 +161,7 @@ export interface PlannerInput {
    */
   readonly novelty: { readonly maxNew: number; readonly strict?: boolean };
   readonly recent: readonly { readonly recipeId: string; readonly date: IsoDate }[];
+  /** The household's taste for shared cells; personal cells use each `Eater.affinity` (028e). */
   readonly affinity: Readonly<Record<string, number>>;
   readonly fixed: readonly FixedMeal[];
 }
