@@ -62,6 +62,12 @@ export interface PersonWeekDoc {
   readonly meals: readonly PersonalMeal[];
   readonly servings: readonly Serving[];
   readonly ruleShort: readonly string[];
+  /**
+   * The member's "Como sobras reaquecidas" when the week was generated (032c): edit gates build
+   * eaters from it, so a later change in Eu applies to newly generated weeks only. Absent (a doc
+   * stored before 032c) means `true`, the DB default. Own row only; never in a view.
+   */
+  readonly eatsLeftovers?: boolean;
 }
 
 /** What a write touched: a 030 cell of that kind, or the editor's own personal meals. */

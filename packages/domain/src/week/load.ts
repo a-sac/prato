@@ -3,6 +3,7 @@ import { addDays, isIsoDate, weekdayOf, type IsoDate } from '../dates';
 import { PLAN_BOUNDS } from '../plan-rules/bounds';
 import { PLANNER_BOUNDS as PB, PORTION_SCALE } from '../planner/bounds';
 import { cellKey, mealCells } from '../planner/cells';
+import { cooksForOf } from '../planner/leftovers';
 import { personalKey } from '../planner/personal';
 import {
   DIET_WHY,
@@ -170,7 +171,9 @@ const PLANNED_KEYS = [
  * A stored household week (untrusted `jsonb`) checked against the current members (ADR-056
  * pattern, ADR-067): closed schema, a Monday `start`, seven resolved days, exactly one 030 cell per
  * `mealCells(days)` entry (same key, date, meal, kind, eaters, cook and minutes), codes from the
- * const tuples, member ids from `memberIds` only. Never throws; never repairs.
+ * const tuples, member ids from `memberIds` only, and every `cooksFor` equal to `cooksForOf(meals)`
+ * (032c; a pre-032 doc holds `[key]` everywhere and no leftovers, so it still loads). Never throws;
+ * never repairs.
  */
 export function loadWeekDoc(raw: unknown, memberIds: readonly PersonId[]): Loaded<WeekDoc> {
   const r = reader();
@@ -266,6 +269,20 @@ export function loadWeekDoc(raw: unknown, memberIds: readonly PersonId[]): Loade
     if (has(o, 'unfilled')) r.code(o.unfilled, field('unfilled'), UNFILLED_CODES);
     if ((o.recipeId === null) !== has(o, 'unfilled')) r.err('badShape', field('unfilled'));
   });
+
+  // 032c: `cooksFor` is derived, never trusted. Judged once every meal's own shape passed.
+  if (meals && r.failed() === 0) {
+    const linked = meals as readonly {
+      key: string;
+      leftoverOf: string | null;
+      cooksFor: unknown;
+    }[];
+    const want = cooksForOf(linked);
+    linked.forEach((m, i) => {
+      if (JSON.stringify(m.cooksFor) !== JSON.stringify(want[i]))
+        r.err('badKey', r.at(r.at('meals', i), 'cooksFor'));
+    });
+  }
 
   const eatersOf = new Map<unknown, readonly unknown[]>(
     (meals ?? []).flatMap((m) =>
@@ -403,7 +420,8 @@ const PERSON_MEAL_KEYS = [
  * A stored person week (untrusted `jsonb`) for `memberId` in the week of `start` (ADR-067):
  * closed schema; personal meal keys are `personalKey(date, slot, memberId)` inside the week;
  * private serving keys are cell keys of that week that are shared or name `memberId`; codes come
- * from the const tuples. Never throws; never repairs.
+ * from the const tuples; an optional boolean `eatsLeftovers` (032c snapshot). Never throws; never
+ * repairs.
  */
 export function loadPersonWeekDoc(
   raw: unknown,
@@ -411,9 +429,10 @@ export function loadPersonWeekDoc(
   start: IsoDate,
 ): Loaded<PersonWeekDoc> {
   const r = reader();
-  const root = r.obj(raw, '', ['v', 'meals', 'servings', 'ruleShort']);
+  const root = r.obj(raw, '', ['v', 'meals', 'servings', 'ruleShort'], ['eatsLeftovers']);
   if (!root) return r.done(raw);
   if (root.v !== WEEK_DOC_VERSION) r.err('badVersion', 'v');
+  if (has(root, 'eatsLeftovers')) r.bool(root.eatsLeftovers, 'eatsLeftovers');
   const inWeek = (d: unknown, p: string) => {
     const s = r.date(d, p);
     if (s !== undefined && (s < start || s > addDays(start, 6))) {

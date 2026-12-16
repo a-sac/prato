@@ -75,11 +75,13 @@ function serving(s: Serving): Serving {
  * A generated draft split into what is stored (ADR-067): the household doc (resolved `days`, 030
  * cells, household servings, no approvals yet) and one person doc per member in `draft.personal`
  * (personal meals, private servings, `ruleShort`). `days` are the planner input's days.
+ * `eatsLeftovers` (032c) is each member's preference at generation, snapshotted in their own doc.
  */
 export function splitDraft(
   draft: WeekPlanDraft,
   days: readonly DayContext[],
   servings: readonly HouseholdServing[],
+  eatsLeftovers: Readonly<Record<PersonId, boolean>> = {},
 ): { household: WeekDoc; persons: Record<PersonId, PersonWeekDoc> } {
   const household: WeekDoc = {
     v: WEEK_DOC_VERSION,
@@ -105,13 +107,18 @@ export function splitDraft(
     approvedAt: null,
   };
   const persons: Record<PersonId, PersonWeekDoc> = {};
-  for (const [id, p] of Object.entries(draft.personal))
+  for (const [id, p] of Object.entries(draft.personal)) {
+    const accepts = Object.prototype.hasOwnProperty.call(eatsLeftovers, id)
+      ? eatsLeftovers[id]
+      : undefined;
     persons[id] = {
       v: WEEK_DOC_VERSION,
       meals: p.meals.map(personalMeal),
       servings: p.servings.map(serving),
       ruleShort: [...p.ruleShort],
+      ...(typeof accepts === 'boolean' ? { eatsLeftovers: accepts } : {}),
     };
+  }
   return { household, persons };
 }
 

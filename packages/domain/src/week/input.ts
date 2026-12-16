@@ -5,7 +5,26 @@ import { PLANNER_BOUNDS, PLANNER_QUOTAS } from '../planner/bounds';
 import type { Eater, PlannerInput } from '../planner/types';
 import { eaterFromPrefs } from '../prefs/eater';
 import { defaultFoodPrefs } from '../prefs/validate';
-import type { WeekDoc } from './types';
+import type { PersonWeekDoc, WeekDoc } from './types';
+
+/**
+ * Edit-gate eaters (032c AC8): each eater's `acceptsLeftovers` from the snapshot in their own stored
+ * person doc, never the current preference, so a change in Eu after generation never blocks an edit
+ * of this week. No doc or no snapshot (a pre-032c doc) leaves it absent, i.e. accepts.
+ */
+export function withLeftoverSnapshot(
+  eaters: readonly Eater[],
+  persons: Readonly<Record<PersonId, Pick<PersonWeekDoc, 'eatsLeftovers'>>>,
+): Eater[] {
+  return eaters.map((e) => {
+    const rest: Eater = { ...e };
+    delete (rest as { acceptsLeftovers?: boolean }).acceptsLeftovers;
+    const snap = Object.prototype.hasOwnProperty.call(persons, e.memberId)
+      ? persons[e.memberId]?.eatsLeftovers
+      : undefined;
+    return typeof snap === 'boolean' ? { ...rest, acceptsLeftovers: snap } : rest;
+  });
+}
 
 /**
  * A member as a planner eater with no stored food prefs (spec 033 AC3, 028 AC3): their active plan's

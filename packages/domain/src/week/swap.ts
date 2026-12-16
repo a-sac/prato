@@ -1,4 +1,5 @@
 import type { PersonId } from '../context/types';
+import { daysBetween } from '../dates';
 import { isWeekValid } from '../planner/check';
 import {
   eligible,
@@ -9,6 +10,7 @@ import {
 } from '../planner/eligible';
 import { cellServing, householdServingsFor, swapWhy } from '../planner/generate';
 import { FIT_EPSILON, PERSONAL_LIMITS } from '../planner/bounds';
+import { cooksForOf, leftoverState } from '../planner/leftovers';
 import { checkAll, PERSONAL_SLOT_TAG, personalOverages } from '../planner/personal';
 import type {
   MealCell,
@@ -20,6 +22,7 @@ import type {
   Violation,
   WeekCheck,
 } from '../planner/types';
+import { FREEZES_TAG } from '../recipes/types';
 import { DEFAULT_PORTION_PREF } from '../servings/bounds';
 import type { HouseholdServing, PortionPref } from '../servings/types';
 import { afterEdit } from './approval';
@@ -69,20 +72,44 @@ const cellOf = (m: PlannedMeal): MealCell => ({
   packable: m.kind === 'lunchbox',
 });
 
+/**
+ * The cells a swap of `target` writes (032c AC8): a fresh cook and every leftover whose chain root
+ * it is (from `leftoverOf` via `cooksForOf`, never a stored `cooksFor`), the cook first; a leftover
+ * alone (it is detached); nothing for a personal meal.
+ */
+function groupOf(doc: Pick<WeekDoc, 'meals'>, target: SwapTarget): readonly PlannedMeal[] {
+  if (target.kind !== 'cell') return [];
+  const m = target.meal;
+  if (m.leftoverOf !== null) return [m];
+  const i = doc.meals.findIndex((x) => x.key === m.key);
+  const keys = new Set(cooksForOf(doc.meals)[i] ?? []);
+  return [m, ...doc.meals.filter((x) => x.key !== m.key && keys.has(x.key))];
+}
+
+const cellFields = (m: PlannedMeal) => ({
+  key: m.key,
+  date: m.date,
+  meal: m.meal,
+  kind: m.kind,
+  eaters: [...m.eaters],
+  cook: m.cook,
+  minutes: m.minutes,
+});
+
+/** The swapped cell itself: always a fresh cook (a swapped leftover is detached, 032c AC8). */
 function swappedCell(m: PlannedMeal, r: PlannerRecipe): PlannedMeal {
+  // `cooksFor` is recomputed for the whole week once every cell is in place.
+  return { ...cellFields(m), recipeId: r.id, leftoverOf: null, cooksFor: [m.key], why: swapWhy(r) };
+}
+
+/** A leftover of the swapped cook: it follows the new dish and stays a leftover (032c AC8). */
+function followingLeftover(m: PlannedMeal, r: PlannerRecipe): PlannedMeal {
   return {
-    key: m.key,
-    date: m.date,
-    meal: m.meal,
-    kind: m.kind,
-    eaters: [...m.eaters],
-    cook: m.cook,
-    minutes: m.minutes,
+    ...cellFields(m),
     recipeId: r.id,
-    // A swapped leftover becomes a fresh cook; a source keeps its batch (a broken leftover fails the gate).
-    leftoverOf: null,
-    cooksFor: m.leftoverOf === null ? [...m.cooksFor] : [m.key],
-    why: swapWhy(r),
+    leftoverOf: m.leftoverOf,
+    cooksFor: [],
+    why: ['leftover'],
   };
 }
 
@@ -118,9 +145,23 @@ function substituted(
   prefs: Readonly<Record<PersonId, PortionPref>>,
 ): { meals: PlannedMeal[]; persons: Record<PersonId, PersonWeekDoc> } {
   if (target.kind === 'cell') {
-    const next = swappedCell(target.meal, recipe);
+    const group = new Set(groupOf(doc, target).map((m) => m.key));
+    const meals = doc.meals.map((m) =>
+      !group.has(m.key)
+        ? m
+        : m.key === target.meal.key
+          ? swappedCell(m, recipe)
+          : followingLeftover(m, recipe),
+    );
+    // 032c: never trust a stored `cooksFor`; derive every one from `leftoverOf` after the write.
+    const covers = cooksForOf(meals);
     return {
-      meals: doc.meals.map((m) => (m.key === next.key ? next : m)),
+      meals: meals.map((m, i) => {
+        const cooksFor = covers[i] ?? [m.key];
+        return JSON.stringify(cooksFor) === JSON.stringify(m.cooksFor)
+          ? m
+          : { ...m, cooksFor: [...cooksFor] };
+      }),
       persons: { ...persons },
     };
   }
@@ -143,12 +184,27 @@ function candidates(
   prepared: readonly PreparedEater[],
   target: SwapTarget,
   viewer: PersonId,
+  group: readonly PlannedMeal[],
 ): PlannerRecipe[] {
   const current = target.meal.recipeId;
   if (target.kind === 'cell') {
-    const cell = cellOf(target.meal);
+    const m = target.meal;
+    // A leftover is offered fresh dishes only where one can be cooked: time, or a lunch box.
+    if (m.leftoverOf !== null && m.minutes === 0 && m.kind !== 'lunchbox') return [];
+    const cell = cellOf(m);
+    const [, ...leftovers] = group;
+    const { rhythm } = input.household;
+    // A cook's leftovers follow it (032c AC8): the dish must also be valid reheated on each of them,
+    // within the fridge days, or from the freezer when it `freezes`.
     return input.recipes.filter(
-      (r) => r.id !== current && eligible(r, cell, prepared, input.household).ok,
+      (r) =>
+        r.id !== current &&
+        eligible(r, cell, prepared, input.household).ok &&
+        leftovers.every(
+          (l) =>
+            leftoverState(daysBetween(m.date, l.date), rhythm, r.tags.includes(FREEZES_TAG)) !==
+              'expired' && eligible(r, cellOf(l), prepared, input.household, { reheat: true }).ok,
+        ),
     );
   }
   const p = prepared.find((e) => e.eater.memberId === viewer);
@@ -167,7 +223,9 @@ function candidates(
 /**
  * Up to `limit` recipe ids `viewer` may put under `key` (spec 033d AC9), or `null` when the key is
  * not theirs to swap (`swapTarget`). A 030 cell offers recipes that pass `eligible` for every eater;
- * an own personal meal offers recipes tagged for its slot. Ranked: not used elsewhere this week,
+ * on a fresh cook with leftovers, also reheated on every leftover within its age (they follow the
+ * dish, 032c AC8); on a leftover, fresh dishes only when it has cooking time or is a lunch box (the
+ * write detaches it). An own personal meal offers recipes tagged for its slot. Ranked: not used elsewhere this week,
  * not recent, fewer minutes, id; each one introduces no violation on the substituted week
  * (`introduced`: `checkAll` before and after, at most `SWAP_LIMITS.checks` checks), so a violation
  * the stored week already had from someone's later private change never empties the list.
@@ -220,7 +278,7 @@ function ranked(
   for (const m of own(persons, viewer)?.meals ?? [])
     if (m.key !== key && m.recipeId !== null) used.add(m.recipeId);
   const recent = new Set(input.recent.map((r) => r.recipeId));
-  return candidates(input, prepared, target, viewer)
+  return candidates(input, prepared, target, viewer, groupOf(doc, target))
     .filter((r) => offered(r.id))
     .sort(
       (a, b) =>
@@ -303,8 +361,8 @@ function worseFor(
   before: readonly Violation[] | undefined,
   after: readonly Violation[],
   p: PreparedEater | undefined,
-  key: string,
-  date: string,
+  keys: ReadonlySet<string>,
+  dates: ReadonlySet<string>,
   dateOf: (key: string) => string | undefined,
   cellKeys: ReadonlySet<string>,
   oldRecipe: PlannerRecipe | undefined,
@@ -321,11 +379,11 @@ function worseFor(
   const samePeriod = (v: Violation, ruleId: string | undefined) => {
     if (ruleId === undefined || !perDay(ruleId)) return true;
     const d = dateOf(v.key);
-    return d === undefined || d === date;
+    return d === undefined || dates.has(d);
   };
   for (const v of after) {
     if (AGGREGATE.has(v.code)) continue;
-    if (v.key === key || !prior.has(violationId(v))) return true;
+    if (keys.has(v.key) || !prior.has(violationId(v))) return true;
   }
   const over = (ruleId: string | undefined) =>
     after.some((v) =>
@@ -366,15 +424,21 @@ export function introduced(
   oldRecipe: PlannerRecipe | undefined,
   newRecipe: PlannerRecipe,
   ownGrew: boolean,
+  group: readonly PlannedMeal[] = target.kind === 'cell' ? [target.meal] : [],
 ): WeekCheck {
-  const key = target.meal.key;
+  // Every cell the swap writes (a cook and its leftovers, 032c) counts as swapped.
+  const written = target.kind === 'cell' ? group : [];
+  const keys = new Set([target.meal.key, ...written.map((m) => m.key)]);
+  const dates = new Set([target.meal.date, ...written.map((m) => m.date)]);
   const priorShared = new Set(before.shared.map(violationId));
-  const shared = after.shared.filter((v) => v.key === key || !priorShared.has(violationId(v)));
+  const shared = after.shared.filter((v) => keys.has(v.key) || !priorShared.has(violationId(v)));
   const cellDates = new Map(next.meals.map((m) => [m.key, m.date]));
   const cellKeys = new Set(cellDates.keys());
   const personal: Record<PersonId, WeekCheck['personal'][PersonId]> = {};
   const eats = (id: PersonId) =>
-    target.kind === 'personal' ? id === viewer : target.meal.eaters.includes(id);
+    target.kind === 'personal'
+      ? id === viewer
+      : [target.meal, ...written].some((m) => m.eaters.includes(id));
   for (const [id, list] of Object.entries(after.personal)) {
     if (list.length === 0) continue;
     const theirs = new Map((hasOwn(next.persons, id)?.meals ?? []).map((m) => [m.key, m.date]));
@@ -389,8 +453,8 @@ export function introduced(
           hasOwn(before.personal, id),
           list,
           p,
-          key,
-          target.meal.date,
+          keys,
+          dates,
           dateOf,
           cellKeys,
           oldRecipe,
@@ -454,6 +518,7 @@ function verdict(
       old,
       recipe,
       target.kind === 'personal' && ownOverageGrew(input, doc, persons, next, viewer),
+      groupOf(doc, target),
     ),
     viewer,
   );
@@ -552,33 +617,41 @@ export function applySwap(
     };
   }
 
-  const cell = next.meals.find((m) => m.key === key) ?? target.meal;
+  // The swapped cook and every leftover that follows it (032c), each sized for its own slot.
+  const group = new Set(groupOf(doc, target).map((m) => m.key));
+  const cells = next.meals.filter((m) => group.has(m.key));
+  const cell = cells.find((m) => m.key === key) ?? target.meal;
   const changed: Record<PersonId, PersonWeekDoc> = {};
-  const own: Record<PersonId, Serving> = {};
-  for (const memberId of cell.eaters) {
-    const e = input.eaters.find((x) => x.memberId === memberId);
-    const p = prepared.find((x) => x.eater.memberId === memberId);
-    const stored = hasOwn(persons, memberId);
-    if (e?.rules && p && stored) {
-      const serving = cellServing(p, recipe, cell);
-      const servings = stored.servings.some((s) => s.key === key)
-        ? stored.servings.map((s) => (s.key === key ? serving : s))
-        : [...stored.servings, serving];
-      changed[memberId] = { ...stored, servings };
-      own[memberId] = serving;
+  const fresh = new Map<string, HouseholdServing[]>();
+  for (const c of cells) {
+    const own: Record<PersonId, Serving> = {};
+    for (const memberId of c.eaters) {
+      const e = input.eaters.find((x) => x.memberId === memberId);
+      const p = prepared.find((x) => x.eater.memberId === memberId);
+      const stored = hasOwn(changed, memberId) ?? hasOwn(persons, memberId);
+      if (e?.rules && p && stored) {
+        const serving = cellServing(p, recipe, c);
+        const servings = stored.servings.some((s) => s.key === c.key)
+          ? stored.servings.map((s) => (s.key === c.key ? serving : s))
+          : [...stored.servings, serving];
+        changed[memberId] = { ...stored, servings };
+        own[memberId] = serving;
+      }
     }
+    const served = householdServingsFor(c, recipe, (id) => hasOwn(own, id), prefs, input);
+    if (!served.ok) return { ok: false, error: 'invalid' };
+    fresh.set(c.key, served.value);
   }
-  const served = householdServingsFor(cell, recipe, (id) => hasOwn(own, id), prefs, input);
-  if (!served.ok) return { ok: false, error: 'invalid' };
-  const fresh = served.value;
-  const servings: HouseholdServing[] = next.meals.flatMap((m) =>
-    m.key === key ? fresh : doc.servings.filter((s) => s.mealKey === m.key),
+  const servings: HouseholdServing[] = next.meals.flatMap(
+    (m) => fresh.get(m.key) ?? doc.servings.filter((s) => s.mealKey === m.key),
   );
   const byId = new Map(input.recipes.map((r) => [r.id, r]));
   const picked = next.meals.flatMap((m) => {
     const r = m.recipeId === null ? undefined : byId.get(m.recipeId);
     return r ? [r] : [];
   });
+  // A cook's leftover on a shared cell changes household data too (approvals follow it).
+  const kind = cells.some((m) => m.kind === 'shared') ? 'shared' : cell.kind;
   const household = afterEdit(
     {
       ...doc,
@@ -593,11 +666,11 @@ export function applySwap(
     },
     memberIds,
     viewer,
-    cell.kind,
+    kind,
   );
   return {
     ok: true,
-    kind: cell.kind,
+    kind,
     household,
     persons: changed,
     undo: undoFor(household, changed),
