@@ -108,8 +108,8 @@ test.describe('Orçamento e loja principal', () => {
         });
       }
       // The household list is shared with the rest of the suite: lines other specs left behind
-      // would push Loja Um under the comparison coverage and hide the budget sentence. Price them
-      // in Loja Um too (loose, cheap); the store and its prices are archived in `finally`.
+      // would push Loja Barra Um under the comparison coverage and hide the budget sentence. Price them
+      // in Loja Barra Um too (loose, cheap); the store and its prices are archived in `finally`.
       const listRes = await a.request.get('/api/shopping');
       expect(listRes.ok()).toBe(true);
       const { items } = (await listRes.json()) as { items: { key: string }[] };
