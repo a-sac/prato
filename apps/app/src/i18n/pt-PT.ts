@@ -1317,8 +1317,9 @@ export const ptPT = {
     prefs: {
       row: 'Preferências alimentares',
       title: 'Preferências alimentares',
+      // Until 028c ships Alergias/Intolerâncias, the intro promises only what the screen does.
       intro:
-        'O Prato usa isto para não te propor pratos que não podes ou não queres comer, também nas refeições partilhadas. A outra pessoa da casa não vê as tuas escolhas.',
+        'O Prato usa isto para propor menos os pratos que preferes evitar, também nas refeições partilhadas. A outra pessoa da casa não vê as tuas escolhas.',
       private: 'Só tu vês isto.',
       avoid: {
         title: 'Prefiro evitar',
