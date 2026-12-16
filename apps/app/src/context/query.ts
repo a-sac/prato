@@ -39,7 +39,7 @@ export function householdContextQuery(api: ContextApi) {
 }
 
 export type Section =
-  'week' | 'sick' | 'equipment' | 'rhythm' | 'cooking' | 'pattern' | 'away' | 'events';
+  'week' | 'shopping' | 'sick' | 'equipment' | 'rhythm' | 'cooking' | 'pattern' | 'away' | 'events';
 
 interface WriteVars {
   ops: HouseholdOp[];
