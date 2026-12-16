@@ -8,6 +8,7 @@ import { resolveProduct } from '@prato/domain';
 import { buildIndex } from '../products/reference.ts';
 import { MCP_CAPABILITY_KEYS } from '../db/scoped.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
+import { api } from '../http/test/api.ts';
 import { estimateTokens } from './__tests__/tokens.ts';
 import { connectMcp, seedMcpWorld, textOf, type McpWorld } from './test/mcp-client.ts';
 import { api } from '../http/test/api.ts';
@@ -442,5 +443,35 @@ describe('prices privacy (twin households)', () => {
     );
     for (const bad of ['person', 'meal', 'recipe', 'plan', 'id'])
       expect([...keys].some((k) => k.toLowerCase().includes(bad))).toBe(false);
+  });
+});
+
+// Last: it stamps both households' lists, which the tests above do not expect.
+describe('prices never carries the list source stamp (042c review)', () => {
+  it('by key or by value, for every action and member', async () => {
+    for (const who of [
+      { app: w.h.app, cookie: w.cookies.a },
+      { app: w.hc.app, cookie: w.cookies.c },
+    ]) {
+      const res = await api(who.app, 'POST', '/api/shopping/2026-11-30/generate', {
+        cookie: who.cookie,
+        body: { rev: null },
+      });
+      expect(res.status).toBe(200);
+    }
+    const stamps = await t.query<{ source_stamp: string }>(
+      'select source_stamp from shopping_list',
+    );
+    expect(stamps.length).toBe(2);
+    for (const args of [{ action: 'estimate' }, { action: 'stale' }])
+      for (const who of ['a', 'b', 'c'] as const) {
+        const r = await call(who, args);
+        expect(r.isError).toBe(false);
+        for (const { source_stamp: stamp } of stamps) {
+          expect(stamp).toMatch(/^[0-9a-f]{32}$/);
+          expect(r.text, JSON.stringify(args)).not.toContain(stamp);
+        }
+        expect(r.text, JSON.stringify(args)).not.toMatch(/source_?stamp/i);
+      }
   });
 });
