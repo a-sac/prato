@@ -242,11 +242,25 @@ describe('recordDigest', () => {
           const j = JSON.parse(text) as { failed: unknown[]; more?: number; shape: string };
           expect(j.shape).toBe(PRICE_RECORD_SHAPE);
           expect(j.failed.length + (j.more ?? 0)).toBe(failed.length);
-          expect(utf8Bytes(text)).toBeLessThanOrEqual(PRICES_BRIEF_BYTES);
+          expect(withoutShape(text)).toBeLessThanOrEqual(PRICES_BRIEF_BYTES);
         },
       ),
       RUN,
     );
+  });
+  it('lists every failure of a mixed call when the shape is requested (AC9)', () => {
+    const failed = Array.from({ length: 6 }, (_, i) => ({
+      i,
+      code: i === 0 ? 'badShape' : 'unknownProduct',
+    }));
+    const j = JSON.parse(recordDigest({ saved: 0, dup: 0, failed, withShape: true })) as {
+      failed: unknown[];
+      more?: number;
+      shape: string;
+    };
+    expect(j.failed).toHaveLength(6);
+    expect(j.more).toBeUndefined();
+    expect(j.shape).toBe(PRICE_RECORD_SHAPE);
   });
   it('trims the suggestions of a lone failure made of the longest tag names', () => {
     const name = `a${'<'.repeat(59)}`;
@@ -258,7 +272,7 @@ describe('recordDigest', () => {
         stores: ['Alfa', 'Beta'],
         withShape,
       });
-      expect(utf8Bytes(text)).toBeLessThanOrEqual(PRICES_BRIEF_BYTES);
+      expect(withoutShape(text)).toBeLessThanOrEqual(PRICES_BRIEF_BYTES);
       expect(text).not.toMatch(/[<>]/);
     }
     const emoji = '😀'.repeat(60);

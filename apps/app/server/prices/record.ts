@@ -13,10 +13,12 @@ import {
   type PricePoint,
   type PriceSource,
   PRICE_BOUNDS,
+  referenceUnitPrice,
   unitPrice,
   validatePricePoint,
   type UnitPrice,
   type Freshness,
+  type StoreProduct,
   loosePackSize,
 } from '@prato/domain';
 import { retryOnUnique } from '../db/errors.ts';
@@ -60,6 +62,23 @@ export interface RecordInput {
   source: PriceSource;
   today: IsoDate;
   points: readonly PriceInput[];
+  /**
+   * Model-provided points (spec 063, AC8): a failing point is skipped and reported instead of
+   * aborting; an identical resend is a `dup`; the jump is also checked against the household's
+   * reference unit price; a promo needs a current regular price for its pack.
+   */
+  untrusted?: boolean;
+}
+
+/** A point `untrusted` mode left out. */
+export interface SkippedPoint {
+  /** Index in `points`. */
+  index: number;
+  code: 'invalid' | 'priceJump' | 'limit' | 'noRegular' | 'dup' | 'unknownStore' | 'unknownProduct';
+  issues?: { code: string; path: string }[];
+  /** `priceJump`: the reference and the new unit price, cents per kg, l or unit. */
+  ref?: UnitPrice | null;
+  next?: UnitPrice;
 }
 
 export interface RecordIssue {
@@ -78,6 +97,8 @@ export type RecordResult =
         /** The label this point wrote (receipt source, label was empty before); else null. */
         filledLabel: string | null;
       }[];
+      /** Only `untrusted` mode skips points; empty otherwise. */
+      skipped: SkippedPoint[];
     }
   | { ok: false; code: 'INVALID_BODY'; issues: RecordIssue[] }
   | { ok: false; code: 'STORE_NOT_FOUND' | 'PRODUCT_NOT_FOUND' | 'STORE_PRODUCT_LIMIT' }
@@ -165,6 +186,8 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
       const sps = await tx.shared.select('store_product', {});
       let liveCount = sps.filter((s) => s.archivedAt === null).length;
       const results: Extract<RecordResult, { ok: true }>['results'] = [];
+      const skipped: SkippedPoint[] = [];
+      const untrusted = input.untrusted === true;
       const pointsOf = new Map<string, PricePoint[]>();
       const load = async (spId: string): Promise<PricePoint[]> => {
         const have = pointsOf.get(spId);
@@ -178,6 +201,9 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
       };
 
       for (const [i, p] of input.points.entries()) {
+        const skip = (s: Omit<SkippedPoint, 'index'>): void => {
+          skipped.push({ index: i, ...s });
+        };
         const label = cleanLabel(p.label);
         if (label === undefined) {
           throw new Abort({
@@ -186,9 +212,21 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
             issues: [{ code: 'badLabel', path: 'label', index: i }],
           });
         }
-        if (!liveStores.has(p.storeId)) throw new Abort({ ok: false, code: 'STORE_NOT_FOUND' });
+        if (!liveStores.has(p.storeId)) {
+          if (untrusted) {
+            skip({ code: 'unknownStore' });
+            continue;
+          }
+          throw new Abort({ ok: false, code: 'STORE_NOT_FOUND' });
+        }
         const product = index.products.get(p.key);
-        if (!product) throw new Abort({ ok: false, code: 'PRODUCT_NOT_FOUND' });
+        if (!product) {
+          if (untrusted) {
+            skip({ code: 'unknownProduct' });
+            continue;
+          }
+          throw new Abort({ ok: false, code: 'PRODUCT_NOT_FOUND' });
+        }
         const unit = product.unit;
         const loose = p.loose === true;
         const packSize = loose ? loosePackSize(unit) : p.packSize;
@@ -203,7 +241,7 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
         );
         const previousPts = existing ? await load(existing.id) : [];
         const prevEff = effectivePrice(previousPts, input.today);
-        const previous =
+        let previous =
           existing && prevEff
             ? unitPrice({
                 priceCents: prevEff.point.priceCents,
@@ -212,6 +250,27 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
                 loose,
               })
             : null;
+        if (untrusted && previous === null) {
+          // No price for this very pack: compare with what the household pays elsewhere.
+          // Only the live store products of this item, not the household's whole price history.
+          const sameKey = sps.filter((s) => s.archivedAt === null && s.itemKey === p.key);
+          for (const s of sameKey) await load(s.id);
+          const live: StoreProduct[] = sameKey.map((s) => ({
+            id: s.id,
+            key: s.itemKey,
+            unit: s.unit as IngredientUnit,
+            packSize: s.packSize,
+            loose: s.loose,
+            archived: false,
+          }));
+          previous = referenceUnitPrice({
+            key: p.key,
+            unit,
+            storeProducts: live,
+            points: sameKey.flatMap((s) => pointsOf.get(s.id) ?? []),
+            today: input.today,
+          });
+        }
         const v = validatePricePoint(
           {
             priceCents: p.priceCents,
@@ -227,6 +286,13 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
           { today: input.today, previous },
         );
         if (!v.ok) {
+          if (untrusted) {
+            skip({
+              code: 'invalid',
+              issues: (v.issues ?? []).map((x) => ({ code: x.code, path: x.path })),
+            });
+            continue;
+          }
           throw new Abort({
             ok: false,
             code: 'INVALID_BODY',
@@ -234,6 +300,28 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
           });
         }
         const pt = v.value;
+        if (untrusted) {
+          const same = previousPts.some(
+            (q) =>
+              q.priceCents === pt.priceCents &&
+              q.observedOn === pt.observedOn &&
+              q.source === pt.source &&
+              q.promoUntil === pt.promoUntil &&
+              q.promoMinPacks === pt.promoMinPacks,
+          );
+          if (same) {
+            skip({ code: 'dup' });
+            continue;
+          }
+          if (pt.promoUntil !== null && !prevEff) {
+            skip({ code: 'noRegular' });
+            continue;
+          }
+          if (pt.jump && p.confirm !== true) {
+            skip({ code: 'priceJump', ref: previous, next: pt.unitPrice });
+            continue;
+          }
+        }
         if (pt.jump && p.confirm !== true) {
           throw new Abort({
             ok: false,
@@ -247,6 +335,10 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
         let filledLabel: string | null = null;
         if (sp?.archivedAt != null) {
           if (liveCount >= PRICE_BOUNDS.storeProductsMax) {
+            if (untrusted) {
+              skip({ code: 'limit' });
+              continue;
+            }
             throw new Abort({ ok: false, code: 'STORE_PRODUCT_LIMIT' });
           }
           const [row] = await tx.shared.update('store_product', { archivedAt: null }, (t, o) =>
@@ -258,6 +350,10 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
           sps[sps.indexOf(existing as StoreProductRow)] = row;
         } else if (!sp) {
           if (liveCount >= PRICE_BOUNDS.storeProductsMax) {
+            if (untrusted) {
+              skip({ code: 'limit' });
+              continue;
+            }
             throw new Abort({ ok: false, code: 'STORE_PRODUCT_LIMIT' });
           }
           const [row] = await tx.shared.insert('store_product', {
@@ -304,7 +400,7 @@ async function run(sdb: PriceDb, input: RecordInput): Promise<RecordResult> {
         const sp = sps.find((s) => s.id === r.storeProductId);
         if (sp) r.summary = summarise(sp, pointsOf.get(sp.id) ?? [], input.today);
       }
-      return { ok: true as const, results };
+      return { ok: true as const, results, skipped };
     });
   } catch (err) {
     if (err instanceof Abort) return err.result;
