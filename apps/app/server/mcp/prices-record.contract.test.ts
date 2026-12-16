@@ -300,6 +300,44 @@ describe('prices record', () => {
       expect([...keys].some((k) => k.toLowerCase().includes(bad))).toBe(false);
   });
 
+  it('skips new and archived-restore packs as limit at the cap, but still saves existing ones (AC8)', async () => {
+    const hh = w.ids.h1;
+    const sp = (pack: number) =>
+      `(select sp.id from store_product sp join store st on st.id = sp.store_id
+         where st.name = 'Loja H1 Beta' and sp.item_key = '${MILK}' and sp.pack_size = ${String(pack)})`;
+    await t.query(`update store_product set archived_at = now() where id = ${sp(2000)}`);
+    await t.query(
+      `insert into store_product (household_id, store_id, item_key, unit, pack_size)
+       select '${hh}', (select id from store where name = 'Loja H1 Alfa'), 'name:fill' || g, 'g', 100
+       from generate_series(1, 3000 - (select count(*) from store_product
+         where household_id = '${hh}' and archived_at is null)::int) g`,
+    );
+    try {
+      const r = await call(
+        'a',
+        rec([
+          row({ cents: 780, pack: '9 l' }),
+          row({ cents: 96, pack: '1 l' }),
+          row({ cents: 98, pack: '2 l' }),
+        ]),
+      );
+      expect(r.isError).toBe(false);
+      expect(r.json.saved).toBe(1);
+      const failed = r.json.failed as [number, string][];
+      expect(failed.map((f) => [f[0], f[1]])).toEqual([
+        [0, 'limit'],
+        [2, 'limit'],
+      ]);
+      const [{ n }] = (await t.query<{ n: string }>(
+        `select count(*) as n from store_product where id = ${sp(2000)} and archived_at is not null`,
+      )) as [{ n: string }];
+      expect(Number(n)).toBe(1);
+    } finally {
+      await t.query(`delete from store_product where item_key like 'name:fill%'`);
+      await t.query(`update store_product set archived_at = null where id = ${sp(2000)}`);
+    }
+  });
+
   it('the MCP capability keys are unchanged after record', () => {
     expect([...MCP_CAPABILITY_KEYS]).toEqual([
       'scope',
