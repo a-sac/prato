@@ -11,7 +11,6 @@ import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { api } from '../http/test/api.ts';
 import { estimateTokens } from './__tests__/tokens.ts';
 import { connectMcp, seedMcpWorld, textOf, type McpWorld } from './test/mcp-client.ts';
-import { api } from '../http/test/api.ts';
 import { addItem, mkProduct, mkStore, setPrice, uuid, type Who } from './test/prices-seed.ts';
 
 let t: TestDb;
@@ -20,7 +19,9 @@ const now = new Date('2026-12-02T10:00:00Z');
 const RICE = 'food:arroz-cru';
 const MILK = 'food:leite-meio-gordo';
 
-beforeEach(() => {
+// The clock is fixed, so the per-user `/mcp` window never rolls over; each test starts with a fresh bucket.
+beforeEach(async () => {
+  await t.query('delete from auth_rate_limit');
   return () => {
     vi.restoreAllMocks();
   };

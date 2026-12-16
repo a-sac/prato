@@ -317,11 +317,12 @@ describe('prices record', () => {
         'a',
         rec([
           row({ cents: 780, pack: '9 l' }),
-          row({ cents: 96, pack: '1 l' }),
+          // The 1 l pack already exists; an earlier test left it at 900, so 96 needs confirm.
+          row({ cents: 96, pack: '1 l', confirm: true }),
           row({ cents: 98, pack: '2 l' }),
         ]),
       );
-      expect(r.isError).toBe(false);
+      expect(r.isError, r.text).toBe(false);
       expect(r.json.saved).toBe(1);
       const failed = r.json.failed as [number, string][];
       expect(failed.map((f) => [f[0], f[1]])).toEqual([
