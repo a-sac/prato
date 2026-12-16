@@ -146,12 +146,16 @@ test('A sets Thursday dinner out and asks for a quick Friday; Semana shows both'
     expect(friday2.length).toBeGreaterThan(0);
     // Every Friday meal fits the 20 minutes: either one of the three quick recipes cooked fresh, or
     // leftovers reheated from an earlier cook of the same dish (032c; busy meals may get leftovers,
-    // spec 032 open question 3). Other days are not limited (the planner places slow dishes there).
+    // spec 032 open question 3). Since 027f the planner may also place up to 2 "Ideias de receitas"
+    // (bank:) dishes in shared cells, which are quick too but are not among this run's recipes.
+    // Other days are not limited (the planner places slow dishes there).
+    const isBank = (id: string | null) => id?.startsWith('bank:') === true;
+    const fridayHouse = friday2.filter((c) => !isBank(c.recipeId));
     for (const c of friday2) {
       expect(c.minutes, c.key).toBeLessThanOrEqual(20);
       const leftoverOf = c.leftoverOf ?? null;
       if (leftoverOf === null) {
-        expect(quickIds, c.key).toContain(c.recipeId);
+        if (!isBank(c.recipeId)) expect(quickIds, c.key).toContain(c.recipeId);
       } else {
         const source = after.find((s) => s.key === leftoverOf);
         expect(source?.recipeId, c.key).toBe(c.recipeId);
@@ -160,12 +164,16 @@ test('A sets Thursday dinner out and asks for a quick Friday; Semana shows both'
       }
     }
     // The name Semana must show inside Friday's card (a reheated dish may come from any recipe);
-    // a shared cell, so B sees it too.
-    const fridayCell = friday2.find((c) => c.kind === 'shared') ?? friday2[0];
-    const fridayRecipe = (await (
-      await ctxA.request.get(`/api/recipes/${fridayCell?.recipeId ?? ''}`)
-    ).json()) as { recipe: { content: { name: string } } };
-    const fridayDish = fridayRecipe.recipe.content.name;
+    // a shared household cell, so B sees it too.
+    const fridayCell = fridayHouse.find((c) => c.kind === 'shared') ?? fridayHouse[0];
+    const fridayDish =
+      fridayCell === undefined
+        ? null
+        : (
+            (await (
+              await ctxA.request.get(`/api/recipes/${fridayCell.recipeId ?? ''}`)
+            ).json()) as { recipe: { content: { name: string } } }
+          ).recipe.content.name;
     expect(
       after.some((c) => c.date !== friday && c.recipeId !== null && !quickIds.includes(c.recipeId)),
     ).toBe(true);
@@ -174,7 +182,10 @@ test('A sets Thursday dinner out and asks for a quick Friday; Semana shows both'
     // dish inside Friday's day card, not elsewhere in the week.
     await expect(page.getByText(`Pessoa A: ${w.attendance.out}`).first()).toBeVisible();
     const fridaySection = (p: Page) => p.locator(`section[aria-labelledby="dia-${friday}"]`);
-    await expect(fridaySection(page).getByText(fridayDish, { exact: true }).first()).toBeVisible();
+    if (fridayDish !== null)
+      await expect(
+        fridaySection(page).getByText(fridayDish, { exact: true }).first(),
+      ).toBeVisible();
     await page.locator('nav.fixed, div.sticky').evaluateAll((els) => {
       for (const el of els) (el as HTMLElement).style.position = 'static';
     });
@@ -185,7 +196,10 @@ test('A sets Thursday dinner out and asks for a quick Friday; Semana shows both'
     await pageB.goto('/semana');
     await pageB.getByRole('button', { name: w.nextWeek }).click();
     await expect(pageB.getByText(`Pessoa A: ${w.attendance.out}`).first()).toBeVisible();
-    await expect(fridaySection(pageB).getByText(fridayDish, { exact: true }).first()).toBeVisible();
+    if (fridayDish !== null)
+      await expect(
+        fridaySection(pageB).getByText(fridayDish, { exact: true }).first(),
+      ).toBeVisible();
   } finally {
     if (selfId !== '') {
       await ctxA.request.post('/api/household/context/ops', {

@@ -18,7 +18,7 @@ const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 /** Today's counts (spec 066i P3). Ratchet: a route may send fewer queries, never more. */
 const QUERY_BUDGET = {
   me: 3,
-  week: 9,
+  week: 10, // +1: a week holding bank ideas looks up the household copies (027f, one bounded query)
   today: 5,
   shopping: 9,
   shoppingOps: 18,

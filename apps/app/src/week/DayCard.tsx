@@ -36,6 +36,13 @@ function nameOf(members: readonly WeekMember[], id: string | undefined): string 
 function RecipeName({ week, id }: { week: WeekView; id: string }) {
   const r = week.recipes[id];
   if (!r) return null;
+  const cls = 'inline-flex min-h-11 items-center font-semibold underline [overflow-wrap:anywhere]';
+  if (r.bankId !== undefined)
+    return (
+      <Link to="/receitas/ideias/$bankId" params={{ bankId: r.bankId }} className={cls}>
+        {r.name}
+      </Link>
+    );
   return (
     <Link
       to="/receitas/$id"
@@ -168,7 +175,15 @@ function Cell({
         ) : cell.recipeId !== null ? (
           <span className="flex flex-wrap items-center gap-2">
             <RecipeName week={week} id={cell.recipeId} />
-            {cell.why.includes('new') ? <Badge>{t('screens.week.badges.new')}</Badge> : null}
+            {cell.why.includes('new') ? (
+              <Badge>
+                {t(
+                  week.recipes[cell.recipeId]?.bankId !== undefined
+                    ? 'screens.week.badges.newIdea'
+                    : 'screens.week.badges.new',
+                )}
+              </Badge>
+            ) : null}
             {cell.why.includes('quick') ? <Badge>{t('screens.week.badges.quick')}</Badge> : null}
             {eats ? <OwnBadges week={week} mealKey={cell.key} /> : null}
           </span>

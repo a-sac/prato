@@ -380,9 +380,12 @@ describe('BLOCKING AC (032a S4, ADR-110): after a new allergy, each member swaps
       const noTime = leftovers(generated).filter((m) => m.minutes === 0 && m.kind === 'shared');
       expect(noTime.map((m) => m.key)).toContain('2026-03-11:dinner:shared:all');
       expect(leftovers(generated).some((m) => m.kind === 'lunchbox')).toBe(true);
-      expect(generated.meals.every((m) => m.recipeId === null || peanut.includes(m.recipeId))).toBe(
-        true,
+      // Every household dish is a peanut one (027f may add up to 2 "Ideias de receitas" bank dishes).
+      const household = generated.meals.filter(
+        (m) => m.recipeId !== null && !m.recipeId.startsWith('bank:'),
       );
+      expect(household.length).toBeGreaterThan(0);
+      for (const m of household) expect(peanut).toContain(m.recipeId);
 
       const safe: string[] = [];
       for (const name of [
@@ -427,12 +430,12 @@ describe('BLOCKING AC (032a S4, ADR-110): after a new allergy, each member swaps
         }
         expect(after.meals.find((m) => m.key === cook.key)?.cooksFor).toEqual(group);
       }
-      // The no-time dinner and the lunch boxes followed their cooks: nothing with peanuts is left.
+      // The no-time dinner and the lunch boxes followed their cooks: every cell the member eats
+      // now holds a safe dish, so no offender is left.
       const final = await storedDoc(NEXT);
-      const offenders = final.meals.filter(
-        (m) => m.eaters.includes(me) && m.recipeId !== null && peanut.includes(m.recipeId),
-      );
-      expect(offenders).toEqual([]);
+      const mine = final.meals.filter((m) => m.eaters.includes(me) && m.recipeId !== null);
+      expect(mine.length).toBeGreaterThan(0);
+      for (const m of mine) expect(safe, m.key).toContain(m.recipeId);
       for (const m of noTime)
         expect(final.meals.find((x) => x.key === m.key)?.leftoverOf).toBe(m.leftoverOf);
     });
@@ -540,7 +543,8 @@ describe('privacy twins (032c S4): a hidden leftover leaves no trace in the othe
 
       // Twin: the owner's lunch box is a fresh, different dish (so the cook covers only itself).
       const other = doc.meals.find(
-        (m) => m.recipeId !== null && m.recipeId !== hidden?.recipeId,
+        (m) =>
+          m.recipeId !== null && !m.recipeId.startsWith('bank:') && m.recipeId !== hidden?.recipeId,
       )?.recipeId;
       if (!other) throw new Error('no other dish');
       const meals = doc.meals.map((m) =>
