@@ -37,12 +37,6 @@ for (const { path, h1, auth, nav } of ROUTES) {
       test(`AC4 axe clean in ${scheme}`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme });
         await open(page);
-        // Axe does not scroll: on /semana the sticky approve bar and the fixed tab bar sit over
-        // the lower cells at 360x640, so take them out of the flow (as semana.spec does).
-        if (path === '/semana')
-          await page.locator('nav.fixed, div.sticky').evaluateAll((els) => {
-            for (const el of els) (el as HTMLElement).style.position = 'static';
-          });
         await expectNoAxeViolations(page);
       });
     }
