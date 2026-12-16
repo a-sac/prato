@@ -251,6 +251,8 @@ const ship = await agent(
       ? `Blocking findings remain: add label "needs-you" and DO NOT enable auto-merge.`
       : holdLeft.length
       ? `Open findings remain on a critical/security item: DO NOT enable auto-merge and DO NOT add any label. Set autoMerge=false.`
+      : CRITICAL
+      ? `Critical item: DO NOT enable auto-merge (the orchestrator runs a separate Fable safety/privacy re-review before merging). Set autoMerge=false.`
       : `Enable auto-merge: \`gh pr merge --auto --squash --delete-branch\`. Set autoMerge=true if the command succeeded.`),
   { label: 'ship', phase: 'Ship', schema: SHIP, model: M.ship, effort: 'low', agentType: 'scout' },
 )

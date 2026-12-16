@@ -68,7 +68,8 @@ export function EmptyState({
   );
 }
 
-export function ErrorState({ onRetry }: { onRetry: () => void }) {
+/** `body` replaces the generic "Não foi possível mostrar este ecrã." line when a screen has its own. */
+export function ErrorState({ onRetry, body }: { onRetry: () => void; body?: string }) {
   const h1 = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     document.title = t('shell.pageTitle', { page: t('states.error.title') });
@@ -80,7 +81,7 @@ export function ErrorState({ onRetry }: { onRetry: () => void }) {
         <h1 ref={h1} tabIndex={-1} className="text-xl focus:outline-none">
           {t('states.error.title')}
         </h1>
-        <p className="mt-1 text-ink">{t('states.error.body')}</p>
+        <p className="mt-1 text-ink">{body ?? t('states.error.body')}</p>
         <button
           type="button"
           onClick={onRetry}

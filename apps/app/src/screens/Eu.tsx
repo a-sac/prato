@@ -3,6 +3,7 @@ import {
   CalendarClock,
   ChefHat,
   ClipboardList,
+  Salad,
   Gauge,
   Ruler,
   ChevronRight,
@@ -52,6 +53,18 @@ export function Eu() {
             <CalendarClock aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
             <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
               {t('screens.routine.row')}
+            </span>
+            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+          </Link>
+        </li>
+        <li className="mt-2">
+          <Link
+            to="/eu/preferencias"
+            className="flex min-h-11 items-center gap-3 rounded-input border border-line bg-surface px-3 py-2 font-semibold"
+          >
+            <Salad aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              {t('screens.prefs.row')}
             </span>
             <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
           </Link>
