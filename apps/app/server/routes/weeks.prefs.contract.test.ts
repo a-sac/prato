@@ -197,12 +197,15 @@ async function storedPerson(personId: string): Promise<PersonWeekDoc> {
   if (!loaded.ok) throw new Error('stored person doc invalid');
   return loaded.value;
 }
-/** The stored week passes `checkAll` against the generate's input, whose eaters are constraints()'s. */
+/** The stored week passes `checkAll` against the generate's input, whose eaters are constraints()'s (leftovers off). */
 async function expectStoredValid(doc: WeekDoc) {
   const input = planned.input;
   if (!input) throw new Error('no generate input');
   const sdb = scopedDb(t.db, await scopeForPerson(t.db, hh.ids.personA));
-  expect(input.eaters).toEqual((await sdb.weekPlanning.constraints()).eaters);
+  // Generation opts every eater out of leftovers until 032c wires `eats_leftovers`.
+  expect(input.eaters).toEqual(
+    (await sdb.weekPlanning.constraints()).eaters.map((e) => ({ ...e, acceptsLeftovers: false })),
+  );
   const persons = {
     [hh.ids.personA]: await storedPerson(hh.ids.personA),
     [hh.ids.personB]: await storedPerson(hh.ids.personB),
