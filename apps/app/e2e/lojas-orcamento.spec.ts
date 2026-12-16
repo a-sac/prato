@@ -15,7 +15,7 @@ test.describe('Orçamento e loja principal', () => {
     browser,
     baseURL,
   }, testInfo) => {
-    const STORE = `Loja Um ${testInfo.project.name.replaceAll('-', ' ')} ${String(testInfo.repeatEachIndex)} ${String(testInfo.retry)}`;
+    const STORE = `Orçamento Um ${testInfo.project.name.replaceAll('-', ' ')} ${String(testInfo.repeatEachIndex)} ${String(testInfo.retry)}`;
     const ctxA = await browser.newContext({ storageState: STATE.a });
     const ctxB = await browser.newContext({ storageState: STATE.b });
     const a = await ctxA.newPage();
@@ -70,8 +70,8 @@ test.describe('Orçamento e loja principal', () => {
     baseURL,
   }, testInfo) => {
     const tag = `${testInfo.project.name.replaceAll('-', ' ')} ${String(testInfo.repeatEachIndex)} ${String(testInfo.retry)}`;
-    const UM = `Loja Um ${tag}`;
-    const DOIS = `Loja Dois ${tag}`;
+    const UM = `Orçamento Um ${tag}`;
+    const DOIS = `Orçamento Dois ${tag}`;
     const headers = { origin: baseURL ?? '' };
     const ctxA = await browser.newContext({ storageState: STATE.a });
     const ctxB = await browser.newContext({ storageState: STATE.b });

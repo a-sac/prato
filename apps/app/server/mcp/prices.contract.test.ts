@@ -11,7 +11,7 @@ import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { api } from '../http/test/api.ts';
 import { estimateTokens } from './__tests__/tokens.ts';
 import { connectMcp, seedMcpWorld, textOf, type McpWorld } from './test/mcp-client.ts';
-import { addItem, mkProduct, mkStore, setPrice, type Who } from './test/prices-seed.ts';
+import { addItem, mkProduct, mkStore, setPrice, uuid, type Who } from './test/prices-seed.ts';
 
 let t: TestDb;
 let w: McpWorld;
@@ -19,7 +19,9 @@ const now = new Date('2026-12-02T10:00:00Z');
 const RICE = 'food:arroz-cru';
 const MILK = 'food:leite-meio-gordo';
 
-beforeEach(() => {
+// The clock is fixed, so the per-user `/mcp` window never rolls over; each test starts with a fresh bucket.
+beforeEach(async () => {
+  await t.query('delete from auth_rate_limit');
   return () => {
     vi.restoreAllMocks();
   };
@@ -119,6 +121,7 @@ async function inFreshWorld(
   fn: (
     who: Who,
     call2: (args: Record<string, unknown>) => Promise<Awaited<ReturnType<typeof call>>>,
+    run: { household: string; sql: (q: string) => Promise<unknown[]> },
   ) => Promise<void>,
 ): Promise<void> {
   const far = await createTestDb();
@@ -140,7 +143,10 @@ async function inFreshWorld(
         await c.close();
       }
     };
-    await fn({ app: world.hc.app, cookie: world.cookies.c }, call2);
+    await fn({ app: world.hc.app, cookie: world.cookies.c }, call2, {
+      household: world.ids.h2,
+      sql: (q) => far.query(q),
+    });
   } finally {
     await far.close();
   }
@@ -235,6 +241,83 @@ describe('prices stale', () => {
   });
 });
 
+describe('prices stale ordering (AC4)', () => {
+  it('lists missing, old and unpriced lines by money at stake, with nothing left over', async () => {
+    const r = await call('a', { action: 'stale' });
+    const items = r.json.items as unknown[][];
+    expect(items.map((i) => [i[0], i[1], i[5]])).toEqual([
+      ['Loja H1 Beta', 'Leite meio-gordo', 'missing'],
+      ['Loja H1 Alfa', 'Leite meio-gordo', 'old'],
+      ['Loja H1 Alfa', custom('H1'), 'unpriced'],
+    ]);
+    expect(r.json.more).toBeUndefined();
+  });
+
+  it('shows at most STALE_LIMIT items and counts the rest in more', async () => {
+    await inFreshWorld(async (who, call2) => {
+      const shop = await mkStore(who, 'Loja Solo');
+      for (let i = 0; i < 7; i++) {
+        const key = await mkProduct(who, `Produto sintetico ${String(i)}`);
+        await addItem(who, 100 + i, key, now.getTime());
+      }
+      await addItem(who, 99, RICE, now.getTime());
+      await setPrice(who, shop, RICE, 100, '2026-12-01');
+      const r = await call2({ action: 'stale' });
+      expect((r.json.items as unknown[]).length).toBe(5);
+      expect(r.json.more).toBe(2);
+    });
+  });
+
+  it('does not re-suggest a price recorded within the 30-day cooldown', async () => {
+    await inFreshWorld(async (who, call2) => {
+      const shop = await mkStore(who, 'Loja Solo');
+      await addItem(who, 1, MILK, now.getTime());
+      await setPrice(who, shop, MILK, 90, '2026-09-01');
+      expect((await call2({ action: 'stale' })).json.items).toHaveLength(1);
+      await setPrice(who, shop, MILK, 95, '2026-11-25');
+      expect((await call2({ action: 'stale' })).json).toMatchObject({ items: [], why: 'allFresh' });
+    });
+  });
+});
+
+describe('prices estimate and the Compras card (AC3)', () => {
+  it('shows the same stores in the same order, with the same verdict', async () => {
+    const card = await api(w.h.app, 'GET', '/api/shopping/estimate?start=2026-11-30', {
+      cookie: w.cookies.a,
+    });
+    const body = (await card.json()) as {
+      stores: { name: string; priced: number; missing: number }[];
+      verdict: { kind: string };
+    };
+    const r = await call('a', { action: 'estimate' });
+    const rows = r.json.stores as [string, unknown, unknown, number, number][];
+    expect(rows.map((x) => x[0])).toEqual(body.stores.map((x) => x.name));
+    expect(rows.map((x) => [x[3], x[4]])).toEqual(body.stores.map((x) => [x.priced, x.missing]));
+    expect(r.json.verdict).toBe(body.verdict.kind);
+  });
+});
+
+describe('prices current list (AC2)', () => {
+  it('falls back to next week when this week has nothing to price', async () => {
+    await inFreshWorld(async (who, call2, run) => {
+      await mkStore(who, 'Loja Solo');
+      const [l] = (await run.sql(
+        `insert into shopping_list (household_id, start, rev, generated_at)
+         values ('${run.household}', '2026-12-07', 1, '2026-12-01T08:00:00Z') returning id`,
+      )) as { id: string }[];
+      await run.sql(
+        `insert into shopping_item (id, household_id, list_id, item_key, name, aisle, unit, qty, packs, from_meal, uses)
+         values ('${uuid(1)}', '${run.household}', '${l?.id ?? ''}', '${RICE}', 'Arroz', 'dryGoods', 'g', 1000, '[]'::jsonb, true, '{}')`,
+      );
+      expect((await call2({ action: 'estimate' })).json).toMatchObject({
+        week: '2026-12-07',
+        lines: 1,
+      });
+      expect((await call2({ action: 'stale' })).json).not.toMatchObject({ why: 'emptyList' });
+    });
+  });
+});
+
 describe('prices input', () => {
   it('store on estimate is badShape at its name', async () => {
     const r = await call('a', { action: 'estimate', store: 'X' });
@@ -254,17 +337,35 @@ describe('prices input', () => {
     },
   );
 
-  it('record is not available yet (063c)', async () => {
-    const r = await call('a', { action: 'record' });
+  it.each([
+    [{ action: 'estimate', origin: 'web' }, 'origin'],
+    [{ action: 'stale', prices: [{}] }, 'prices'],
+    [{ action: 'record', prices: [{}] }, 'origin'],
+    [{ action: 'record', origin: 'web' }, 'prices'],
+    [{ action: 'record', origin: 'web', store: 'X', prices: [{}] }, 'store'],
+  ])('a stray or missing argument is badShape at its name: %j', async (args, path) => {
+    const r = await call('a', args);
     expect(r.isError).toBe(true);
+    expect(r.json).toMatchObject({ error: 'invalid', issues: [{ code: 'badShape', path }] });
   });
 
-  it('is read-only, idempotent and closed-world, within its definition budget', async () => {
+  it('prices outside 1 to 20 is an input validation error', async () => {
+    const r = await call('a', { action: 'record', origin: 'web', prices: [] });
+    expect(r.text).toContain('Input validation error');
+    const big = await call('a', {
+      action: 'record',
+      origin: 'web',
+      prices: Array.from({ length: 21 }, () => ({})),
+    });
+    expect(big.text).toContain('Input validation error');
+  });
+
+  it('is idempotent and closed-world, not read-only, within its definition budget', async () => {
     const c = await connectMcp(w.h.app, w.tokens.a);
     try {
       const def = (await c.listTools()).tools.find((x) => x.name === 'prices');
       expect(def?.annotations).toMatchObject({
-        readOnlyHint: true,
+        readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: true,
         openWorldHint: false,

@@ -11,14 +11,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // 199.14 kB; the rest is React DOM, the router, Query, the auth client, tailwind-merge and the
 // single pt-PT catalog, so the first-render budget is measured + 2 kB (ADR-114, ADR-096 pattern).
 // 062e: the receipt route, adapter and strings on top of develop (with 064c) measure 202.742, so
-// the cap is 202.8 (measured delta only).
-// 064d: the static 064 catalog strings took first render to 201.14 kB (+0.14 over the 201 budget,
-// under the 1 kB ADR-114 limit), so the budget is 202 kB with 0.86 kB of headroom left.
-// 027f: the bank-in-planner strings and Semana/DayCard wiring on top of develop (with 064d)
-// measure 203.515, inside develop's 204 cap, so the cap stays 204 (no raise).
+// the cap is 202.8 (measured delta only). 063c: the `atualizar-precos` MCP prompt strings in the
+// single catalog on top of that measure 203.389, so the cap is 203.4.
 // First render = entry + its static imports, always >= the entry alone, so it is the single
 // binding JS gate and there is no separate entry check.
-const BUDGET = { firstRender: 204, lazyRoute: 40, css: 10 } as const;
+// 064d: the static 064 catalog strings took first render to 201.14 kB (+0.14 over the 201 budget,
+// under the 1 kB ADR-114 limit), so the budget is 202 kB with 0.86 kB of headroom left.
+// 027f: the bank-in-planner strings and Semana/DayCard wiring on top of develop (with 064d and
+// 063c) measure 204.158 (develop alone: 203.4 cap), so the cap is 204.2 (measured delta only).
+const BUDGET = { firstRender: 204.2, lazyRoute: 40, css: 10 } as const;
 // 062d: named exceptions to the 40 kB lazy rule (gzip kB), and the self-hosted OCR download.
 const RECEIPT_BUDGET = { pdfChunk: 150, ocrGlue: 15, pdfWorker: 400, ocrDownloadMB: 6 } as const;
 const kB = (code: string | Uint8Array) => gzipSync(code).length / 1000;

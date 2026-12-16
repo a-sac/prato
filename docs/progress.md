@@ -187,6 +187,7 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-15 | 064c "Custo estimado" card + weekly budget bar in Compras (lazy chunk, ranges only, neutral budget states) | done | PR #201 | 3 | ADR-118 |
 | 2026-12-15 | 064d Lojas section "Orçamento e loja principal" (budget, main store), `shoppingSetupStep` descriptor for 028f, e2e (budget bar only; known gap: the store-comparison journey of the 064 e2e line, i.e. "Ver lojas e divisão", "Mais barata", split, missing block and "Adicionar preços em Loja Um", is carried to 066 because manual list items have no quantity and are never compared, so it needs a generated list) | in-review | PR pending | 1 | ADR-118 |
 | 2026-12-15 | 063b `prices` tool `estimate` + `stale` (read-only), `readEstimate` data source, budget samples, household twin-run privacy tests; 2 test gaps carried to 063c | done | PR #202 | 3 | ADR-119 |
+| 2026-12-16 | 063c `prices` `record` (untrusted `recordPrices`), `atualizar-precos` prompt, docs, budget samples; AC2/AC3/AC4/AC5 contract tests, record privacy tests and e2e added after review | in-review | | 1 | ADR-119 |
 
 | 2026-12-16 | 027e Bank in planner, server: generation, view, swap gate, adoption on approval (one CAS tx); per-week cap of 2 counting fresh copies (Fable re-review fix, ADR-109 amendment); non-shared-cell and twin-run tests | done | PR #205 | 2 | ADR-109, ADR-120 |
 | 2026-12-16 | 027f Semana ideas: "Novo · Ideias de receitas" badge and link, proposal hint, adopted status line, strict `bankId`/`adopted` parsing, `app.ts` wires the committed bank | in-review | PR pending | 1 | ADR-109 |
@@ -196,3 +197,4 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-16 | 028a hardening: dense cap property (54% of runs hit the cap; first-id mutant killed), total validation on sparse arrays, branded `ValidFoodPrefs`, lunch-box coverage | done | PR #212 | 1 | ADR-110 |
 | 2026-12-16 | 062e `/compras/talao` receipt screen: pick, read on device, review matches, "Guardar N preços", Desfazer; 062b carry items; budget mismatch carried to 062f | done | PR #200 | 3 | ADR-117 |
 | 2026-12-16 | 064d Lojas settings section (weekly budget, main store), onboarding step description for 028f, e2e; restore on failed removal, single offline notice; 064 complete | done | PR #206 | 4 | ADR-118 |
+| 2026-12-16 | 063c Claude records prices over MCP (manual + web, low-confidence web prices), `atualizar-precos` prompt; e2e store/product isolation; 063 complete | done | PR #207 | 3 | ADR-119 |

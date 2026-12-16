@@ -212,7 +212,7 @@ describe('MCP token budget (CLAUDE.md rule 3)', () => {
   });
 });
 
-describe('prices (063b)', () => {
+describe('prices (063)', () => {
   it('the prices definition stays within 330 tokens (063)', async () => {
     const def = (await listToolDefinitions()).find((d) => d.name === 'prices');
     expect(def).toBeDefined();
@@ -227,6 +227,9 @@ describe('prices (063b)', () => {
         'prices.estimate.empty',
         'prices.estimate.worst-case',
         'prices.estimate.worst-case-markup',
+        'prices.record',
+        'prices.record.errors',
+        'prices.record.shape',
         'prices.stale',
         'prices.stale.worst-case',
         'prices.stale.worst-case-markup',
