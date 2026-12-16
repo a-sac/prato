@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -80,12 +80,34 @@ describe('receipts:check (062f)', () => {
     ).toBe(1);
     expect(
       await main(
-        ['/nonexistent-${SECRET}'],
+        [`/nonexistent-${SECRET}`],
         (l) => out.push(l),
         (l) => err.push(l),
       ),
     ).toBe(1);
     expect(out).toEqual([]);
     expect(err.join('\n')).not.toContain(SECRET);
+  });
+
+  it('main never prints the directory or an error when a file cannot be read', async () => {
+    const dir = await mkdtemp(join(tmpdir(), `prato-${SECRET}-`));
+    try {
+      // A directory named like a PDF: listed, then readFile throws.
+      await mkdir(join(dir, `${SECRET}.pdf`));
+      const out: string[] = [];
+      const err: string[] = [];
+      expect(
+        await main(
+          [dir],
+          (l) => out.push(l),
+          (l) => err.push(l),
+        ),
+      ).toBe(0);
+      const all = [...out, ...err].join('\n');
+      expect(out.join('\n')).toContain('unreadable 1');
+      for (const leak of [SECRET, dir, 'EISDIR']) expect(all).not.toContain(leak);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

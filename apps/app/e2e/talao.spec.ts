@@ -185,6 +185,7 @@ test.describe('Importar talão', () => {
       await a.getByRole('button', { name: r.undo }).click();
       await expect(a.getByText(r.undone)).toBeVisible();
       await b.reload();
+      await expect(b.getByText(st.pricesEmptyTitle)).toBeVisible();
       await expect(b.getByRole('heading', { name: ticked[0]?.product ?? '' })).toHaveCount(0);
 
       // Photo: real OCR on the production CSP reaches the review. Nothing is saved.
