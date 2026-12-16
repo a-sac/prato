@@ -201,6 +201,17 @@ export const ptPT = {
       proposalHint: 'Revejam as refeições da casa e cada um as suas. Depois, aprovem a semana.',
       approve: 'Aprovar semana',
       approvedSelf: 'Aprovaste esta semana.',
+      ideas: {
+        hint: {
+          one: 'Esta proposta tem 1 prato novo das Ideias de receitas. Ao aprovar, fica nas receitas da casa.',
+          other:
+            'Esta proposta tem {n} pratos novos das Ideias de receitas. Ao aprovar, ficam nas receitas da casa.',
+        },
+        adopted: {
+          one: 'O prato novo ficou nas receitas da casa.',
+          other: 'Os {n} pratos novos ficaram nas receitas da casa.',
+        },
+      },
       waitingFor: 'Falta {name} aprovar.',
       approved: 'Semana aprovada',
       approvedHint: 'Podem continuar a fazer trocas.',
@@ -229,6 +240,7 @@ export const ptPT = {
       },
       badges: {
         new: 'Novo',
+        newIdea: 'Novo · Ideias de receitas',
         quick: 'Rápido',
         adapted: 'Adaptado',
         within: 'Dentro do plano',
