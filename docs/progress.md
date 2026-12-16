@@ -186,3 +186,4 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-15 | 063b `prices` tool `estimate` + `stale` (read-only), `readEstimate` data source, budget samples, household twin-run privacy tests; 2 test gaps carried to 063c | done | PR #202 | 3 | ADR-119 |
 
 | 2026-12-16 | 027e Bank in planner, server: generation, view, swap gate, adoption on approval (one CAS tx); per-week cap of 2 counting fresh copies (Fable re-review fix, ADR-109 amendment); non-shared-cell and twin-run tests | done | PR #205 | 2 | ADR-109, ADR-120 |
+| 2026-12-16 | 027f Semana ideas: "Novo · Ideias de receitas" badge and link, proposal hint, adopted status line, strict `bankId`/`adopted` parsing, `app.ts` wires the committed bank | in-review | PR pending | 1 | ADR-109 |

@@ -14,10 +14,22 @@ export function ProposalBanner({ week }: { week: WeekView }) {
       </NoticeBox>
     );
   }
+  const ideas = new Set(
+    week.meals.flatMap((m) =>
+      m.recipeId !== null && week.recipes[m.recipeId]?.bankId !== undefined ? [m.recipeId] : [],
+    ),
+  ).size;
   return (
     <NoticeBox tone="info">
       <p className="font-semibold">{t('screens.week.proposal')}</p>
       <p>{t('screens.week.proposalHint')}</p>
+      {!self?.approved && ideas > 0 ? (
+        <p>
+          {t(ideas === 1 ? 'screens.week.ideas.hint.one' : 'screens.week.ideas.hint.other', {
+            n: ideas,
+          })}
+        </p>
+      ) : null}
       {self?.approved ? (
         <>
           <p>{t('screens.week.approvedSelf')}</p>

@@ -4,7 +4,7 @@
  * exactly and the parser is strict and fails closed, so any drift fails loudly when 033b lands.
  * Errors carry a status and a documented code only: server text is never rendered.
  */
-import { PERSONAL_SLOTS, SHARED_WHY, UNFILLED_CODES } from '@prato/domain';
+import { BANK_RULES, PERSONAL_SLOTS, SHARED_WHY, UNFILLED_CODES } from '@prato/domain';
 import type { PersonalSlot, SharedWhy, UnfilledCode } from '@prato/domain';
 
 export const WEEK_STATUS = ['proposta', 'aprovada'] as const;
@@ -76,7 +76,8 @@ export interface WeekView {
   listReady: boolean;
   drift: boolean;
   relaxed: boolean;
-  recipes: Record<string, { name: string; totalMinutes: number }>;
+  /** `bankId` only for a dish from "Ideias de receitas" not yet adopted (027f). */
+  recipes: Record<string, { name: string; totalMinutes: number; bankId?: string }>;
   meals: WeekCell[];
   guests: WeekGuests[];
   mine: {
@@ -107,6 +108,8 @@ export type WeekResult =
       week: WeekView | null;
       /** Swap only (033d): the server will accept "Desfazer" (re-swap to the previous recipe). */
       undo?: boolean;
+      /** Approve only (027f): how many ideas the approval copied into the household's recipes. */
+      adopted?: number;
     }
   | { ok: false; error: WeekError };
 
@@ -164,6 +167,12 @@ const strings = (v: unknown): string[] => arr(v).map(str);
 const date = (v: unknown): string => {
   const s = str(v);
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : fail();
+};
+
+/** A bank id is a `BANK_RULES` slug; anything else fails closed (it is used in a link). */
+const bankId = (v: unknown): string => {
+  const s = str(v);
+  return s.length <= BANK_RULES.idMax && BANK_RULES.idPattern.test(s) ? s : fail();
 };
 
 function parseMember(v: unknown): WeekMember {
@@ -256,7 +265,11 @@ export function parseWeekBody(body: unknown): WeekView | null {
   const recipes: WeekView['recipes'] = {};
   for (const [id, r] of Object.entries(w.recipes)) {
     if (!isRecord(r)) fail();
-    recipes[id] = { name: str(r.name), totalMinutes: nonNeg(r.totalMinutes) };
+    recipes[id] = {
+      name: str(r.name),
+      totalMinutes: nonNeg(r.totalMinutes),
+      ...(r.bankId === undefined ? {} : { bankId: bankId(r.bankId) }),
+    };
   }
   return {
     start: date(w.start),
@@ -319,6 +332,9 @@ export function createWeekApi(fetchImpl: FetchLike = (url, init) => fetch(url, i
         const week = json === undefined ? null : parseWeekBody(json);
         if (method === 'PATCH')
           return { ok: true, week, undo: isRecord(json) && json.undo === true };
+        const adopted = isRecord(json) ? json.adopted : undefined;
+        if (typeof adopted === 'number' && Number.isInteger(adopted) && adopted >= 1)
+          return { ok: true, week, adopted };
         return { ok: true, week };
       } catch {
         return { ok: false, error: { status: res.status } };

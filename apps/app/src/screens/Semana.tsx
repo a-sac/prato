@@ -114,6 +114,7 @@ export function Semana() {
   const [note, setNote] = useState<SwapNote | null>(null);
   const [guesting, setGuesting] = useState<GuestRequest | null>(null);
   const [noRecipes, setNoRecipes] = useState(false);
+  const [adopted, setAdopted] = useState(0);
   const nowMs = useNowMs();
   const today = localIsoDate(nowMs, 'Europe/Lisbon');
   const start = weekStarts(nowMs)[which];
@@ -150,10 +151,12 @@ export function Semana() {
     setBusy(kind);
     setMessage(null);
     setNote(null);
+    setAdopted(0);
     const res = await action();
     setBusy(null);
     if (res.ok) {
       await store(res);
+      if (kind === 'approve') setAdopted(res.adopted ?? 0);
       return true;
     }
     if (isCode(res.error, 'NO_RECIPES')) {
@@ -383,6 +386,16 @@ export function Semana() {
       <div role="status" aria-live="polite" className="mt-2 flex flex-col gap-2">
         {busy ? <p>{t(BUSY[busy])}</p> : null}
         {week ? <ProposalBanner week={week} /> : null}
+        {adopted > 0 ? (
+          <p>
+            {t(
+              adopted === 1 ? 'screens.week.ideas.adopted.one' : 'screens.week.ideas.adopted.other',
+              {
+                n: adopted,
+              },
+            )}
+          </p>
+        ) : null}
       </div>
       <Notice tone="danger">
         {message && !Object.values(WARNINGS).includes(message) ? t(message) : null}
