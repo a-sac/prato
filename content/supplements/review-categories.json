@@ -1,6 +1,6 @@
 {
-  "version": 2,
-  "reviewedOn": "2026-12-12",
+  "version": 3,
+  "reviewedOn": "2026-12-16",
   "sources": [
     {
       "id": "efsaUl",
@@ -52,14 +52,14 @@
     },
     {
       "id": "wadaList",
-      "publisher": "WADA",
-      "title": "Prohibited List",
-      "url": "https://www.wada-ama.org/en/prohibited-list"
+      "publisher": "WADA (official pt-BR translation by ABCD, Brazil)",
+      "title": "World Anti-Doping Code International Standard, Prohibited List 2027 (in force 1 January 2027)",
+      "url": "https://www.gov.br/abcd/pt-br/assuntos/lista-de-substancias-e-metodos-proibidos/pdf/ListaProibida2027.pdf"
     },
     {
       "id": "eurFic",
       "publisher": "EUR-Lex",
-      "title": "Regulation (EU) 1169/2011 on food information to consumers, Annex II",
+      "title": "Regulation (EU) No 1169/2011 on the provision of food information to consumers (OJ L 304, 22.11.2011), Annex II",
       "url": "https://eur-lex.europa.eu/eli/reg/2011/1169/oj"
     }
   ],
@@ -172,7 +172,7 @@
       "id": "stimulant",
       "name": "Estimulantes e pré-treinos",
       "aliases": ["cafeina", "caffeine", "pre-treino", "pre-treinos", "pre-workout", "guarana"],
-      "unless": ["sem cafeina", "sem estimulantes", "stim free", "caffeine free", "descafeinado"],
+      "unless": ["sem cafeina", "caffeine free"],
       "sources": ["efsaCaffeine"],
       "rationale": "EFSA caffeine assessment: single doses up to 200 mg and 400 mg/day raise no concern for healthy non-pregnant adults; caffeine (also from guarana) appears in supplements marketed for sports performance."
     },
@@ -209,7 +209,7 @@
         "enobosarm"
       ],
       "sources": ["wadaList"],
-      "rationale": "Testosterone, prasterone (DHEA) and SARMs such as enobosarm (ostarine) are anabolic agents on the WADA Prohibited List (S1)."
+      "rationale": "Testosterone and prasterone (DHEA) are listed under S1.1 and SARMs such as enobosarm (ostarine) under S1.2 (anabolic agents) of the WADA Prohibited List (2026 and 2027)."
     },
     {
       "id": "herbalInteraction",
@@ -228,13 +228,6 @@
   ],
   "ingredients": [
     {
-      "id": "fishOmega",
-      "aliases": ["omega 3", "omega3"],
-      "unless": ["algas", "algae", "vegan", "vegano", "vegana"],
-      "contains": ["fish"],
-      "sources": ["eurFic"]
-    },
-    {
       "id": "fish",
       "aliases": [
         "peixe",
@@ -250,16 +243,11 @@
         "sardinha",
         "anchova",
         "atum",
-        "colagenio marinho"
+        "colagenio marinho",
+        "omega 3",
+        "omega3"
       ],
       "contains": ["fish"],
-      "sources": ["eurFic"]
-    },
-    {
-      "id": "crustaceansChitosan",
-      "aliases": ["glucosamina", "quitosano"],
-      "unless": ["vegan", "vegano", "vegana"],
-      "contains": ["crustaceans"],
       "sources": ["eurFic"]
     },
     {
@@ -271,7 +259,9 @@
         "camarao",
         "camaroes",
         "lagosta",
-        "caranguejo"
+        "caranguejo",
+        "glucosamina",
+        "quitosano"
       ],
       "contains": ["crustaceans"],
       "sources": ["eurFic"]
@@ -309,29 +299,11 @@
         "proteina de soro",
         "caseina",
         "colostro",
-        "lactoferrina"
+        "lactoferrina",
+        "leite",
+        "leites",
+        "milk"
       ],
-      "contains": ["milk", "lactose"],
-      "sources": ["eurFic"]
-    },
-    {
-      "id": "milkWord",
-      "aliases": ["leite", "leites"],
-      "unless": [
-        "leite de coco",
-        "leite de soja",
-        "leite de amendoa",
-        "leite de aveia",
-        "leite de arroz",
-        "leite vegetal"
-      ],
-      "contains": ["milk", "lactose"],
-      "sources": ["eurFic"]
-    },
-    {
-      "id": "milkEn",
-      "aliases": ["milk"],
-      "unless": ["milk thistle"],
       "contains": ["milk", "lactose"],
       "sources": ["eurFic"]
     },
@@ -354,13 +326,6 @@
       "sources": ["eurFic"]
     },
     {
-      "id": "wheat",
-      "aliases": ["trigo", "wheat", "germen de trigo"],
-      "unless": ["trigo sarraceno"],
-      "contains": ["gluten"],
-      "sources": ["eurFic"]
-    },
-    {
       "id": "gluten",
       "aliases": [
         "gluten",
@@ -374,7 +339,10 @@
         "spelt",
         "kamut",
         "malte",
-        "levedura de cerveja"
+        "levedura de cerveja",
+        "trigo",
+        "wheat",
+        "germen de trigo"
       ],
       "contains": ["gluten"],
       "sources": ["eurFic"]
@@ -383,13 +351,6 @@
       "id": "peanuts",
       "aliases": ["amendoim", "amendoins", "peanut", "peanuts"],
       "contains": ["peanuts"],
-      "sources": ["eurFic"]
-    },
-    {
-      "id": "walnuts",
-      "aliases": ["noz", "nozes", "walnut", "walnuts"],
-      "unless": ["noz moscada", "nozes moscadas"],
-      "contains": ["nuts"],
       "sources": ["eurFic"]
     },
     {
@@ -418,7 +379,11 @@
         "pecan",
         "castanha do brasil",
         "castanhas do brasil",
-        "castanha do para"
+        "castanha do para",
+        "noz",
+        "nozes",
+        "walnut",
+        "walnuts"
       ],
       "contains": ["nuts"],
       "sources": ["eurFic"]

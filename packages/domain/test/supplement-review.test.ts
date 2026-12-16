@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { copy, del, push, set, type Doc } from './paths';
-import { fillerArb, MINI, noiseArb } from './arbitraries/supplement-review';
+import { exceptionPhraseArb, fillerArb, MINI, noiseArb } from './arbitraries/supplement-review';
 import { SENSITIVITIES, SENSITIVITY_LEVELS, type Sensitivity } from '../src/sensitivities';
 import * as api from '../src/supplements';
 import {
@@ -146,7 +146,8 @@ describe('validateReviewContent', () => {
     ['badShape@categories[0].sources[0]', (d: Doc) => set(d, 'categories[0].sources', [3])],
     ['badShape@categories[0].unless', (d: Doc) => set(d, 'categories[0].unless', 'x')],
     ['unknownKey@categories[0]', (d: Doc) => set(d, 'categories[0].extra', 1)],
-    ['badShape@ingredients[0].unless', (d: Doc) => set(d, 'ingredients[0].unless', 'x')],
+    ['unknownKey@ingredients[0]', (d: Doc) => set(d, 'ingredients[0].unless', ['whey isolado'])],
+    ['unknownValue@categories[8].unless[0]', (d: Doc) => set(d, 'categories[8].unless', ['vegan'])],
     ['badShape@ingredients[0].contains', (d: Doc) => set(d, 'ingredients[0].contains', 'x')],
     ['badShape@ingredients[0].contains[0]', (d: Doc) => set(d, 'ingredients[0].contains', [3])],
     ['badShape@categories[0].name', (d: Doc) => set(d, 'categories[0].name', 3)],
@@ -206,9 +207,11 @@ describe('name matching', () => {
     };
     expect(reviewCategories(s, P)).toEqual([]);
   });
-  it('unless phrases remove a match', () => {
-    expect(cats('Pré-treino sem cafeína')).toEqual([]);
+  it('an unless phrase hides only the alias occurrence it covers', () => {
+    expect(cats('Sem cafeína')).toEqual([]);
     expect(cats('Cafeína')).toEqual(['stimulant']);
+    expect(cats('Cafeína, versão sem cafeína')).toEqual(['stimulant']);
+    expect(cats('Sem cafeína com ferro')).toEqual(['iron']);
   });
   it('M1: invariant under case/punctuation noise', () => {
     fc.assert(
@@ -221,11 +224,12 @@ describe('name matching', () => {
       runs,
     );
   });
-  it('M2: filler words keep a match; an unless phrase removes it', () => {
+  it('M2: filler words keep a match; an unless phrase hides only the occurrence it covers', () => {
     fc.assert(
       fc.property(fillerArb, fillerArb, (a, b) => {
         expect(cats(`${a} cafeina ${b}`)).toEqual(['stimulant']);
-        expect(cats(`${a} cafeina ${b} sem cafeina`)).toEqual([]);
+        expect(cats(`${a} sem cafeina ${b}`)).toEqual([]);
+        expect(cats(`${a} cafeina ${b} sem cafeina`)).toEqual(['stimulant']);
       }),
       runs,
     );
@@ -301,21 +305,45 @@ describe('conflicts', () => {
     expect(c('Lactose', 'milk')).toEqual([]);
     expect(c('Lactose', 'lactose')).toEqual(['lactose']);
   });
-  it('allergen hints and exceptions', () => {
+  it('allergen hints fail safe: qualifier words never hide them', () => {
     expect(c('Ómega 3', 'fish')).toEqual(['fish']);
-    expect(c('Ómega 3 de algas', 'fish')).toEqual([]);
+    expect(c('Ómega 3 de algas', 'fish')).toEqual(['fish']);
     expect(c('Ómega 3', 'milk')).toEqual([]);
-  });
-  it('an exception scopes to the ambiguous alias only', () => {
     const real2 = validateReviewContent(real);
     const pr = real2.ok ? prepareReview(real2.value) : P;
     const f = (n: string, id: Sensitivity) =>
       sensitivityConflicts(item(n).spec, pr, sens(id)).map((x) => x.sensitivity);
     expect(f('Óleo de peixe e algas', 'fish')).toEqual(['fish']);
-    expect(f('Ómega 3 óleo de peixe e algas', 'fish')).toEqual(['fish']);
-    expect(f('Ómega 3 de algas', 'fish')).toEqual([]);
+    expect(f('Ómega 3 vegan', 'fish')).toEqual(['fish']);
     expect(f('Krill vegan', 'crustaceans')).toEqual(['crustaceans']);
-    expect(f('Glucosamina vegan', 'crustaceans')).toEqual([]);
+    expect(f('Glucosamina vegan', 'crustaceans')).toEqual(['crustaceans']);
+    expect(f('Leite de coco e leite', 'milk')).toEqual(['milk']);
+    expect(f('Trigo sarraceno e trigo', 'gluten')).toEqual(['gluten']);
+  });
+  it('C2: adding an exception phrase anywhere never removes an allergen conflict', () => {
+    const real2 = validateReviewContent(real);
+    const pr = real2.ok ? prepareReview(real2.value) : P;
+    const nameArb2 = fc.constantFrom(
+      'Whey', 'Omega 3', 'Leite', 'Trigo', 'Noz', 'Milk', 'Glucosamina', 'Krill', 'Cafeina',
+      'Suplemento A', 'Leite de', 'Trigo e cevada',
+    ); // prettier-ignore
+    fc.assert(
+      fc.property(
+        fc.constantFrom(P, pr),
+        nameArb2,
+        fillerArb,
+        exceptionPhraseArb,
+        fc.boolean(),
+        (prep, name, filler, phrase, before) => {
+          const all = SENSITIVITIES.map((id) => ({ id, level: 'allergy' as const }));
+          const run = (n: string) => sensitivityConflicts(item(n).spec, prep, all);
+          const base = run(`${filler} ${name}`);
+          const plus = run(before ? `${phrase} ${filler} ${name}` : `${filler} ${name} ${phrase}`);
+          expect(plus).toEqual(expect.arrayContaining(base));
+        },
+      ),
+      runs,
+    );
   });
   it('keeps the level, canonical order and the strictest duplicate', () => {
     const r = sensitivityConflicts(item('Whey').spec, P, [
@@ -391,9 +419,12 @@ describe('committed content behaviour', () => {
   });
   it('flags example names', () => {
     expect(reviewCategories(item('Ferro'), prepared)).toEqual(['iron']);
-    expect(reviewCategories(item('Pré-treino sem cafeína'), prepared)).toEqual([]);
+    expect(reviewCategories(item('Pré-treino sem cafeína'), prepared)).toEqual(['stimulant']);
+    expect(reviewCategories(item('Sem cafeína'), prepared)).toEqual([]);
     expect(reviewCategories(item('Hipericão'), prepared)).toEqual(['herbalInteraction']);
-    expect(sensitivityConflicts(item('Ómega 3 de algas').spec, prepared, sens('fish'))).toEqual([]);
+    expect(
+      sensitivityConflicts(item('Ómega 3 de algas').spec, prepared, sens('fish')),
+    ).toHaveLength(1);
     expect(reviewCategories(item('Sinefrina'), prepared)).toEqual([]);
     expect(sensitivityConflicts(item('Krill').spec, prepared, sens('crustaceans'))).toHaveLength(1);
   });
@@ -507,20 +538,20 @@ describe('committed allergen aliases (EU 1169/2011 Annex II groups)', () => {
     for (const [name, s] of table) expect(hits(name, s), name).toBe(1);
   });
 
-  it('look-alike names do not hit the allergen', () => {
-    const table: [string, Sensitivity][] = [
+  it('only an explicit free-from claim clears a hint; look-alikes fail safe', () => {
+    for (const name of ['Proteína sem glúten', 'Isento de glúten'])
+      expect(hits(name, 'gluten'), name).toBe(0);
+    const failSafe: [string, Sensitivity][] = [
       ['Trigo sarraceno', 'gluten'],
       ['Noz-moscada', 'nuts'],
       ['Leite de coco', 'milk'],
       ['Milk thistle', 'milk'],
       ['Ómega3 de algas', 'fish'],
-      ['Proteína sem glúten', 'gluten'],
-      ['Isento de glúten', 'gluten'],
     ];
-    for (const [name, s] of table) expect(hits(name, s), name).toBe(0);
+    for (const [name, s] of failSafe) expect(hits(name, s), name).toBe(1);
   });
 
-  it('a look-alike exception does not hide a real allergen in the same name', () => {
+  it('a look-alike word never hides a real allergen in the same name', () => {
     expect(hits('Trigo sarraceno e cevada', 'gluten')).toBe(1);
     expect(hits('Noz-moscada e amêndoa', 'nuts')).toBe(1);
     expect(hits('Leite de coco com whey', 'milk')).toBe(1);

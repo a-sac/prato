@@ -6,7 +6,7 @@ Aliases are written in accent-folded form (matching is accent, case and punctuat
 
 ## Sources
 
-All checked on 2026-12-12. "Read via" names where the text was read when the canonical URL redirects to a page that refuses automated readers (EFSA Journal pages redirect to Wiley Online Library; the same open-access text is on Europe PMC).
+EFSA and EMA sources checked on 2026-12-12; WADA and EUR-Lex sources checked on 2026-12-16. "Read via" names where the text was read when the canonical URL redirects to a page that refuses automated readers (EFSA Journal pages redirect to Wiley Online Library; the same open-access text is on Europe PMC).
 
 | Source id      | URL                                                                                                   | Document                                                                                                                       | Read via                                                       |
 | -------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
@@ -18,8 +18,8 @@ All checked on 2026-12-12. "Read via" names where the text was read when the can
 | efsaCatechins  | https://www.efsa.europa.eu/en/efsajournal/pub/5239                                                    | EFSA ANS Panel, Scientific opinion on the safety of green tea catechins, EFSA Journal 2018                                     | Europe PMC abstract; EFSA news 18 April 2018 (efsa.europa.eu/en/press/news/180418) |
 | efsaMonacolins | https://www.efsa.europa.eu/en/efsajournal/pub/5368                                                    | EFSA ANS Panel, Scientific opinion on the safety of monacolins in red yeast rice, EFSA Journal 2018                            | Europe PMC abstract (2025 NDA follow-up, pub/9276, reiterates) |
 | emaHyperici    | https://www.ema.europa.eu/en/medicines/herbal/hyperici-herba-0                                        | EMA, Hyperici herba; EU herbal monograph on Hypericum perforatum L., herba, EMA/HMPC/7695/2021 Final Rev. 1 (23 November 2022) | the page and the monograph PDF linked from it                  |
-| wadaList       | https://www.wada-ama.org/en/prohibited-list                                                           | WADA, Prohibited List (2026, in force; 2027 list published November 2026)                                                     | **not opened**: the site serves a bot challenge to automated readers; see "Open items" |
-| eurFic         | https://eur-lex.europa.eu/eli/reg/2011/1169/oj                                                        | Regulation (EU) No 1169/2011 on the provision of food information to consumers, Annex II                                       | **not opened**: the site serves a bot challenge to automated readers; see "Open items" |
+| wadaList       | https://www.gov.br/abcd/pt-br/assuntos/lista-de-substancias-e-metodos-proibidos/pdf/ListaProibida2027.pdf | WADA, World Anti-Doping Code International Standard, Prohibited List 2027 (in force 1 January 2027), official pt-BR translation published by ABCD (Brazilian Doping Control Authority); the English text prevails | the PDF itself (checked 2026-12-16). The in-force 2026 list was checked the same day in its Portuguese legal text, Portaria n.º 431/2025/1 (Diário da República, 1.ª série, n.º 234, 4 December 2025), Annex S1, read via a sports federation copy because diariodarepublica.pt was not reachable. wada-ama.org itself returns an empty page to automated readers |
+| eurFic         | https://eur-lex.europa.eu/eli/reg/2011/1169/oj                                                        | Regulation (EU) No 1169/2011 on the provision of food information to consumers, OJ L 304, 22.11.2011, p. 18, Annex II (text as originally published; consolidated amendments not checked) | the page itself (checked 2026-12-16) |
 
 ## Values as stated in the sources
 
@@ -38,9 +38,9 @@ All checked on 2026-12-12. "Read via" names where the text was read when the can
 | magnesium         | > 250 mg                         | UL 250 mg/day; applies to readily dissociable Mg salts and compounds like MgO in food supplements, water or added to foods, not Mg naturally present in food                   | efsaUl                  |
 | stimulant         | any dose                         | single doses up to 200 mg and up to 400 mg/day raise no safety concerns for healthy adults except pregnant women (200 mg/day); guarana named as a caffeine source; caffeine with p-synephrine in supplements marketed for weight loss and sports performance | efsaCaffeine |
 | weightLoss        | any dose                         | green tea extract supplements at ≥ 800 mg EGCG/day are associated with raised serum transaminases; no safe dose identified; caffeine with p-synephrine in weight-loss supplements | efsaCatechins, efsaCaffeine |
-| hormonal          | any dose                         | Prohibited List S1 (anabolic agents): testosterone and prasterone (DHEA) under S1.1; SARMs including enobosarm (ostarine) under S1.2 — **not confirmed by opening the source** | wadaList                |
+| hormonal          | any dose                         | Prohibited List S1 (anabolic agents): testosterone and prasterone (DHEA) under S1.1; SARMs including enobosarm (ostarine) under S1.2 ("other anabolic agents"); identical in the 2026 list (Portaria 431/2025/1) and the 2027 list | wadaList                |
 | herbalInteraction | any dose                         | Hypericum: induces CYP3A4, CYP2B6, CYP2C9, CYP2C19 and P-glycoprotein; concomitant use with coumarin-type anticoagulants and several other medicines is contraindicated; Portuguese name "hipericão". Red yeast rice: monacolin K in lactone form is identical to lovastatin; no intake without health concern could be identified | emaHyperici, efsaMonacolins |
-| ingredients       | 14 allergen groups               | Annex II groups: cereals containing gluten (wheat, rye, barley, oats, spelt, khorasan), crustaceans, eggs, fish, peanuts, soybeans, milk (including lactose), nuts (almonds, hazelnuts, walnuts, cashews, pecan, Brazil nuts, pistachios, macadamia), celery, mustard, sesame, sulphur dioxide and sulphites, lupin, molluscs — **not confirmed by opening the source** | eurFic |
+| ingredients       | 14 allergen groups               | Annex II: 1 cereals containing gluten (wheat, rye, barley, oats, spelt, kamut or hybrids), 2 crustaceans, 3 eggs, 4 fish, 5 peanuts, 6 soybeans, 7 milk (including lactose), 8 nuts (almonds, hazelnuts, walnuts, cashews, pecan, Brazil nuts, pistachios, macadamia), 9 celery, 10 mustard, 11 sesame seeds, 12 sulphur dioxide and sulphites (> 10 mg/kg or mg/L as SO2), 13 lupin, 14 molluscs, each with "products thereof"; the annex's exemptions (for example fully refined soybean oil, wheat-based glucose syrups) are not modelled, so a hint can over-report | eurFic |
 
 ## IU thresholds
 
@@ -54,8 +54,12 @@ A label in IU often does not say which chemical form it uses, and the note shoul
 
 Aliases whose concern could not be traced to an opened source were removed rather than kept on general knowledge: stimulant (synephrine, bitter orange, yohimbine), weightLoss (garcinia, chitosan as a weight-loss term), hormonal (tribulus, melatonin) and herbalInteraction (ginkgo, ginseng, liquorice, ashwagandha). The DGAV food supplements page (checked 2026-12-12, last updated 2026-02-25) describes the notification framework and that supplements are not medicines; it does not support a review note for any category, so it is no longer cited. Aliases are synonyms of a sourced term (for example "erva de São João" for hipericão, plural and English forms) or allergen names within an Annex II group.
 
-## Open items (merge gate)
+## Exceptions and allergen hints
 
-The WADA and EUR-Lex pages could not be opened by automated readers (both answer with a bot challenge). The hormonal category and the Annex II group list above rest on the identity of these well-known documents and on search-index excerpts of the official WADA 2026 list, not on a reading of the page. A person should open both URLs once in a browser and confirm the rows marked **not confirmed** before the merge.
+Allergen hints (`ingredients`) have no exceptions: a qualifier such as "vegan", "de algas" or a look-alike such as "leite de coco", "noz-moscada", "trigo sarraceno" or "milk thistle" never hides a hint, so the hint can over-report and never under-report. Only an explicit free-from claim (`freeFrom`, for example "sem lactose") clears a group. Category `unless` phrases must contain one of the category's aliases and hide only the alias occurrence they cover ("sem cafeína" hides that "cafeína", not "pré-treino" or "guaraná" elsewhere in the name).
+
+## Open items
+
+None. The WADA and EUR-Lex rows that were open on 2026-12-12 were checked on 2026-12-16 as recorded above, and both matched the content.
 
 No data from `data/` is used.

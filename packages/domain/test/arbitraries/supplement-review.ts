@@ -13,8 +13,8 @@ const ALIASES: Record<string, string> = {
   magnesium: 'magnesio',
   stimulant: 'cafeina',
   weightLoss: 'fat burner',
-  hormonal: 'tribulus',
-  herbalInteraction: 'ginkgo',
+  hormonal: 'dhea',
+  herbalInteraction: 'hipericao',
 };
 const GATES: Record<string, ReviewContent['categories'][number]['doseAbove']> = {
   vitaminA: [{ amount: 3000, unit: 'mcg' }, { amount: 10000, unit: 'IU' }],
@@ -42,7 +42,7 @@ export const MINI: ReviewContent = {
   ingredients: [
     { id: 'milk', aliases: ['whey'], contains: ['milk', 'lactose'], sources: ['s1'] },
     { id: 'lactose', aliases: ['lactose'], contains: ['lactose'], sources: ['s1'] },
-    { id: 'fish', aliases: ['omega 3'], unless: ['algas'], contains: ['fish'], sources: ['s1'] },
+    { id: 'fish', aliases: ['omega 3'], contains: ['fish'], sources: ['s1'] },
   ],
   freeFrom: [{ phrase: 'sem lactose', removes: ['lactose'] }],
 };
@@ -57,3 +57,9 @@ export const noiseArb = fc.constantFrom(
   (s: string) => ` ${s}. `,
   (s: string) => s.normalize('NFD'),
 );
+
+/** Exception phrases (current and former) that must never hide an allergen hint. */
+export const exceptionPhraseArb = fc.constantFrom(
+  'sem cafeina', 'caffeine free', 'algas', 'algae', 'vegan', 'vegano', 'leite de coco',
+  'leite de soja', 'milk thistle', 'trigo sarraceno', 'noz moscada', 'sem estimulantes',
+); // prettier-ignore

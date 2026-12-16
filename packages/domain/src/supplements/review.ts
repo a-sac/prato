@@ -19,7 +19,7 @@ export type ReviewCategoryId = (typeof REVIEW_CATEGORY_IDS)[number];
 
 export const SOURCE_HOSTS = [
   'efsa.europa.eu', 'ema.europa.eu', 'dgav.pt', 'dgs.pt', 'sns.gov.pt', 'infarmed.pt',
-  'wada-ama.org', 'eur-lex.europa.eu', 'who.int',
+  'wada-ama.org', 'eur-lex.europa.eu', 'who.int', 'www.gov.br',
 ] as const; // prettier-ignore
 
 export const REVIEW_ISSUE_CODES = [
@@ -54,15 +54,16 @@ export interface ReviewCategory {
   readonly id: ReviewCategoryId;
   readonly name: string;
   readonly aliases: readonly string[];
+  /** Each phrase contains one of the aliases; it hides only the alias occurrences it covers. */
   readonly unless?: readonly string[];
   readonly doseAbove?: readonly ReviewThreshold[];
   readonly sources: readonly string[];
   readonly rationale: string;
 }
+/** Allergen hints have no exceptions: they always fail safe. */
 export interface ReviewIngredient {
   readonly id: string;
   readonly aliases: readonly string[];
-  readonly unless?: readonly string[];
   readonly contains: readonly Sensitivity[];
   readonly sources: readonly string[];
 }
@@ -97,6 +98,15 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 const has = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 const get = (o: Obj, k: string): unknown => (has(o, k) ? o[k] : undefined);
 const len = (s: string): number => Array.from(s).length;
+
+/** Start offsets of every whole-word occurrence of `key` in a space-padded name key. */
+const occurrences = (padded: string, key: string): number[] => {
+  const out: number[] = [];
+  const needle = ` ${key} `;
+  for (let i = padded.indexOf(needle); i !== -1; i = padded.indexOf(needle, i + 1)) out.push(i);
+  return out;
+};
+const phraseIn = (padded: string, key: string): boolean => padded.includes(` ${key} `);
 
 /** Total: never throws. Issues carry codes and paths only, never the offending text. */
 export function validateReviewContent(
@@ -191,6 +201,17 @@ export function validateReviewContent(
       }
     });
 
+  /** An `unless` phrase must contain one of the entry's aliases, or it could hide nothing. */
+  const unlessQualifies = (v: unknown, aliases: unknown, p: string): void => {
+    if (!Array.isArray(v) || !Array.isArray(aliases)) return;
+    const al = aliases.filter((a): a is string => typeof a === 'string').map(supplementKey);
+    v.forEach((u, i) => {
+      if (typeof u !== 'string') return;
+      const padded = ` ${supplementKey(u)} `;
+      if (!al.some((a) => a !== '' && phraseIn(padded, a)))
+        err('unknownValue', `${p}[${String(i)}]`);
+    });
+  };
   const citations = (v: unknown, p: string): void => {
     if (!arr(v, p, LIM.list)) return;
     v.forEach((s, i) => {
@@ -217,7 +238,11 @@ export function validateReviewContent(
       else seenCats.add(id);
       text(get(c, 'name'), `${p}.name`, LIM.name);
       phrases(get(c, 'aliases'), `${p}.aliases`, LIM.aliases, 1);
-      if (get(c, 'unless') !== undefined) phrases(get(c, 'unless'), `${p}.unless`, LIM.unless, 1);
+      const unless = get(c, 'unless');
+      if (unless !== undefined) {
+        phrases(unless, `${p}.unless`, LIM.unless, 1);
+        unlessQualifies(unless, get(c, 'aliases'), `${p}.unless`);
+      }
       citations(get(c, 'sources'), `${p}.sources`);
       text(get(c, 'rationale'), `${p}.rationale`, LIM.rationale);
       const d = get(c, 'doseAbove');
@@ -256,14 +281,13 @@ export function validateReviewContent(
         err('badShape', p);
         return;
       }
-      keysOk(g, ['id', 'aliases', 'unless', 'contains', 'sources'], p);
+      keysOk(g, ['id', 'aliases', 'contains', 'sources'], p);
       const id = get(g, 'id');
       if (text(id, `${p}.id`, LIM.id)) {
         if (seenIng.has(id)) err('duplicate', `${p}.id`);
         seenIng.add(id);
       }
       phrases(get(g, 'aliases'), `${p}.aliases`, LIM.aliases, 1);
-      if (get(g, 'unless') !== undefined) phrases(get(g, 'unless'), `${p}.unless`, LIM.unless, 1);
       sens(get(g, 'contains'), `${p}.contains`);
       citations(get(g, 'sources'), `${p}.sources`);
     });
@@ -302,7 +326,6 @@ interface PreparedCategory {
 }
 interface PreparedIngredient {
   readonly aliases: readonly string[];
-  readonly unless: readonly string[];
   readonly contains: readonly Sensitivity[];
 }
 export interface PreparedReview {
@@ -338,7 +361,6 @@ export function prepareReview(content: ReviewContent): PreparedReview {
     })),
     ingredients: content.ingredients.map((g) => ({
       aliases: keys(g.aliases),
-      unless: keys(g.unless),
       contains: g.contains,
     })),
     freeFrom: content.freeFrom.map((f) => ({
@@ -348,12 +370,20 @@ export function prepareReview(content: ReviewContent): PreparedReview {
   };
 }
 
-const phraseIn = (padded: string, key: string): boolean => padded.includes(` ${key} `);
-const entryMatches = (
-  padded: string,
-  e: { readonly aliases: readonly string[]; readonly unless: readonly string[] },
-): boolean =>
-  e.aliases.some((a) => phraseIn(padded, a)) && !e.unless.some((u) => phraseIn(padded, u));
+/**
+ * Some alias occurs outside every `unless` occurrence. An `unless` phrase qualifies only the alias
+ * occurrences inside it ("sem cafeina" hides that "cafeina", not "guarana" elsewhere in the name).
+ */
+const categoryMatches = (padded: string, c: PreparedCategory): boolean => {
+  const spans = c.unless.flatMap((u) =>
+    occurrences(padded, u).map((s) => [s, s + u.length + 2] as const),
+  );
+  return c.aliases.some((a) =>
+    occurrences(padded, a).some(
+      (s) => !spans.some(([from, to]) => from <= s && s + a.length + 2 <= to),
+    ),
+  );
+};
 
 const doseOk = (gate: PreparedCategory['gate'], dose: SupplementSpec['dose']): boolean => {
   if (gate === null) return true;
@@ -376,7 +406,7 @@ export function reviewCategories(
   const padded = ` ${supplementKey(supplement.spec.name)} `;
   const hit = new Set<ReviewCategoryId>();
   for (const c of prepared.categories)
-    if (entryMatches(padded, c) && doseOk(c.gate, supplement.spec.dose)) hit.add(c.id);
+    if (categoryMatches(padded, c) && doseOk(c.gate, supplement.spec.dose)) hit.add(c.id);
   return REVIEW_CATEGORY_IDS.filter((id) => hit.has(id));
 }
 
@@ -385,7 +415,10 @@ export interface SensitivityConflict {
   readonly level: SensitivityLevel;
 }
 
-/** Sensitivities the name may touch ("may contain"), for every source. Name only, never notes. */
+/**
+ * Sensitivities the name may touch ("may contain"), for every source. Name only, never notes.
+ * Fails safe: no `unless` phrase applies here, so extra words never hide an allergen alias.
+ */
 export function sensitivityConflicts(
   spec: Pick<SupplementSpec, 'name'>,
   prepared: PreparedReview,
@@ -395,8 +428,7 @@ export function sensitivityConflicts(
   const padded = ` ${supplementKey(spec.name)} `;
   const contained = new Set<Sensitivity>();
   for (const g of prepared.ingredients)
-    if (entryMatches(padded, { aliases: g.aliases, unless: g.unless }))
-      g.contains.forEach((s) => contained.add(s));
+    if (g.aliases.some((a) => phraseIn(padded, a))) g.contains.forEach((s) => contained.add(s));
   const removed = new Set<Sensitivity>();
   for (const f of prepared.freeFrom)
     if (phraseIn(padded, f.phrase)) f.removes.forEach((s) => removed.add(s));

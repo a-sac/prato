@@ -2,6 +2,7 @@
 // test plan; P5 lives with the recipe properties, P2's loader half and P6 with the week ones.
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { markStrings } from '../../test/arbitraries/plan-rules';
 import { days, eater, input, plannerInputArb, recipe } from '../../test/arbitraries/planner';
 import { bankIdOf, bankRef } from '../recipes/pool';
 import { RECIPE_PROTEINS } from '../recipes/types';
@@ -77,19 +78,6 @@ const fixedArb: fc.Arbitrary<PlannerInput> = fc
       }),
     };
   });
-
-/**
- * Prefixes the free-text strings of a rules document. `foodId` links stay intact: they are catalog
- * references that legitimately change the eater's needs, not private text.
- */
-const markFreeText = <T>(v: T, key = ''): T => {
-  const TEXT = new Set(['name', 'food', 'measure', 'text', 'notes', 'method']);
-  if (typeof v === 'string') return (TEXT.has(key) ? `§${v}` : v) as T;
-  if (Array.isArray(v)) return (v as unknown[]).map((x) => markFreeText(x, key)) as T;
-  if (v && typeof v === 'object')
-    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, markFreeText(x, k)])) as T;
-  return v;
-};
 
 describe('027d planner with bank refs (strict novelty)', () => {
   it('validates the optional `strict` flag', () => {
@@ -244,7 +232,7 @@ describe('027d planner with bank refs (strict novelty)', () => {
         fc.pre(other?.rules != null && first !== undefined);
         const variant = {
           ...inp,
-          eaters: [first, { ...other, rules: markFreeText(other.rules) }],
+          eaters: [first, { ...other, rules: markStrings(other.rules, '§', false) }],
         };
         fc.pre(validatePlannerInput(variant).ok);
         const a = run(inp);
