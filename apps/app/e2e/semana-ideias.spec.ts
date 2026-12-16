@@ -61,7 +61,17 @@ test('Semana ideas: badge, hint, adoption on approve, both members; axe; keyboar
   const created: string[] = [];
   const getWeek = async (c: typeof a) =>
     ((await (await c.request.get(`/api/weeks/${start}`)).json()) as { week: ApiWeek | null }).week;
+  // Fresh bank copies count against the week's cap of 2 (ADR-109), so copies left by earlier runs,
+  // retries or other specs would leave this journey without ideas. Archive them before and after.
+  const archiveBankCopies = async () => {
+    const bank = (await (await a.request.get('/api/recipe-bank')).json()) as {
+      items: { addedId: string | null }[];
+    };
+    for (const { addedId } of bank.items)
+      if (addedId) await a.request.delete(`/api/recipes/${addedId}`, { headers });
+  };
   try {
+    await archiveBankCopies();
     const res = await a.request.post('/api/recipes', {
       headers,
       data: { content: content(`Prato ${Math.random().toString(36).slice(2, 8)}`) },
@@ -174,6 +184,7 @@ test('Semana ideas: badge, hint, adoption on approve, both members; axe; keyboar
   } finally {
     // Leave the shared list as it was (routes.spec's /receitas axe runs on it).
     for (const id of created) await a.request.delete(`/api/recipes/${id}`, { headers });
+    await archiveBankCopies();
     await a.close();
     await b.close();
   }
