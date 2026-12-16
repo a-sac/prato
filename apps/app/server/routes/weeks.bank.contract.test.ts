@@ -792,7 +792,7 @@ describe('Per-week cap (027e re-review): fresh copies count against the 2 new id
           .map((r) => r.id),
       );
     /** Distinct refs plus distinct fresh copies a stored doc holds. */
-    const newIn = async (doc: WeekDoc) => {
+    const newIn = async (doc: Pick<WeekDoc, 'meals'>) => {
       const copies = await copyIds();
       return new Set(
         doc.meals.flatMap((m) =>
@@ -813,7 +813,7 @@ describe('Per-week cap (027e re-review): fresh copies count against the 2 new id
       const proposed = await storedDoc();
       expect((await newIn(proposed)).size).toBeLessThanOrEqual(2);
       for (const m of proposed.meals)
-        if (m.recipeId !== null && (await newIn({ meals: [m] } as WeekDoc)).size > 0)
+        if (m.recipeId !== null && (await newIn({ meals: [m] })).size > 0)
           expect(m.kind).toBe('shared');
       const res = await approve(a(), rev);
       expect(res.status).toBe(200);
