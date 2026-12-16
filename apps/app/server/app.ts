@@ -8,7 +8,12 @@ import { mountAuth } from './auth/http.ts';
 import { mcpGate } from './auth/mcp-gate.ts';
 import { wellKnownRoutes } from './auth/well-known.ts';
 import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './db/health.ts';
-import { hitMcpRateLimit, hitShoppingRateLimit, resolveMcpPrincipal } from './db/mcp-principal.ts';
+import {
+  hitMcpRateLimit,
+  hitSampleRateLimit,
+  hitShoppingRateLimit,
+  resolveMcpPrincipal,
+} from './db/mcp-principal.ts';
 import { type Me, readMe } from './db/me.ts';
 import { findConsentClient } from './db/oauth-clients.ts';
 import { grantsFor, refreshGrantAllowed } from './db/oauth-grants.ts';
@@ -311,6 +316,7 @@ export function createApp({
       newSeed,
       reference: recipeReference ?? foodReference,
       bank: weekBank,
+      sampleLimit: db ? (personId) => hitSampleRateLimit(db, personId, clock().getTime()) : null,
     }),
   );
 

@@ -21,6 +21,7 @@ import {
   forCheck,
   generateWeek,
   guestCell,
+  hashString,
   type GuestsInput,
   type HouseholdContext,
   type HouseholdServing,
@@ -41,6 +42,9 @@ import {
   recentFrom,
   recipePool,
   resolveWeek,
+  type SampleRecipe,
+  type SampleWeek,
+  sampleView,
   setApproval,
   setGuests,
   splitDraft,
@@ -538,16 +542,52 @@ export async function generate(
     expected = current.rev;
   if ((current?.rev ?? null) !== expected) return fail('WEEK_STALE');
 
-  const { input, prefs } = await plannerInputOf(
+  const drafted = await draftWeek(sdb, start, deps.newSeed(), memberIds, today, deps);
+  if (!drafted) return fail('NO_RECIPES');
+  const { input, split, persons } = drafted;
+  // Guests of a readable stored week stay on meals that still have a home cell (036 AC9).
+  const carried = carryGuests(
+    (await storedOrNull(sdb, start, memberIds))?.doc.guests,
+    split.meals,
+    today,
+  );
+  const doc = carried.length > 0 ? { ...split, guests: carried } : split;
+  if (!isWeekValid(checkAll(...forCheck(doc, persons), input))) throw new WeekGenerateInvalid();
+  // Never store a doc the next GET would reject.
+  if (
+    !loadWeekDoc(doc, memberIds).ok ||
+    Object.entries(persons).some(([id, p]) => !loadPersonWeekDoc(p, id, start).ok)
+  )
+    throw new WeekGenerateInvalid();
+
+  const saved = await sdb.weekPlanning.saveGenerated(start, expected, doc, persons);
+  if (!saved.ok) return fail('WEEK_STALE');
+  return readWeek(sdb, start, deps);
+}
+
+/**
+ * Generate's pipeline up to the split documents, writing nothing (shared by `generate` and the
+ * 028g sample): the planner input, the draft from today on with no-plan portions, servings, the
+ * split and the `checkAll` gate. `null` when no household recipe exists (`NO_RECIPES`).
+ */
+async function draftWeek(
+  sdb: ScopedDb,
+  start: IsoDate,
+  seed: number,
+  memberIds: readonly PersonId[],
+  today: IsoDate,
+  deps: WeekDeps,
+) {
+  const { input, rows, prefs } = await plannerInputOf(
     sdb,
     start,
     (household) => withoutPastDays(resolveWeek({ household, memberIds, start }).days, today),
-    deps.newSeed(),
+    seed,
     deps,
     { includeArchived: false, memberIds, bank: 'candidates' },
   );
   // The bank alone never makes a week (027e AC6).
-  if (!input.recipes.some((r) => r.known)) return fail('NO_RECIPES');
+  if (!input.recipes.some((r) => r.known)) return null;
   // 032a plans leftovers for eaters who accept them; until 032c wires each member's
   // `eats_leftovers` (and its week snapshot), every week is generated fresh as before. Only
   // generation opts out: the gates leave it absent (= accepts), so stored leftovers stay valid.
@@ -572,24 +612,41 @@ export async function generate(
   };
   const servings = servingsFor(input, draft, prefs);
   const { household: split, persons } = splitDraft(draft, input.days, servings);
-  // Guests of a readable stored week stay on meals that still have a home cell (036 AC9).
-  const carried = carryGuests(
-    (await storedOrNull(sdb, start, memberIds))?.doc.guests,
-    split.meals,
-    today,
-  );
-  const doc = carried.length > 0 ? { ...split, guests: carried } : split;
-  if (!isWeekValid(checkAll(...forCheck(doc, persons), input))) throw new WeekGenerateInvalid();
-  // Never store a doc the next GET would reject.
-  if (
-    !loadWeekDoc(doc, memberIds).ok ||
-    Object.entries(persons).some(([id, p]) => !loadPersonWeekDoc(p, id, start).ok)
-  )
-    throw new WeekGenerateInvalid();
+  return { input, rows, draft, split, persons };
+}
 
-  const saved = await sdb.weekPlanning.saveGenerated(start, expected, doc, persons);
-  if (!saved.ok) return fail('WEEK_STALE');
-  return readWeek(sdb, start, deps);
+/** The sample's seed (028g AC15): from the week's start only, so it changes with answers, not by chance. */
+export const sampleSeed = (start: IsoDate): number => hashString(`sample:${start}`);
+
+/**
+ * `GET /api/weeks/sample` (028g AC15): a dry run of generate for next Monday that stores nothing,
+ * projected onto shared cells as names (`sampleView`). `{ empty: true }` where generate would
+ * answer `NO_RECIPES`. A member's stored doc that fails to load fails closed (500), as in generate.
+ */
+export async function sample(
+  sdb: ScopedDb,
+  deps: WeekDeps,
+): Promise<SampleWeek | { readonly empty: true }> {
+  const today = deps.today();
+  const start = addDays(weekStart(today), 7);
+  const members = await sdb.members();
+  const memberIds = members.map((m) => m.id);
+  const drafted = await draftWeek(sdb, start, sampleSeed(start), memberIds, today, deps);
+  if (!drafted) return { empty: true };
+  const { input, rows, draft, split, persons } = drafted;
+  if (!isWeekValid(checkAll(...forCheck(split, persons), input))) throw new WeekGenerateInvalid();
+  // Names of the shared picks only: household rows, else the public bank entry (027e).
+  const known = new Map(input.recipes.map((r) => [r.id, r.known]));
+  const content = new Map(rows.map((r) => [r.id, r.content]));
+  const bank = deps.bank();
+  const names = new Map<string, SampleRecipe>();
+  for (const m of draft.meals) {
+    if (m.kind !== 'shared' || m.recipeId === null || names.has(m.recipeId)) continue;
+    const id = bankIdOf(m.recipeId);
+    const n = nameOf(id === null ? content.get(m.recipeId) : bank.get(id)?.content);
+    if (n) names.set(m.recipeId, { name: n.name, known: known.get(m.recipeId) ?? false });
+  }
+  return sampleView(draft, names, members.length);
 }
 
 export async function approve(
