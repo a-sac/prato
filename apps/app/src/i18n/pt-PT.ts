@@ -1314,6 +1314,32 @@ export const ptPT = {
         fibreG: 'Fibra',
       },
     },
+    prefs: {
+      row: 'Preferências alimentares',
+      title: 'Preferências alimentares',
+      intro:
+        'O Prato usa isto para não te propor pratos que não podes ou não queres comer, também nas refeições partilhadas. A outra pessoa da casa não vê as tuas escolhas.',
+      private: 'Só tu vês isto.',
+      avoid: {
+        title: 'Prefiro evitar',
+        hint: 'Não é uma regra de segurança: o Prato propõe estes pratos menos vezes, mas podem aparecer.',
+      },
+      slots: {
+        title: 'Pequeno-almoço e lanches',
+        hint: 'Além do almoço e do jantar, que refeições queres que o Prato planeie para ti?',
+        plan: 'Tens um plano alimentar ativo: estas refeições seguem o plano.',
+      },
+      status: {
+        saving: 'A guardar…',
+        saved: 'Guardado.',
+        failed: 'Não foi possível guardar. Tenta outra vez.',
+        unconfirmed:
+          'Não foi possível confirmar o que ficou guardado. Tentamos outra vez quando houver ligação.',
+        offline: 'Precisas de ligação para mudar as preferências.',
+        conflict:
+          'As preferências foram alteradas noutro telemóvel. O ecrã já mostra a versão mais recente: tenta outra vez.',
+      },
+    },
     routine: {
       row: 'Rotina da casa',
       title: 'Rotina da casa',

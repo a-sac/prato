@@ -30,6 +30,8 @@ import type { PortionApi } from '@/me/portion';
 import { createLeftoversApi } from '@/me/leftovers';
 import { createBodyApi } from '@/body/api';
 import type { BodyApi } from '@/body/api';
+import { createPrefsApi } from '@/prefs/api';
+import type { PrefsApi } from '@/prefs/api';
 import { createSupplementsApi } from '@/supplements/api';
 import type { SupplementsApi } from '@/supplements/api';
 import type { LeftoversApi } from '@/me/leftovers';
@@ -74,6 +76,7 @@ const ReceitaEditarLazy = lazyRouteComponent(
 );
 const ReceitaNovaLazy = lazyRouteComponent(() => import('@/screens/ReceitaNova'), 'ReceitaNova');
 const RotinaLazy = lazyRouteComponent(() => import('@/screens/Rotina'), 'Rotina');
+const PreferenciasLazy = lazyRouteComponent(() => import('@/screens/Preferencias'), 'Preferencias');
 const PlanoLazy = lazyRouteComponent(() => import('@/screens/Plano'), 'Plano');
 const PlanoEditarGeralLazy = lazyRouteComponent(
   () => import('@/screens/PlanoEditarGeral'),
@@ -123,6 +126,8 @@ export interface RouterContext {
   offline: OfflineStore;
   week: WeekApi;
   context: ContextApi;
+  /** The caller's own food preferences (028): `self`, app-only. */
+  prefs: PrefsApi;
   plan: PlanApi;
   supplements: SupplementsApi;
   body: BodyApi;
@@ -313,6 +318,8 @@ const routeTree = rootRoute.addChildren([
     tab('/eu/claude', LigarClaudeLazy),
     // Rotina da casa (029c): the shared household context; the Eu tab stays current.
     tab('/eu/rotina', RotinaLazy),
+    // Preferências alimentares (028): the person's own food preferences; the Eu tab stays current.
+    tab('/eu/preferencias', PreferenciasLazy),
     // Plano alimentar (023c): the person's own plan, read-only review; the Eu tab stays current.
     tab('/eu/plano', PlanoLazy),
     // Editor do plano (023e): one part per screen, under the Eu tab.
@@ -367,6 +374,7 @@ export function createAppRouter({
   offlineStorage,
   week = createWeekApi(),
   context = createContextApi(),
+  prefs = createPrefsApi(),
   plan = createPlanApi(),
   supplements = createSupplementsApi(),
   body = createBodyApi(),
@@ -388,6 +396,7 @@ export function createAppRouter({
   offlineStorage?: KeyValueStore;
   week?: WeekApi;
   context?: ContextApi;
+  prefs?: PrefsApi;
   plan?: PlanApi;
   supplements?: SupplementsApi;
   body?: BodyApi;
@@ -412,6 +421,7 @@ export function createAppRouter({
       offline: new OfflineStore(offlineStorage ?? idbKeyValueStore()),
       week,
       context,
+      prefs,
       plan,
       supplements,
       body,
