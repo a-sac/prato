@@ -490,7 +490,9 @@ async function plannerInputOf(
     start,
     days: days(household),
     household: { equipment: household.equipment, rhythm: household.rhythm },
-    eaters: constraints.eaters,
+    // 032a plans leftovers for eaters who accept them; until 032c wires each member's
+    // `eats_leftovers` (and its week snapshot), every week is planned fresh as before.
+    eaters: constraints.eaters.map((e) => ({ ...e, acceptsLeftovers: false })),
     recipes: [...pool.recipes, ...fromBank],
     // The global 021 catalog and 026 allergen map, never a plan (031 contract).
     categoryOfFood: Object.fromEntries(catalog.map((c) => [c.id, c.category])),
