@@ -24,7 +24,10 @@ export function sampleQuery(api: WeekApi) {
     queryFn: () => api.sample(),
     networkMode: 'always',
     staleTime: 30_000,
-    // The route is rate limited (20 a minute): refetch only after writes.
+    // The route is rate limited (20 a minute): refetch only after writes and on mount (mounts are
+    // rare). Writes made while the strip is not mounted (Eu → Preferências) are not observed, so
+    // a fresh mount must never show the cached pre-answer week.
+    refetchOnMount: 'always',
     retry: false,
     refetchOnWindowFocus: false,
   });
@@ -62,12 +65,17 @@ function useRefreshAfterWrites() {
       if (!succeeded(event.action.data)) return;
       clearTimeout(timer);
       timer = setTimeout(() => {
+        timer = undefined;
         void queryClient.invalidateQueries({ queryKey: sampleKey, exact: true });
       }, SAMPLE_REFRESH_MS);
     });
     return () => {
-      clearTimeout(timer);
       unsubscribe();
+      // A write just before unmounting (ticking an answer, then "Continuar") must not be dropped.
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        void queryClient.invalidateQueries({ queryKey: sampleKey, exact: true });
+      }
     };
   }, [queryClient]);
 }

@@ -30,7 +30,7 @@ function Writer({ ok }: { ok: boolean }) {
   );
 }
 
-async function setup(week: ReturnType<typeof fakeWeek> = fakeWeek()) {
+async function setup(week: ReturnType<typeof fakeWeek> = fakeWeek(), strip = true) {
   const queryClient = createQueryClient();
   queryClient.setDefaultOptions({ queries: { retry: false } });
   const router = createAppRouter({
@@ -40,16 +40,20 @@ async function setup(week: ReturnType<typeof fakeWeek> = fakeWeek()) {
     week,
   });
   await router.load();
-  render(
+  const tree = (withStrip: boolean) => (
     <QueryClientProvider client={queryClient}>
       <RouterContextProvider router={router}>
-        <SampleStrip />
+        {withStrip ? <SampleStrip /> : null}
         <Writer ok />
         <Writer ok={false} />
       </RouterContextProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return week;
+  const { rerender } = render(tree(strip));
+  const mount = (withStrip: boolean) => {
+    rerender(tree(withStrip));
+  };
+  return Object.assign(week, { mount });
 }
 
 const strip = () => screen.getByRole('region', { name: t('screens.setup.sample.label') });
@@ -148,6 +152,35 @@ describe('SampleStrip (028g AC15)', () => {
     expect(Date.now() - at).toBeGreaterThanOrEqual(SAMPLE_REFRESH_MS - 50);
     await new Promise((r) => setTimeout(r, SAMPLE_REFRESH_MS + 200));
     expect(week.sample).toHaveBeenCalledTimes(2);
+  });
+
+  it('a write just before unmounting still refreshes the next strip (no stale week)', async () => {
+    const week = await setup(fakeWeek());
+    await screen.findByText(t('screens.setup.sample.title.other', { n: 2 }));
+    expect(week.sample).toHaveBeenCalledTimes(1);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'write-ok' }));
+    // "Continuar" well inside the refresh delay: the strip unmounts with the timer pending.
+    week.mount(false);
+    week.mount(true);
+    await waitFor(() => {
+      expect(week.sample).toHaveBeenCalledTimes(2);
+    });
+    await new Promise((r) => setTimeout(r, SAMPLE_REFRESH_MS + 200));
+    expect(week.sample).toHaveBeenCalledTimes(2);
+  });
+
+  it('refetches on mount even with fresh cached data (writes while it was not mounted)', async () => {
+    const week = await setup(fakeWeek());
+    await screen.findByText(t('screens.setup.sample.title.other', { n: 2 }));
+    week.mount(false);
+    // An answer changed elsewhere (Eu → Preferências): no strip is listening.
+    await userEvent.setup().click(screen.getByRole('button', { name: 'write-ok' }));
+    await new Promise((r) => setTimeout(r, SAMPLE_REFRESH_MS + 200));
+    expect(week.sample).toHaveBeenCalledTimes(1);
+    week.mount(true);
+    await waitFor(() => {
+      expect(week.sample).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('is axe clean', async () => {
