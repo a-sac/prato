@@ -309,6 +309,44 @@ describe('AC7 planner wiring', () => {
   });
 });
 
+describe('AC12 (028e) affinity wiring', () => {
+  it("constraints() carries the members' mean taste, with the bank alias, and generate uses it", async () => {
+    const s = await seedRecipes();
+    const [copy] = await t.query<{ id: string }>(
+      `insert into recipe (household_id, content, name_key, origin, bank_id)
+       values ('${hh.ids.h1}', '{"v":1,"name":"Ideia sintética"}', 'ideia sintetica', 'bank', 'ideia-x')
+       returning id`,
+    );
+    const [one = '', two = ''] = s.milk;
+    await prefsOps('a', [
+      { op: 'rate', ref: one, rating: 'love' },
+      { op: 'rate', ref: two, rating: 'like' },
+      { op: 'rate', ref: bankRef('ideia-x'), rating: 'love' },
+    ]);
+    await prefsOps('b', [
+      { op: 'rate', ref: one, rating: 'like' },
+      { op: 'rate', ref: s.tomato, rating: 'pass' },
+    ]);
+    const sdb = scopedDb(t.db, await scopeForPerson(t.db, hh.ids.personB));
+    const c = await sdb.weekPlanning.constraints();
+    expect(c.affinity).toEqual({
+      [one]: 0.75,
+      [two]: 0.25,
+      [bankRef('ideia-x')]: 0.5,
+      [copy?.id ?? '']: 0.5,
+    });
+    expect(() => JSON.stringify(c)).toThrow();
+    expect((await generate('a', null)).status).toBe(201);
+    expect(planned.input?.affinity).toEqual(c.affinity);
+  });
+
+  it('no ratings anywhere: the affinity is empty, as before 028e', async () => {
+    await seedRecipes();
+    expect((await generate('b', null)).status).toBe(201);
+    expect(planned.input?.affinity).toEqual({});
+  });
+});
+
 describe('A new allergy on a stored week', () => {
   it('A can list options for and swap out each shared cell holding a dish A became allergic to', async () => {
     const s = await seedRecipes();

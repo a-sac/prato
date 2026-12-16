@@ -8,6 +8,7 @@
  */
 import { createHash } from 'node:crypto';
 import {
+  affinityOf,
   bankRef,
   defaultFoodPrefs,
   type Eater,
@@ -46,6 +47,11 @@ export type WeekConstraints = Readonly<{
   eaters: readonly Eater[];
   /** Each member's usual portion (031b), used for no-plan servings. */
   prefs: Readonly<Record<PersonId, PortionPref>>;
+  /**
+   * The household's taste (028e AC12): `affinityOf` every member's ratings, with the bank alias.
+   * A mean over members, never one member's ratings on their own.
+   */
+  affinity: Readonly<Record<string, number>>;
 }> & { readonly [constraintsBrand]: true };
 
 declare const personsBrand: unique symbol;
@@ -231,17 +237,19 @@ export function weekPlanningOps(db: Db, scope: Scope): WeekPlanning {
       for (const r of copies) if (r.bankId !== null) alias[bankRef(r.bankId)] = r.id;
       const prefs: Record<PersonId, PortionPref> = {};
       for (const r of rows) prefs[r.id] = toPortionPref(r.portionScale);
+      const docs = memberIds.map((id) => foodPrefsOf.get(id) ?? defaultFoodPrefs());
       return brand({
         memberIds,
-        eaters: memberIds.map((id) =>
-          eaterFromPrefs(
-            id,
-            rulesOf.get(id) ?? null,
-            foodPrefsOf.get(id) ?? defaultFoodPrefs(),
+        eaters: memberIds.map((id, i) =>
+          eaterFromPrefs(id, rulesOf.get(id) ?? null, docs[i] ?? defaultFoodPrefs(), alias),
+        ),
+        prefs,
+        affinity: Object.freeze(
+          affinityOf(
+            docs.map((d) => d.taste),
             alias,
           ),
         ),
-        prefs,
       });
     },
 

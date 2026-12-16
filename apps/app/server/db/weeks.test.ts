@@ -54,7 +54,7 @@ describe('weekPlanning.constraints', () => {
     );
     const c = await (await sdbOf(ids.personA)).weekPlanning.constraints();
     expect(c.memberIds).toEqual([ids.personA, ids.personB]);
-    expect(Object.keys(c).sort()).toEqual(['eaters', 'memberIds', 'prefs']);
+    expect(Object.keys(c).sort()).toEqual(['affinity', 'eaters', 'memberIds', 'prefs']);
   });
 });
 

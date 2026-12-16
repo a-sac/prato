@@ -510,7 +510,8 @@ async function plannerInputOf(
     // novelty level sets it (028d, absent = 2).
     novelty: { maxNew, strict: true },
     recent: await recentOf(sdb, start, opts.memberIds, alias),
-    affinity: {},
+    // The household's mean taste (028e): never one member's ratings on their own.
+    affinity: constraints.affinity,
     fixed: [],
   };
   return { input, rows, prefs: constraints.prefs };
