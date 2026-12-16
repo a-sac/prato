@@ -61,6 +61,7 @@ import { type WeekPlanning, weekPlanningOps } from './weeks.ts';
 import {
   bodyMeasurement,
   estimateProfile,
+  foodPrefs,
   household,
   householdContext,
   householdProduct,
@@ -172,6 +173,7 @@ export const PROD_REGISTRY = {
     body_measurement: bodyMeasurement,
     estimate_profile: estimateProfile,
     plan_fit: planFit,
+    food_prefs: foodPrefs,
   },
   shared: {
     recipe,

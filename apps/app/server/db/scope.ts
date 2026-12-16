@@ -39,6 +39,7 @@ export const TABLE_SCOPE = {
   body_measurement: 'person',
   estimate_profile: 'person',
   plan_fit: 'person',
+  food_prefs: 'person',
   deploy_target: 'system',
   auth_user: 'system',
   auth_session: 'user',
@@ -154,6 +155,9 @@ export const PEER_CATEGORY = {
   // 025d (ADR-099): the plan-fit timeline and summary are measurement-grade (the protein range gives
   // the weight back). The other member sees at most `projectPlanFitForPeer`, never this row.
   plan_fit: 'self',
+  // 028 (ADR-110): allergies, intolerances, exclusions, taste and onboarding progress. No sharing
+  // switch; the other member sees only the effect on shared meals (ADR-042 residual).
+  food_prefs: 'self',
 } as const satisfies { readonly [N in PersonTableName]: PeerSpec<SchemaTable<N>> };
 
 /** Household-shared tables: `sdb.shared` filters and forces `household_id` (012). */

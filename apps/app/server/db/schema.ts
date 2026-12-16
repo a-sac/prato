@@ -563,6 +563,33 @@ export const planFit = pgTable(
 );
 
 /**
+ * One person's food preferences (spec 028, ADR-110): allergies, intolerances, excluded foods, the
+ * weekly `smallOk` cap, soft avoids, personal slots, taste ratings and onboarding progress
+ * (`FoodPrefs`), 0..1 per person. `self` only: never read for the other member. Untrusted until
+ * `loadFoodPrefs` accepts it; `rev` is the CAS counter (029b). No row means the defaults.
+ */
+export const foodPrefs = pgTable(
+  'food_prefs',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    doc: jsonb('doc').$type<unknown>().notNull(),
+    rev: integer('rev').notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'food_prefs_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    unique('food_prefs_person_id_key').on(t.personId),
+    check('food_prefs_rev_check', sql`${t.rev} >= 0`),
+    check('food_prefs_doc_check', sql`jsonb_typeof(${t.doc}) = 'object'`),
+  ],
+);
+
+/**
  * 060b: a shop the household names itself (no seeded names). Household logistics only. `name_key`
  * is the normalised name that makes a name unique per household. Archiving keeps products and prices.
  */

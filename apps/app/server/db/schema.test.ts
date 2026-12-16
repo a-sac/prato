@@ -43,10 +43,11 @@ describe('core schema defaults', () => {
     );
     // 54 core (12 + recipe, household_context, person_context, plan_rules_version, supplement,
     // supplement_log, week_plan, week_plan_person, household_product, body_measurement,
-    // estimate_profile, shopping_list, shopping_item, plan_fit, store, store_product, price_point) + 13 Better Auth (auth_rate_limit
+    // estimate_profile, shopping_list, shopping_item, plan_fit, store, store_product, price_point,
+    // food_prefs) + 13 Better Auth (auth_rate_limit
     // has an id only) + 18 OAuth/JWKS (013: jwks 2, client 3, resource 3, client_resource 2,
     // refresh 2, access 2, consent 3, assertion 1).
-    expect(cols).toHaveLength(93);
+    expect(cols).toHaveLength(96);
     for (const c of cols) {
       expect(c.data_type).toBe(c.column_name === 'id' ? 'uuid' : 'timestamp with time zone');
     }
