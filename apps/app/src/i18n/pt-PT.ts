@@ -1408,6 +1408,23 @@ export const ptPT = {
         freezerHint: 'Guardar porções no congelador para outras semanas.',
         noFreezer: 'Para congelar porções, marca o Congelador em Equipamento.',
       },
+      novelty: {
+        title: 'Receitas novas',
+        legend: 'Receitas novas por semana',
+        hint: 'As receitas novas vêm das Ideias de receitas e só aparecem nas refeições que comem juntos.',
+        level: {
+          none: 'Só os pratos da casa',
+          usual: 'O habitual',
+          balanced: 'Equilibrado',
+          adventurous: 'Aventureiro',
+        },
+        levelHint: {
+          none: 'Sem receitas novas.',
+          usual: 'No máximo 1 por semana.',
+          balanced: 'No máximo 2 por semana.',
+          adventurous: 'No máximo 3 por semana.',
+        },
+      },
       cooking: {
         title: 'Quem cozinha',
         hint: 'Quem costuma cozinhar e quanto tempo há em cada refeição de uma semana normal.',
