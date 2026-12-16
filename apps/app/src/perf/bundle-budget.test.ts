@@ -10,6 +10,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // entry 249.95 kB gzip. Route splitting plus the domain `sideEffects: false` flag reached
 // 199.14 kB; the rest is React DOM, the router, Query, the auth client, tailwind-merge and the
 // single pt-PT catalog, so the first-render budget is measured + 2 kB (ADR-114, ADR-096 pattern).
+// 062e: the receipt route, adapter and strings on top of develop (with 064c) measure 202.742, so
+// the cap is 202.8 (measured delta only). 063c: the `atualizar-precos` MCP prompt strings in the
+// single catalog on top of that measure 203.389, so the cap is 203.4.
 // First render = entry + its static imports, always >= the entry alone, so it is the single
 // binding JS gate and there is no separate entry check.
 // 064d took first render to 201.14 kB; 062e plus 064c measure 202.916 kB, so the cap is

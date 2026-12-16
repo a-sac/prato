@@ -76,7 +76,7 @@ Staples and "Já têm em casa?" (045) · budget rule, main store and any € in 
 ## Risks / notes
 - **Excluded foods match linked ingredients only.** An ingredient typed as free text has no food id, so it cannot hit an excluded product; allergens are still caught through `contains` (fail closed, 026). The hint says so and tells the person to check ingredients.
 - **Nothing is filtered until a person answers.** The first-sign-in flow starts with Segurança for that reason; skipping it keeps today's behaviour, and the app never claims a week is "safe".
-- **Stored weeks are not rewritten** when prefs change; swaps already gate only on what they introduce. The `replan` notice covers this until 028i.
+- **Stored weeks are not rewritten** when prefs change; swaps gate only on what they introduce or worsen, for the viewer's own violations too since 028b (before, any own stored violation refused every swap; ADR-110). The `replan` notice covers this until 028i.
 - **Inference**: the sample and the deck give the same signals as a real week and Ideias, no more; `sample` is rate-limited and returns names only.
 - The backlog note naming a file under `data/` describes the owner's private notes, not an input: no part of 028 opens it. The loop should reword that note when it adds the rows.
 - If 028a passes ~650 lines, `rate` + `blockedOf` move to 028e (the doc shape stays whole in 028a, so no doc version bump).

@@ -10,6 +10,7 @@ import { parseGuests } from '@prato/domain';
 import { bodyLimit } from 'hono/body-limit';
 import { StoredContextInvalid } from '../context/store.ts';
 import type { ScopeEnv } from '../http/scope.ts';
+import { StoredPrefsInvalid } from '../prefs/store.ts';
 import {
   approve,
   generate,
@@ -80,6 +81,8 @@ async function guarded(c: C, run: () => Promise<Response>): Promise<Response> {
     if (e instanceof StoredWeekInvalid) console.error(['week_doc_invalid', ...e.codes].join(':'));
     else if (e instanceof StoredContextInvalid)
       console.error(['context_doc_invalid', ...e.codes].join(':'));
+    else if (e instanceof StoredPrefsInvalid)
+      console.error(['prefs_doc_invalid', ...e.codes].join(':'));
     else if (e instanceof WeekGenerateInvalid) console.error('week_generate_invalid');
     else if (e instanceof WeekSwapInvalid) console.error('week_swap_invalid');
     else throw e;
