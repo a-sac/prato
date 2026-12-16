@@ -9,6 +9,7 @@ import { createQueryClient } from '@/lib/query-client';
 import { createAppRouter } from '@/router';
 import type { Store, StoresApi } from '@/shopping/stores-api';
 import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
+import { fakeContext } from '@/test/fake-context';
 import { fakeStores } from '@/test/fake-stores';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -28,7 +29,13 @@ async function setup(api: StoresApi, offline = false) {
   queryClient.setDefaultOptions({ queries: { staleTime: 30_000, retry: false } });
   if (offline) onlineManager.setOnline(false);
   const history = createMemoryHistory({ initialEntries: ['/compras/lojas'] });
-  const router = createAppRouter({ history, queryClient, auth: fakeAuth(FAKE_ME), stores: api });
+  const router = createAppRouter({
+    history,
+    queryClient,
+    auth: fakeAuth(FAKE_ME),
+    stores: api,
+    context: fakeContext(),
+  });
   await router.load();
   render(
     <QueryClientProvider client={queryClient}>
