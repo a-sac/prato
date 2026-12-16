@@ -273,18 +273,73 @@ test.describe('Importar talão', () => {
     }
   });
 
-  test('keyboard only: pick, read, discard', async ({ browser }) => {
+  test('keyboard only: pick, review, change a match, save, undo', async ({
+    browser,
+    baseURL,
+  }, testInfo) => {
     // Reading the PDF alone may take up to 30 s on a loaded CI runner.
-    test.setTimeout(90_000);
+    test.setTimeout(120_000);
+    const tag = `${testInfo.project.name.replaceAll('-', '')}${String(testInfo.repeatEachIndex)}${String(testInfo.retry)}`;
+    const STORE = `Loja Teclado ${tag}`;
+    const items = [
+      {
+        name: `ZZREC TECLADO UM ${tag.toUpperCase()}`,
+        price: '1,00',
+        product: `Zzrec teclado um ${tag}`,
+      },
+      {
+        name: `ZZREC TECLADO DOIS ${tag.toUpperCase()}`,
+        price: '2,00',
+        product: `Zzrec teclado dois ${tag}`,
+      },
+    ];
+    const [first, second] = items;
+    if (!first || !second) throw new Error('fixture');
     const ctxA = await browser.newContext({ storageState: STATE.a });
+    const headers = { origin: baseURL ?? '' };
     try {
+      // Setup (not part of the flow under test): the household store the receipt is saved to.
+      const made = await ctxA.request.post('/api/stores', { data: { name: STORE }, headers });
+      expect(made.ok()).toBe(true);
+      const storeId = ((await made.json()) as { store: { id: string } }).store.id;
+
       const a = await ctxA.newPage();
       await a.goto('/compras/talao');
-      const pdf = buildPdf(receiptRows([{ name: 'ZZREC TECLADO', price: '1,00' }], '01-01-2026'));
+      const pdf = buildPdf(
+        receiptRows(
+          items.map(({ name, price }) => ({ name, price })),
+          receiptDate(new Date()),
+        ),
+      );
       await expect(a.locator('h1')).toHaveText(r.title);
       await a.waitForLoadState('networkidle');
+
+      /** Tab forward until the target has the focus; fails on a trap (focus never arrives). */
+      const tabTo = async (target: ReturnType<Page['locator']>) => {
+        for (let i = 0; i < 60; i++) {
+          if (await target.evaluate((el) => el === document.activeElement)) return;
+          await a.keyboard.press('Tab');
+        }
+        await expect(target).toBeFocused();
+      };
+      const kbPick = async (row: ReturnType<Page['locator']>, product: string) => {
+        const option = a.getByRole('option', { name: new RegExp(`Adicionar «${product}»`) });
+        await tabTo(row.getByRole('combobox'));
+        await a.keyboard.type(product);
+        await expect(option).toBeVisible();
+        await expect(async () => {
+          await a.keyboard.press('ArrowDown');
+          await expect(option).toHaveAttribute('data-focused', 'true', { timeout: 200 });
+        }).toPass({ timeout: 5000 });
+        await a.keyboard.press('Enter');
+        await expect(row.getByText(fmt(r.linked, { name: product }))).toBeVisible();
+        // The combobox unmounted: the focus moves on to the price field, not to the page.
+        await expect(row.getByLabel(r.priceLabel)).toBeFocused();
+      };
+
+      // 1. The picker: Space on the focused control opens the chooser; a press that lands
+      //    mid-render is retried.
       const input = a.getByLabel(r.pick);
-      // Space on the focused picker opens the chooser; a press that lands mid-render is retried.
       let chooser: FileChooser | undefined;
       await expect(async () => {
         await input.focus();
@@ -294,17 +349,72 @@ test.describe('Importar talão', () => {
       }).toPass({ timeout: 15_000 });
       await chooser?.setFiles({ name: 'talao.pdf', mimeType: 'application/pdf', buffer: pdf });
       await expect(a.getByRole('heading', { name: r.review })).toBeFocused({ timeout: 30_000 });
-      const discard = a.getByRole('button', { name: r.discard });
-      for (
-        let i = 0;
-        i < 40 && !(await discard.evaluate((el) => el === document.activeElement));
-        i++
-      )
-        await a.keyboard.press('Tab');
-      await expect(discard).toBeFocused();
+
+      // 2. The store, typed on the focused select.
+      const select = a.getByLabel(r.store);
+      await tabTo(select);
+      // Type-ahead on the focused select picks the store by name on every platform.
+      await a.keyboard.type(STORE);
+      await expect(select).toHaveValue(storeId);
+
+      // 3. Review rows: choose a product, change it, then fill the pack size, all on the keys.
+      const list = a.getByRole('list', { name: r.lines });
+      await expect(list.locator(':scope > li')).toHaveCount(items.length);
+      const rowOf = (name: string) =>
+        list.locator(':scope > li').filter({
+          has: a.getByRole('checkbox', { name: fmt(r.tick, { text: name }), exact: true }),
+        });
+      for (const it of items) {
+        const row = rowOf(it.name);
+        const box = row.getByRole('checkbox');
+        await tabTo(box);
+        if (!(await box.isChecked())) await a.keyboard.press('Space');
+        await expect(box).toBeChecked();
+        await tabTo(row.getByRole('button', { name: new RegExp(r.chooseProduct) }));
+        await a.keyboard.press('Enter');
+        if (it === first) {
+          // Change the match: link a first product, then "Alterar produto" and link another.
+          await kbPick(row, `${it.product} x`);
+          const change = row.getByRole('button', { name: new RegExp(st.changeProduct) });
+          await tabTo(change);
+          await a.keyboard.press('Enter');
+          // The control that had the focus unmounted: it stays inside this row's match area (the
+          // first control there, a suggestion if there is one), not on the page.
+          await expect(row.locator(':focus')).toHaveCount(1);
+          const choose = row.getByRole('button', { name: new RegExp(r.chooseProduct) });
+          await tabTo(choose);
+          await a.keyboard.press('Enter');
+          await kbPick(row, it.product);
+        } else {
+          await kbPick(row, it.product);
+        }
+        const pack = row.getByLabel(new RegExp(`^${st.packSize.split('(')[0] ?? ''}`));
+        if (await pack.count()) {
+          await tabTo(pack.first());
+          await a.keyboard.type('1');
+        }
+      }
+
+      // 4. "Guardar 2 preços": Enter on the button; the focus lands on "Desfazer".
+      const save = a.getByRole('button', { name: fmt(r.saveMany, { n: items.length }) });
+      await tabTo(save);
       await a.keyboard.press('Enter');
-      await expect(a.getByText(r.discarded)).toBeVisible();
+      await expect(a.getByText(fmt(r.savedMany, { n: items.length, store: STORE }))).toBeVisible();
+      const undo = a.getByRole('button', { name: r.undo });
+      await expect(undo).toBeFocused();
+
+      // 5. "Desfazer": Enter; the focus lands on the status message, which says what happened.
+      await a.keyboard.press('Enter');
+      await expect(a.getByText(r.undone)).toBeVisible();
+      await expect(a.getByRole('status').filter({ hasText: r.undone })).toBeFocused();
     } finally {
+      const list = await ctxA.request.get('/api/stores').catch(() => null);
+      const { stores = [] } = list?.ok()
+        ? ((await list.json()) as { stores?: { id: string; name: string }[] })
+        : {};
+      for (const s of stores.filter((x) => x.name === STORE)) {
+        await ctxA.request.delete(`/api/stores/${s.id}`, { headers }).catch(() => undefined);
+      }
       await ctxA.close();
     }
   });
