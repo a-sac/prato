@@ -21,9 +21,11 @@ export {
   cooksForOf,
   leftoverInfo,
   leftoverPlan,
+  leftoverState,
   type LeftoverGroup,
   type LeftoverInfo,
   type LeftoverPlan,
+  type LeftoverState,
 } from './leftovers';
 export {
   fixedRefusalFor,

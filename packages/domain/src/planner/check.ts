@@ -2,10 +2,10 @@ import type { PersonId } from '../context/types';
 import { daysBetween } from '../dates';
 import type { CountRule } from '../plan-rules/types';
 import { FREEZES_TAG, PACKABLE_TAG, type PlannerRecipe } from '../recipes/types';
-import { FROZEN_MAX_DAYS, PLANNER_QUOTAS, SMALL_OK_WEEKLY_CAP_DEFAULT } from './bounds';
+import { PLANNER_QUOTAS, SMALL_OK_WEEKLY_CAP_DEFAULT } from './bounds';
 import { mealCells } from './cells';
 import { fitFor, hardHit, prepareEaters, smallOkHit, type PreparedEater } from './eligible';
-import { isEarlier, leftoverRoot } from './leftovers';
+import { isEarlier, leftoverRoot, leftoverState } from './leftovers';
 import type {
   CheckedMeal,
   MealCell,
@@ -104,12 +104,10 @@ export function checkWeek(
     if (m.leftoverOf !== null) {
       const src = firstByKey.get(m.leftoverOf);
       const root = leftoverRoot(m, firstByKey);
-      const { fridgeDays, useFreezer } = input.household.rhythm;
       const age = root ? daysBetween(root.date, m.date) : Infinity;
       // Beyond the fridge days only from the freezer: a `freezes` dish, at most 7 days old.
       const ageOk =
-        age <= fridgeDays ||
-        (useFreezer && recipe.tags.includes(FREEZES_TAG) && age <= FROZEN_MAX_DAYS);
+        leftoverState(age, input.household.rhythm, recipe.tags.includes(FREEZES_TAG)) !== 'expired';
       if (
         !src ||
         !root ||

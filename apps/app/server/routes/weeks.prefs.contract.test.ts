@@ -110,17 +110,20 @@ async function seedRecipes(): Promise<Seeded> {
   for (const name of ['Arroz um', 'Arroz dois', 'Arroz três', 'Arroz quatro', 'Arroz cinco'])
     await addRecipe(recipe(name));
   await addRecipe(recipe('Torrada', { meals: ['lunch'], tags: ['breakfast', 'snack'] }));
+  // The quickest dish, so it ranks first among equals in swap options (deterministic under the
+  // 8-option cap, whatever order the random ids fall in).
   const peanut = await addRecipe(
-    recipe(
-      'Caril de amendoim',
-      withIngredient({
+    recipe('Caril de amendoim', {
+      totalMinutes: 10,
+      activeMinutes: 5,
+      ...withIngredient({
         key: 'amendoim',
         name: 'Amendoim',
         qty: 30,
         unit: 'g',
         contains: ['peanuts'],
       }),
-    ),
+    }),
   );
   const tomato = await addRecipe(
     recipe(

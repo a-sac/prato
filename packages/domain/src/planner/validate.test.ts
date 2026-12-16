@@ -4,6 +4,8 @@ import { validatePlanRules } from '../plan-rules/validate';
 import { deepFreeze } from '../../test/arbitraries/plan-rules';
 import { eater, input, PLAN, plannerInputArb, recipe } from '../../test/arbitraries/planner';
 import { SENSITIVITIES } from '../sensitivities';
+import { generateWeek } from './generate';
+import type { PlannerInput } from './types';
 import { PLANNER_ISSUE_CODES, validatePlannerInput } from './validate';
 
 type Path = readonly (string | number)[];
@@ -108,6 +110,52 @@ describe('validatePlannerInput (AC1)', () => {
     ]);
     expect(codes(input({ eaters: [EA, { ...EB, acceptsLeftovers: null as never }] }))).toEqual([
       'badShape@eaters[1].acceptsLeftovers',
+    ]);
+  });
+
+  it('validates the cooking rhythm (032a S2): kind, batch days and the freezer flag', () => {
+    const base = input();
+    const withRhythm = (r: Record<string, unknown>) =>
+      codes({
+        ...base,
+        household: { ...base.household, rhythm: { ...base.household.rhythm, ...r } },
+      });
+    expect(withRhythm({ kind: 'batch', batchDays: [6, 0] })).toEqual([]);
+    expect(withRhythm({ useFreezer: 'yes' })).toEqual(['badShape@household.rhythm.useFreezer']);
+    expect(withRhythm({ useFreezer: undefined })).toEqual(['badShape@household.rhythm.useFreezer']);
+    expect(withRhythm({ kind: 'weekly' })).toEqual(['badShape@household.rhythm.kind']);
+    expect(withRhythm({ kind: 'batch', batchDays: undefined })).toEqual([
+      'badShape@household.rhythm.batchDays',
+    ]);
+    expect(withRhythm({ kind: 'batch', batchDays: [] })).toEqual([
+      'outOfBounds@household.rhythm.batchDays',
+    ]);
+    // Only `batch` reads the batch days; other kinds may omit them, but never send junk.
+    expect(withRhythm({ kind: 'everyMeal', batchDays: undefined })).toEqual([]);
+    expect(withRhythm({ batchDays: [7, 1.5, '2', 3, 3] })).toEqual([
+      'outOfBounds@household.rhythm.batchDays[0]',
+      'badStep@household.rhythm.batchDays[1]',
+      'badShape@household.rhythm.batchDays[2]',
+      'duplicateId@household.rhythm.batchDays[4]',
+    ]);
+    expect(withRhythm({ batchDays: [0, 1, 2, 3, 4, 5, 6, 0] })).toEqual([
+      'tooMany@household.rhythm.batchDays',
+    ]);
+  });
+
+  it('a batch week without batch days is refused, not thrown on, by generateWeek', () => {
+    const base = input();
+    const bad = {
+      ...base,
+      household: {
+        ...base.household,
+        rhythm: { kind: 'batch', fridgeDays: 2, useFreezer: false },
+      },
+    } as unknown as PlannerInput;
+    const r = generateWeek(bad);
+    expect(r.ok).toBe(false);
+    expect(validatePlannerInput(bad).errors).toEqual([
+      { code: 'badShape', path: 'household.rhythm.batchDays' },
     ]);
   });
 
@@ -274,7 +322,7 @@ describe('validatePlannerInput (AC1)', () => {
     const base = input();
     const v = {
       ...base,
-      household: { equipment: ['laser'], rhythm: { fridgeDays: 9 } },
+      household: { equipment: ['laser'], rhythm: { ...base.household.rhythm, fridgeDays: 9 } },
       eaters: [{ ...EA, dayTypes: ['rest'], sensitivities: [{ id: 'milk', level: 'x' }] }, EB],
       categoryOfFood: { 'f-a': 'sweets' },
     };

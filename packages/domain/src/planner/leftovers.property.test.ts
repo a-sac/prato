@@ -56,6 +56,24 @@ const randomArb: fc.Arbitrary<PlannerInput> = fc
     ),
   }));
 
+/** Per eater: maybe a hard sensitivity, maybe a `smallOk` one with a weekly cap (S1). */
+const sensArb = fc.record({
+  hard: fc.constantFrom(null, 'milk', 'gluten', 'milk'),
+  level: fc.constantFrom('allergy' as const, 'strict' as const),
+  smallOk: fc.constantFrom(null, 'eggs', 'soy', 'eggs'),
+  cap: fc.option(fc.integer({ min: 0, max: 7 }), { nil: null }),
+});
+type Sens = typeof sensArb extends fc.Arbitrary<infer T> ? T : never;
+const sensOf = ({ hard, level, smallOk, cap }: Sens) => ({
+  sensitivities: [
+    ...(hard === null ? [] : [{ id: hard, level }]),
+    ...(smallOk === null ? [] : [{ id: smallOk, level: 'smallOk' as const }]),
+  ],
+  smallOkWeeklyCap: cap,
+});
+/** What recipe `i` contains: the sensitivities above, so both hard and capped ones bite. */
+const CONTAINS = [['milk'], ['eggs'], ['gluten', 'soy'], [], ['eggs', 'milk'], []] as const;
+
 /** A rich pool with busy, no-time and lunch-box cells, so most weeks have leftovers. */
 const richArb: fc.Arbitrary<PlannerInput> = fc
   .record({
@@ -67,14 +85,16 @@ const richArb: fc.Arbitrary<PlannerInput> = fc
     lunchbox: fc.array(fc.constantFrom('none', 'm-a', 'm-b'), { minLength: 7, maxLength: 7 }),
     away: fc.array(fc.constantFrom('none', 'm-a', 'm-b', 'none'), { minLength: 14, maxLength: 14 }),
     rules: fc.boolean(),
+    sens: fc.tuple(sensArb, sensArb),
   })
-  .map(({ seed, rhythm, prefs, known, minutes, lunchbox, away, rules }) => {
+  .map(({ seed, rhythm, prefs, known, minutes, lunchbox, away, rules, sens }) => {
     const recipes = Array.from({ length: known + 3 }, (_, i) =>
       recipe(`r-${String(i).padStart(3, '0')}`, {
         known: i < known,
         protein: RECIPE_PROTEINS[i % RECIPE_PROTEINS.length] ?? 'none',
         totalMinutes: 5 + ((i * 7) % 40),
         tags: i % 3 === 0 ? ['packable', 'freezes'] : i % 3 === 1 ? ['packable'] : ['pasta'],
+        contains: [...(CONTAINS[i % CONTAINS.length] ?? [])],
       }),
     );
     const diners = (k: number) => {
@@ -86,8 +106,8 @@ const richArb: fc.Arbitrary<PlannerInput> = fc
       household: { equipment: ['oven', 'microwave'], rhythm },
       recipes,
       eaters: [
-        withPref(eater('m-a', rules ? { rules: PLAN } : {}), prefs[0]),
-        withPref(eater('m-b'), prefs[1]),
+        withPref(eater('m-a', { ...(rules ? { rules: PLAN } : {}), ...sensOf(sens[0]) }), prefs[0]),
+        withPref(eater('m-b', sensOf(sens[1])), prefs[1]),
       ],
       days: days(['m-a', 'm-b'], (i) => {
         const box = lunchbox[i];
@@ -145,16 +165,36 @@ function leftoverLaws(d: WeekPlanDraft, inp: PlannerInput): void {
 describe('leftover properties (032a)', () => {
   it('L1–L4: generated weeks pass checkWeek and every leftover keeps the laws', () => {
     let withLeftovers = 0;
+    let sensitiveEater = 0;
+    let smallOkServed = 0;
     fc.assert(
       fc.property(bothArb, (inp) => {
         const d = run(inp);
         expect(checkWeek(d, inp)).toEqual({ shared: [], personal: {} });
         leftoverLaws(d, inp);
-        if (d.meals.some((m) => m.leftoverOf !== null)) withLeftovers += 1;
+        const leftovers = d.meals.filter((m) => m.leftoverOf !== null);
+        if (leftovers.length > 0) withLeftovers += 1;
+        // Coverage (S1): leftovers reach eaters whose sensitivities the pool's dishes contain.
+        const byId = new Map(inp.eaters.map((e) => [e.memberId, e]));
+        const contains = new Map(inp.recipes.map((r) => [r.id, r.contains]));
+        const sensOfMeal = (m: PlannedMeal, level?: 'smallOk') =>
+          m.eaters.some((id) =>
+            (byId.get(id)?.sensitivities ?? []).some(
+              (x) =>
+                (level === undefined || x.level === level) &&
+                (level === undefined
+                  ? inp.recipes.some((r) => r.contains.includes(x.id))
+                  : (contains.get(m.recipeId ?? '') ?? []).includes(x.id)),
+            ),
+          );
+        if (leftovers.some((m) => sensOfMeal(m))) sensitiveEater += 1;
+        if (leftovers.some((m) => sensOfMeal(m, 'smallOk'))) smallOkServed += 1;
       }),
       { seed: 3201, numRuns: 300 },
     );
     expect(withLeftovers).toBeGreaterThan(100);
+    expect(sensitiveEater).toBeGreaterThan(60);
+    expect(smallOkServed).toBeGreaterThan(8);
   }, 120_000);
 
   it('L5: leftoverPlan does not move with rules, sensitivities, blocked or excluded foods', () => {

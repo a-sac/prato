@@ -271,6 +271,8 @@ describe('checkWeek (AC7)', () => {
     expect(bad({ leftoverOf: D1 })).toEqual([{ code: 'badLeftover', key: D1 }]);
     expect(bad({ leftoverOf: L0 })).toEqual([{ code: 'badLeftover', key: D1 }]);
     expect(bad({ leftoverOf: D0 }, D3)).toEqual([{ code: 'badLeftover', key: D3 }]);
+    // A later source is never valid, even within the fridge days.
+    expect(bad({ leftoverOf: D3 })).toEqual([{ code: 'badLeftover', key: D1 }]);
     expect(bad({ leftoverOf: D0, recipeId: null })).toEqual([{ code: 'badLeftover', key: D1 }]);
     // Same-day lunch → dinner is earlier; dinner → lunch is not.
     const sameDay = set(set(week, L0, { recipeId: 'r-002' }), D0, {
@@ -321,6 +323,28 @@ describe('checkWeek (AC7)', () => {
     expect(checkWeek({ meals: meals(off.week) }, off.inp).shared).toEqual([
       { code: 'badLeftover', key: D4 },
     ]);
+  });
+
+  it('032a: a chain is judged by its root’s eaters, not the direct source’s', () => {
+    // Monday dinner shared; Tuesday m-a's lunch box reheats it, then m-b alone reheats the box.
+    const { inp, week } = validCase({
+      days: days(['m-a', 'm-b'], (i) =>
+        i === 1
+          ? {
+              lunch: { diners: ['m-b'], lunchboxes: ['m-a'] },
+              dinner: { diners: ['m-b'], out: ['m-a'] },
+            }
+          : {},
+      ),
+      eaters: [eater('m-a'), eater('m-b')],
+    });
+    const boxA = '2027-01-05:lunch:lunchbox:m-a';
+    const indB = '2027-01-05:dinner:individual:m-b';
+    const meals = set(set(week, boxA, { recipeId: 'r-002', leftoverOf: D0 }), indB, {
+      leftoverOf: boxA,
+    });
+    // m-b never ate the box itself, but ate its root: valid.
+    expect(checkWeek({ meals }, inp)).toEqual(empty);
   });
 
   it('032a: a root’s 7th dependent is a badLeftover', () => {
@@ -396,5 +420,124 @@ describe('checkWeek (AC7)', () => {
       { code: 'ruleMax', key: '2027-01-05:lunch:shared:all', ruleId: 'fritos-semana' },
     ]);
     expect(r.personal['m-b']).toBeUndefined();
+  });
+  describe('032a: per-eater rules apply to leftover cells too (S1)', () => {
+    const D1 = '2027-01-05:dinner:shared:all';
+    const dinner = (id: string, o: Parameters<typeof recipe>[1] = {}) =>
+      recipe(id, {
+        servings: 1,
+        ingredients: [
+          { key: 'a', foodId: 'f-fish', grams: 120 },
+          { key: 'b', foodId: 'f-veg', grams: 150 },
+        ],
+        ...o,
+      });
+    /** Monday dinner cooks `id` fresh; Tuesday dinner reheats it. */
+    const pair = (w: CheckedMeal[], id: string) =>
+      set(set(w, D0, { recipeId: id }), D1, { recipeId: id, leftoverOf: D0 });
+    const run = (extra: Parameters<typeof recipe>[1], eaters: Parameters<typeof validCase>[0]) => {
+      const { inp, week } = validCase({
+        recipes: [recipe('r-001', { equipment: ['oven'] }), dinner('r-002'), dinner('r-x', extra)],
+        ...eaters,
+      });
+      return checkWeek({ meals: pair(week, 'r-x') }, inp);
+    };
+    const shared2 = [
+      { code: 'notForEveryone', key: D0 },
+      { code: 'notForEveryone', key: D1 },
+    ];
+
+    it('an allergen: sensitivity on the leftover and notForEveryone on its shared cell', () => {
+      expect(run({ contains: ['milk'] }, {})).toEqual({
+        shared: shared2,
+        personal: {
+          'm-b': [
+            { code: 'sensitivity', key: D0 },
+            { code: 'sensitivity', key: D1 },
+          ],
+        },
+      });
+    });
+
+    it('an excluded food', () => {
+      const chicken = {
+        ingredients: [
+          { key: 'a', foodId: 'f-chicken', grams: 100 },
+          { key: 'b', foodId: 'f-veg', grams: 150 },
+        ],
+      };
+      const eaters = [
+        eater('m-a', { rules: PLAN }),
+        eater('m-b', { excludedFoodIds: ['f-chicken'] }),
+      ];
+      expect(run(chicken, { eaters })).toEqual({
+        shared: shared2,
+        personal: {
+          'm-b': [
+            { code: 'excluded', key: D0 },
+            { code: 'excluded', key: D1 },
+          ],
+        },
+      });
+    });
+
+    it('a blocked dish', () => {
+      const r = run(
+        {},
+        { eaters: [eater('m-a', { rules: PLAN }), eater('m-b', { blocked: ['r-x'] })] },
+      );
+      expect(r).toEqual({
+        shared: shared2,
+        personal: {
+          'm-b': [
+            { code: 'blocked', key: D0 },
+            { code: 'blocked', key: D1 },
+          ],
+        },
+      });
+    });
+
+    it('excess: a lunch reheated at dinner can exceed the dinner slot', () => {
+      const { inp, week } = validCase({ eaters: [eater('m-a', { rules: PLAN }), eater('m-b')] });
+      const meals = set(week, D0, { recipeId: 'r-001', leftoverOf: L0 });
+      expect(checkWeek({ meals }, inp)).toEqual({
+        shared: [],
+        personal: { 'm-a': [{ code: 'excess', key: D0 }] },
+      });
+    });
+
+    it('notPackable on a lunch-box leftover', () => {
+      const { inp, week } = validCase({
+        days: days(['m-a', 'm-b'], (i) =>
+          i === 1 ? { lunch: { diners: ['m-b'], lunchboxes: ['m-a'] } } : {},
+        ),
+        recipes: [recipe('r-001', { equipment: ['oven'] }), dinner('r-002', { tags: [] })],
+        eaters: [eater('m-a'), eater('m-b')],
+      });
+      const boxA = '2027-01-05:lunch:lunchbox:m-a';
+      const meals = set(week, boxA, { recipeId: 'r-002', leftoverOf: D0 });
+      expect(checkWeek({ meals }, inp)).toEqual({
+        shared: [{ code: 'notPackable', key: boxA }],
+        personal: {},
+      });
+    });
+
+    it('the smallOk weekly cap counts the leftover', () => {
+      const eaters = [
+        eater('m-a', { rules: PLAN }),
+        eater('m-b', { sensitivities: [{ id: 'lactose', level: 'smallOk' }], smallOkWeeklyCap: 1 }),
+      ];
+      expect(run({ contains: ['milk'] }, { eaters })).toEqual({
+        shared: [],
+        personal: { 'm-b': [{ code: 'smallOkCap', key: D1 }] },
+      });
+    });
+
+    it('a tag max rule counts the leftover', () => {
+      expect(run({ tags: ['packable', 'fried'] }, {})).toEqual({
+        shared: [],
+        personal: { 'm-a': [{ code: 'ruleMax', key: D1, ruleId: 'fritos-semana' }] },
+      });
+    });
   });
 });

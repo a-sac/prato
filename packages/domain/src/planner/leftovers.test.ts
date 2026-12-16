@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { days, eater } from '../../test/arbitraries/planner';
 import type { CookingRhythm } from '../context/types';
+import { FROZEN_MAX_DAYS } from './bounds';
 import { cellKey, mealCells } from './cells';
-import { acceptsOf, cooksForOf, leftoverInfo, leftoverPlan } from './leftovers';
+import {
+  acceptsOf,
+  cooksForOf,
+  isEarlier,
+  leftoverInfo,
+  leftoverPlan,
+  leftoverState,
+  maxLeftoverAge,
+} from './leftovers';
 
 const rhythm = (o: Partial<CookingRhythm> = {}): CookingRhythm => ({
   kind: 'everyMeal',
@@ -179,15 +188,65 @@ describe('cooksForOf and leftoverInfo (032a AC5)', () => {
     ).toEqual([[], []]);
   });
 
-  it('names the root and whether it is past the fridge days', () => {
+  it('names the root and where the leftover is kept', () => {
     const [a, b, , d, e] = meals;
     if (!a || !b || !d || !e) throw new Error('fixture');
-    expect(leftoverInfo(a, meals, { fridgeDays: 2 })).toBeNull();
-    expect(leftoverInfo(e, meals, { fridgeDays: 2 })).toBeNull();
-    expect(leftoverInfo(b, meals, { fridgeDays: 2 })).toEqual({
+    const fridge2 = { fridgeDays: 2, useFreezer: false };
+    expect(leftoverInfo(a, meals, fridge2, true)).toBeNull();
+    expect(leftoverInfo(e, meals, fridge2, true)).toBeNull();
+    expect(leftoverInfo(b, meals, fridge2, false)).toEqual({
       root: { key: 'a', date: date(0), meal: 'dinner' },
-      frozen: false,
+      state: 'fridge',
     });
-    expect(leftoverInfo(d, meals, { fridgeDays: 2 })?.frozen).toBe(true);
+    // Five days old: frozen only when the household freezes and the dish freezes.
+    expect(leftoverInfo(d, meals, { fridgeDays: 2, useFreezer: true }, true)?.state).toBe('frozen');
+    expect(leftoverInfo(d, meals, { fridgeDays: 2, useFreezer: true }, false)?.state).toBe(
+      'expired',
+    );
+    expect(leftoverInfo(d, meals, fridge2, true)?.state).toBe('expired');
+  });
+
+  it('the fridge boundary: fridge at fridgeDays, frozen or expired the day after', () => {
+    for (const fridgeDays of [1, 2, 3, 4]) {
+      const at = [
+        { key: 'a', date: date(0), meal: 'dinner' as const, leftoverOf: null },
+        { key: 'x', date: date(fridgeDays), meal: 'dinner' as const, leftoverOf: 'a' },
+        { key: 'y', date: date(fridgeDays + 1), meal: 'lunch' as const, leftoverOf: 'a' },
+      ];
+      const [, x, y] = at;
+      if (!x || !y) throw new Error('fixture');
+      const freezer = { fridgeDays, useFreezer: true };
+      expect(leftoverInfo(x, at, freezer, true)?.state).toBe('fridge');
+      expect(leftoverInfo(y, at, freezer, true)?.state).toBe('frozen');
+      expect(leftoverInfo(y, at, { fridgeDays, useFreezer: false }, true)?.state).toBe('expired');
+    }
+  });
+});
+
+describe('leftoverState, maxLeftoverAge and isEarlier (032a)', () => {
+  it('leftoverState: frozen up to FROZEN_MAX_DAYS, expired after', () => {
+    const r = { fridgeDays: 2, useFreezer: true };
+    expect(leftoverState(2, r, false)).toBe('fridge');
+    expect(leftoverState(3, r, false)).toBe('expired');
+    expect(leftoverState(FROZEN_MAX_DAYS, r, true)).toBe('frozen');
+    expect(leftoverState(FROZEN_MAX_DAYS + 1, r, true)).toBe('expired');
+    expect(leftoverState(Infinity, r, true)).toBe('expired');
+  });
+
+  it('maxLeftoverAge: the fridge days without the freezer, the freezer limit with it', () => {
+    expect(maxLeftoverAge({ fridgeDays: 4, useFreezer: false })).toBe(4);
+    expect(maxLeftoverAge({ fridgeDays: 1, useFreezer: false })).toBe(1);
+    expect(maxLeftoverAge({ fridgeDays: 1, useFreezer: true })).toBe(7);
+    expect(maxLeftoverAge({ fridgeDays: 4, useFreezer: true })).toBe(FROZEN_MAX_DAYS);
+  });
+
+  it('isEarlier: an earlier date, or lunch before dinner; never the same slot or later', () => {
+    const at = (i: number, meal: 'lunch' | 'dinner') => ({ date: date(i), meal });
+    expect(isEarlier(at(0, 'dinner'), at(1, 'lunch'))).toBe(true);
+    expect(isEarlier(at(0, 'lunch'), at(0, 'dinner'))).toBe(true);
+    expect(isEarlier(at(0, 'lunch'), at(0, 'lunch'))).toBe(false);
+    expect(isEarlier(at(0, 'dinner'), at(0, 'dinner'))).toBe(false);
+    expect(isEarlier(at(0, 'dinner'), at(0, 'lunch'))).toBe(false);
+    expect(isEarlier(at(1, 'lunch'), at(0, 'dinner'))).toBe(false);
   });
 });

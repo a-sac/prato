@@ -145,6 +145,21 @@ describe('eligible (AC6)', () => {
     });
     const huge = recipe('r-001', { ingredients: [{ key: 'a', foodId: 'f-rice', grams: 2000 }] });
     expect(reheat(huge, box)).toEqual({ ok: false, reason: 'excess' });
+    // An allergen is refused on a reheated meal exactly as on a cooked one.
+    const allergic = prepareEaters({
+      ...inp,
+      eaters: [
+        eater('m-a', { rules: PLAN }),
+        eater('m-b', { sensitivities: [{ id: 'milk', level: 'allergy' }] }),
+      ],
+    });
+    const milky = { ...slowDinner, contains: ['milk' as const] };
+    expect(eligible(milky, cellOf(inp, dinner), allergic, inp.household, { reheat: true })).toEqual(
+      { ok: false, reason: 'notForEveryone' },
+    );
+    expect(
+      eligible(slowDinner, cellOf(inp, dinner), allergic, inp.household, { reheat: true }).ok,
+    ).toBe(true);
   });
 
   it('fails closed for an eater it does not know', () => {

@@ -20,13 +20,16 @@ export interface LeftoverPlan {
 
 type Dated = Pick<MealCell, 'date' | 'meal'>;
 
+/** `useFreezer` is read as `=== true`: anything else (an unvalidated string, say) is "no freezer". */
+type FreezerRhythm = Pick<CookingRhythm, 'fridgeDays'> & { readonly useFreezer: unknown };
+
 /** `a` is strictly before `b`: an earlier date, or lunch then dinner on the same date. */
 export const isEarlier = (a: Dated, b: Dated): boolean =>
   a.date < b.date || (a.date === b.date && a.meal === 'lunch' && b.meal === 'dinner');
 
 /** Most days a leftover may be eaten after its cook: the fridge days, or the freezer's limit. */
-export const maxLeftoverAge = (rhythm: Pick<CookingRhythm, 'fridgeDays' | 'useFreezer'>): number =>
-  rhythm.useFreezer ? Math.max(FROZEN_MAX_DAYS, rhythm.fridgeDays) : rhythm.fridgeDays;
+export const maxLeftoverAge = (rhythm: FreezerRhythm): number =>
+  rhythm.useFreezer === true ? Math.max(FROZEN_MAX_DAYS, rhythm.fridgeDays) : rhythm.fridgeDays;
 
 /** Who accepts leftovers, from the planner eaters only (absent = `true`; unknown = no, fail closed). */
 export function acceptsOf(eaters: readonly Eater[]): (memberId: PersonId) => boolean {
@@ -152,23 +155,39 @@ export function cooksForOf(meals: readonly Linked[]): readonly (readonly string[
   return meals.map((m) => (m.leftoverOf === null ? [m.key, ...(covered.get(m.key) ?? [])] : []));
 }
 
-export interface LeftoverInfo {
-  readonly root: { readonly key: string; readonly date: IsoDate; readonly meal: Meal };
-  /** Eaten after the fridge days: it comes from the freezer. */
-  readonly frozen: boolean;
+/**
+ * Where a reheated meal is kept (032a AC5): `fridge` within the fridge days; `frozen` past them when
+ * the household uses the freezer, the dish `freezes` and it is at most `FROZEN_MAX_DAYS` old;
+ * otherwise `expired` (never valid to plan).
+ */
+export type LeftoverState = 'fridge' | 'frozen' | 'expired';
+
+export function leftoverState(age: number, rhythm: FreezerRhythm, freezes: boolean): LeftoverState {
+  if (age <= rhythm.fridgeDays) return 'fridge';
+  if (rhythm.useFreezer === true && freezes && age <= FROZEN_MAX_DAYS) return 'frozen';
+  return 'expired';
 }
 
-/** Where a leftover comes from, for labels (032d) and reminders (053); `null` when not one. */
+export interface LeftoverInfo {
+  readonly root: { readonly key: string; readonly date: IsoDate; readonly meal: Meal };
+  readonly state: LeftoverState;
+}
+
+/**
+ * Where a leftover comes from, for labels (032d) and reminders (053); `null` when not one.
+ * `freezes` is whether the leftover's dish carries the `freezes` tag.
+ */
 export function leftoverInfo<M extends Linked & Dated>(
   meal: M,
   meals: readonly M[],
-  rhythm: Pick<CookingRhythm, 'fridgeDays'>,
+  rhythm: FreezerRhythm,
+  freezes: boolean,
 ): LeftoverInfo | null {
   if (meal.leftoverOf === null) return null;
   const root = leftoverRoot(meal, indexByKey(meals));
   if (!root || root.key === meal.key) return null;
   return {
     root: { key: root.key, date: root.date, meal: root.meal },
-    frozen: daysBetween(root.date, meal.date) > rhythm.fridgeDays,
+    state: leftoverState(daysBetween(root.date, meal.date), rhythm, freezes),
   };
 }
