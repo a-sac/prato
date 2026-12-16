@@ -86,8 +86,8 @@ describe('sampleView (028g AC15)', () => {
   const caseArb = plannerInputArb.map((inp) => {
     const r = generateWeek(inp);
     if (!r.ok) throw new Error('invalid input');
-    const names = new Map(
-      inp.recipes.map((rc) => [rc.id, { name: `Nome ${rc.id}`, known: rc.known }] as const),
+    const names = new Map<string, SampleRecipe>(
+      inp.recipes.map((rc) => [rc.id, { name: `Nome ${rc.id}`, known: rc.known }]),
     );
     return { draft: r.value, names, people: inp.eaters.length };
   });
