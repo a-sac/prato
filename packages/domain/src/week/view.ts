@@ -6,6 +6,7 @@ import type { CellKind, PlannedMeal } from '../planner/types';
 import { weekStatus } from './approval';
 import { withoutPastDays } from './split';
 import type {
+  LeftoverRhythm,
   PersonalMealView,
   PersonWeekDoc,
   WeekDoc,
@@ -137,14 +138,24 @@ const cellSignature = (days: readonly DayContext[], today: IsoDate): string[] =>
 
 /**
  * True when the household routine changed after the week was generated (spec 033 AC5): from
- * `today` on, the cells of `currentDays` differ from the stored ones in keys or eaters. Minutes and
- * cooks are not drift (the week stays valid; 029c edits are shown, not re-planned).
+ * `today` on, the cells of `currentDays` differ from the stored ones in keys or eaters, or (032c)
+ * the current fridge days or freezer use differ from the week's `leftoverRhythm` snapshot (a doc
+ * without one, stored before 032c, never drifts on it). Minutes and cooks are not drift (the week
+ * stays valid; 029c edits are shown, not re-planned).
  */
 export function contextDrift(
-  doc: Pick<WeekDoc, 'days'>,
+  doc: Pick<WeekDoc, 'days' | 'leftoverRhythm'>,
   currentDays: readonly DayContext[],
   today: IsoDate,
+  currentRhythm?: LeftoverRhythm,
 ): boolean {
+  const snap = doc.leftoverRhythm;
+  if (
+    snap &&
+    currentRhythm &&
+    (snap.fridgeDays !== currentRhythm.fridgeDays || snap.useFreezer !== currentRhythm.useFreezer)
+  )
+    return true;
   const a = cellSignature(doc.days, today);
   const b = cellSignature(currentDays, today);
   return a.length !== b.length || a.some((x, i) => x !== b[i]);

@@ -1,4 +1,4 @@
-import type { DayContext, PersonId } from '../context/types';
+import type { CookingRhythm, DayContext, PersonId } from '../context/types';
 import type { IsoDate } from '../dates';
 import type { SharingPrefs } from '../household/visibility';
 import type {
@@ -54,7 +54,17 @@ export interface WeekDoc {
   readonly approvedAt: IsoDate | null;
   /** Guests per meal (036): household data, anonymous; the key is absent when there are none. */
   readonly guests?: readonly MealGuests[];
+  /**
+   * The household's fridge days and freezer use when the week was generated (032c): swap
+   * candidates and gates judge leftover age with it, so lowering fridge days later never strands a
+   * cook and its leftovers (a change is drift instead). Absent (a doc stored before 032c) means the
+   * current rhythm.
+   */
+  readonly leftoverRhythm?: LeftoverRhythm;
 }
+
+/** The part of the cooking rhythm that judges a leftover's age (032c week snapshot). */
+export type LeftoverRhythm = Pick<CookingRhythm, 'fridgeDays' | 'useFreezer'>;
 
 /** The stored person week (`week_plan_person.doc`, `self`): diet data of one member. */
 export interface PersonWeekDoc {
@@ -62,6 +72,12 @@ export interface PersonWeekDoc {
   readonly meals: readonly PersonalMeal[];
   readonly servings: readonly Serving[];
   readonly ruleShort: readonly string[];
+  /**
+   * The member's "Como sobras reaquecidas" when the week was generated (032c): edit gates build
+   * eaters from it, so a later change in Eu applies to newly generated weeks only. Absent (a doc
+   * stored before 032c) means `true`, the DB default. Own row only; never in a view.
+   */
+  readonly eatsLeftovers?: boolean;
 }
 
 /** What a write touched: a 030 cell of that kind, or the editor's own personal meals. */

@@ -1,9 +1,8 @@
 import type { PlanRulesContent } from '../plan-rules/types';
-import { matchedBy } from '../planner/eligible';
 import { FIT_EPSILON } from '../planner/bounds';
 import type { Bucket, SlotNeeds } from '../planner/needs';
 import type { Eater } from '../planner/types';
-import { SENSITIVITIES, type Sensitivity } from '../sensitivities';
+import { matchedBy, SENSITIVITIES, type Sensitivity } from '../sensitivities';
 import { MAX_COMPONENTS } from './bounds';
 import { kitchenRound, kitchenStep, nextKitchenAmount } from './round';
 

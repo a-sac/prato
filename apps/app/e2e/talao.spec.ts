@@ -256,7 +256,12 @@ test.describe('Importar talão', () => {
       );
       for (const f of [left.name, ticked[0]?.name ?? '', '999999990'])
         expect(stored).not.toContain(f);
-      expect(errors).toEqual([]);
+      // WebKit raises the ResizeObserver "loop completed" notice as a page error when a layout
+      // change spans more than one frame. It is a benign browser warning (the pending notifications
+      // are delivered on the next frame), not an app error, so only that exact message is ignored.
+      const RESIZE_OBSERVER_LOOP =
+        'pageerror: ResizeObserver loop completed with undelivered notifications.';
+      expect(errors.filter((e) => e !== RESIZE_OBSERVER_LOOP)).toEqual([]);
     } finally {
       // The store is household-shared and the run's DB is long-lived: archive it.
       const list = await ctxA.request.get('/api/stores').catch(() => null);

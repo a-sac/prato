@@ -1,6 +1,7 @@
 /**
  * Trusted planner capability (spec 033b/033d, ADR-067). The only module that reads every household
- * member's planning constraints (active plan rules, usual portion, food prefs: 028b) and stored
+ * member's planning constraints (active plan rules, usual portion, food prefs: 028b, "Como sobras
+ * reaquecidas": 032c) and stored
  * person week docs, and
  * writes every member's `week_plan_person` row of a generated week (or a swapped cell's servings). Routes reach it through
  * `sdb.weekPlanning`; it is never on `McpScopedDb` (until 035) and its read result is branded and
@@ -25,6 +26,7 @@ import {
   type PersonWeekDoc,
   type PlanRulesContent,
   type PortionPref,
+  toLeftoverPref,
   toPortionPref,
   validatePlanRules,
   type ValidFoodPrefs,
@@ -53,6 +55,12 @@ export type WeekConstraints = Readonly<{
    * so it never steers a single-eater cell: those use each `Eater.affinity` (own ratings, ADR-110).
    */
   affinity: Readonly<Record<string, number>>;
+  /**
+   * Each member's "Como sobras reaquecidas" (032b/032c), own-row private data: the service sets
+   * `Eater.acceptsLeftovers` from it at generation and snapshots each value in that member's own
+   * person doc. `eaters` never carry it (edit gates read the snapshot instead).
+   */
+  leftovers: Readonly<Record<PersonId, boolean>>;
 }> & { readonly [constraintsBrand]: true };
 
 declare const personsBrand: unique symbol;
@@ -184,9 +192,16 @@ const brand = (c: Omit<WeekConstraints, typeof constraintsBrand>): WeekConstrain
   serverOnly(c, 'week_constraints_not_serialisable') as WeekConstraints;
 
 export function weekPlanningOps(db: Db, scope: Scope): WeekPlanning {
-  async function members(tx: Db = db): Promise<{ id: string; portionScale: unknown }[]> {
+  async function members(
+    tx: Db = db,
+  ): Promise<{ id: string; portionScale: unknown; eatsLeftovers: unknown }[]> {
     const rows = await tx
-      .select({ id: person.id, role: person.role, portionScale: person.portionScale })
+      .select({
+        id: person.id,
+        role: person.role,
+        portionScale: person.portionScale,
+        eatsLeftovers: person.eatsLeftovers,
+      })
       .from(person)
       .where(eq(person.householdId, scope.householdId));
     return rows.sort((a, b) => (a.role === b.role ? 0 : a.role === 'owner' ? -1 : 1));
@@ -239,6 +254,8 @@ export function weekPlanningOps(db: Db, scope: Scope): WeekPlanning {
       const prefs: Record<PersonId, PortionPref> = {};
       for (const r of rows) prefs[r.id] = toPortionPref(r.portionScale);
       const docs = memberIds.map((id) => foodPrefsOf.get(id) ?? defaultFoodPrefs());
+      const leftovers: Record<PersonId, boolean> = {};
+      for (const r of rows) leftovers[r.id] = toLeftoverPref(r.eatsLeftovers).eatsLeftovers;
       return brand({
         memberIds,
         eaters: memberIds.map((id, i) =>
@@ -251,6 +268,7 @@ export function weekPlanningOps(db: Db, scope: Scope): WeekPlanning {
             alias,
           ),
         ),
+        leftovers,
       });
     },
 
