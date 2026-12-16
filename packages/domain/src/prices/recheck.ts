@@ -101,8 +101,15 @@ export function recheckCandidates(opts: {
   }
 
   const out: RecheckCandidate[] = [];
-  const spOf = (st: RecheckStore): Map<string, StoreProduct> =>
-    new Map(st.storeProducts.map((p) => [p.id, p] as const));
+  const spCache = new Map<string, Map<string, StoreProduct>>();
+  const spOf = (st: RecheckStore): Map<string, StoreProduct> => {
+    let m = spCache.get(st.id);
+    if (!m) {
+      m = new Map(st.storeProducts.map((p) => [p.id, p] as const));
+      spCache.set(st.id, m);
+    }
+    return m;
+  };
   const byStore = new Map(stores.map((s) => [s.id, s] as const));
   const lineMaps = new Map<string, Map<string, PricedLine>>();
   for (const c of opts.cmp.stores)

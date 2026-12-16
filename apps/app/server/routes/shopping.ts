@@ -21,7 +21,7 @@ import { jsonBodyLimit, readJsonObject } from '../http/body.ts';
 import type { ScopeEnv } from '../http/scope.ts';
 import { indexOf, loadRows, recordBought } from '../products/usage.ts';
 import { StoredWeekInvalid } from '../db/weeks.ts';
-import { readEstimate } from '../shopping/estimate.ts';
+import { appEstimateSource, readEstimate } from '../shopping/estimate.ts';
 import { generateList } from '../shopping/generate.ts';
 import { readShopping, type ShoppingBody } from '../shopping/view.ts';
 
@@ -111,7 +111,7 @@ export function shoppingRoutes({
     const thisWeek = weekStart(now);
     if (!start || !isIsoDate(start) || (start !== thisWeek && start !== addDays(thisWeek, 7)))
       return c.json({ code: 'WEEK_OUT_OF_RANGE' }, 400);
-    return c.json(await readEstimate(c.var.sdb, start, now));
+    return c.json(await readEstimate(appEstimateSource(c.var.sdb, now), start, now));
   });
 
   /** The per-person bucket shared by `/ops` and generate; a 429 response when it is spent. */
