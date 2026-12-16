@@ -382,6 +382,49 @@ describe('bank ideas (027f)', () => {
     await axeClean();
   });
 
+  const secondCell = (w: WeekView) => w.meals.filter((m) => m.recipeId !== null)[1];
+
+  it('two different ideas read plural', async () => {
+    const w = ideaWeek();
+    w.recipes = {
+      ...w.recipes,
+      'bank:skyr-com-manga': { name: 'Skyr com manga', totalMinutes: 10, bankId: 'skyr-com-manga' },
+    };
+    const second = secondCell(w);
+    expect(second).toBeDefined();
+    w.meals = w.meals.map((m) =>
+      m.key === second?.key ? { ...m, recipeId: 'bank:skyr-com-manga', why: ['new'] } : m,
+    );
+    await setup({ week: fakeWeek({ [starts.this]: w }) });
+    expect(
+      await main().findByText(t('screens.week.ideas.hint.other', { n: 2 })),
+    ).toBeInTheDocument();
+  });
+
+  it('the same idea on two cells counts once', async () => {
+    const w = ideaWeek();
+    const second = secondCell(w);
+    expect(second).toBeDefined();
+    w.meals = w.meals.map((m) =>
+      m.key === second?.key ? { ...m, recipeId: 'bank:arroz-de-pato', why: ['new'] } : m,
+    );
+    await setup({ week: fakeWeek({ [starts.this]: w }) });
+    expect(await main().findByText(t('screens.week.ideas.hint.one'))).toBeInTheDocument();
+    expect(main().queryByText(t('screens.week.ideas.hint.other', { n: 2 }))).toBeNull();
+  });
+
+  it('announces the singular adopted line when one idea was adopted', async () => {
+    const week = fakeWeek({ [starts.this]: ideaWeek() });
+    const real = week.approve.getMockImplementation();
+    week.approve.mockImplementationOnce(async (...args) => {
+      const r = await real?.(...args);
+      return r?.ok ? { ...r, adopted: 1 } : (r ?? { ok: false, error: 'network' });
+    });
+    await setup({ week });
+    await userEvent.click(await main().findByRole('button', { name: t('screens.week.approve') }));
+    expect(await main().findByText(t('screens.week.ideas.adopted.one'))).toBeInTheDocument();
+  });
+
   it('hides the hint once the viewer approved', async () => {
     const w = ideaWeek();
     w.members = w.members.map((m) => (m.isSelf ? { ...m, approved: true } : m));
