@@ -19,6 +19,7 @@ import type { ScopedDb } from '../db/scoped.ts';
 import { foodReference } from '../foods/catalog.ts';
 import { indexOf, loadRows } from '../products/usage.ts';
 import { productReference } from '../products/reference.ts';
+import { type Bank, recipeContents } from './recipes.ts';
 
 export type GenerateOutcome =
   { readonly ok: true } | { readonly ok: false; readonly code: 'WEEK_OUT_OF_RANGE' | 'LIST_STALE' };
@@ -29,19 +30,21 @@ export interface GenerateDeps {
   /** Wall clock in epoch ms (register times of lines whose `checked` is reset). */
   readonly now: number;
   readonly newId: () => string;
+  /** The prepared recipe bank (027e): resolves `bank:<id>` refs on proposed shared cells. */
+  readonly bank: Bank;
 }
 
-/** Household recipes by id (archived included), only those that still validate. */
+/** Recipes by id or bank ref (archived household rows included), only those that still validate. */
 async function recipesOf(
   sdb: ScopedDb,
   ids: readonly string[],
+  bank: Bank,
 ): Promise<Map<string, RecipeContent>> {
   const out = new Map<string, RecipeContent>();
   if (ids.length === 0) return out;
-  const rows = await sdb.shared.select('recipe', { where: (t, o) => o.inArray(t.id, [...ids]) });
   const { foods } = foodReference();
-  for (const r of rows)
-    if (validateRecipe(r.content, foods).ok) out.set(r.id, r.content as RecipeContent);
+  for (const [id, content] of await recipeContents(sdb, ids, bank))
+    if (validateRecipe(content, foods).ok) out.set(id, content as RecipeContent);
   return out;
 }
 
@@ -66,7 +69,7 @@ export async function generateList(
         ),
       ]
     : [];
-  const recipes = await recipesOf(sdb, ids);
+  const recipes = await recipesOf(sdb, ids, deps.bank);
   const index = indexOf(await loadRows(sdb));
   const { lines } = buildWeekList({
     week: week

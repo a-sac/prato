@@ -8,7 +8,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SHOPPING_RATE_LIMIT } from '../db/mcp-principal.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
+import { foodReference } from '../foods/catalog.ts';
 import { api, type Household, seedLinkedHouseholds } from '../http/test/api.ts';
+import { prepareRecipe, type PreparedRecipe } from '../recipes/store.ts';
 
 const NOW = new Date('2026-12-02T10:00:00Z');
 const THIS = '2026-11-30';
@@ -20,10 +22,13 @@ const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 
 let t: TestDb;
 let hh: Household;
+/** The injected recipe bank (027e); empty unless a test sets it after planning its week. */
+let bank: ReadonlyMap<string, PreparedRecipe> = new Map();
 
 beforeEach(async () => {
   t = await createTestDb();
-  hh = await seedLinkedHouseholds(t.db, { app: { clock: () => NOW } });
+  bank = new Map();
+  hh = await seedLinkedHouseholds(t.db, { app: { clock: () => NOW, weekBank: () => bank } });
 }, 120_000);
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -376,6 +381,70 @@ describe('weekChanged (AC4)', () => {
   });
 });
 
+describe('bank refs on shared cells (042c review)', () => {
+  const REF = 'bank:ideia-grao';
+  const prepared = (content: unknown): PreparedRecipe => {
+    const p = prepareRecipe(content, foodReference());
+    if (!p.ok) throw new Error('prepare failed');
+    return p;
+  };
+
+  /** Puts `REF` on the first shared cell still to come; returns its key. */
+  async function putRef(): Promise<string> {
+    const [row] = await t.query<{ doc: { meals: Record<string, unknown>[] } }>(
+      `select doc from week_plan where household_id = '${hh.ids.h1}' and start = '${THIS}'`,
+    );
+    if (!row) throw new Error('no week');
+    const cell = row.doc.meals.find(
+      (m) => m.kind === 'shared' && m.recipeId !== null && (m.date as string) >= '2026-12-02',
+    );
+    if (!cell) throw new Error('no shared cell');
+    const doc = {
+      ...row.doc,
+      meals: row.doc.meals.map((m) => (m.key === cell.key ? { ...m, recipeId: REF } : m)),
+    };
+    const text = JSON.stringify(doc).replaceAll("'", "''");
+    await t.query(
+      `update week_plan set doc = '${text}'::jsonb, rev = rev + 1 where household_id = '${hh.ids.h1}'`,
+    );
+    return cell.key as string;
+  }
+
+  it('generate and GET resolve a ref from the bank, then from the household copy', async () => {
+    await seedWeek(a());
+    bank = new Map([['ideia-grao', prepared(recipe('Ideia grão', 'Grão sintético'))]]);
+    await putRef();
+
+    const gen = await generate(a(), null);
+    expect(gen.status).toBe(200);
+    const body = await json(gen);
+    const grain = body.items.find((i) => i.uses.includes(REF));
+    expect(grain).toMatchObject({ start: THIS, origins: ['meal'] });
+    expect(grain?.key).toMatch(/^name:gr/);
+    expect(grain?.qty).toBeGreaterThan(0);
+    expect(body.recipes[REF]).toBe('Ideia grão');
+    const read = await get(b());
+    expect(read.status).toBe(200);
+    expect(await json(read)).toEqual(body);
+
+    // The household's copy of the idea wins over the bank entry.
+    const copy = await addRecipe(a(), recipe('Cópia da ideia', 'Feijão sintético'));
+    await t.query(`update recipe set bank_id = 'ideia-grao', origin = 'bank' where id = '${copy}'`);
+    const again = await json(await generate(a(), 1));
+    const beans = again.items.find((i) => i.uses.includes(REF));
+    expect(beans?.key).toMatch(/^name:feij/);
+    expect(again.recipes[REF]).toBe('Cópia da ideia');
+    expect(again.items.some((i) => i.key.startsWith('name:gr'))).toBe(false);
+
+    // A stored `uses` holding a ref never fails the read, even when the bank no longer knows it.
+    bank = new Map();
+    await t.query(`update recipe set archived_at = now() where id = '${copy}'`);
+    const late = await get(a());
+    expect(late.status).toBe(200);
+    expect((await json(late)).recipes[REF]).toBeUndefined();
+  });
+});
+
 describe('privacy (AC5, critical)', () => {
   const ids = () => [hh.ids.personA, hh.ids.personB, hh.ids.h1];
 
@@ -405,6 +474,32 @@ describe('privacy (AC5, critical)', () => {
     expect(stored).not.toContain(secret);
     expect(stored).not.toContain(hh.ids.personA);
     expect(stored).not.toContain(hh.ids.personB);
+  });
+
+  it('no /api/shopping body carries the source stamp, by key or by value (042c review)', async () => {
+    await seedWeek(a());
+    await setRecurringMilk(a(), true);
+    const gen = await generate(a(), null);
+    const [list] = await t.query<{ source_stamp: string }>(
+      `select source_stamp from shopping_list where household_id = '${hh.ids.h1}'`,
+    );
+    const stamp = list?.source_stamp ?? '';
+    expect(stamp).toMatch(/^[0-9a-f]{32}$/);
+    const first = (await json(await get(a()))).items[0];
+    if (!first) throw new Error('no line');
+    const bodies = [
+      await gen.text(),
+      await (await get(a())).text(),
+      await (await get(b())).text(),
+      await (
+        await ops(b(), [{ op: 'check', id: first.id, value: true, at: NOW.getTime() }])
+      ).text(),
+      await (await generate(b(), 1)).text(),
+    ];
+    for (const text of bodies) {
+      expect(text).not.toContain(stamp);
+      expect(text).not.toMatch(/source_?stamp/i);
+    }
   });
 
   it("twin run: a change to A's row that keeps its demand leaves B's list identical", async () => {
@@ -444,12 +539,19 @@ describe('privacy (AC5, critical)', () => {
 
   it('C reads and writes only H2 rows; A and B never touch H2', async () => {
     await seedWeek(a());
+    // H2 has its own week at the same start, with a personal meal of C's.
+    await seedWeek(c());
+    const cSecret = await addRecipe(c(), recipe('Papas de C', 'Sêmola sintética', ['breakfast']));
+    await putPersonal(hh.ids.personC, [breakfast(hh.ids.personC, cSecret)]);
     await setRecurringMilk(c(), true);
     await generate(a(), null);
     const h1 = await allRows(hh.ids.h1);
     const cBody = await json(await generate(c(), null));
-    expect(cBody.items.map((i) => i.key)).toEqual([MILK]);
-    expect(cBody.weeks[0]).toMatchObject({ status: 'none', list: { rev: 1 } });
+    expect(cBody.items.map((i) => i.key)).toContain(MILK);
+    expect(cBody.weeks[0]).toMatchObject({
+      status: 'proposta',
+      list: { rev: 1, weekChanged: false },
+    });
     expect(await allRows(hh.ids.h1)).toEqual(h1);
     // C's rev numbers are its own: H1's list at rev 1 does not make C's rev 1 valid twice.
     expect(await json(await generate(c(), null))).toEqual({ code: 'LIST_STALE' });
@@ -460,6 +562,85 @@ describe('privacy (AC5, critical)', () => {
     expect(await allRows(hh.ids.h2)).toEqual(h2);
     const cText = await (await get(c())).text();
     for (const id of h1Ids(await allRows(hh.ids.h1))) expect(cText).not.toContain(id);
+
+    // H1's week changes (A's row and the household doc): C's stamp is untouched.
+    const row = await personRow(hh.ids.personA);
+    await writePerson(row, row.doc);
+    await t.query(`update week_plan set rev = rev + 1 where household_id = '${hh.ids.h1}'`);
+    expect((await json(await get(a()))).weeks[0]?.list?.weekChanged).toBe(true);
+    expect((await json(await get(c()))).weeks[0]?.list?.weekChanged).toBe(false);
+    expect(await allRows(hh.ids.h2)).toEqual(h2);
+  });
+
+  it("A out and B on lunch box with sharing off: B's cells name nothing in A's bodies or the rows", async () => {
+    const attend = async (who: Who, memberId: string, value: string) => {
+      const res = await api(who.app, 'POST', '/api/household/context/ops', {
+        cookie: who.cookie,
+        body: {
+          ops: [
+            {
+              op: 'setAttendance',
+              memberId,
+              from: '2026-12-02',
+              to: '2026-12-04',
+              meals: ['lunch'],
+              value,
+            },
+          ],
+        },
+      });
+      expect(res.status).toBe(200);
+    };
+    await attend(a(), hh.ids.personA, 'out');
+    await attend(b(), hh.ids.personB, 'lunchbox');
+    const off = await api(b().app, 'PATCH', '/api/me/sharing', {
+      cookie: b().cookie,
+      body: { personalMeals: false },
+    });
+    expect(off.status).toBe(200);
+    await seedWeek(a());
+
+    // B's lunch-box cells get a recipe no shared cell uses, so any leak is attributable.
+    const secret = await addRecipe(b(), recipe(SECRET_RECIPE, 'Grão privado sintético'));
+    const [stored] = await t.query<{ doc: { meals: Record<string, unknown>[] } }>(
+      `select doc from week_plan where household_id = '${hh.ids.h1}' and start = '${THIS}'`,
+    );
+    if (!stored) throw new Error('no week');
+    const boxes = stored.doc.meals.filter(
+      (m) => m.kind === 'lunchbox' && m.recipeId !== null && (m.date as string) >= '2026-12-02',
+    );
+    expect(boxes.length).toBeGreaterThan(0);
+    for (const m of boxes) expect(m.eaters).toEqual([hh.ids.personB]);
+    const keys = new Set(boxes.map((m) => m.key));
+    const doc = {
+      ...stored.doc,
+      meals: stored.doc.meals.map((m) => (keys.has(m.key) ? { ...m, recipeId: secret } : m)),
+    };
+    const text = JSON.stringify(doc).replaceAll("'", "''");
+    await t.query(
+      `update week_plan set doc = '${text}'::jsonb, rev = rev + 1 where household_id = '${hh.ids.h1}'`,
+    );
+
+    const gen = await generate(a(), null);
+    expect(gen.status).toBe(200);
+    const bodies = [await gen.text(), await (await get(a())).text()];
+    for (const body of bodies) {
+      expect(body).not.toContain(secret);
+      expect(body).not.toContain(SECRET_RECIPE);
+      expect(body).not.toContain(hh.ids.personB);
+      expect(body).not.toContain(hh.ids.personA);
+    }
+    const body = JSON.parse(bodies[1] ?? '{}') as Body;
+    // The lunch-box food is bought, anonymously: no recipe and no name for it.
+    const grain = body.items.find((i) => i.key.startsWith('name:gr'));
+    expect(grain).toMatchObject({ origins: ['meal'], uses: [] });
+    expect(Object.keys(body.recipes)).not.toContain(secret);
+    for (const i of body.items) expect(i.uses).not.toContain(secret);
+    const rows = JSON.stringify(await allRows(hh.ids.h1));
+    expect(rows).not.toContain(secret);
+    expect(rows).not.toContain(SECRET_RECIPE);
+    expect(rows).not.toContain(hh.ids.personB);
+    expect(rows).not.toContain(hh.ids.personA);
   });
 
   it('takes no household or person id in any route', () => {

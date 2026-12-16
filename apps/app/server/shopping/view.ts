@@ -17,6 +17,7 @@ import {
   weekStatus,
 } from '@prato/domain';
 import type { ScopedDb } from '../db/scoped.ts';
+import { type Bank, recipeContents } from './recipes.ts';
 
 export interface ShoppingWeek {
   start: IsoDate;
@@ -92,7 +93,12 @@ async function statusesOf(
   return out;
 }
 
-export async function readShopping(sdb: ScopedDb, today: IsoDate): Promise<ShoppingBody> {
+/** `bank` resolves the names of `bank:<id>` refs a proposed week's shared cells may hold (027e). */
+export async function readShopping(
+  sdb: ScopedDb,
+  today: IsoDate,
+  bank: Bank = () => new Map(),
+): Promise<ShoppingBody> {
   const thisWeek = weekStart(today);
   const starts = [thisWeek, addDays(thisWeek, 7)] as const;
   const members = await sdb.members();
@@ -123,14 +129,12 @@ export async function readShopping(sdb: ScopedDb, today: IsoDate): Promise<Shopp
     .sort(order);
 
   const ids = [...new Set(shown.flatMap((i) => i.uses))];
-  const rows =
-    ids.length === 0
-      ? []
-      : await sdb.shared.select('recipe', { where: (t, o) => o.inArray(t.id, ids) });
+  const contents =
+    ids.length === 0 ? new Map<string, unknown>() : await recipeContents(sdb, ids, bank);
   const recipes: Record<string, string> = {};
-  for (const r of [...rows].sort((a, b) => cmp(a.id, b.id))) {
-    const name = (r.content as Partial<RecipeContent>).name;
-    if (typeof name === 'string') recipes[r.id] = name;
+  for (const [id, content] of [...contents].sort(([a], [b]) => cmp(a, b))) {
+    const name = (content as Partial<RecipeContent> | null)?.name;
+    if (typeof name === 'string') recipes[id] = name;
   }
   return { weeks, items: shown.map(publicItem), recipes };
 }
