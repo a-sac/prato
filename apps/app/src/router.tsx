@@ -41,6 +41,8 @@ import { Compras } from '@/screens/Compras';
 import { createProductsApi } from '@/shopping/api';
 import type { ProductsApi } from '@/shopping/api';
 import { createReceiptApi, type ReceiptApi } from '@/receipts/receipt-api';
+import { createEstimateApi } from '@/shopping/estimate-api';
+import type { EstimateApi } from '@/shopping/estimate-api';
 import { createStoresApi } from '@/shopping/stores-api';
 import type { StoresApi } from '@/shopping/stores-api';
 import { createShoppingApi } from '@/shopping/list-api';
@@ -115,6 +117,7 @@ export interface RouterContext {
   products: ProductsApi;
   stores: StoresApi;
   receipts: ReceiptApi;
+  estimate: EstimateApi;
   shopping: ShoppingApi;
   /** Queue and snapshot of the shared list kept for offline use (042f). */
   offline: OfflineStore;
@@ -359,6 +362,7 @@ export function createAppRouter({
   products = createProductsApi(),
   stores = createStoresApi(),
   receipts = createReceiptApi(),
+  estimate = createEstimateApi(),
   shopping = createShoppingApi(),
   offlineStorage,
   week = createWeekApi(),
@@ -379,6 +383,7 @@ export function createAppRouter({
   products?: ProductsApi;
   stores?: StoresApi;
   receipts?: ReceiptApi;
+  estimate?: EstimateApi;
   shopping?: ShoppingApi;
   offlineStorage?: KeyValueStore;
   week?: WeekApi;
@@ -402,6 +407,7 @@ export function createAppRouter({
       products,
       stores,
       receipts,
+      estimate,
       shopping,
       offline: new OfflineStore(offlineStorage ?? idbKeyValueStore()),
       week,

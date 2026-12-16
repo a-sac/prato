@@ -68,3 +68,11 @@ describe('product index bundle budget (041d)', () => {
     expect(router).toMatch(/import\('@\/screens\/Talao'\)/);
   });
 });
+
+describe('cost estimate card bundle (064c)', () => {
+  it('the card stays out of the entry chunk and Compras loads it lazily', () => {
+    const compras = readFileSync(join(SRC, 'screens/Compras.tsx'), 'utf8');
+    expect(compras).not.toMatch(/^import .* from '@\/shopping\/(StoreTotalCard|BudgetBar)';/m);
+    expect(compras).toMatch(/lazy\(\(\) => import\('@\/shopping\/StoreTotalCard'\)\)/);
+  });
+});
