@@ -15,7 +15,7 @@ import { usePrefsWrite } from './query';
  * with an active plan the plan decides, so the chips give way to an info line.
  */
 export function SlotsSection({ stored }: { stored: StoredPrefs }) {
-  const { prefs, write, notice } = usePrefsWrite('slots', stored);
+  const { prefs, write, notice, changed } = usePrefsWrite('slots', stored);
   const chosen: readonly string[] = prefs.personalSlots ?? NO_PLAN_SLOTS_DEFAULT;
 
   function toggle(slot: ChoosableSlot, on: boolean) {
@@ -54,6 +54,7 @@ export function SlotsSection({ stored }: { stored: StoredPrefs }) {
             ))}
           </fieldset>
           <PrefsStatus notice={notice} />
+          {changed && <NoticeBox tone="info">{t('screens.prefs.replan')}</NoticeBox>}
         </>
       )}
     </section>

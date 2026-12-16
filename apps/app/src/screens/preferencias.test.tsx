@@ -97,6 +97,7 @@ describe('entry and layout', () => {
       { name: t('states.error.retry') },
       { timeout: 3000 },
     );
+    expect(screen.getByText(t('screens.prefs.status.loadFailed'))).toBeVisible();
     if (good) prefs.get.mockImplementation(good);
     await user.click(retry);
     await ready();
@@ -287,6 +288,31 @@ describe('write states', () => {
       expect(prefs.state.prefs.avoidTags).toEqual(['spicy']);
       expect(prefs.state.prefs.personalSlots).toEqual(['breakfast', 'afternoonSnack', 'supper']);
     });
+  });
+});
+
+describe('replan notice (spec copy `replan`)', () => {
+  it('appears in a section only after a successful change there', async () => {
+    const user = userEvent.setup();
+    await setup();
+    await ready();
+    expect(screen.queryByText(t('screens.prefs.replan'))).toBeNull();
+    await user.click(avoidChip('spicy'));
+    expect(await region('avoid').findByText(t('screens.prefs.replan'))).toBeVisible();
+    expect(region('slots').queryByText(t('screens.prefs.replan'))).toBeNull();
+    await user.click(slotChip('supper'));
+    expect(await region('slots').findByText(t('screens.prefs.replan'))).toBeVisible();
+  });
+
+  it('does not appear after a refused write', async () => {
+    const prefs = fakePrefs();
+    prefs.ops.mockResolvedValue({ ok: false, error: { status: 400, code: 'PREFS_INVALID' } });
+    const user = userEvent.setup();
+    await setup({ prefs });
+    await ready();
+    await user.click(avoidChip('spicy'));
+    expect(await region('avoid').findByText(t('screens.prefs.status.failed'))).toBeVisible();
+    expect(screen.queryByText(t('screens.prefs.replan'))).toBeNull();
   });
 });
 

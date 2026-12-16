@@ -32,6 +32,7 @@ export function Preferencias() {
       <>
         <BackToEu />
         <ErrorState
+          body={t('screens.prefs.status.loadFailed')}
           onRetry={() => {
             void q.refetch();
           }}

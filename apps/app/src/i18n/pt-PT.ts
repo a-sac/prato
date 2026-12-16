@@ -1321,6 +1321,8 @@ export const ptPT = {
       intro:
         'O Prato usa isto para propor menos os pratos que preferes evitar, também nas refeições partilhadas. A outra pessoa da casa não vê as tuas escolhas.',
       private: 'Só tu vês isto.',
+      replan:
+        'As semanas já planeadas não mudam sozinhas. Para aplicar as alterações, gera a semana de novo em Semana.',
       avoid: {
         title: 'Prefiro evitar',
         hint: 'Não é uma regra de segurança: o Prato propõe estes pratos menos vezes, mas podem aparecer.',
@@ -1339,6 +1341,7 @@ export const ptPT = {
         offline: 'Precisas de ligação para mudar as preferências.',
         conflict:
           'As preferências foram alteradas noutro telemóvel. O ecrã já mostra a versão mais recente: tenta outra vez.',
+        loadFailed: 'Não foi possível mostrar as tuas preferências.',
       },
     },
     routine: {

@@ -1,6 +1,7 @@
 import { AVOIDABLE_TAGS } from '@prato/domain';
 import { Lock } from 'lucide-react';
 import { ChoiceChip } from '@/components/choice-chip';
+import { NoticeBox } from '@/components/notice';
 import { t } from '@/i18n';
 import type { StoredPrefs } from './api';
 import { AVOID_LABEL } from './labels';
@@ -12,7 +13,7 @@ import { usePrefsWrite } from './query';
  * planner and never excluded.
  */
 export function AvoidSection({ stored }: { stored: StoredPrefs }) {
-  const { prefs, write, notice } = usePrefsWrite('avoid', stored);
+  const { prefs, write, notice, changed } = usePrefsWrite('avoid', stored);
   return (
     <section aria-labelledby="prefs-evitar" className="flex flex-col gap-3">
       <h2 id="prefs-evitar" className="text-xl">
@@ -40,6 +41,7 @@ export function AvoidSection({ stored }: { stored: StoredPrefs }) {
         ))}
       </fieldset>
       <PrefsStatus notice={notice} />
+      {changed && <NoticeBox tone="info">{t('screens.prefs.replan')}</NoticeBox>}
     </section>
   );
 }

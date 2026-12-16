@@ -74,6 +74,8 @@ export function usePrefsWrite(section: PrefsSection, stored: StoredPrefs) {
   const { prefs: api } = useRouter().options.context;
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<PrefsNotice>({ kind: 'idle' });
+  // Stored weeks are not rewritten on a change: once one lands, the section says so (`replan`).
+  const [changed, setChanged] = useState(false);
 
   const pendingVars = useMutationState({
     filters: { mutationKey: WRITE_KEY, status: 'pending' },
@@ -100,6 +102,7 @@ export function usePrefsWrite(section: PrefsSection, stored: StoredPrefs) {
         queryClient.setQueryData<StoredPrefs>(prefsKey, (prev) =>
           prev ? { ...prev, prefs: result.prefs, rev: result.rev } : prev,
         );
+        setChanged(true);
         // A failure stays visible until the next write is queued.
         setNotice((prev) => (prev.kind === 'failed' ? prev : { kind: 'saved' }));
         return;
@@ -137,5 +140,5 @@ export function usePrefsWrite(section: PrefsSection, stored: StoredPrefs) {
 
   const shown: PrefsNotice =
     notice.kind === 'failed' ? notice : saving ? { kind: 'saving' } : notice;
-  return { prefs, write, notice: shown };
+  return { prefs, write, notice: shown, changed };
 }
