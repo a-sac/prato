@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, FileChooser, Page } from '@playwright/test';
 import { ptPT } from '../src/i18n/pt-PT.ts';
 import { EXTERNAL, STATE, collectErrors, expect, expectNoAxeViolations, test } from './fixtures.ts';
 import {
@@ -97,8 +97,14 @@ test.describe('Importar talão', () => {
       await a.getByLabel(st.name).fill(STORE);
       await a.getByRole('button', { name: st.add }).click();
       await expect(a.getByRole('listitem').filter({ hasText: STORE })).toBeVisible();
+      // Each navigation waits for the page's requests to settle: a load cut short by the next one
+      // aborts its fetches, which WebKit and the session query report as console errors.
+      await a.waitForLoadState('networkidle');
       await a.goto('/compras');
-      const doc = await a.goto('/compras/talao');
+      await a.getByRole('link', { name: r.link }).click();
+      await expect(a.locator('h1')).toHaveText(r.title);
+      await a.waitForLoadState('networkidle');
+      const doc = await a.reload();
       const csp = doc?.headers()['content-security-policy'] ?? '';
       expect(csp).toContain("default-src 'self'");
       expect(csp).not.toContain('wasm-unsafe-eval');
@@ -245,18 +251,25 @@ test.describe('Importar talão', () => {
   });
 
   test('keyboard only: pick, read, discard', async ({ browser }) => {
+    // Reading the PDF alone may take up to 30 s on a loaded CI runner.
+    test.setTimeout(90_000);
     const ctxA = await browser.newContext({ storageState: STATE.a });
     try {
       const a = await ctxA.newPage();
       await a.goto('/compras/talao');
       const pdf = buildPdf(receiptRows([{ name: 'ZZREC TECLADO', price: '1,00' }], '01-01-2026'));
+      await expect(a.locator('h1')).toHaveText(r.title);
+      await a.waitForLoadState('networkidle');
       const input = a.getByLabel(r.pick);
-      await input.focus();
-      const chooser = a.waitForEvent('filechooser');
-      await a.keyboard.press('Space');
-      await (
-        await chooser
-      ).setFiles({ name: 'talao.pdf', mimeType: 'application/pdf', buffer: pdf });
+      // Space on the focused picker opens the chooser; a press that lands mid-render is retried.
+      let chooser: FileChooser | undefined;
+      await expect(async () => {
+        await input.focus();
+        const next = a.waitForEvent('filechooser', { timeout: 2000 });
+        await a.keyboard.press('Space');
+        chooser = await next;
+      }).toPass({ timeout: 15_000 });
+      await chooser?.setFiles({ name: 'talao.pdf', mimeType: 'application/pdf', buffer: pdf });
       await expect(a.getByRole('heading', { name: r.review })).toBeFocused({ timeout: 30_000 });
       const discard = a.getByRole('button', { name: r.discard });
       for (
