@@ -149,7 +149,7 @@ const WEEK_KEYS = [
   'approvedBy',
   'approvedAt',
 ] as const;
-const WEEK_OPT_KEYS = ['guests'] as const;
+const WEEK_OPT_KEYS = ['guests', 'leftoverRhythm'] as const;
 const GUEST_ENTRY_KEYS = ['date', 'meal', 'adults', 'children', 'scale', 'label'] as const;
 const DAY_KEYS = ['date', 'weekday', 'holiday', 'away', 'meals'] as const;
 const MEAL_CTX_KEYS = ['attendance', 'diners', 'lunchboxes', 'out', 'cook', 'minutes', 'quick'];
@@ -315,6 +315,14 @@ export function loadWeekDoc(raw: unknown, memberIds: readonly PersonId[]): Loade
   });
 
   if (has(root, 'guests')) guestEntries(r, root.guests, start, root.meals);
+  // 032c snapshot: optional (pre-032c docs use the current rhythm), closed and in bounds.
+  if (has(root, 'leftoverRhythm')) {
+    const lr = r.obj(root.leftoverRhythm, 'leftoverRhythm', ['fridgeDays', 'useFreezer']);
+    if (lr) {
+      r.num(lr.fridgeDays, 'leftoverRhythm.fridgeDays', PB.fridgeDays.min, PB.fridgeDays.max, true);
+      r.bool(lr.useFreezer, 'leftoverRhythm.useFreezer');
+    }
+  }
   r.set(root.relaxed, 'relaxed', RELAX_CODES.length, (x, p) => r.code(x, p, RELAX_CODES));
   const stats = r.obj(root.stats, 'stats', ['cells', 'filled', 'known', 'newDistinct']);
   if (stats)

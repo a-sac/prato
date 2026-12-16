@@ -9,7 +9,7 @@ import type {
   WeekPlanDraft,
 } from '../planner/types';
 import type { HouseholdServing } from '../servings/types';
-import { WEEK_DOC_VERSION, type PersonWeekDoc, type WeekDoc } from './types';
+import { type LeftoverRhythm, WEEK_DOC_VERSION, type PersonWeekDoc, type WeekDoc } from './types';
 
 // Field-by-field copies: a stored doc only ever holds the fields its type names, so nothing extra
 // (a plan string, a private reason) can ride along into the household row.
@@ -75,13 +75,15 @@ function serving(s: Serving): Serving {
  * A generated draft split into what is stored (ADR-067): the household doc (resolved `days`, 030
  * cells, household servings, no approvals yet) and one person doc per member in `draft.personal`
  * (personal meals, private servings, `ruleShort`). `days` are the planner input's days.
- * `eatsLeftovers` (032c) is each member's preference at generation, snapshotted in their own doc.
+ * `eatsLeftovers` (032c) is each member's preference at generation, snapshotted in their own doc;
+ * `leftoverRhythm` (032c) the household's fridge days and freezer use, snapshotted in the week.
  */
 export function splitDraft(
   draft: WeekPlanDraft,
   days: readonly DayContext[],
   servings: readonly HouseholdServing[],
   eatsLeftovers: Readonly<Record<PersonId, boolean>> = {},
+  leftoverRhythm?: LeftoverRhythm,
 ): { household: WeekDoc; persons: Record<PersonId, PersonWeekDoc> } {
   const household: WeekDoc = {
     v: WEEK_DOC_VERSION,
@@ -105,6 +107,14 @@ export function splitDraft(
     },
     approvedBy: [],
     approvedAt: null,
+    ...(leftoverRhythm
+      ? {
+          leftoverRhythm: {
+            fridgeDays: leftoverRhythm.fridgeDays,
+            useFreezer: leftoverRhythm.useFreezer,
+          },
+        }
+      : {}),
   };
   const persons: Record<PersonId, PersonWeekDoc> = {};
   for (const [id, p] of Object.entries(draft.personal)) {

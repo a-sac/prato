@@ -52,6 +52,7 @@ import {
   weekViewFor,
   withLeftoverSnapshot,
   withoutPastDays,
+  withRhythmSnapshot,
 } from '@prato/domain';
 import { readHouseholdContext } from '../context/store.ts';
 import type { Member, ScopedDb } from '../db/scoped.ts';
@@ -253,7 +254,7 @@ async function viewOf(
     status: view.status,
     members: view.members.map((m) => ({ ...m })),
     listReady: view.listReady,
-    drift: contextDrift(stored.doc, current.days, today),
+    drift: contextDrift(stored.doc, current.days, today, household.context.rhythm),
     relaxed: view.relaxed,
     recipes,
     meals: [...view.meals],
@@ -576,7 +577,13 @@ export async function generate(
     ),
   };
   const servings = servingsFor(input, draft, prefs);
-  const { household: split, persons } = splitDraft(draft, input.days, servings, leftovers);
+  const { household: split, persons } = splitDraft(
+    draft,
+    input.days,
+    servings,
+    leftovers,
+    input.household.rhythm,
+  );
   // Guests of a readable stored week stay on meals that still have a home cell (036 AC9).
   const carried = carryGuests(
     (await storedOrNull(sdb, start, memberIds))?.doc.guests,
@@ -772,7 +779,12 @@ async function swapContext(sdb: ScopedDb, start: string, deps: WeekDeps) {
     prefs,
     // 032c AC8: who accepts leftovers is the week's snapshot, never the current preference, so a
     // later change in Eu never blocks an edit of this week.
-    input: { ...input, eaters: withLeftoverSnapshot(input.eaters, persons.docs) },
+    // The same for the fridge days and freezer use: the week's snapshot judges leftover age.
+    input: {
+      ...input,
+      household: withRhythmSnapshot(input.household, stored.doc),
+      eaters: withLeftoverSnapshot(input.eaters, persons.docs),
+    },
     offered: (id: string) => active.has(id),
     names: new Map(
       rows.flatMap((r) => {

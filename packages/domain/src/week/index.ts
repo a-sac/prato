@@ -6,7 +6,7 @@ export { loadPersonWeekDoc, loadWeekDoc } from './load';
 export { dropPastPersonal, forCheck, splitDraft, withoutPastDays } from './split';
 export { afterEdit, setApproval, weekStatus } from './approval';
 export { attendanceOf, contextDrift, plannedMealFacetMap, weekViewFor } from './view';
-export { defaultEater, recentFrom, withLeftoverSnapshot } from './input';
+export { defaultEater, recentFrom, withLeftoverSnapshot, withRhythmSnapshot } from './input';
 export { adoptBankRefs, bankRefsOf } from './bank';
 export {
   applySwap,

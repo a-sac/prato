@@ -429,7 +429,6 @@ export function introduced(
   // Every cell the swap writes (a cook and its leftovers, 032c) counts as swapped.
   const written = target.kind === 'cell' ? group : [];
   const keys = new Set([target.meal.key, ...written.map((m) => m.key)]);
-  const dates = new Set([target.meal.date, ...written.map((m) => m.date)]);
   const priorShared = new Set(before.shared.map(violationId));
   const shared = after.shared.filter((v) => keys.has(v.key) || !priorShared.has(violationId(v)));
   const cellDates = new Map(next.meals.map((m) => [m.key, m.date]));
@@ -448,13 +447,19 @@ export function introduced(
     // stored violation (e.g. after a new allergy) never blocks swapping each offender out. Someone
     // who does not eat the meal, the viewer included, is not touched by it: only a new violation
     // of theirs counts.
+    // Each eater is judged only on the written cells they eat (028b): a follower another member
+    // eats (their lunch box) never puts its date or key in this member's period.
+    const eaten =
+      target.kind === 'personal'
+        ? [target.meal]
+        : [target.meal, ...written].filter((m) => m.eaters.includes(id));
     const worse = eats(id)
       ? worseFor(
           hasOwn(before.personal, id),
           list,
           p,
-          keys,
-          dates,
+          new Set(eaten.map((m) => m.key)),
+          new Set(eaten.map((m) => m.date)),
           dateOf,
           cellKeys,
           oldRecipe,

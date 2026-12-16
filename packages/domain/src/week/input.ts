@@ -8,6 +8,25 @@ import { defaultFoodPrefs } from '../prefs/validate';
 import type { PersonWeekDoc, WeekDoc } from './types';
 
 /**
+ * The gate's household (032c): leftover age judged with the fridge days and freezer use the week
+ * was generated with, never the current ones, so lowering fridge days later never strands a cook
+ * and its leftovers (`contextDrift` prompts a regenerate instead). A doc without the snapshot
+ * (stored before 032c) keeps the current rhythm.
+ */
+export function withRhythmSnapshot(
+  household: PlannerInput['household'],
+  doc: Pick<WeekDoc, 'leftoverRhythm'>,
+): PlannerInput['household'] {
+  const snap = doc.leftoverRhythm;
+  return snap
+    ? {
+        ...household,
+        rhythm: { ...household.rhythm, fridgeDays: snap.fridgeDays, useFreezer: snap.useFreezer },
+      }
+    : household;
+}
+
+/**
  * Edit-gate eaters (032c AC8): each eater's `acceptsLeftovers` from the snapshot in their own stored
  * person doc, never the current preference, so a change in Eu after generation never blocks an edit
  * of this week. No doc or no snapshot (a pre-032c doc) leaves it absent, i.e. accepts.
