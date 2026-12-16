@@ -36,8 +36,7 @@ function nameOf(members: readonly WeekMember[], id: string | undefined): string 
 function RecipeName({ week, id }: { week: WeekView; id: string }) {
   const r = week.recipes[id];
   if (!r) return null;
-  const cls =
-    'inline-flex min-h-11 max-w-full min-w-0 items-center font-semibold underline [overflow-wrap:anywhere]';
+  const cls = 'inline-flex min-h-11 items-center font-semibold underline [overflow-wrap:anywhere]';
   if (r.bankId !== undefined)
     return (
       <Link to="/receitas/ideias/$bankId" params={{ bankId: r.bankId }} className={cls}>
@@ -45,7 +44,11 @@ function RecipeName({ week, id }: { week: WeekView; id: string }) {
       </Link>
     );
   return (
-    <Link to="/receitas/$id" params={{ id }} className={cls}>
+    <Link
+      to="/receitas/$id"
+      params={{ id }}
+      className="inline-flex min-h-11 items-center font-semibold underline [overflow-wrap:anywhere]"
+    >
       {r.name}
     </Link>
   );
@@ -53,7 +56,7 @@ function RecipeName({ week, id }: { week: WeekView; id: string }) {
 
 function Badge({ children }: { children: string }) {
   return (
-    <span className="max-w-full rounded-input border border-line bg-surface-2 px-1.5 py-0.5 text-xs font-semibold">
+    <span className="rounded-input border border-line bg-surface-2 px-1.5 py-0.5 text-xs font-semibold">
       {children}
     </span>
   );
@@ -165,7 +168,7 @@ function Cell({
   });
   return (
     <div className="flex items-start justify-between gap-2">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-col gap-0.5">
         {label ? <span className="text-sm text-ink-muted">{label}</span> : null}
         {hidden ? (
           <span>{t('screens.week.hiddenMeal', { name: other })}</span>
@@ -193,7 +196,7 @@ function Cell({
         )}
         {guests ? <GuestChip guests={guests} /> : null}
       </div>
-      <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+      <div className="flex min-w-0 flex-wrap justify-end gap-1.5">
         {openGuests ? (
           <button
             type="button"
