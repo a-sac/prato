@@ -145,7 +145,6 @@ describe('validateReviewContent', () => {
     ],
     ['badShape@categories[0].sources[0]', (d: Doc) => set(d, 'categories[0].sources', [3])],
     ['badShape@categories[0].unless', (d: Doc) => set(d, 'categories[0].unless', 'x')],
-    ['badShape@categories[0].always', (d: Doc) => set(d, 'categories[0].always', 'x')],
     ['unknownKey@categories[0]', (d: Doc) => set(d, 'categories[0].extra', 1)],
     ['badShape@ingredients[0].unless', (d: Doc) => set(d, 'ingredients[0].unless', 'x')],
     ['badShape@ingredients[0].contains', (d: Doc) => set(d, 'ingredients[0].contains', 'x')],
@@ -210,10 +209,6 @@ describe('name matching', () => {
   it('unless phrases remove a match', () => {
     expect(cats('Pré-treino sem cafeína')).toEqual([]);
     expect(cats('Cafeína')).toEqual(['stimulant']);
-  });
-  it('always aliases ignore unless; other aliases keep it', () => {
-    expect(cats('Sinefrina sem cafeína')).toEqual(['stimulant']);
-    expect(cats('Pré-treino sem cafeína')).toEqual([]);
   });
   it('M1: invariant under case/punctuation noise', () => {
     fc.assert(

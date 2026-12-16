@@ -34,7 +34,7 @@ export const MINI: ReviewContent = {
     id,
     name: id,
     aliases: [ALIASES[id] ?? id],
-    ...(id === 'stimulant' ? { unless: ['sem cafeina'], always: ['sinefrina'] } : {}),
+    ...(id === 'stimulant' ? { unless: ['sem cafeina'] } : {}),
     ...(GATES[id] ? { doseAbove: GATES[id] } : {}),
     sources: ['s1'],
     rationale: 'Synthetic.',
