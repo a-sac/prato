@@ -242,6 +242,8 @@ describe('PEER_CATEGORY registry', () => {
     expect(PEER_CATEGORY.estimate_profile).toBe('self');
     // 025d (ADR-099): the plan-fit document is measurement-grade; peers get only the projection.
     expect(PEER_CATEGORY.plan_fit).toBe('self');
+    // 028 (ADR-110): food prefs have no sharing switch.
+    expect(PEER_CATEGORY.food_prefs).toBe('self');
   });
 
   it('production peer reads of every current person table return { shared: false }', async () => {

@@ -16,11 +16,18 @@ import {
   type PersonContext,
   type PersonOp,
 } from '@prato/domain';
-import { isUniqueViolation } from '../db/errors.ts';
+import {
+  casWrite as casDoc,
+  DOC_WRITE_RETRIES,
+  type DocRow,
+  insertOnce,
+  type Loaded,
+  readDoc,
+} from '../db/doc-store.ts';
 import type { ScopedDb } from '../db/scoped.ts';
 
 /** Reapplies after a lost compare-and-swap; the first attempt is not a retry. */
-export const CONTEXT_WRITE_RETRIES = 3;
+export const CONTEXT_WRITE_RETRIES = DOC_WRITE_RETRIES;
 
 /** A stored document that fails `load*`. Carries issue codes only, never paths or values. */
 export class StoredContextInvalid extends Error {
@@ -49,26 +56,9 @@ export interface WriteDeps {
   storeIds?: readonly string[];
 }
 
-type Loaded<T> = { ok: true; value: T } | { ok: false; issues?: readonly ContextIssue[] };
+type Load<T> = (raw: unknown) => Loaded<T, ContextIssue>;
 
-/** One document row, addressed through the scoped capability. */
-interface DocRow {
-  read(): Promise<{ doc: unknown; rev: number } | null>;
-  /** False when a rival inserted first (23505). */
-  insert(doc: unknown): Promise<boolean>;
-  /** False when `rev` moved since the read (zero rows updated). */
-  update(doc: unknown, rev: number): Promise<boolean>;
-}
-
-async function insertOnce(run: () => Promise<unknown>): Promise<boolean> {
-  try {
-    await run();
-    return true;
-  } catch (e) {
-    if (isUniqueViolation(e)) return false;
-    throw e;
-  }
-}
+const invalid = (issues: readonly ContextIssue[] | undefined) => new StoredContextInvalid(issues);
 
 function householdRow(sdb: ScopedDb): DocRow {
   return {
@@ -93,31 +83,18 @@ function personRow(sdb: ScopedDb): DocRow {
   };
 }
 
-function loaded<T>(r: Loaded<T>): T {
-  if (!r.ok) throw new StoredContextInvalid(r.issues);
-  return r.value;
-}
-
-async function read<T>(row: DocRow, load: (raw: unknown) => Loaded<T>): Promise<Stored<T>> {
-  const stored = await row.read();
-  return { context: loaded(load(stored?.doc ?? null)), rev: stored?.rev ?? 0 };
+async function read<T>(row: DocRow, load: Load<T>): Promise<Stored<T>> {
+  const { value, rev } = await readDoc(row, load, invalid);
+  return { context: value, rev };
 }
 
 async function casWrite<T>(
   row: DocRow,
-  load: (raw: unknown) => Loaded<T>,
-  apply: (doc: T) => Loaded<T>,
+  load: Load<T>,
+  apply: (doc: T) => Loaded<T, ContextIssue>,
 ): Promise<WriteResult<T>> {
-  for (let attempt = 0; attempt <= CONTEXT_WRITE_RETRIES; attempt++) {
-    const stored = await row.read();
-    const next = apply(loaded(load(stored?.doc ?? null)));
-    if (!next.ok) return { ok: false, code: 'invalid', issues: next.issues ?? [] };
-    const written = stored
-      ? await row.update(next.value, stored.rev)
-      : await row.insert(next.value);
-    if (written) return { ok: true, context: next.value, rev: stored ? stored.rev + 1 : 1 };
-  }
-  return { ok: false, code: 'conflict' };
+  const r = await casDoc(row, load, apply, invalid);
+  return r.ok ? { ok: true, context: r.value, rev: r.rev } : r;
 }
 
 async function memberIds(sdb: ScopedDb): Promise<string[]> {

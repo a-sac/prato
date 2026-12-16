@@ -56,6 +56,7 @@ import type { Member, ScopedDb } from '../db/scoped.ts';
 import { isUniqueViolation } from '../db/errors.ts';
 import { StoredWeekInvalid, type SwapWrite } from '../db/weeks.ts';
 import type { FoodReference } from '../foods/catalog.ts';
+import { ownAvoidPrefs } from '../prefs/store.ts';
 import { insertRecipeTx, type PreparedRecipe, type RecipeTxDb } from '../recipes/store.ts';
 
 export { StoredWeekInvalid };
@@ -243,6 +244,8 @@ async function viewOf(
       [...pool.recipes, ...refs.recipes],
       Object.fromEntries(catalog.map((c) => [c.id, c.category])),
       Object.fromEntries([...foods].map(([id, f]) => [id, f.contains])),
+      // 028b: only the viewer's own prefs, read through `sdb.own` (never another member's).
+      await ownAvoidPrefs(sdb),
     );
   }
   return {
