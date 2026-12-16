@@ -108,6 +108,12 @@ test('A plants sentinels; B sees none of them in tools or screens', async ({
       await Promise.all(reads);
       const text = await page.locator('body').innerText();
       expect(leaks(text), `${path} shows A's data`).toBe(false);
+      // Axe does not scroll: the sticky approve bar and the fixed tab bar sit over the lower
+      // cells of /semana at the phone size, so take them out of the flow.
+      if (path === '/semana')
+        await page.locator('nav.fixed, div.sticky').evaluateAll((els) => {
+          for (const el of els) (el as HTMLElement).style.position = 'static';
+        });
       await expectNoAxeViolations(page);
     }
     const bodies = await Promise.all(reads);

@@ -4,7 +4,8 @@ import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures
 // Rotina da casa → Receitas novas (spec 028d AC11, e2e 4): A picks "Só os pratos da casa", then a
 // regenerated week holds no "Novo" badge even with a fresh idea copy in the house. The week used is
 // this one (semana.spec owns next week). The household level and the recipes it adds are restored
-// at the end, so reruns and later projects see the default. Synthetic data only.
+// at the end, so reruns and later projects see the default; this week's regenerated proposal stays
+// (routes and S1 take the sticky approve bar out of the flow before axe). Synthetic data only.
 test.skip(EXTERNAL, 'needs the stored synthetic sessions');
 
 const r = ptPT.screens.routine;
