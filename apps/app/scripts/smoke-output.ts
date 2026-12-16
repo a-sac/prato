@@ -3,7 +3,13 @@ import type { RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { bundleLeaks, headersFor, LEAK_MARKERS, type Route } from './vercel-output.ts';
+import {
+  BANK_MARKERS,
+  bundleLeaks,
+  headersFor,
+  LEAK_MARKERS,
+  type Route,
+} from './vercel-output.ts';
 
 const entry = fileURLToPath(
   new URL('../../../.vercel/output/functions/api.func/index.mjs', import.meta.url),
@@ -23,6 +29,16 @@ const need = (cond: boolean, msg: string): void => {
 const leaks = bundleLeaks(readFileSync(entry, 'utf8'), LEAK_MARKERS);
 need(leaks.length === 0, `the API function bundles ${leaks.join(', ')}`);
 const staticDir = fileURLToPath(new URL('../../../.vercel/output/static/', import.meta.url));
+// The recipe bank is server-only: in the function, in no client file (027 AC9).
+need(
+  bundleLeaks(readFileSync(entry, 'utf8'), BANK_MARKERS).length === BANK_MARKERS.length,
+  'the API function does not bundle the recipe bank',
+);
+for (const f of readdirSync(staticDir, { recursive: true, encoding: 'utf8' })) {
+  if (!/\.(js|mjs|css|html|json|webmanifest)$/.test(f)) continue;
+  const found = bundleLeaks(readFileSync(`${staticDir}${f}`, 'utf8'), BANK_MARKERS);
+  need(found.length === 0, `client file ${f} contains recipe bank data (${found.join(', ')})`);
+}
 
 for (const re of [
   /<link rel="manifest" href="[^"]+"/,

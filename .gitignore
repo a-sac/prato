@@ -15,6 +15,7 @@ build/
 coverage/
 # synthetic e2e harness (011c): bundled API and stored sessions
 apps/app/.e2e/
+apps/app/.cache/
 apps/app/e2e/.auth/
 playwright-report/
 test-results/
@@ -33,3 +34,11 @@ test-results/
 
 # local source files for food imports (021a/021b)
 /.cache/
+
+# backups and dumps: must live outside the repo (RUNBOOK); safety net only
+*.dump
+*.dump.gpg
+*.sql.gz
+*.age
+*.gpg
+prato-backup-*

@@ -20,7 +20,15 @@ export {
 } from './validate';
 export { matchIngredients, type IngredientCoverage } from './mapping';
 export { servingSummary, type ServingSummary } from './summary';
-export { recipePool, toPlannerRecipe } from './pool';
+export {
+  BANK_REF_PREFIX,
+  bankCandidates,
+  bankIdOf,
+  bankRef,
+  bankRefRecipes,
+  recipePool,
+  toPlannerRecipe,
+} from './pool';
 export { linkIngredients, normaliseRecipeInput, prepareRecipeInput } from './prepare';
 export {
   fromRecipeInput,
@@ -48,3 +56,16 @@ export {
   searchRecipes,
   type RecipeRowLike,
 } from './mcp-search';
+export {
+  BANK_ALLERGEN_HINTS,
+  BANK_BANNED_TERMS,
+  BANK_ISSUE_CODES,
+  BANK_RULES,
+  BANK_SOURCE_LABELS,
+  bankMix,
+  validateBank,
+  type BankEntry,
+  type BankIssueCode,
+  type BankMix,
+  type BankValidation,
+} from './bank';

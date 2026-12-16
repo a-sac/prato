@@ -24,8 +24,12 @@ export const ROUTES = [
     auth: true,
     nav: true,
   },
+  { path: '/compras/lojas', h1: ptPT.screens.shopping.stores.title, auth: true, nav: true },
   { path: '/eu', h1: ptPT.nav.me, auth: true, nav: true },
   { path: '/eu/rotina', h1: ptPT.screens.routine.title, auth: true, nav: true },
+  { path: '/eu/preferencias', h1: ptPT.screens.prefs.title, auth: true, nav: true },
+  { path: '/eu/medicoes', h1: ptPT.screens.body.measurements.title, auth: true, nav: true },
+  { path: '/eu/estimativas', h1: ptPT.screens.body.estimates.title, auth: true, nav: true },
   { path: '/receitas', h1: ptPT.screens.recipes.title, auth: true, nav: true },
   { path: '/receitas/nova', h1: ptPT.screens.recipes.editor.title, auth: true, nav: true },
   { path: '/entrar', h1: ptPT.auth.signIn.title, auth: false, nav: false },
@@ -57,6 +61,17 @@ const EXPECTED_4XX = [
   /\/api\/recipes$/,
 ];
 
+/** Records unexpected console errors and uncaught exceptions of `page` into `errors`. */
+export function collectErrors(page: Page, errors: string[]): void {
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    const url = m.location().url;
+    if (/status of 4\d\d/.test(m.text()) && EXPECTED_4XX.some((r) => r.test(url))) return;
+    errors.push(`console: ${m.text()}`);
+  });
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+}
+
 export const test = base.extend<{ errors: string[] }>({
   // AC5 (011c): every request of a local test (browser context and `request`) comes from its own
   // client IP, so 011's real rate limits stay on without cross-test interference. Previews keep
@@ -70,13 +85,7 @@ export const test = base.extend<{ errors: string[] }>({
   },
   errors: async ({ page }, use) => {
     const errors: string[] = [];
-    page.on('console', (m) => {
-      if (m.type() !== 'error') return;
-      const url = m.location().url;
-      if (/status of 4\d\d/.test(m.text()) && EXPECTED_4XX.some((r) => r.test(url))) return;
-      errors.push(`console: ${m.text()}`);
-    });
-    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+    collectErrors(page, errors);
     await use(errors);
   },
 });

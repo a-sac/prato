@@ -23,6 +23,7 @@ import { useNowMs } from '@/lib/use-now';
 import { useOnline } from '@/lib/use-online';
 import { createProductsApi, type ProductsApi } from './api.ts';
 import { productListQuery, productsKey } from './query.ts';
+import type { KeptProducts } from './query.ts';
 import { useProductIndex } from './use-product-index.ts';
 
 // React Aria stays out of the entry chunk (ADR-057/063); a plain field is shown until it loads.
@@ -46,17 +47,24 @@ export function QuickAdd({
   exclude,
   onAdd,
   api = defaultApi,
+  kept,
+  headingLevel = 3,
 }: {
   label: string;
   /** Item keys that are not offered (already on the list). */
   exclude: readonly string[];
   onAdd: (product: Product) => void;
   api?: ProductsApi;
+  /** Product rows kept on the phone, so known products can be added after an offline reload. */
+  kept?: KeptProducts | undefined;
+  /** Level of the "frequent" heading, so it follows the host screen's outline. */
+  headingLevel?: 2 | 3;
 }) {
   const id = useId();
+  const Heading = headingLevel === 2 ? 'h2' : 'h3';
   const online = useOnline();
   const client = useQueryClient();
-  const rows = useQuery(productListQuery(api));
+  const rows = useQuery(productListQuery(api, kept));
   const index = useProductIndex(rows.data);
   const today = localIsoDate(useNowMs(), 'Europe/Lisbon');
   const [text, setText] = useState('');
@@ -213,9 +221,9 @@ export function QuickAdd({
       </form>
       {chips.length > 0 ? (
         <section aria-labelledby={`${id}-freq`} className="flex flex-col gap-2">
-          <h3 id={`${id}-freq`} className="text-sm font-semibold text-ink-muted">
+          <Heading id={`${id}-freq`} className="text-sm font-semibold text-ink-muted">
             {q('frequent')}
-          </h3>
+          </Heading>
           <ul className="flex flex-wrap gap-2">
             {chips.map((p) => (
               <li key={p.key}>

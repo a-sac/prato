@@ -3,6 +3,7 @@ export * from './bounds';
 export * from './defaults';
 export * from './resolve';
 export * from './diff';
+export { maxNewOf } from './novelty';
 export {
   CONTEXT_ISSUE_CODES,
   MAX_ISSUES,
@@ -36,4 +37,5 @@ export {
   type ContextDigestInput,
   type DigestEscape,
   type DigestRole,
+  type PendingItem,
 } from './digest';

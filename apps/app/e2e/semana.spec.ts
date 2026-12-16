@@ -1,8 +1,9 @@
 import { ptPT } from '../src/i18n/pt-PT.ts';
 import { EXTERNAL, STATE, expect, expectNoAxeViolations, test } from './fixtures.ts';
 
-// Semana (spec 033c/033c1): against the real /api/weeks. A generates next week, both members see
-// the shared meals, A approves ("Falta B aprovar"), B approves, axe at 360px. Synthetic data only.
+// Semana (spec 033c/033c1/033d): against the real /api/weeks. A generates next week, both members
+// see the shared meals, A swaps a shared meal with the keyboard (B sees it) and undoes it, A
+// approves ("Falta B aprovar"), B approves, axe at 360px. Synthetic data only.
 test.skip(EXTERNAL, 'needs the stored synthetic sessions');
 
 const w = ptPT.screens.week;
@@ -22,6 +23,34 @@ function recipe(name: string, meals: string[], tags: string[], totalMinutes = 30
     ingredients: [{ key: 'arroz', name: 'Arroz cozido', qty: 200, unit: 'g' }],
     steps: ['Passo sintético.'],
   };
+}
+
+/** The day label DayCard renders (same Intl options). */
+const dayLabel = (date: string) =>
+  new Intl.DateTimeFormat('pt-PT', {
+    timeZone: 'UTC',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'short',
+  }).format(Date.parse(`${date}T00:00:00Z`));
+
+interface ApiWeek {
+  rev: number;
+  members: { id: string; isSelf: boolean }[];
+  meals: {
+    key: string;
+    eaters: string[];
+    date: string;
+    meal: 'lunch' | 'dinner';
+    kind: string;
+    recipeId?: string | null;
+  }[];
+}
+async function apiWeek(
+  ctx: { request: { get: (u: string) => Promise<{ json: () => Promise<unknown> }> } },
+  start: string,
+) {
+  return ((await (await ctx.request.get(`/api/weeks/${start}`)).json()) as { week: ApiWeek }).week;
 }
 
 /** Next Lisbon Monday as YYYY-MM-DD. */
@@ -121,10 +150,19 @@ test.describe('semana', () => {
       } else {
         await expect(pa.getByRole('heading', { name: w.yours })).toHaveCount(0);
       }
+      // Axe does not scroll: take the fixed tab bar and the sticky approve bar out of the flow so
+      // neither covers a button.
+      const floating = pa.locator('nav.fixed, div.sticky');
+      await floating.evaluateAll((els) => {
+        for (const el of els) (el as HTMLElement).style.position = 'static';
+      });
       await expectNoAxeViolations(pa);
       await pa.emulateMedia({ colorScheme: 'dark' });
       await expectNoAxeViolations(pa);
       await pa.emulateMedia({ colorScheme: 'light' });
+      await floating.evaluateAll((els) => {
+        for (const el of els) (el as HTMLElement).style.position = '';
+      });
       expect(await pa.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         360,
       );
@@ -144,6 +182,89 @@ test.describe('semana', () => {
       await expect(pb.getByText(/: (Casa|Fora|Marmita)$/).first()).toBeVisible();
       // A's personal meals staying hidden from B is covered by the weeks contract tests (033b).
 
+      // 033d: A swaps a shared meal with the keyboard only; B sees it; A undoes it.
+      const before = await apiWeek(a, start);
+      const cell = before.meals.find((m) => m.kind === 'shared' && m.recipeId);
+      expect(cell).toBeDefined();
+      if (!cell) throw new Error('no shared meal');
+      const mealName = (cell.meal === 'lunch' ? w.lunch : w.dinner).toLocaleLowerCase('pt-PT');
+      const swapFor = w.swap.swapFor
+        .replace('{meal}', mealName)
+        .replace('{day}', dayLabel(cell.date));
+      await pa.getByRole('button', { name: swapFor, exact: true }).focus();
+      await pa.keyboard.press('Enter');
+      const sheet = pa.getByRole('dialog', { name: w.swap.title });
+      await expect(sheet).toBeVisible();
+      const option = sheet.getByRole('button', { name: new RegExp(`Prato ${suffix}`) }).first();
+      await expect(option).toBeVisible();
+      await expectNoAxeViolations(pa);
+      await option.focus();
+      await pa.keyboard.press('Enter');
+      await expect(sheet).toBeHidden();
+      await expect(pa.getByText(w.swap.swapped)).toBeVisible();
+      const swapped = (await apiWeek(b, start)).meals.find((m) => m.key === cell.key);
+      expect(swapped?.recipeId).toBeTruthy();
+      expect(swapped?.recipeId).not.toBe(cell.recipeId);
+      await pa.getByRole('button', { name: w.swap.undo }).focus();
+      await pa.keyboard.press('Enter');
+      await expect(pa.getByText(w.swap.swapped)).toBeHidden();
+      await expect
+        .poll(async () => (await apiWeek(b, start)).meals.find((m) => m.key === cell.key)?.recipeId)
+        .toBe(cell.recipeId);
+
+      // 036c: A adds guests to the same shared meal; B sees the chip (and no button on A's own
+      // individual cells); A undoes it.
+      const guestsLabel = w.guests.openFor
+        .replace('{meal}', mealName)
+        .replace('{day}', dayLabel(cell.date));
+      await pa.getByRole('button', { name: guestsLabel, exact: true }).focus();
+      await pa.keyboard.press('Enter');
+      const gsheet = pa.getByRole('dialog', { name: w.guests.title });
+      await expect(gsheet).toBeVisible();
+      // Escape dismisses the sheet and returns focus to the opener.
+      await pa.keyboard.press('Escape');
+      await expect(gsheet).toBeHidden();
+      await expect(pa.locator(`[data-guests-key="${cell.key}"]`)).toBeFocused();
+      await pa.keyboard.press('Enter');
+      await expect(gsheet).toBeVisible();
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'dark' });
+      await expectNoAxeViolations(pa);
+      await pa.emulateMedia({ colorScheme: 'light' });
+      await gsheet.getByLabel(w.guests.adults).selectOption('2');
+      await gsheet.getByLabel(w.guests.children).selectOption('1');
+      await gsheet.getByLabel(w.guests.note).fill('Jantar de anos');
+      await gsheet.getByRole('button', { name: w.guests.save }).click();
+      await expect(gsheet).toBeHidden();
+      const chip = 'Convidados: 2 adultos e 1 criança · Jantar de anos';
+      await expect(pa.getByText(chip)).toBeVisible();
+      // Guests chip plus both buttons must not overflow at 360px, nor with doubled text.
+      const noOverflow = async () => {
+        const width = await pa.evaluate(() => document.documentElement.scrollWidth);
+        expect(width).toBeLessThanOrEqual(360);
+      };
+      await noOverflow();
+      // Set via CSSOM: the CSP blocks injected <style> tags, not script-set styles.
+      await pa.evaluate(() => {
+        document.documentElement.style.fontSize = '200%';
+      });
+      await noOverflow();
+      await pa.evaluate(() => {
+        document.documentElement.style.fontSize = '';
+      });
+      await pb.reload();
+      await pb.getByRole('button', { name: w.nextWeek }).click();
+      await expect(pb.getByText(chip)).toBeVisible();
+      // B has no guests button on A's individual cells.
+      const bView = await apiWeek(b, start);
+      const bSelf = bView.members.find((m) => m.isSelf)?.id;
+      for (const m of bView.meals.filter((c) => c.kind === 'individual' && c.eaters[0] !== bSelf)) {
+        await expect(pb.locator(`[data-guests-key="${m.key}"]`)).toHaveCount(0);
+      }
+      // A never reloaded, so the undo note is still on screen.
+      await pa.getByRole('button', { name: w.guests.undo }).click();
+      await expect(pa.getByText(chip)).toBeHidden();
+
       // A approves: waiting for B.
       await pa.getByRole('button', { name: w.approve }).click();
       await expect(pa.getByText(new RegExp(`Falta ${other} aprovar`))).toBeVisible();
@@ -154,6 +275,13 @@ test.describe('semana', () => {
       await pb.getByRole('button', { name: w.nextWeek }).click();
       await pb.getByRole('button', { name: w.approve }).click();
       await expect(pb.getByText(w.approved)).toBeVisible();
+      // The sticky action bar (with its tabbable undo button) overlaps whichever day-card swap
+      // button sits under it at the current scroll position, which axe's target-size reports as
+      // partially obscured. Scan at the page end, where the bar rests in its own place in the flow.
+      await pb.evaluate(() => {
+        window.scrollTo(0, document.documentElement.scrollHeight);
+      });
+      await pb.waitForTimeout(100);
       await expectNoAxeViolations(pb);
       await pb.emulateMedia({ colorScheme: 'dark' });
       await expectNoAxeViolations(pb);

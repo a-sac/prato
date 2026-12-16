@@ -34,6 +34,17 @@ type ArbitraryFor<N extends ScopedTableName> = N extends PersonTableName
     ? RowArbitrary<Shared[N]>
     : never;
 
+/** A store of household `owner` for child-table parents (trusted SQL). */
+async function storeParent(t: TestDb, owner: string): Promise<string> {
+  if (!UUID.test(owner)) throw new Error('owner must be a uuid');
+  const [row] = await t.query<{ id: string }>(
+    `insert into store (household_id, name, name_key) values ('${owner}', 'Pai P7', 'pai p7')
+     on conflict (household_id, name_key) do update set name = store.name returning id`,
+  );
+  if (!row) throw new Error('no parent row');
+  return row.id;
+}
+
 export const ROW_ARBITRARIES: { [N in ScopedTableName]: ArbitraryFor<N> } = {
   nutrition_profile: {
     insert: fc.constant({}),
@@ -136,6 +147,61 @@ export const ROW_ARBITRARIES: { [N in ScopedTableName]: ArbitraryFor<N> } = {
       return { weekPlanId: row.id };
     },
   },
+  // 025b1: synthetic fixed-point values; one entry per person and day, so one row per scope.
+  body_measurement: {
+    insert: fc.record({
+      measuredOn: fc.constantFrom('2026-03-01', '2026-03-02'),
+      weightG: fc.integer({ min: 300, max: 2500 }).map((x) => x * 100),
+      bodyFatPermille: fc.option(fc.integer({ min: 30, max: 600 }), { nil: null }),
+      waistMm: fc.option(
+        fc.integer({ min: 80, max: 400 }).map((x) => x * 5),
+        { nil: null },
+      ),
+      source: fc.constantFrom('app', 'claude' as const),
+    }),
+    update: fc.integer({ min: 300, max: 2500 }).map((x) => ({ weightG: x * 100 })),
+    maxPerScope: 1,
+  },
+  // 025b1: one profile per person; the update leaves the training-day consistency alone.
+  estimate_profile: {
+    insert: fc.record({
+      sex: fc.constantFrom('female', 'male' as const),
+      birthYear: fc.integer({ min: 1930, max: 2005 }),
+      heightMm: fc.integer({ min: 240, max: 460 }).map((x) => x * 5),
+      dailyActivity: fc.constantFrom('seated', 'mixed', 'onFeet' as const),
+      trainingDaysPerWeek: fc.constant(0),
+      trainingDay: fc.constant([]),
+    }),
+    update: fc.integer({ min: 240, max: 460 }).map((x) => ({ heightMm: x * 5 })),
+    maxPerScope: 1,
+  },
+  // 028: one food-prefs document per person; `doc` is the synthetic default document.
+  food_prefs: {
+    insert: fc.record({
+      doc: fc.constant({
+        v: 1,
+        sensitivities: [],
+        excludedFoodIds: [],
+        smallOkWeeklyCap: null,
+        avoidTags: [],
+        personalSlots: null,
+        taste: {},
+        onboarding: { status: 'new', done: [] },
+      }),
+      rev: fc.nat({ max: 1000 }),
+    }),
+    update: fc.nat({ max: 1000 }).map((rev) => ({ rev })),
+    maxPerScope: 1,
+  },
+  // 025d: one plan-fit document per person; `doc` is the synthetic empty document.
+  plan_fit: {
+    insert: fc.record({
+      doc: fc.constant({ v: 1, timeline: [], prefs: { enabled: true, ack: null } }),
+      rev: fc.nat({ max: 1000 }),
+    }),
+    update: fc.nat({ max: 1000 }).map((rev) => ({ rev })),
+    maxPerScope: 1,
+  },
   // 033: one week per household and Monday; the update leaves the unique columns alone.
   week_plan: {
     insert: fc.record({
@@ -145,6 +211,70 @@ export const ROW_ARBITRARIES: { [N in ScopedTableName]: ArbitraryFor<N> } = {
     }),
     update: fc.nat({ max: 1000 }).map((rev) => ({ rev })),
     maxPerScope: 1,
+  },
+  // 042b: one list per household and Monday; the update leaves the unique columns alone.
+  shopping_list: {
+    insert: fc.record({
+      start: fc.constantFrom('2026-03-02'),
+      rev: fc.nat({ max: 1000 }),
+      sourceStamp: fc.constant('stamp'),
+    }),
+    update: fc.nat({ max: 1000 }).map((rev) => ({ rev })),
+    maxPerScope: 1,
+  },
+  // 042b: manual items (no list), so no parent; the flags are registers the update may flip.
+  shopping_item: {
+    insert: fc.record({
+      itemKey: fc.constant('food:arroz-cru'),
+      name: fc.constant('Arroz'),
+      aisle: fc.constant('dryGoods'),
+      unit: fc.constant('g'),
+    }),
+    update: fc.boolean().map((checked) => ({ checked })),
+    maxPerScope: null,
+  },
+  // 060b: one store per household and name; the update leaves the unique columns alone.
+  store: {
+    insert: fc.record({ name: fc.constant('Loja P7'), nameKey: fc.constant('loja p7') }),
+    update: fc.constantFrom(new Date('2026-03-02T00:00:00Z'), null).map((archivedAt) => ({
+      archivedAt,
+    })),
+    maxPerScope: 1,
+  },
+  // 060b: the parent store is the owner's household's (composite FK).
+  store_product: {
+    insert: fc.record({
+      storeId: fc.constant('00000000-0000-4000-8000-000000000000'),
+      itemKey: fc.constant('food:arroz-cru'),
+      unit: fc.constant('g'),
+      packSize: fc.constant(1000),
+    }),
+    update: fc.boolean().map((loose) => ({ loose })),
+    maxPerScope: 1,
+    parentFor: async (t, owner) => ({ storeId: await storeParent(t, owner) }),
+  },
+  // 060b: the parent store product is the owner's household's.
+  price_point: {
+    insert: fc.record({
+      storeProductId: fc.constant('00000000-0000-4000-8000-000000000000'),
+      priceCents: fc.integer({ min: 1, max: 100_000 }),
+      observedOn: fc.constantFrom('2026-03-01', '2026-03-02'),
+      source: fc.constantFrom('manual', 'receipt' as const),
+      confidence: fc.constantFrom('high', 'medium' as const),
+    }),
+    update: fc.integer({ min: 1, max: 100_000 }).map((priceCents) => ({ priceCents })),
+    maxPerScope: null,
+    parentFor: async (t, owner) => {
+      const storeId = await storeParent(t, owner);
+      const [row] = await t.query<{ id: string }>(
+        `insert into store_product (household_id, store_id, item_key, unit, pack_size)
+         values ('${owner}', '${storeId}', 'food:arroz-cru', 'g', 1000)
+         on conflict (store_id, item_key, unit, pack_size, loose)
+         do update set loose = store_product.loose returning id`,
+      );
+      if (!row) throw new Error('no parent row');
+      return { storeProductId: row.id };
+    },
   },
   household_context: {
     insert: fc.record({

@@ -79,6 +79,15 @@ describe('AC10 errors on scoped routes', () => {
         weekPlanning: {
           constraints: () => Promise.reject(make()),
           saveGenerated: () => Promise.reject(make()),
+          storedPersons: () => Promise.reject(make()),
+          saveCell: () => Promise.reject(make()),
+          groceryInput: () => Promise.reject(make()),
+          stamps: () => Promise.reject(make()),
+        },
+        shopping: {
+          read: () => Promise.reject(make()),
+          apply: () => Promise.reject(make()),
+          generate: () => Promise.reject(make()),
         },
         transaction: () => Promise.reject(make()),
       }));
@@ -140,6 +149,15 @@ describe('AC10 errors on scoped routes', () => {
         weekPlanning: {
           constraints: () => Promise.reject(new Error('unused')),
           saveGenerated: () => Promise.reject(new Error('unused')),
+          storedPersons: () => Promise.reject(new Error('unused')),
+          saveCell: () => Promise.reject(new Error('unused')),
+          groceryInput: () => Promise.reject(new Error('unused')),
+          stamps: () => Promise.reject(new Error('unused')),
+        },
+        shopping: {
+          read: () => Promise.reject(new Error('unused')),
+          apply: () => Promise.reject(new Error('unused')),
+          generate: () => Promise.reject(new Error('unused')),
         },
         transaction: () => Promise.reject(new Error('unused')),
       };

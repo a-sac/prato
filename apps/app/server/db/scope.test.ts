@@ -48,6 +48,11 @@ describe('TABLE_SCOPE registry', () => {
       household_invite: 'household',
       recipe: 'household',
       household_product: 'household',
+      shopping_list: 'household',
+      shopping_item: 'household',
+      store: 'household',
+      store_product: 'household',
+      price_point: 'household',
       nutrition_profile: 'person',
       household_context: 'household',
       person_context: 'person',
@@ -56,6 +61,10 @@ describe('TABLE_SCOPE registry', () => {
       supplement_log: 'person',
       week_plan: 'household',
       week_plan_person: 'person',
+      body_measurement: 'person',
+      estimate_profile: 'person',
+      plan_fit: 'person',
+      food_prefs: 'person',
       deploy_target: 'system',
       auth_user: 'system',
       auth_session: 'user',
@@ -187,9 +196,21 @@ describe('scoped table lists (012 AC6)', () => {
       | 'supplement'
       | 'supplement_log'
       | 'week_plan_person'
+      | 'body_measurement'
+      | 'estimate_profile'
+      | 'plan_fit'
+      | 'food_prefs'
     >();
     expectTypeOf<SharedTableName>().toEqualTypeOf<
-      'recipe' | 'household_context' | 'week_plan' | 'household_product'
+      | 'recipe'
+      | 'household_context'
+      | 'week_plan'
+      | 'household_product'
+      | 'shopping_list'
+      | 'shopping_item'
+      | 'store'
+      | 'store_product'
+      | 'price_point'
     >();
     expectTypeOf<ScopedTableName>().toEqualTypeOf<PersonTableName | SharedTableName>();
     expectTypeOf(TABLE_SCOPE.household).toEqualTypeOf<'root'>();

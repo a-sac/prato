@@ -359,3 +359,122 @@ describe('strict parser and attendance', () => {
     });
   });
 });
+
+describe('bank ideas (027f)', () => {
+  const ideaWeek = (patch: Partial<WeekView> = {}) => {
+    const w = weekFor(starts.this, patch);
+    w.recipes = {
+      ...w.recipes,
+      'bank:arroz-de-pato': { name: 'Arroz de pato', totalMinutes: 40, bankId: 'arroz-de-pato' },
+    };
+    w.meals = w.meals.map((m) =>
+      m.key === w.meals[0]?.key ? { ...m, recipeId: 'bank:arroz-de-pato', why: ['new'] } : m,
+    );
+    return w;
+  };
+
+  it('shows the idea badge, the link to the idea and the hint', async () => {
+    await setup({ week: fakeWeek({ [starts.this]: ideaWeek() }) });
+    const link = await main().findByRole('link', { name: 'Arroz de pato' });
+    expect(link).toHaveAttribute('href', '/receitas/ideias/arroz-de-pato');
+    expect(main().getByText(t('screens.week.badges.newIdea'))).toBeInTheDocument();
+    expect(main().getByText(t('screens.week.ideas.hint.one'))).toBeInTheDocument();
+    await axeClean();
+  });
+
+  const secondCell = (w: WeekView) => w.meals.filter((m) => m.recipeId !== null)[1];
+
+  it('two different ideas read plural', async () => {
+    const w = ideaWeek();
+    w.recipes = {
+      ...w.recipes,
+      'bank:skyr-com-manga': { name: 'Skyr com manga', totalMinutes: 10, bankId: 'skyr-com-manga' },
+    };
+    const second = secondCell(w);
+    expect(second).toBeDefined();
+    w.meals = w.meals.map((m) =>
+      m.key === second?.key ? { ...m, recipeId: 'bank:skyr-com-manga', why: ['new'] } : m,
+    );
+    await setup({ week: fakeWeek({ [starts.this]: w }) });
+    expect(
+      await main().findByText(t('screens.week.ideas.hint.other', { n: 2 })),
+    ).toBeInTheDocument();
+  });
+
+  it('the same idea on two cells counts once', async () => {
+    const w = ideaWeek();
+    const second = secondCell(w);
+    expect(second).toBeDefined();
+    w.meals = w.meals.map((m) =>
+      m.key === second?.key ? { ...m, recipeId: 'bank:arroz-de-pato', why: ['new'] } : m,
+    );
+    await setup({ week: fakeWeek({ [starts.this]: w }) });
+    expect(await main().findByText(t('screens.week.ideas.hint.one'))).toBeInTheDocument();
+    expect(main().queryByText(t('screens.week.ideas.hint.other', { n: 2 }))).toBeNull();
+  });
+
+  it('announces the singular adopted line when one idea was adopted', async () => {
+    const week = fakeWeek({ [starts.this]: ideaWeek() });
+    const real = week.approve.getMockImplementation();
+    week.approve.mockImplementationOnce(async (...args) => {
+      const r = await real?.(...args);
+      return r?.ok ? { ...r, adopted: 1 } : (r ?? { ok: false, error: 'network' });
+    });
+    await setup({ week });
+    await userEvent.click(await main().findByRole('button', { name: t('screens.week.approve') }));
+    expect(await main().findByText(t('screens.week.ideas.adopted.one'))).toBeInTheDocument();
+  });
+
+  it('hides the hint once the viewer approved', async () => {
+    const w = ideaWeek();
+    w.members = w.members.map((m) => (m.isSelf ? { ...m, approved: true } : m));
+    await setup({ week: fakeWeek({ [starts.this]: w }) });
+    await main().findByRole('link', { name: 'Arroz de pato' });
+    expect(main().queryByText(t('screens.week.ideas.hint.one'))).toBeNull();
+  });
+
+  it('after adoption the dish is a plain "Novo" linking to the recipe', async () => {
+    const w = weekFor(starts.this);
+    await setup({ week: fakeWeek({ [starts.this]: w }) });
+    expect(await main().findByRole('link', { name: 'Feijoada teste' })).toHaveAttribute(
+      'href',
+      '/receitas/r-001',
+    );
+    expect(main().getByText(t('screens.week.badges.new'))).toBeInTheDocument();
+    expect(main().queryByText(t('screens.week.badges.newIdea'))).toBeNull();
+    expect(main().queryByText(t('screens.week.ideas.hint.one'))).toBeNull();
+  });
+
+  it('announces the adopted line after an approval that adopted ideas', async () => {
+    const week = fakeWeek({ [starts.this]: ideaWeek() });
+    const real = week.approve.getMockImplementation();
+    week.approve.mockImplementationOnce(async (...args) => {
+      const r = await real?.(...args);
+      return r?.ok ? { ...r, adopted: 2 } : (r ?? { ok: false, error: 'network' });
+    });
+    await setup({ week });
+    await userEvent.click(await main().findByRole('button', { name: t('screens.week.approve') }));
+    expect(
+      await main().findByText(t('screens.week.ideas.adopted.other', { n: 2 })),
+    ).toBeInTheDocument();
+    expect(
+      main()
+        .getByText(t('screens.week.ideas.adopted.other', { n: 2 }))
+        .closest('[role="status"]'),
+    ).not.toBeNull();
+  });
+
+  it('drops the adopted line when switching to the other week', async () => {
+    const week = fakeWeek({ [starts.this]: ideaWeek() });
+    const real = week.approve.getMockImplementation();
+    week.approve.mockImplementationOnce(async (...args) => {
+      const r = await real?.(...args);
+      return r?.ok ? { ...r, adopted: 2 } : (r ?? { ok: false, error: 'network' });
+    });
+    await setup({ week });
+    await userEvent.click(await main().findByRole('button', { name: t('screens.week.approve') }));
+    await main().findByText(t('screens.week.ideas.adopted.other', { n: 2 }));
+    await userEvent.click(main().getByRole('button', { name: t('screens.week.nextWeek') }));
+    expect(main().queryByText(t('screens.week.ideas.adopted.other', { n: 2 }))).toBeNull();
+  });
+});

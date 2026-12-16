@@ -109,6 +109,7 @@ describe('Só para ti: placement and list (029g)', () => {
       t('screens.routine.rhythm.title'),
       t('screens.routine.cooking.title'),
       t('screens.routine.pattern.title'),
+      t('screens.routine.novelty.title'),
     ]);
     expect(mine().getByText(t('screens.routine.sick.private'))).toBeVisible();
     expect(mine().queryByText(t('screens.routine.shared'))).toBeNull();

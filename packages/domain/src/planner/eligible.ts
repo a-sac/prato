@@ -185,7 +185,7 @@ export type Eligibility =
  * eater's allergies, strict intolerances, blocked dishes and always-excluded foods, and the plan's
  * maximums at some portion scale. A single `smallOk` dish and `avoidTags` never exclude (030a ranks
  * them down; the weekly `smallOk` cap is judged over the week by `checkWeek`). A home cell with no
- * cooking time is `noCookTime` and never filled. Per-recipe work is memoised on `PreparedEater`, so
+ * cooking time is `noCookTime` and never filled; with `reheat` (032a) time and equipment are skipped. Per-recipe work is memoised on `PreparedEater`, so
  * reuse one `prepareEaters` result across cells.
  */
 export function eligible(
@@ -193,12 +193,17 @@ export function eligible(
   cell: MealCell,
   eaters: readonly PreparedEater[],
   household: Pick<HouseholdContext, 'equipment'>,
+  opts: { readonly reheat?: boolean } = {},
 ): Eligibility {
-  if (cell.kind !== 'lunchbox' && cell.minutes === 0) return { ok: false, reason: 'noCookTime' };
+  // A reheated leftover (032a) is not cooked there: time and equipment were judged at its cook.
+  const cooked = opts.reheat !== true;
+  if (cooked && cell.kind !== 'lunchbox' && cell.minutes === 0)
+    return { ok: false, reason: 'noCookTime' };
   if (!recipe.meals.includes(cell.meal)) return { ok: false, reason: 'meal' };
-  for (const e of recipe.equipment)
-    if (!household.equipment.includes(e)) return { ok: false, reason: 'equipment' };
-  if (recipe.totalMinutes > cell.minutes) return { ok: false, reason: 'tooLong' };
+  if (cooked)
+    for (const e of recipe.equipment)
+      if (!household.equipment.includes(e)) return { ok: false, reason: 'equipment' };
+  if (cooked && recipe.totalMinutes > cell.minutes) return { ok: false, reason: 'tooLong' };
   if (cell.packable && !recipe.tags.includes(PACKABLE_TAG))
     return { ok: false, reason: 'notPackable' };
   const mine: PreparedEater[] = [];

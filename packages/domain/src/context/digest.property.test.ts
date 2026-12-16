@@ -147,6 +147,50 @@ describe('contextDigest (013b)', () => {
     expect(renderContextDigest(worst).length).toBeLessThanOrEqual(MAX_DIGEST_CHARS);
   });
 
+  it('pending holds the planReview entry, copied field by field (025d)', () => {
+    const planReview = {
+      k: 'planReview' as const,
+      why: ['energyBelowEstimate' as const],
+      weeks: 3,
+    };
+    const extra = { ...planReview, since: '2026-11-01', gapPct: 20 } as typeof planReview;
+    const d = contextDigest({ ...base, planReview: extra });
+    expect(d.pending).toEqual([planReview]);
+    expect(contextDigest({ ...base, planReview: null }).pending).toEqual([]);
+    expect('planFit' in contextDigest(base)).toBe(false);
+  });
+
+  it('full adds planFit (kinds, muted, summary) only when given (025d)', () => {
+    const planFit = {
+      kinds: ['proteinBelowEstimate' as const],
+      muted: 'snoozed' as const,
+      summary: null,
+    };
+    const d = contextDigest({ ...base, planFit: { ...planFit, extra: 1 } as typeof planFit });
+    expect(d.planFit).toEqual(planFit);
+    expect(JSON.parse(renderContextDigest(d))).toEqual(d);
+  });
+
+  it('stays within MAX_DIGEST_CHARS with every planReview kind at the max weeks (025d)', () => {
+    const worst = contextDigest({
+      ...base,
+      me: { ...base.me, name: '"'.repeat(60) },
+      household: { ...base.household, name: '"'.repeat(80) },
+      others: [{ name: '"'.repeat(60) }],
+      plan: {
+        active: { version: 2 ** 31 - 1, effectiveFrom: '2099-12-31' },
+        draft: { version: 2 ** 31 - 1 },
+      },
+      supplements: { due: 200, taken: 200, skipped: 200 },
+      planReview: {
+        k: 'planReview',
+        why: ['energyBelowEstimate', 'proteinBelowEstimate', 'slotOftenSkipped'],
+        weeks: 52,
+      },
+    });
+    expect(renderContextDigest(worst).length).toBeLessThanOrEqual(MAX_DIGEST_CHARS);
+  });
+
   it('keeps a null household name and an empty others list', () => {
     const d = contextDigest({ ...base, household: { ...base.household, name: null }, others: [] });
     expect(d.household).toEqual({ name: null, others: [] });

@@ -35,7 +35,8 @@ function numberIssues(
   if (typeof x !== 'number' || !Number.isFinite(x)) return [{ code: 'notFinite', path }];
   if (x < b.min || x > b.max)
     return [{ code: 'outOfBounds', path, params: { min: b.min, max: b.max } }];
-  if (b.step !== undefined && !onStep(x, b.step))
+  // Step 1 means an exact integer: these go to `smallint` columns and the review key.
+  if (b.step !== undefined && (b.step === 1 ? !Number.isInteger(x) : !onStep(x, b.step)))
     return [{ code: 'badStep', path, params: { step: b.step } }];
   return [];
 }

@@ -100,7 +100,8 @@ export async function addRecipes(
       continue;
     }
     if (!saved.ok) {
-      out.push({ ok: false, error: saved.error });
+      // `alreadyAdded` needs a bank id, which this tool never passes.
+      out.push({ ok: false, error: saved.error === 'alreadyAdded' ? 'internal' : saved.error });
       continue;
     }
     seen.add(prepared.nameKey);

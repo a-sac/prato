@@ -8,7 +8,7 @@ import { mountAuth } from './auth/http.ts';
 import { mcpGate } from './auth/mcp-gate.ts';
 import { wellKnownRoutes } from './auth/well-known.ts';
 import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './db/health.ts';
-import { hitMcpRateLimit, resolveMcpPrincipal } from './db/mcp-principal.ts';
+import { hitMcpRateLimit, hitShoppingRateLimit, resolveMcpPrincipal } from './db/mcp-principal.ts';
 import { type Me, readMe } from './db/me.ts';
 import { findConsentClient } from './db/oauth-clients.ts';
 import { grantsFor, refreshGrantAllowed } from './db/oauth-grants.ts';
@@ -17,16 +17,24 @@ import { HOUSEHOLD_TIME_ZONE, mcpScopeResolver, scopeResolver } from './db/scope
 import type { Db } from './db/types.ts';
 import { errorLogLine } from './http/errors.ts';
 import { originGuard } from './http/origin.ts';
+import { requestTiming, type TimingLog } from './http/timing.ts';
 import { provideGrants, provideOnboarding, requireScope } from './http/scope.ts';
 import { authSessionGate, requireSession, type SessionEnv } from './http/session.ts';
 import { claudeRoutes } from './routes/claude.ts';
 import { contextRoutes } from './routes/context.ts';
 import { householdRoutes } from './routes/household.ts';
 import { householdInviteRoutes, inviteAcceptRoutes } from './routes/invite.ts';
+import { measurementRoutes } from './routes/measurements.ts';
 import { meRoutes } from './routes/me.ts';
 import { oauthRoutes } from './routes/oauth.ts';
 import { planRoutes } from './routes/plan.ts';
+import { planFitRoutes } from './routes/plan-fit.ts';
+import { prefsRoutes } from './routes/prefs.ts';
 import { productRoutes } from './routes/products.ts';
+import { priceRoutes } from './routes/prices.ts';
+import { storeRoutes } from './routes/stores.ts';
+import { recipeBankRoutes } from './routes/recipe-bank.ts';
+import { shoppingRoutes } from './routes/shopping.ts';
 import { recipeRoutes } from './routes/recipes.ts';
 import { weekRoutes } from './routes/weeks.ts';
 import { foodReference } from './foods/catalog.ts';
@@ -34,6 +42,8 @@ import { supplementRoutes } from './routes/supplements.ts';
 import { mcpRoutes } from './mcp/routes.ts';
 
 import type { FoodReference } from './foods/catalog.ts';
+import { preparedBank } from './recipes/bank.ts';
+import type { PreparedRecipe } from './recipes/store.ts';
 
 export interface AppOptions {
   commit: string;
@@ -58,6 +68,19 @@ export interface AppOptions {
   recipeReference?: () => FoodReference;
   /** Seed source for week generation (033b); defaults to a random uint32. */
   newSeed?: () => number;
+  /**
+   * Bank ideas "Gerar semana" may propose (027e, ADR-109): bank id -> prepared entry. Defaults to the committed
+   * bank (`preparedBank`); tests inject a synthetic one.
+   */
+  weekBank?: () => ReadonlyMap<string, PreparedRecipe>;
+  /** Sink for the content-free `evt: api` line (066i); `Server-Timing` is always set. Off by default. */
+  log?: TimingLog;
+}
+
+/** Membership in the food catalog, built once on first use. */
+function catalogHas(reference: () => FoodReference): (foodId: string) => boolean {
+  let ids: ReadonlySet<string> | undefined;
+  return (foodId) => (ids ??= new Set(reference().catalog.map((c) => c.id))).has(foodId);
 }
 
 function randomSeed(): number {
@@ -86,9 +109,12 @@ export function createApp({
   newId = () => crypto.randomUUID(),
   recipeReference,
   newSeed = randomSeed,
+  weekBank = () => preparedBank(),
+  log,
 }: AppOptions) {
   const app = new Hono<SessionEnv>().basePath('/api');
   const root = new Hono();
+  root.use('*', requestTiming({ clock: () => performance.now(), log: log ?? null }));
   // One Better Auth instance per app instance (per serverless instance in production).
   const authInstance = db && auth ? createAuth(db, auth, authOptions) : null;
   const authConfig = authInstance ? auth : null;
@@ -169,6 +195,24 @@ export function createApp({
       today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
     }),
   );
+  const body = measurementRoutes({
+    requireScope: scoped,
+    today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+  });
+  app.route('/me/measurements', body.measurements);
+  app.route('/me/estimate-profile', body.estimateProfile);
+  app.route('/me/estimates', body.estimates);
+  app.route(
+    '/me/plan-fit',
+    planFitRoutes({
+      requireScope: scoped,
+      today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+    }),
+  );
+  app.route(
+    '/me/food-prefs',
+    prefsRoutes({ requireScope: scoped, isFood: catalogHas(recipeReference ?? foodReference) }),
+  );
   app.route(
     '/me/plan',
     planRoutes({
@@ -222,8 +266,39 @@ export function createApp({
     }),
   );
   app.route(
+    '/stores',
+    storeRoutes({
+      requireScope: scoped,
+      today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+    }),
+  );
+  app.route(
+    '/prices',
+    priceRoutes({
+      requireScope: scoped,
+      today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+    }),
+  );
+  app.route(
+    '/shopping',
+    shoppingRoutes({
+      requireScope: scoped,
+      today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
+      now: () => clock().getTime(),
+      limit: db ? (personId, nowMs) => hitShoppingRateLimit(db, personId, nowMs) : null,
+      bank: weekBank,
+    }),
+  );
+  app.route(
     '/recipes',
     recipeRoutes({
+      requireScope: scoped,
+      ...(recipeReference ? { reference: recipeReference } : {}),
+    }),
+  );
+  app.route(
+    '/recipe-bank',
+    recipeBankRoutes({
       requireScope: scoped,
       ...(recipeReference ? { reference: recipeReference } : {}),
     }),
@@ -235,6 +310,7 @@ export function createApp({
       today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
       newSeed,
       reference: recipeReference ?? foodReference,
+      bank: weekBank,
     }),
   );
 

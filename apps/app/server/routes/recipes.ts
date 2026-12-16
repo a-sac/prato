@@ -11,6 +11,7 @@ import { type FoodReference, foodReference } from '../foods/catalog.ts';
 import { sqlState } from '../http/errors.ts';
 import { jsonBodyLimit, readJsonObject as readBody } from '../http/body.ts';
 import type { ScopeEnv } from '../http/scope.ts';
+import { recipeBank } from '../recipes/bank.ts';
 import { insertRecipe, prepareRecipe, RECIPE_LIMIT } from '../recipes/store.ts';
 
 export const MAX_BODY_BYTES = 64 * 1024;
@@ -95,13 +96,27 @@ export function recipeRoutes({ requireScope, reference = foodReference }: Recipe
   app.post('/', limit, async (c) => {
     const body = await readBody(c.req.raw);
     if (!body) return c.json({ code: 'INVALID_BODY' }, 400);
-    if (!stripKeys(body, ['content']) || !('content' in body)) {
+    const hasContent = 'content' in body;
+    const hasBank = 'fromBank' in body;
+    if (!stripKeys(body, ['content', 'fromBank']) || hasContent === hasBank) {
       return c.json({ code: 'INVALID_BODY' }, 400);
     }
-    const prepared = prepare(body.content);
+    let input: unknown = body.content;
+    let bankId: string | undefined;
+    if (hasBank) {
+      if (typeof body.fromBank !== 'string') return c.json({ code: 'INVALID_BODY' }, 400);
+      const entry = recipeBank(reference()).get(body.fromBank);
+      if (!entry) return c.json({ code: 'BANK_RECIPE_NOT_FOUND' }, 404);
+      bankId = entry.id;
+      input = entry.content;
+    }
+    const prepared = prepare(input);
     if (!prepared.ok) return c.json({ code: 'INVALID_RECIPE', issues: prepared.issues }, 400);
-    const r = await insertRecipe(c.var.sdb, prepared, 'own');
+    const r = await (bankId === undefined
+      ? insertRecipe(c.var.sdb, prepared, 'own')
+      : insertRecipe(c.var.sdb, prepared, 'bank', bankId));
     if (r.ok) return c.json(r.value, 201);
+    if (r.error === 'alreadyAdded') return c.json({ code: 'RECIPE_ALREADY_ADDED', id: r.id }, 409);
     return c.json({ code: r.error === 'limit' ? 'RECIPE_LIMIT' : 'RECIPE_NAME_TAKEN' }, 409);
   });
 

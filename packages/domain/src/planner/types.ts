@@ -71,6 +71,8 @@ export const PERSONAL_VIOLATION_CODES = [
    * (undefined or absent entry). Fails closed; the key is the member id. An empty list is "none".
    */
   'missingPersonal',
+  /** 032a: a leftover cell eaten by someone who does not accept leftovers. */
+  'noLeftovers',
 ] as const;
 export const VIOLATION_CODES = [...SHARED_VIOLATION_CODES, ...PERSONAL_VIOLATION_CODES] as const;
 export type SharedViolationCode = (typeof SHARED_VIOLATION_CODES)[number];
@@ -115,6 +117,11 @@ export interface Eater {
    * when `rules` is set: the plan's own slots decide.
    */
   readonly personalSlots: readonly PersonalSlot[] | null;
+  /**
+   * 032b's "Como sobras reaquecidas" (own row, server-only): this person may be planned reheated
+   * leftovers. Absent means `true`, the DB default. A leftover cell needs every eater to accept.
+   */
+  readonly acceptsLeftovers?: boolean;
 }
 
 export interface FixedMeal {
@@ -142,8 +149,11 @@ export interface PlannerInput {
    */
   readonly containsOfFood: Readonly<Record<string, readonly Sensitivity[]>>;
   readonly seed: number;
-  /** `maxNew` defaults to 2 until 028. */
-  readonly novelty: { readonly maxNew: number };
+  /**
+   * `maxNew` defaults to 2 until 028. With `strict` (027d, ADR-109) `maxNew` is a hard cap (the
+   * ladder never relaxes novelty) and a `known: false` recipe is only placed on `shared` cells.
+   */
+  readonly novelty: { readonly maxNew: number; readonly strict?: boolean };
   readonly recent: readonly { readonly recipeId: string; readonly date: IsoDate }[];
   readonly affinity: Readonly<Record<string, number>>;
   readonly fixed: readonly FixedMeal[];
@@ -172,7 +182,11 @@ export interface PlannedMeal {
   readonly minutes: number;
   readonly recipeId: string | null;
   readonly leftoverOf: string | null;
-  /** `[key]` in 030; 032 extends it with the cells a batch cook covers. */
+  /**
+   * The cells this cook covers, always derived from `leftoverOf` (`cooksForOf`, 032a): a fresh or
+   * unfilled cell has `[key, …its leftovers in chronological order]`, a leftover `[]`. Never trust a
+   * stored or sent value.
+   */
   readonly cooksFor: readonly string[];
   readonly why: readonly SharedWhy[];
   readonly unfilled?: UnfilledCode;

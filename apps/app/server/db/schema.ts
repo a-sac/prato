@@ -5,6 +5,7 @@ import {
   date,
   doublePrecision,
   foreignKey,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -434,6 +435,266 @@ export const weekPlanPerson = pgTable(
 );
 
 /**
+ * One dated body measurement per person per day (spec 025b1). Fixed point: grams, tenths of a
+ * percent, millimetres; the CHECKs mirror 025b's `ESTIMATE_BOUNDS` (weight step 0.1 kg, waist step
+ * 0.5 cm). History is kept until the person deletes an entry. Person scope (`self`).
+ */
+export const bodyMeasurement = pgTable(
+  'body_measurement',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    measuredOn: date('measured_on', { mode: 'string' }).notNull(),
+    weightG: integer('weight_g'),
+    bodyFatPermille: smallint('body_fat_permille'),
+    waistMm: smallint('waist_mm'),
+    source: text('source', { enum: ['app', 'claude'] }).notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'body_measurement_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    unique('body_measurement_person_day_key').on(t.personId, t.measuredOn),
+    check(
+      'body_measurement_weight_check',
+      sql`${t.weightG} BETWEEN 30000 AND 250000 AND ${t.weightG} % 100 = 0`,
+    ),
+    check('body_measurement_body_fat_check', sql`${t.bodyFatPermille} BETWEEN 30 AND 600`),
+    check(
+      'body_measurement_waist_check',
+      sql`${t.waistMm} BETWEEN 400 AND 2000 AND ${t.waistMm} % 5 = 0`,
+    ),
+    check('body_measurement_source_check', sql`${t.source} IN ('app', 'claude')`),
+    check(
+      'body_measurement_value_check',
+      sql`num_nonnulls(${t.weightG}, ${t.bodyFatPermille}, ${t.waistMm}) >= 1`,
+    ),
+  ],
+);
+
+/**
+ * The person's inputs for estimated targets (spec 025b1, 025b AC2), 0..1 per person. `training_day`
+ * holds 025b's `TrainingSession[]`; `review` the `ReviewSnapshot` the person confirmed (app only).
+ * `goal`/`sport_context` are the stated goal (ADR-038 Q1), never an equation input. Age bounds
+ * depend on today, so the CHECK on `birth_year` is only a plausibility net; the domain validates.
+ */
+export const estimateProfile = pgTable(
+  'estimate_profile',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull().unique('estimate_profile_person_id_key'),
+    sex: text('sex', { enum: ['female', 'male'] }).notNull(),
+    birthYear: smallint('birth_year').notNull(),
+    heightMm: smallint('height_mm').notNull(),
+    dailyActivity: text('daily_activity', { enum: ['seated', 'mixed', 'onFeet'] }).notNull(),
+    trainingDaysPerWeek: smallint('training_days_per_week').notNull(),
+    trainingDay: jsonb('training_day')
+      .$type<unknown>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    review: jsonb('review').$type<unknown>(),
+    goal: text('goal', {
+      enum: ['muscleGain', 'recomposition', 'performance', 'maintenance'],
+    }),
+    sportContext: text('sport_context'),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'estimate_profile_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    check('estimate_profile_sex_check', sql`${t.sex} IN ('female', 'male')`),
+    check('estimate_profile_birth_year_check', sql`${t.birthYear} BETWEEN 1900 AND 2100`),
+    check(
+      'estimate_profile_height_check',
+      sql`${t.heightMm} BETWEEN 1200 AND 2300 AND ${t.heightMm} % 5 = 0`,
+    ),
+    check(
+      'estimate_profile_daily_activity_check',
+      sql`${t.dailyActivity} IN ('seated', 'mixed', 'onFeet')`,
+    ),
+    check('estimate_profile_training_days_check', sql`${t.trainingDaysPerWeek} BETWEEN 0 AND 7`),
+    // CASE, not AND: jsonb_array_length raises on a non-array, so it must only see arrays.
+    check(
+      'estimate_profile_training_day_check',
+      sql`CASE WHEN jsonb_typeof(${t.trainingDay}) = 'array' THEN jsonb_array_length(${t.trainingDay}) <= 3 AND (${t.trainingDaysPerWeek} = 0) = (jsonb_array_length(${t.trainingDay}) = 0) ELSE false END`,
+    ),
+    check('estimate_profile_review_check', sql`jsonb_typeof(${t.review}) = 'object'`),
+    check(
+      'estimate_profile_goal_check',
+      sql`${t.goal} IN ('muscleGain', 'recomposition', 'performance', 'maintenance')`,
+    ),
+    check(
+      'estimate_profile_sport_context_check',
+      sql`char_length(${t.sportContext}) BETWEEN 1 AND 60`,
+    ),
+  ],
+);
+
+/**
+ * One person's plan-fit document (spec 025d, ADR-099): the lazy observation timeline and the
+ * mute preferences (`PlanFitDoc`), 0..1 per person. `self` only: never read for the other member.
+ * The document is untrusted until `validatePlanFitDoc` accepts it; `rev` is the CAS counter (029b).
+ */
+export const planFit = pgTable(
+  'plan_fit',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    doc: jsonb('doc').$type<unknown>().notNull(),
+    rev: integer('rev').notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'plan_fit_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    unique('plan_fit_person_id_key').on(t.personId),
+    check('plan_fit_rev_check', sql`${t.rev} >= 0`),
+    check('plan_fit_doc_check', sql`jsonb_typeof(${t.doc}) = 'object'`),
+  ],
+);
+
+/**
+ * One person's food preferences (spec 028, ADR-110): allergies, intolerances, excluded foods, the
+ * weekly `smallOk` cap, soft avoids, personal slots, taste ratings and onboarding progress
+ * (`FoodPrefs`), 0..1 per person. `self` only: never read for the other member. Untrusted until
+ * `loadFoodPrefs` accepts it; `rev` is the CAS counter (029b). No row means the defaults.
+ */
+export const foodPrefs = pgTable(
+  'food_prefs',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull(),
+    doc: jsonb('doc').$type<unknown>().notNull(),
+    rev: integer('rev').notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'food_prefs_person_id_fkey',
+      columns: [t.personId],
+      foreignColumns: [person.id],
+    }).onDelete('cascade'),
+    unique('food_prefs_person_id_key').on(t.personId),
+    check('food_prefs_rev_check', sql`${t.rev} >= 0`),
+    check('food_prefs_doc_check', sql`jsonb_typeof(${t.doc}) = 'object'`),
+  ],
+);
+
+/**
+ * 060b: a shop the household names itself (no seeded names). Household logistics only. `name_key`
+ * is the normalised name that makes a name unique per household. Archiving keeps products and prices.
+ */
+export const store = pgTable(
+  'store',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    name: text('name').notNull(),
+    nameKey: text('name_key').notNull(),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'store_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    unique('store_household_name_key').on(t.householdId, t.nameKey),
+    unique('store_id_household_key').on(t.id, t.householdId),
+    check('store_name_check', sql`char_length(${t.name}) BETWEEN 1 AND 40`),
+    check('store_name_key_check', sql`char_length(${t.nameKey}) >= 1`),
+  ],
+);
+
+/**
+ * 060b: a product as one store sells it (catalog key, unit, pack size, sold loose or not). The
+ * composite FK to `store` makes a cross-household link impossible.
+ */
+export const storeProduct = pgTable(
+  'store_product',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    storeId: uuid('store_id').notNull(),
+    itemKey: text('item_key').notNull(),
+    unit: text('unit').notNull(),
+    packSize: real('pack_size').notNull(),
+    loose: boolean('loose').notNull().default(false),
+    label: text('label'),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'store_product_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'store_product_store_fkey',
+      columns: [t.storeId, t.householdId],
+      foreignColumns: [store.id, store.householdId],
+    }).onDelete('cascade'),
+    unique('store_product_variant_key').on(t.storeId, t.itemKey, t.unit, t.packSize, t.loose),
+    unique('store_product_id_household_key').on(t.id, t.householdId),
+    check('store_product_item_key_check', sql`${t.itemKey} ~ '^(food|name):'`),
+    check('store_product_unit_check', sql`${t.unit} IN ('g', 'ml', 'unit')`),
+    check('store_product_pack_size_check', sql`${t.packSize} > 0`),
+    check('store_product_label_check', sql`char_length(${t.label}) <= 80`),
+  ],
+);
+
+/**
+ * 060b: a dated price of one store product, in integer euro cents. Facts only: no person column,
+ * who entered it is not stored. `promo_until` and `promo_min_packs` are both set or both null.
+ */
+export const pricePoint = pgTable(
+  'price_point',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    storeProductId: uuid('store_product_id').notNull(),
+    priceCents: integer('price_cents').notNull(),
+    observedOn: date('observed_on', { mode: 'string' }).notNull(),
+    source: text('source').notNull(),
+    confidence: text('confidence').notNull(),
+    promoUntil: date('promo_until', { mode: 'string' }),
+    promoMinPacks: smallint('promo_min_packs'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'price_point_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'price_point_store_product_fkey',
+      columns: [t.storeProductId, t.householdId],
+      foreignColumns: [storeProduct.id, storeProduct.householdId],
+    }).onDelete('cascade'),
+    check('price_point_price_check', sql`${t.priceCents} BETWEEN 1 AND 100000`),
+    check('price_point_source_check', sql`${t.source} IN ('manual', 'receipt', 'claude', 'web')`),
+    check('price_point_confidence_check', sql`${t.confidence} IN ('high', 'medium', 'low')`),
+    check(
+      'price_point_promo_check',
+      sql`(${t.promoUntil} IS NULL) = (${t.promoMinPacks} IS NULL) AND (${t.promoUntil} IS NULL OR ${t.promoUntil} >= ${t.observedOn}) AND (${t.promoMinPacks} IS NULL OR ${t.promoMinPacks} BETWEEN 1 AND 10)`,
+    ),
+    index('price_point_product_observed_idx').on(t.storeProductId, t.observedOn.desc()),
+  ],
+);
+
+/**
  * Deploy guard (spec 010a, `system` scope): which Vercel environment owns this database host. The
  * primary key ties one host hash to exactly one environment. Stores no plaintext host and no person
  * or household data; written only by `scripts/db-migrate.ts`.
@@ -478,6 +739,101 @@ export const householdProduct = pgTable(
     ),
     check('household_product_every_weeks_check', sql`${t.everyWeeks} IN (1, 2, 4)`),
     check('household_product_recurring_qty_check', sql`${t.recurringQty} > 0`),
+  ],
+);
+
+/**
+ * 042b: the household's shopping list of one week (shared logistics, no person column). `rev` is the
+ * compare-and-swap counter of generation (042c); `source_stamp` is a server-side hash of the week's
+ * sources, never read by a client.
+ */
+export const shoppingList = pgTable(
+  'shopping_list',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    start: date('start', { mode: 'string' }).notNull(),
+    rev: integer('rev').notNull().default(0),
+    sourceStamp: text('source_stamp').notNull().default(''),
+    generatedAt: timestamp('generated_at', { withTimezone: true }).notNull().defaultNow(),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'shopping_list_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    unique('shopping_list_household_start_key').on(t.householdId, t.start),
+    unique('shopping_list_id_household_key').on(t.id, t.householdId),
+    check('shopping_list_rev_check', sql`${t.rev} >= 0`),
+  ],
+);
+
+/**
+ * 042b: one line of the shared list. `list_id` null is a manual item (shown in both weeks). The
+ * `checked`, `at_home` and `removed` flags are last-write-wins registers with the client time (epoch
+ * ms, 0 = never written) of the write that set them (ADR-091). `qty` is the rounded buy, never need.
+ */
+export const shoppingItem = pgTable(
+  'shopping_item',
+  {
+    id: id(),
+    householdId: uuid('household_id').notNull(),
+    listId: uuid('list_id'),
+    itemKey: text('item_key').notNull(),
+    name: text('name').notNull(),
+    aisle: text('aisle').notNull(),
+    unit: text('unit').notNull(),
+    qty: real('qty'),
+    packs: jsonb('packs')
+      .$type<unknown>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    cooked: boolean('cooked').notNull().default(false),
+    toCheck: boolean('to_check').notNull().default(false),
+    fromMeal: boolean('from_meal').notNull().default(false),
+    fromRecurring: boolean('from_recurring').notNull().default(false),
+    uses: text('uses')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    checked: boolean('checked').notNull().default(false),
+    checkedAt: doublePrecision('checked_at').notNull().default(0),
+    atHome: boolean('at_home').notNull().default(false),
+    atHomeAt: doublePrecision('at_home_at').notNull().default(0),
+    removed: boolean('removed').notNull().default(false),
+    removedAt: doublePrecision('removed_at').notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'shopping_item_household_id_fkey',
+      columns: [t.householdId],
+      foreignColumns: [household.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'shopping_item_list_fkey',
+      columns: [t.listId, t.householdId],
+      foreignColumns: [shoppingList.id, shoppingList.householdId],
+    }).onDelete('cascade'),
+    check('shopping_item_item_key_check', sql`${t.itemKey} ~ '^(food|name):'`),
+    check('shopping_item_qty_check', sql`${t.qty} > 0`),
+    check(
+      'shopping_item_origin_check',
+      sql`(${t.listId} IS NULL) = (NOT ${t.fromMeal} AND NOT ${t.fromRecurring}) AND (${t.listId} IS NOT NULL OR ${t.qty} IS NULL)`,
+    ),
+    check(
+      'shopping_item_uses_check',
+      sql`cardinality(${t.uses}) <= 50 AND (cardinality(${t.uses}) = 0 OR ${t.fromMeal})`,
+    ),
+    check(
+      'shopping_item_register_check',
+      sql`${t.checkedAt} >= 0 AND ${t.atHomeAt} >= 0 AND ${t.removedAt} >= 0`,
+    ),
+    uniqueIndex('shopping_item_list_key_unit_idx')
+      .on(t.listId, t.itemKey, t.unit)
+      .where(sql`${t.listId} IS NOT NULL`),
   ],
 );
 

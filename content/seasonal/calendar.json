@@ -1,0 +1,294 @@
+{
+  "version": 1,
+  "region": "PT-continente",
+  "items": [
+    {
+      "id": "abobora",
+      "foodIds": ["abobora"],
+      "buy": "abobora",
+      "phrase": "abóbora",
+      "months": [1, 2, 3, 4, 5, 9, 10, 11, 12],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "agriao",
+      "foodIds": ["agriao"],
+      "buy": "agriao",
+      "phrase": "agrião",
+      "months": [1, 2, 3, 4, 10, 11, 12],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "alface",
+      "foodIds": ["alface"],
+      "buy": "alface",
+      "phrase": "alface",
+      "months": [1, 2, 3, 4, 5, 6, 10, 11, 12],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "alperce",
+      "foodIds": ["alperce"],
+      "buy": "alperce",
+      "phrase": "alperces",
+      "months": [6],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "ameixa",
+      "foodIds": ["ameixa"],
+      "buy": "ameixa",
+      "phrase": "ameixas",
+      "months": [6, 7, 8, 9],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "beringela",
+      "foodIds": ["beringela"],
+      "buy": "beringela",
+      "phrase": "beringela",
+      "months": [6, 7, 8, 9, 10],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "brocolos-cozidos",
+      "foodIds": ["brocolos-cozidos"],
+      "buy": null,
+      "phrase": null,
+      "months": [1, 2, 3, 4, 5, 6, 10, 11, 12],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "cereja",
+      "foodIds": ["cereja"],
+      "buy": "cereja",
+      "phrase": "cerejas",
+      "months": [6, 7],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "courgette",
+      "foodIds": ["courgette"],
+      "buy": "courgette",
+      "phrase": "courgette",
+      "months": [5, 6, 7, 8, 9, 10],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "couve-de-bruxelas",
+      "foodIds": ["couve-de-bruxelas"],
+      "buy": "couve-de-bruxelas",
+      "phrase": "couves-de-bruxelas",
+      "months": [1, 2, 3, 4, 10, 11, 12],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "diospiro",
+      "foodIds": ["diospiro"],
+      "buy": "diospiro",
+      "phrase": "dióspiros",
+      "months": [10, 11],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "espargos",
+      "foodIds": ["espargos"],
+      "buy": "espargos",
+      "phrase": "espargos",
+      "months": [2, 3, 4],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "espinafres",
+      "foodIds": ["espinafres-crus", "espinafres-cozidos"],
+      "buy": "espinafres-crus",
+      "phrase": "espinafres",
+      "months": [1, 2, 3, 4, 5, 10, 11, 12],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "feijao-verde-cozido",
+      "foodIds": ["feijao-verde-cozido"],
+      "buy": null,
+      "phrase": null,
+      "months": [6, 7, 8, 9],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "figo",
+      "foodIds": ["figo"],
+      "buy": "figo",
+      "phrase": "figos",
+      "months": [6, 7, 8, 9],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "framboesas",
+      "foodIds": ["framboesas"],
+      "buy": "framboesas",
+      "phrase": "framboesas",
+      "months": [6, 7, 8],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "grelos-cozidos",
+      "foodIds": ["grelos-cozidos"],
+      "buy": null,
+      "phrase": null,
+      "months": [1, 2, 3, 4, 5, 10, 11, 12],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "kiwi",
+      "foodIds": ["kiwi"],
+      "buy": "kiwi",
+      "phrase": "kiwis",
+      "months": [1, 2, 3, 12],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "laranja",
+      "foodIds": ["laranja"],
+      "buy": "laranja",
+      "phrase": "laranjas",
+      "months": [1, 2, 3, 4, 5, 11, 12],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "maca",
+      "foodIds": ["maca"],
+      "buy": "maca",
+      "phrase": "maçãs",
+      "months": [1, 2, 3, 4, 8, 9, 10, 11, 12],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "melancia",
+      "foodIds": ["melancia"],
+      "buy": "melancia",
+      "phrase": "melancia",
+      "months": [7, 8, 9],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "melao",
+      "foodIds": ["melao"],
+      "buy": "melao",
+      "phrase": "melão",
+      "months": [6, 7, 8, 9],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "mirtilos",
+      "foodIds": ["mirtilos"],
+      "buy": "mirtilos",
+      "phrase": "mirtilos",
+      "months": [7, 8],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "morango",
+      "foodIds": ["morango"],
+      "buy": "morango",
+      "phrase": "morangos",
+      "months": [4, 5, 6, 7, 8],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "nabo",
+      "foodIds": ["nabo"],
+      "buy": "nabo",
+      "phrase": "nabo",
+      "months": [1, 2, 3, 4, 5, 10, 11, 12],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "pepino",
+      "foodIds": ["pepino"],
+      "buy": "pepino",
+      "phrase": "pepino",
+      "months": [5, 6, 7, 8, 9, 10, 11],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "pera",
+      "foodIds": ["pera"],
+      "buy": "pera",
+      "phrase": "peras",
+      "months": [1, 2, 3, 7, 8, 9, 10, 11, 12],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "pessego",
+      "foodIds": ["pessego"],
+      "buy": "pessego",
+      "phrase": "pêssegos",
+      "months": [7, 8, 9],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "pimento",
+      "foodIds": ["pimento-vermelho", "pimento-verde"],
+      "buy": "pimento-vermelho",
+      "phrase": "pimento",
+      "months": [6, 7, 8, 9, 10],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "rabanete",
+      "foodIds": ["rabanete"],
+      "buy": "rabanete",
+      "phrase": "rabanetes",
+      "months": [1, 2, 3, 4, 5, 6, 10, 11, 12],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "repolho",
+      "foodIds": ["repolho"],
+      "buy": "repolho",
+      "phrase": "repolho",
+      "months": [1, 2, 3, 4, 10, 11, 12],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "roma",
+      "foodIds": ["roma"],
+      "buy": "roma",
+      "phrase": "romã",
+      "months": [10, 11],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "rucula",
+      "foodIds": ["rucula"],
+      "buy": "rucula",
+      "phrase": "rúcula",
+      "months": [1, 2, 3, 4, 5, 6, 10, 11, 12],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "tangerina",
+      "foodIds": ["tangerina"],
+      "buy": "tangerina",
+      "phrase": "tangerinas",
+      "months": [1, 2, 3, 4, 11, 12],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "tomate",
+      "foodIds": ["tomate", "tomate-cherry"],
+      "buy": "tomate",
+      "phrase": "tomate",
+      "months": [6, 7, 8, 9, 10],
+      "sources": ["dge-2013", "dgs-2012"]
+    },
+    {
+      "id": "uva",
+      "foodIds": ["uva"],
+      "buy": "uva",
+      "phrase": "uvas",
+      "months": [7, 8, 9],
+      "sources": ["dge-2013", "dgs-2012"]
+    }
+  ]
+}

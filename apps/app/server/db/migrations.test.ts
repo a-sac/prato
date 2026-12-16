@@ -132,6 +132,100 @@ describe('migrations (AC3)', () => {
     }
   });
 
+  it('0015_measurements is create-only: two person tables and their foreign keys (025b1)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_measurements'));
+    if (!entry) throw new Error('measurements migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    expect(stmts.map((x) => x.split(/\s+/).slice(0, 3).join(' '))).toEqual([
+      'CREATE TABLE "body_measurement"',
+      'CREATE TABLE "estimate_profile"',
+      'ALTER TABLE "body_measurement"',
+      'ALTER TABLE "estimate_profile"',
+    ]);
+    expect(file.replace(/ON (DELETE|UPDATE) [a-z ]+/g, '')).not.toMatch(
+      /\b(DROP|RENAME|UPDATE|DELETE)\b/i,
+    );
+  });
+
+  it('0018_stores_prices is create-only: three household tables, composite keys and one index (060b)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_stores_prices'));
+    if (!entry) throw new Error('stores_prices migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    const kinds = stmts.map((x) => x.split(/\s+/).slice(0, 3).join(' '));
+    expect(kinds.filter((k) => k.startsWith('CREATE TABLE')).sort()).toEqual([
+      'CREATE TABLE "price_point"',
+      'CREATE TABLE "store"',
+      'CREATE TABLE "store_product"',
+    ]);
+    expect(kinds.every((k) => /^(CREATE TABLE|ALTER TABLE|CREATE INDEX)/.test(k))).toBe(true);
+    expect(file.replace(/ON (DELETE|UPDATE) [a-z ]+/g, '')).not.toMatch(
+      /\b(DROP|RENAME|UPDATE|DELETE)\b/i,
+    );
+  });
+
+  it('0019_food_prefs is create-only: one person table and its foreign key (028b)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_food_prefs'));
+    if (!entry) throw new Error('food_prefs migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    expect(stmts.map((x) => x.split(/\s+/).slice(0, 3).join(' '))).toEqual([
+      'CREATE TABLE "food_prefs"',
+      'ALTER TABLE "food_prefs"',
+    ]);
+    expect(file.replace(/ON (DELETE|UPDATE) [a-z ]+/g, '')).not.toMatch(
+      /\b(DROP|RENAME|UPDATE|DELETE)\b/i,
+    );
+  });
+
+  it('0017_plan_fit is create-only: one person table and its foreign key (025d)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_plan_fit'));
+    if (!entry) throw new Error('plan_fit migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    expect(stmts.map((x) => x.split(/\s+/).slice(0, 3).join(' '))).toEqual([
+      'CREATE TABLE "plan_fit"',
+      'ALTER TABLE "plan_fit"',
+    ]);
+    expect(file.replace(/ON (DELETE|UPDATE) [a-z ]+/g, '')).not.toMatch(
+      /\b(DROP|RENAME|UPDATE|DELETE)\b/i,
+    );
+  });
+
+  it('0016_shopping is create-only: two household tables, their keys and one partial index (042b)', () => {
+    const entry = journal.entries.find((e) => e.tag.endsWith('_shopping'));
+    if (!entry) throw new Error('shopping migration missing');
+    const file = readFileSync(`${migrationsFolder}/${entry.tag}.sql`, 'utf8');
+    const stmts = file
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    expect(stmts.map((x) => x.split(/\s+/).slice(0, 3).join(' '))).toEqual([
+      'CREATE TABLE "shopping_item"',
+      'CREATE TABLE "shopping_list"',
+      'ALTER TABLE "shopping_item"',
+      'ALTER TABLE "shopping_item"',
+      'ALTER TABLE "shopping_list"',
+      'CREATE UNIQUE INDEX',
+    ]);
+    expect(file.replace(/ON (DELETE|UPDATE) [a-z ]+/g, '')).not.toMatch(
+      /\b(DROP|RENAME|UPDATE|DELETE)\b/i,
+    );
+  });
+
   it('0013_household_product is create-only: one household table and its foreign key (041c)', () => {
     const entry = journal.entries.find((e) => e.tag.endsWith('_household_product'));
     if (!entry) throw new Error('household_product migration missing');

@@ -57,20 +57,20 @@ export const MCP_RATE_LIMIT = { windowS: 60, max: 60 } as const;
 export type RateLimitResult = { ok: true } | { ok: false; retryAfterS: number };
 
 /**
- * Counts one `/mcp` request for `userId` in a fixed window, as one atomic upsert on
- * `auth_rate_limit` (key `mcp:<userId>`, `last_request` = the window start in ms). A row whose
- * window has passed restarts at 1.
+ * Counts one request under `key` in a fixed window, as one atomic upsert on `auth_rate_limit`
+ * (`last_request` = the window start in ms). A row whose window has passed restarts at 1.
  */
-export async function hitMcpRateLimit(
+export async function hitRateLimit(
   db: Db,
-  userId: string,
+  key: string,
   nowMs: number,
+  limit: { readonly windowS: number; readonly max: number },
 ): Promise<RateLimitResult> {
-  const windowMs = MCP_RATE_LIMIT.windowS * 1000;
+  const windowMs = limit.windowS * 1000;
   const expired = sql`${auth_rate_limit.lastRequest} <= ${nowMs - windowMs}`;
   const [row] = await db
     .insert(auth_rate_limit)
-    .values({ key: `mcp:${userId}`, count: 1, lastRequest: nowMs })
+    .values({ key, count: 1, lastRequest: nowMs })
     .onConflictDoUpdate({
       target: auth_rate_limit.key,
       set: {
@@ -79,6 +79,22 @@ export async function hitMcpRateLimit(
       },
     })
     .returning({ count: auth_rate_limit.count, start: auth_rate_limit.lastRequest });
-  if (!row || row.count <= MCP_RATE_LIMIT.max) return { ok: true };
+  if (!row || row.count <= limit.max) return { ok: true };
   return { ok: false, retryAfterS: Math.max(1, Math.ceil((row.start + windowMs - nowMs) / 1000)) };
+}
+
+/** Counts one `/mcp` request for `userId` (key `mcp:<userId>`). */
+export function hitMcpRateLimit(db: Db, userId: string, nowMs: number): Promise<RateLimitResult> {
+  return hitRateLimit(db, `mcp:${userId}`, nowMs, MCP_RATE_LIMIT);
+}
+
+/** Per-person limit of `POST /api/shopping/ops` (key `shopping:<personId>`; spec 042b). */
+export const SHOPPING_RATE_LIMIT = { windowS: 60, max: 120 } as const;
+
+export function hitShoppingRateLimit(
+  db: Db,
+  personId: string,
+  nowMs: number,
+): Promise<RateLimitResult> {
+  return hitRateLimit(db, `shopping:${personId}`, nowMs, SHOPPING_RATE_LIMIT);
 }

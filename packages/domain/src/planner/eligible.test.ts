@@ -110,6 +110,58 @@ describe('eligible (AC6)', () => {
     expect(check(inp, huge, LUNCH.replace('04', '05'))).toEqual({ ok: false, reason: 'excess' });
   });
 
+  it('reheat (032a) skips time and equipment, never packability, safety or plan maximums', () => {
+    const inp = input({
+      days: days(['m-a', 'm-b'], (i) =>
+        i === 0
+          ? { lunch: { diners: [], lunchboxes: ['m-a'], cook: null }, dinner: { minutes: 0 } }
+          : {},
+      ),
+    });
+    const box = '2027-01-04:lunch:lunchbox:m-a';
+    const dinner = '2027-01-04:dinner:shared:all';
+    const reheat = (r: PlannerRecipe, key: string) =>
+      eligible(r, cellOf(inp, key), prepareEaters(inp), inp.household, { reheat: true });
+    const slow = recipe('r-001', { totalMinutes: 90, equipment: ['bimby'] });
+    expect(reheat(slow, box).ok).toBe(true);
+    const slowDinner = recipe('r-002', {
+      totalMinutes: 90,
+      equipment: ['bimby'],
+      servings: 1,
+      ingredients: [
+        { key: 'a', foodId: 'f-fish', grams: 120 },
+        { key: 'b', foodId: 'f-veg', grams: 150 },
+      ],
+    });
+    expect(check(inp, slowDinner, dinner)).toEqual({ ok: false, reason: 'noCookTime' });
+    expect(reheat(slowDinner, dinner).ok).toBe(true);
+    expect(reheat(recipe('r-001', { tags: [] }), box)).toEqual({
+      ok: false,
+      reason: 'notPackable',
+    });
+    expect(reheat(recipe('r-001', { meals: ['lunch'] }), dinner)).toEqual({
+      ok: false,
+      reason: 'meal',
+    });
+    const huge = recipe('r-001', { ingredients: [{ key: 'a', foodId: 'f-rice', grams: 2000 }] });
+    expect(reheat(huge, box)).toEqual({ ok: false, reason: 'excess' });
+    // An allergen is refused on a reheated meal exactly as on a cooked one.
+    const allergic = prepareEaters({
+      ...inp,
+      eaters: [
+        eater('m-a', { rules: PLAN }),
+        eater('m-b', { sensitivities: [{ id: 'milk', level: 'allergy' }] }),
+      ],
+    });
+    const milky = { ...slowDinner, contains: ['milk' as const] };
+    expect(eligible(milky, cellOf(inp, dinner), allergic, inp.household, { reheat: true })).toEqual(
+      { ok: false, reason: 'notForEveryone' },
+    );
+    expect(
+      eligible(slowDinner, cellOf(inp, dinner), allergic, inp.household, { reheat: true }).ok,
+    ).toBe(true);
+  });
+
   it('fails closed for an eater it does not know', () => {
     const inp = input();
     const cell = { ...cellOf(inp, LUNCH), eaters: ['m-a', 'm-x'] };

@@ -40,7 +40,10 @@ let seed = 12345;
 beforeEach(async () => {
   t = await createTestDb();
   seed = 12345;
-  hh = await seedLinkedHouseholds(t.db, { app: { clock: () => NOW, newSeed: () => seed } });
+  // No bank ideas here: the committed bank (027f default) is covered in weeks.bank.contract.test.ts.
+  hh = await seedLinkedHouseholds(t.db, {
+    app: { clock: () => NOW, newSeed: () => seed, weekBank: () => new Map() },
+  });
 });
 afterEach(async () => {
   gate.fail = false;
@@ -230,6 +233,7 @@ describe('AC1 generate and AC5 view', () => {
       'relaxed',
       'recipes',
       'meals',
+      'guests',
       'mine',
     ]);
     expect(w).toMatchObject({ start: THIS, rev: 1, status: 'proposta', listReady: false });

@@ -5,3 +5,4 @@ allowBuilds:
   esbuild: true
   lefthook: false
   sharp: false
+  tesseract.js: false

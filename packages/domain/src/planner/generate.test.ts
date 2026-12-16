@@ -17,6 +17,12 @@ import {
 const input = (o: Partial<PlannerInput> = {}): PlannerInput =>
   baseInput({ eaters: [eater('m-a'), eater('m-b')], ...o });
 
+/** Nobody accepts leftovers: 030a's behaviour (every cell cooked fresh). */
+const DECLINE = [
+  eater('m-a', { acceptsLeftovers: false }),
+  eater('m-b', { acceptsLeftovers: false }),
+];
+
 const PROTEINS = ['fish', 'poultry', 'eggs', 'redMeat', 'pork', 'dairy', 'seafood'] as const;
 
 /** `n` known recipes with no plan math in play, cycling through proteins. */
@@ -144,6 +150,7 @@ describe('generateWeek (030a)', () => {
   it('marks home cells with no cooking time as noCookTime and leaves them empty', () => {
     const d = draft(
       input({
+        eaters: DECLINE,
         recipes: pool(20),
         days: days(['m-a', 'm-b'], (i) => (i === 2 ? { dinner: { minutes: 0 } } : {})),
       }),
@@ -307,6 +314,7 @@ describe('generateWeek (030a)', () => {
     const d = draft(
       input({
         recipes,
+        eaters: DECLINE,
         days: days(['m-a', 'm-b'], () => ({ lunch: { diners: ['m-a'], lunchboxes: ['m-b'] } })),
       }),
     );
@@ -388,3 +396,124 @@ function renamed(prefix: string) {
     id: `r-${prefix}${String(i).padStart(3, '0')}`,
   });
 }
+
+describe('generateWeek leftovers (032a)', () => {
+  const D = (i: number, meal: 'lunch' | 'dinner') =>
+    `2027-01-${String(4 + i).padStart(2, '0')}:${meal}:shared:all`;
+  const byKey = (d: WeekPlanDraft) => new Map(d.meals.map((m) => [m.key, m]));
+
+  it('AC2: Monday’s shared dinner is cooked for Tuesday’s lunch box', () => {
+    const box = '2027-01-05:lunch:lunchbox:m-a';
+    const inp = input({
+      recipes: [...pool(12), ...pool(6, () => ({ tags: [] })).map(renamed('np'))],
+      days: days(['m-a', 'm-b'], (i) =>
+        i === 1 ? { lunch: { diners: ['m-b'], lunchboxes: ['m-a'] } } : {},
+      ),
+    });
+    const m = byKey(draft(inp));
+    const src = m.get(D(0, 'dinner'));
+    const lb = m.get(box);
+    expect(src?.cooksFor).toEqual([D(0, 'dinner'), box]);
+    expect(lb).toMatchObject({ leftoverOf: D(0, 'dinner'), cooksFor: [], why: ['leftover'] });
+    expect(lb?.recipeId).toBe(src?.recipeId);
+    expect(inp.recipes.find((r) => r.id === lb?.recipeId)?.tags).toContain('packable');
+    for (const x of m.values()) if (x !== src && x !== lb) expect(x.cooksFor).toEqual([x.key]);
+  });
+
+  it('a busy Thursday is fed from Wednesday instead of staying empty', () => {
+    const d = draft(
+      input({
+        recipes: pool(20),
+        days: days(['m-a', 'm-b'], (i) =>
+          i === 3 ? { lunch: { minutes: 0 }, dinner: { minutes: 0 } } : {},
+        ),
+      }),
+    );
+    const m = byKey(d);
+    expect(m.get(D(3, 'lunch'))?.leftoverOf).toBe(D(2, 'dinner'));
+    expect(m.get(D(3, 'dinner'))?.leftoverOf).toBe(D(2, 'lunch'));
+    expect(d.meals.filter((x) => x.unfilled !== undefined)).toEqual([]);
+    expect(d.stats.filled).toBe(14);
+  });
+
+  it('a no-time cell with no earlier cook stays noCookTime', () => {
+    const d = draft(
+      input({
+        recipes: pool(20),
+        days: days(['m-a', 'm-b'], (i) => (i === 0 ? { lunch: { minutes: 0 } } : {})),
+      }),
+    );
+    expect(byKey(d).get(D(0, 'lunch'))).toMatchObject({ recipeId: null, unfilled: 'noCookTime' });
+  });
+
+  it('batch on Wednesday and Sunday with 3 fridge days covers Thursday to Saturday', () => {
+    const d = draft(
+      input({
+        recipes: pool(20),
+        household: {
+          equipment: [],
+          rhythm: { kind: 'batch', batchDays: [2, 6], fridgeDays: 3, useFreezer: false },
+        },
+      }),
+    );
+    const m = byKey(d);
+    for (const i of [2, 6])
+      for (const meal of ['lunch', 'dinner'] as const)
+        expect(m.get(D(i, meal))?.leftoverOf).toBeNull();
+    // Monday and Tuesday have no batch cook before them: Monday lunch is cooked fresh and, as a
+    // source (AC1), covers the rest of Monday and Tuesday.
+    expect(m.get(D(0, 'lunch'))?.leftoverOf).toBeNull();
+    for (const k of [D(0, 'dinner'), D(1, 'lunch'), D(1, 'dinner')])
+      expect(m.get(k)?.leftoverOf).toBe(D(0, 'lunch'));
+    for (const i of [3, 4, 5]) {
+      expect(m.get(D(i, 'lunch'))?.leftoverOf).toBe(D(2, 'dinner'));
+      expect(m.get(D(i, 'dinner'))?.leftoverOf).toBe(D(2, 'lunch'));
+    }
+    expect(m.get(D(2, 'dinner'))?.cooksFor).toEqual([
+      D(2, 'dinner'),
+      D(3, 'lunch'),
+      D(4, 'lunch'),
+      D(5, 'lunch'),
+    ]);
+  });
+
+  it('the freezer covers past the fridge days only with a freezes dish', () => {
+    const household = {
+      equipment: [],
+      rhythm: { kind: 'batch', batchDays: [0], fridgeDays: 1, useFreezer: true },
+    } as const;
+    const plain = byKey(draft(input({ recipes: pool(20), household })));
+    // Without `freezes`, each Monday cook keeps only its Tuesday leftover.
+    expect(plain.get(D(0, 'dinner'))?.cooksFor).toEqual([D(0, 'dinner'), D(1, 'lunch')]);
+    expect(plain.get(D(0, 'lunch'))?.cooksFor).toEqual([D(0, 'lunch'), D(1, 'dinner')]);
+    const inp = input({
+      recipes: pool(20, (i) => (i < 4 ? { tags: ['packable', 'freezes'] } : {})),
+      household,
+    });
+    const frozen = draft(inp);
+    const tagged = new Set(['r-000', 'r-001', 'r-002', 'r-003']);
+    for (const x of frozen.meals) {
+      if (x.leftoverOf === null) continue;
+      if (x.date > '2027-01-05') expect(tagged.has(x.recipeId ?? '')).toBe(true);
+    }
+    expect(frozen.meals.filter((x) => x.leftoverOf !== null)).toHaveLength(12);
+  });
+
+  it('a person who declines never gets leftovers; the other one still does', () => {
+    const d = draft(
+      input({
+        recipes: pool(20),
+        eaters: [eater('m-a'), eater('m-b', { acceptsLeftovers: false })],
+        household: {
+          equipment: [],
+          rhythm: { kind: 'cookOnceEatTwice', batchDays: [0], fridgeDays: 2, useFreezer: false },
+        },
+        days: days(['m-a', 'm-b'], (i) =>
+          i === 1 ? { lunch: { diners: ['m-b'], lunchboxes: ['m-a'] } } : {},
+        ),
+      }),
+    );
+    const left = d.meals.filter((m) => m.leftoverOf !== null);
+    expect(left.map((m) => m.key)).toEqual(['2027-01-05:lunch:lunchbox:m-a']);
+  });
+});

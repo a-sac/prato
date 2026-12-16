@@ -89,28 +89,28 @@ export class RecipesLoadError extends Error {
   }
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
+export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-function fail(): never {
+export function fail(): never {
   throw new RecipesParseError();
 }
 
-const str = (v: unknown): string => (typeof v === 'string' ? v : fail());
-const bool = (v: unknown): boolean => (typeof v === 'boolean' ? v : fail());
+export const str = (v: unknown): string => (typeof v === 'string' ? v : fail());
+export const bool = (v: unknown): boolean => (typeof v === 'boolean' ? v : fail());
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : fail());
-const nonNeg = (v: unknown): number => {
+export const nonNeg = (v: unknown): number => {
   const n = num(v);
   return n >= 0 ? n : fail();
 };
-const arr = (v: unknown): unknown[] => (Array.isArray(v) ? (v as unknown[]) : fail());
-function oneOf<T extends string>(values: readonly T[], v: unknown): T {
+export const arr = (v: unknown): unknown[] => (Array.isArray(v) ? (v as unknown[]) : fail());
+export function oneOf<T extends string>(values: readonly T[], v: unknown): T {
   return (values as readonly unknown[]).includes(v) ? (v as T) : fail();
 }
-const listOf = <T extends string>(values: readonly T[], v: unknown): T[] =>
+export const listOf = <T extends string>(values: readonly T[], v: unknown): T[] =>
   arr(v).map((x) => oneOf(values, x));
 
-const MEALS = ['lunch', 'dinner'] as const;
+export const MEALS = ['lunch', 'dinner'] as const;
 
 function parseIngredient(v: unknown): Ingredient {
   if (!isRecord(v)) fail();
@@ -125,7 +125,7 @@ function parseIngredient(v: unknown): Ingredient {
   };
 }
 
-function parseContent(v: unknown): RecipeContent {
+export function parseContent(v: unknown): RecipeContent {
   if (!isRecord(v)) fail();
   if (v.v !== 1) fail();
   let bimby: RecipeContent['bimby'];

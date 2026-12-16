@@ -1,4 +1,4 @@
-export { nextFloat, seedRng } from './random';
+export { hashString, nextFloat, seedRng } from './random';
 export type { RngState } from './random';
 export { addDays, daysBetween, isIsoDate, localIsoDate, weekdayOf, weekStart } from './dates';
 export type { IsoDate } from './dates';
@@ -18,3 +18,8 @@ export * from './estimates';
 export * from './week';
 export * from './grocery';
 export * from './mcp-usage';
+export * from './plan-fit';
+export * from './seasonal';
+export * from './prices';
+export * from './receipts';
+export * from './prefs';

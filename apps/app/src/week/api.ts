@@ -4,7 +4,7 @@
  * exactly and the parser is strict and fails closed, so any drift fails loudly when 033b lands.
  * Errors carry a status and a documented code only: server text is never rendered.
  */
-import { PERSONAL_SLOTS, SHARED_WHY, UNFILLED_CODES } from '@prato/domain';
+import { BANK_RULES, PERSONAL_SLOTS, SHARED_WHY, UNFILLED_CODES } from '@prato/domain';
 import type { PersonalSlot, SharedWhy, UnfilledCode } from '@prato/domain';
 
 export const WEEK_STATUS = ['proposta', 'aprovada'] as const;
@@ -17,6 +17,7 @@ export const WEEK_ERROR_CODES = [
   'WEEK_STALE',
   'NO_RECIPES',
   'NOT_AN_OPTION',
+  'OTHERS_CELL',
   'INVALID_BODY',
 ] as const;
 export type WeekErrorCode = (typeof WEEK_ERROR_CODES)[number];
@@ -57,6 +58,16 @@ export interface PersonalSlotMeal {
   unfilled?: 'noEligibleRecipe';
 }
 
+/** Guests at one meal (036): household data, anonymous counts and an optional note. */
+export interface WeekGuests {
+  date: string;
+  meal: MealName;
+  adults: number;
+  children: number;
+  scale: number;
+  label: string | null;
+}
+
 export interface WeekView {
   start: string;
   rev: number;
@@ -65,13 +76,42 @@ export interface WeekView {
   listReady: boolean;
   drift: boolean;
   relaxed: boolean;
-  recipes: Record<string, { name: string; totalMinutes: number }>;
+  /** `bankId` only for a dish from "Ideias de receitas" not yet adopted (027f). */
+  recipes: Record<string, { name: string; totalMinutes: number; bankId?: string }>;
   meals: WeekCell[];
-  mine: { meals: PersonalSlotMeal[] };
+  guests: WeekGuests[];
+  mine: {
+    meals: PersonalSlotMeal[];
+    /** Keys of the viewer's own cells whose serving carries extra plan components ("Adaptado"). */
+    adapted: string[];
+    /** The viewer's own plan fit per meal key; empty without a plan. */
+    fits: Record<string, PlanFit>;
+  };
 }
 
+export const PLAN_FITS = ['within', 'outside', 'unverified'] as const;
+export type PlanFit = (typeof PLAN_FITS)[number];
+
+/** A swap option (spec 033d): a household recipe that already passed the server's gate. */
+export interface SwapOption {
+  id: string;
+  name: string;
+  totalMinutes: number;
+}
+
+export type OptionsResult = { ok: true; options: SwapOption[] } | { ok: false; error: WeekError };
+
 export type WeekError = 'network' | { status: number; code?: WeekErrorCode | undefined };
-export type WeekResult = { ok: true; week: WeekView | null } | { ok: false; error: WeekError };
+export type WeekResult =
+  | {
+      ok: true;
+      week: WeekView | null;
+      /** Swap only (033d): the server will accept "Desfazer" (re-swap to the previous recipe). */
+      undo?: boolean;
+      /** Approve only (027f): how many ideas the approval copied into the household's recipes. */
+      adopted?: number;
+    }
+  | { ok: false; error: WeekError };
 
 export interface WeekApi {
   /** `GET /api/weeks/:start`; `null` = no week yet. Throws on a network failure, non-200 or malformed body. */
@@ -80,6 +120,17 @@ export interface WeekApi {
   generate(start: string, rev: number | null): Promise<WeekResult>;
   /** `POST /api/weeks/:start/approve { rev, approved }`; never throws. */
   approve(start: string, rev: number, approved: boolean): Promise<WeekResult>;
+  /** `GET /api/weeks/:start/meals/:key/options`; never throws. */
+  options(start: string, key: string): Promise<OptionsResult>;
+  /** `PATCH /api/weeks/:start/meals/:key { recipeId, rev }`; never throws. */
+  swap(start: string, key: string, recipeId: string, rev: number): Promise<WeekResult>;
+  /** `PUT /api/weeks/:start/meals/:key/guests { rev, guests }` (`null` removes); never throws. */
+  setGuests(
+    start: string,
+    key: string,
+    guests: Omit<WeekGuests, 'date' | 'meal'> | null,
+    rev: number,
+  ): Promise<WeekResult>;
 }
 
 export class WeekParseError extends Error {
@@ -116,6 +167,12 @@ const strings = (v: unknown): string[] => arr(v).map(str);
 const date = (v: unknown): string => {
   const s = str(v);
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : fail();
+};
+
+/** A bank id is a `BANK_RULES` slug; anything else fails closed (it is used in a link). */
+const bankId = (v: unknown): string => {
+  const s = str(v);
+  return s.length <= BANK_RULES.idMax && BANK_RULES.idPattern.test(s) ? s : fail();
 };
 
 function parseMember(v: unknown): WeekMember {
@@ -160,6 +217,45 @@ function parsePersonal(v: unknown): PersonalSlotMeal {
   };
 }
 
+function parseGuestEntry(v: unknown): WeekGuests {
+  if (!isRecord(v)) fail();
+  return {
+    date: date(v.date),
+    meal: oneOf<MealName>(['lunch', 'dinner'], v.meal),
+    adults: nonNeg(v.adults),
+    children: nonNeg(v.children),
+    scale: nonNeg(v.scale),
+    label: v.label === null || v.label === undefined ? null : str(v.label),
+  };
+}
+
+function parseFits(v: unknown): Record<string, PlanFit> {
+  if (v === undefined) return {};
+  if (!isRecord(v)) fail();
+  const out: Record<string, PlanFit> = {};
+  for (const [k, x] of Object.entries(v)) out[k] = oneOf<PlanFit>(PLAN_FITS, x);
+  return out;
+}
+
+/** Own household servings: only whether each carries components matters on Semana. */
+function parseAdapted(v: unknown): string[] {
+  if (v === undefined) return [];
+  return arr(v).flatMap((s) => {
+    if (!isRecord(s)) fail();
+    const key = str(s.mealKey);
+    return arr(s.components).length > 0 ? [key] : [];
+  });
+}
+
+/** Strict options body parser: `{ options: [{ id, name, totalMinutes }] }`. */
+export function parseOptionsBody(body: unknown): SwapOption[] {
+  if (!isRecord(body)) fail();
+  return arr(body.options).map((o) => {
+    if (!isRecord(o)) fail();
+    return { id: str(o.id), name: str(o.name), totalMinutes: nonNeg(o.totalMinutes) };
+  });
+}
+
 /** Strict `GET`/`generate` body parser: `{ week: null }` or `{ week: {...} }`. */
 export function parseWeekBody(body: unknown): WeekView | null {
   if (!isRecord(body)) fail();
@@ -169,7 +265,11 @@ export function parseWeekBody(body: unknown): WeekView | null {
   const recipes: WeekView['recipes'] = {};
   for (const [id, r] of Object.entries(w.recipes)) {
     if (!isRecord(r)) fail();
-    recipes[id] = { name: str(r.name), totalMinutes: nonNeg(r.totalMinutes) };
+    recipes[id] = {
+      name: str(r.name),
+      totalMinutes: nonNeg(r.totalMinutes),
+      ...(r.bankId === undefined ? {} : { bankId: bankId(r.bankId) }),
+    };
   }
   return {
     start: date(w.start),
@@ -181,7 +281,12 @@ export function parseWeekBody(body: unknown): WeekView | null {
     relaxed: bool(w.relaxed),
     recipes,
     meals: arr(w.meals).map(parseCell),
-    mine: { meals: arr(w.mine.meals).map(parsePersonal) },
+    guests: w.guests === undefined ? [] : arr(w.guests).map(parseGuestEntry),
+    mine: {
+      meals: arr(w.mine.meals).map(parsePersonal),
+      adapted: parseAdapted(w.mine.servings),
+      fits: parseFits(w.mine.fits),
+    },
   };
 }
 
@@ -190,11 +295,25 @@ type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 export function createWeekApi(fetchImpl: FetchLike = (url, init) => fetch(url, init)): WeekApi {
   const url = (start: string, tail = '') => `/api/weeks/${encodeURIComponent(start)}${tail}`;
 
-  async function post(path: string, body: unknown): Promise<WeekResult> {
+  const errorOf = (res: Response, json: unknown): WeekError => {
+    const code = isRecord(json) ? json.code : undefined;
+    return {
+      status: res.status,
+      code: (WEEK_ERROR_CODES as readonly unknown[]).includes(code)
+        ? (code as WeekErrorCode)
+        : undefined,
+    };
+  };
+
+  async function send(
+    method: 'POST' | 'PATCH' | 'PUT',
+    path: string,
+    body: unknown,
+  ): Promise<WeekResult> {
     let res: Response;
     try {
       res = await fetchImpl(path, {
-        method: 'POST',
+        method,
         credentials: 'same-origin',
         headers: { accept: 'application/json', 'content-type': 'application/json' },
         body: JSON.stringify(body),
@@ -210,22 +329,21 @@ export function createWeekApi(fetchImpl: FetchLike = (url, init) => fetch(url, i
     }
     if (res.status === 200 || res.status === 201) {
       try {
-        return { ok: true, week: json === undefined ? null : parseWeekBody(json) };
+        const week = json === undefined ? null : parseWeekBody(json);
+        if (method === 'PATCH')
+          return { ok: true, week, undo: isRecord(json) && json.undo === true };
+        const adopted = isRecord(json) ? json.adopted : undefined;
+        if (typeof adopted === 'number' && Number.isInteger(adopted) && adopted >= 1)
+          return { ok: true, week, adopted };
+        return { ok: true, week };
       } catch {
         return { ok: false, error: { status: res.status } };
       }
     }
-    const code = isRecord(json) ? json.code : undefined;
-    return {
-      ok: false,
-      error: {
-        status: res.status,
-        code: (WEEK_ERROR_CODES as readonly unknown[]).includes(code)
-          ? (code as WeekErrorCode)
-          : undefined,
-      },
-    };
+    return { ok: false, error: errorOf(res, json) };
   }
+  const meal = (start: string, key: string, tail = '') =>
+    url(start, `/meals/${encodeURIComponent(key)}${tail}`);
 
   return {
     async get(start) {
@@ -263,7 +381,34 @@ export function createWeekApi(fetchImpl: FetchLike = (url, init) => fetch(url, i
       }
       return parseWeekBody(json);
     },
-    generate: (start, rev) => post(url(start, '/generate'), { rev }),
-    approve: (start, rev, approved) => post(url(start, '/approve'), { rev, approved }),
+    generate: (start, rev) => send('POST', url(start, '/generate'), { rev }),
+    approve: (start, rev, approved) => send('POST', url(start, '/approve'), { rev, approved }),
+    swap: (start, key, recipeId, rev) => send('PATCH', meal(start, key), { recipeId, rev }),
+    setGuests: (start, key, guests, rev) =>
+      send('PUT', meal(start, key, '/guests'), { rev, guests }),
+    async options(start, key) {
+      let res: Response;
+      try {
+        res = await fetchImpl(meal(start, key, '/options'), {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers: { accept: 'application/json' },
+        });
+      } catch {
+        return { ok: false, error: 'network' };
+      }
+      let json: unknown;
+      try {
+        json = (await res.json()) as unknown;
+      } catch {
+        json = undefined;
+      }
+      if (res.status !== 200) return { ok: false, error: errorOf(res, json) };
+      try {
+        return { ok: true, options: parseOptionsBody(json) };
+      } catch {
+        return { ok: false, error: { status: res.status } };
+      }
+    },
   };
 }

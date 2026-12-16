@@ -158,6 +158,11 @@ describe('AC2 profile validation', () => {
     expect(bad({ trainingDay: [{ ...s, minutes: 30.5 }] })).toEqual([
       'badStep@trainingDay.0.minutes',
     ]);
+    // Near-integers are not integers (smallint columns, review key).
+    expect(bad({ trainingDay: [{ ...s, minutes: 60.0000001 }] })).toEqual([
+      'badStep@trainingDay.0.minutes',
+    ]);
+    expect(bad({ trainingDaysPerWeek: 4.0000001 })).toEqual(['badStep@trainingDaysPerWeek']);
     expect(bad({ trainingDay: [{ ...s, minutes: Number.NaN }] })).toEqual([
       'notFinite@trainingDay.0.minutes',
     ]);

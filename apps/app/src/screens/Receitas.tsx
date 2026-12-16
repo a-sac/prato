@@ -17,6 +17,9 @@ function meta(r: RecipeSummary): string {
   });
 }
 
+const ideasLinkClass =
+  'flex min-h-11 w-full items-center justify-center rounded-input border border-line bg-surface px-4 font-semibold text-ink';
+
 const addLinkClass =
   'flex min-h-11 w-full items-center justify-center rounded-input bg-primary px-4 font-semibold text-on-primary';
 
@@ -67,9 +70,14 @@ export function Receitas() {
           title={t('screens.recipes.emptyTitle')}
           body={t('screens.recipes.emptyBody')}
           action={
-            <Link to="/receitas/nova" className={addLinkClass}>
-              {t('screens.recipes.add')}
-            </Link>
+            <div className="flex w-full flex-col gap-2">
+              <Link to="/receitas/nova" className={addLinkClass}>
+                {t('screens.recipes.add')}
+              </Link>
+              <Link to="/receitas/ideias" className={ideasLinkClass}>
+                {t('screens.recipes.bank.emptyAction')}
+              </Link>
+            </div>
           }
         />
       ) : (
@@ -107,9 +115,12 @@ export function Receitas() {
               </li>
             ))}
           </ul>
-          <div className="mt-2">
+          <div className="mt-2 flex flex-col gap-2">
             <Link to="/receitas/nova" className={addLinkClass}>
               {t('screens.recipes.add')}
+            </Link>
+            <Link to="/receitas/ideias" className={ideasLinkClass}>
+              {t('screens.recipes.bank.link')}
             </Link>
           </div>
         </div>

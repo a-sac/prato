@@ -55,4 +55,24 @@ describe('product index bundle budget (041d)', () => {
     expect(router).not.toMatch(/^import .* from '@\/screens\/Recorrentes';/m);
     expect(router).toMatch(/import\('@\/screens\/Recorrentes'\)/);
   });
+
+  it('the Lojas screen stays out of the entry chunk (060d)', () => {
+    const router = readFileSync(join(SRC, 'router.tsx'), 'utf8');
+    expect(router).not.toMatch(/^import .* from '@\/screens\/Lojas';/m);
+    expect(router).toMatch(/import\('@\/screens\/Lojas'\)/);
+  });
+
+  it('the receipt screen stays out of the entry chunk (062e)', () => {
+    const router = readFileSync(join(SRC, 'router.tsx'), 'utf8');
+    expect(router).not.toMatch(/^import .* from '@\/screens\/Talao';/m);
+    expect(router).toMatch(/import\('@\/screens\/Talao'\)/);
+  });
+});
+
+describe('cost estimate card bundle (064c)', () => {
+  it('the card stays out of the entry chunk and Compras loads it lazily', () => {
+    const compras = readFileSync(join(SRC, 'screens/Compras.tsx'), 'utf8');
+    expect(compras).not.toMatch(/^import .* from '@\/shopping\/(StoreTotalCard|BudgetBar)';/m);
+    expect(compras).toMatch(/lazy\(\(\) => import\('@\/shopping\/StoreTotalCard'\)\)/);
+  });
 });

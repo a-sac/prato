@@ -12,3 +12,11 @@ export {
   type ReferenceWeight,
 } from './estimate';
 export { reviewKeyOf, reviewSnapshot, reviewStatusFor } from './review';
+export {
+  ESTIMATE_GOALS,
+  GOAL_SPORT_CONTEXT_MAX,
+  validateEstimateGoal,
+  type EstimateGoal,
+  type GoalIssueCode,
+  type GoalStatement,
+} from './goal';

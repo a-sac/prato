@@ -37,7 +37,7 @@ export const TRACE_PORTIONS = 0.25;
 /** Unverified grams above this share of the serving mass make a fit `unverified`. */
 export const UNVERIFIED_SHARE = 0.1;
 
-/** Lunch boxes are quick dishes until 032 plans leftovers for them. */
+/** A lunch box with no leftover source is a quick dish (030a); 032a plans leftovers first. */
 export const LUNCHBOX_MINUTES = QUICK_MAX_MINUTES;
 
 /** Float slack when comparing scaled portions with a band. */
@@ -74,7 +74,12 @@ export const PLANNER_QUOTAS = {
   recentDays: 7,
   /** Affinity from which a pick is explained as a favourite. */
   favouriteAffinity: 0.5,
+  /** Reheated meals one fresh cook may cover (032a). */
+  maxLeftovers: 6,
 } as const;
+
+/** Most days between a cook and a reheated meal from the freezer (032a, needs `freezes`). */
+export const FROZEN_MAX_DAYS = 7;
 
 /**
  * 030b personal slots (ADR-052). A recipe for a personal slot must be quick (no cook-time cell

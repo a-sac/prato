@@ -1,5 +1,15 @@
 import {
+  addDays,
+  ESTIMATE_FLAGS,
   fromDraftInput,
+  type LoggedWeek,
+  type Observation,
+  PLAN_FIT_KINDS,
+  PLAN_REVIEW_MAX_WEEKS,
+  type PlanFitDigest,
+  type PlanFitStatus,
+  planFitSummary,
+  type PlanReviewPending,
   SENSITIVITIES,
   SLOT_ORDER,
   type DraftMacroTargets,
@@ -12,6 +22,7 @@ import { scopeForPerson } from '../../db/test/scope.ts';
 import { saveDraftFor } from '../../plan-rules/store.ts';
 import { createSupplement } from '../../supplements/store.ts';
 import { connectMcp, seedMcpWorld, textOf, type McpWorld } from '../test/mcp-client.ts';
+import { addItem, mkProduct, mkStore, setPrice, type Who } from '../test/prices-seed.ts';
 import { MAX_TOOL_ISSUES } from '../tools/plan-rules.ts';
 import { MAX_BATCH } from '../tools/recipes.ts';
 import type { BriefSample, ToolDefinition } from './tokens.ts';
@@ -478,6 +489,252 @@ export async function fullSamples(): Promise<BriefSample[]> {
   }
 }
 
+let bodySamples: Promise<BriefSample[]> | undefined;
+
+/**
+ * `body` samples (025b3, memoised: `measure` writes B's rows once): `measure` with a profile and
+ * every value, the live `status` brief, the same brief with every flag and a body-fat age (the
+ * most a brief can carry), and a `measure` with every profile field wrong (issues plus shape).
+ */
+function bodyTexts(): Promise<BriefSample[]> {
+  return (bodySamples ??= (async () => {
+    // B's own data: A's estimate would add a plan fit to A's `context` full sample.
+    const { w } = await maxSizeWorld();
+    const c = await connectMcp(w.h.app, w.tokens.b);
+    const call = async (args: Record<string, unknown>) => {
+      const res = await c.callTool({ name: 'body', arguments: args });
+      return res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+    };
+    try {
+      const profile = {
+        sex: 'female',
+        birthYear: 1980,
+        heightCm: 229.5,
+        dailyActivity: 'onFeet',
+        trainingDay: [
+          { kind: 'crossfit', minutes: 60, intensity: 'moderate' },
+          { kind: 'teamSport', minutes: 60, intensity: 'moderate' },
+          { kind: 'strength', minutes: 60, intensity: 'moderate' },
+        ],
+        trainingDaysPerWeek: 7,
+        goal: 'performance',
+      };
+      const measured = await call({
+        action: 'measure',
+        weightKg: 99.9,
+        bodyFatPct: 59.9,
+        waistCm: 199.5,
+        profile,
+      });
+      if (!measured.includes('"training"')) throw new Error('body measure fixture not applied');
+      const status = await call({ action: 'status' });
+      const d = JSON.parse(status) as Record<string, unknown>;
+      if (d.status !== 'ok') throw new Error('body status fixture not applied');
+      const max = JSON.stringify({ ...d, flags: [...ESTIMATE_FLAGS], bodyFatDays: 90 });
+      const invalid = await call({
+        action: 'measure',
+        profile: {
+          sex: 'x',
+          birthYear: 2020.5,
+          heightCm: 300.25,
+          dailyActivity: 'x',
+          trainingDay: Array.from({ length: 3 }, () => ({
+            kind: 'x',
+            minutes: 0.5,
+            intensity: 'x',
+          })),
+          trainingDaysPerWeek: 9,
+          goal: 'x',
+          sportContext: 1,
+        },
+      });
+      if (!invalid.includes('"shape"')) throw new Error('body invalid fixture not applied');
+      return [
+        { label: 'body.measure', text: measured },
+        { label: 'body.status', text: status },
+        { label: 'body.status.max', text: max },
+        { label: 'body.measure.invalid', text: invalid },
+      ];
+    } finally {
+      await c.close();
+    }
+  })());
+}
+
+/**
+ * `prices` samples (063b): household C of each world, so A's data stays as the other samples need
+ * it. 20 stores of 40-character names (`more`), 5 stale items of 60-character products, the same
+ * with worst-case scripts (astral CJK, emoji) and with names that escape (`<`), and the empty list.
+ */
+function pricesTexts(): Promise<BriefSample[]> {
+  return (pricesSamples ??= (async () => {
+    const out: BriefSample[] = [];
+    let n = 100;
+    const tag = (i: number): string => String(i + 10);
+    const make = async (
+      label: string,
+      worldOf: Promise<{ w: McpWorld }>,
+      storeName: (i: number) => string,
+      productName: (i: number) => string,
+    ) => {
+      const { w } = await worldOf;
+      const who: Who = { app: w.hc.app, cookie: w.cookies.c };
+      const c = await connectMcp(w.hc.app, w.tokens.c);
+      const call = async (args: Record<string, unknown>) => {
+        const res = await c.callTool({ name: 'prices', arguments: args });
+        return res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+      };
+      try {
+        if (label === 'prices')
+          out.push({ label: 'prices.estimate.empty', text: await call({ action: 'estimate' }) });
+        const ids = await Promise.all(
+          Array.from({ length: 20 }, (_, i) => mkStore(who, storeName(i))),
+        );
+        const old = new Date(Date.now() - 100 * 86_400_000).toISOString().slice(0, 10);
+        for (let p = 0; p < 6; p++) {
+          const key = await mkProduct(who, productName(p));
+          await addItem(who, n++, key, Date.now());
+          // Priced (old) at the first store only: `old` at one, `missing` at the rest.
+          if (ids[0]) await setPrice(who, ids[0], key, 100 + p * 37, old, 6);
+          if (ids[1]) await setPrice(who, ids[1], key, 90 + p * 31, old, 6);
+        }
+        const estimate = await call({ action: 'estimate' });
+        const stale = await call({ action: 'stale' });
+        if (!estimate.includes('"more"') || !stale.includes('"more"'))
+          throw new Error('prices fixture not applied');
+        const suffix =
+          label === 'prices' ? '' : `.worst-case${label === 'markup' ? '-markup' : ''}`;
+        out.push({ label: `prices.estimate${suffix}`, text: estimate });
+        out.push({ label: `prices.stale${suffix}`, text: stale });
+        if (label !== 'prices') return;
+        // `record` (063c): 20 saved, then 20 failures of every kind with suggestions, then a bad shape.
+        const rec = (prices: unknown[]) => call({ action: 'record', origin: 'web', prices });
+        const saved = await rec(
+          Array.from({ length: 20 }, (_, i) => ({
+            store: storeName(i),
+            product: productName(i % 6),
+            cents: 100 + i,
+            loose: true,
+          })),
+        );
+        const errors = await rec(
+          Array.from({ length: 20 }, (_, i) => {
+            const k = i % 4;
+            if (k === 0)
+              return { store: storeName(2), product: 'Produto sintetico', cents: 100, loose: true };
+            if (k === 1)
+              return { store: storeName(2), product: productName(0), cents: 100_000, loose: true };
+            if (k === 2)
+              return { store: storeName(3), product: productName(1), cents: 100, pack: 'x' };
+            return {
+              store: 'Loja que nao existe',
+              product: productName(1),
+              cents: 100,
+              loose: true,
+            };
+          }),
+        );
+        const shape = await rec([{ nope: 1 }]);
+        out.push({ label: 'prices.record', text: saved });
+        out.push({ label: 'prices.record.errors', text: errors });
+        out.push({ label: 'prices.record.shape', text: shape });
+      } finally {
+        await c.close();
+      }
+    };
+    const pad = (s: string, len: number) => Array.from(s).slice(0, len).join('');
+    await make(
+      'prices',
+      maxSizeWorld(),
+      (i) => pad(`Supermercado de teste numero ${tag(i)} `.padEnd(40, 'x'), 40),
+      (i) => pad(`Produto sintetico ${tag(i)} `.padEnd(60, 'y'), 60),
+    );
+    await make(
+      'worst',
+      (worstWorld ??= seedNames([WORST_NAME, WORST_OTHER, WORST_HOUSEHOLD])),
+      (i) => `${'𠮷'.repeat(10)}${'😀'.repeat(9)}${tag(i)}`,
+      (i) => `${'😀'.repeat(14)}${'𠮷'.repeat(14)}${tag(i)}`,
+    );
+    await make(
+      'markup',
+      (markupWorld ??= seedNames([MARKUP_NAME, MARKUP_NAME, MARKUP_HOUSEHOLD])),
+      (i) => `${'<a'.repeat(19)}${tag(i)}`,
+      (i) => `${'<a'.repeat(29)}${tag(i)}`,
+    );
+    return out;
+  })());
+}
+
+let pricesSamples: Promise<BriefSample[]> | undefined;
+
+/** `pending.planReview` at its max size (025d): every kind, the max weeks. */
+export const MAX_PLAN_REVIEW: PlanReviewPending = {
+  k: 'planReview',
+  why: [...PLAN_FIT_KINDS],
+  weeks: PLAN_REVIEW_MAX_WEEKS,
+};
+
+/**
+ * A synthetic max-size plan fit (025d full detail): every kind raised (a skipped-slot signal per
+ * slot), the largest numbers in `PLAN_FIT_BOUNDS`, six trend weeks of alternating loads.
+ */
+export function maxPlanFit(): PlanFitDigest {
+  const start = '2026-01-05';
+  const at = (n: number) => addDays(start, n);
+  const slots = [...SLOT_ORDER];
+  const big = (n: number): Observation => ({
+    at: at(7 * n),
+    plan: {
+      version: 99999,
+      effectiveFrom: '2026-12-31',
+      sources: { kcal: 'dietitian', proteinG: 'derivedPartial' },
+      slots,
+      training: { kcal: 1000, proteinG: 0 },
+      rest: { kcal: 1000, proteinG: 0 },
+    },
+    estimate: {
+      training: { kcal: [9980, 9990], proteinG: [980, 990] },
+      rest: { kcal: [9980, 9990], proteinG: [980, 990] },
+      method: { energy: 'tenHaafWeijs', activityFactor: [1.55, 1.85], proteinGPerKg: [1.6, 2.2] },
+    },
+    training: { daysPerWeek: 7, minutesPerWeek: 2100 - 15 * (n % 2), source: 'routine' },
+  });
+  const timeline = Array.from({ length: 31 }, (_, n) => big(n));
+  const logged: LoggedWeek[] = slots.flatMap((slot) =>
+    Array.from({ length: 30 }, (_, w) => ({ weekStart: at(7 * w), slot, logged: 7, skipped: 6 })),
+  );
+  const status: PlanFitStatus = {
+    kinds: [
+      { kind: 'energyBelowEstimate', since: at(20) },
+      { kind: 'proteinBelowEstimate', since: at(20) },
+      ...slots.map((slot) => ({ kind: 'slotOftenSkipped' as const, slot, since: at(14) })),
+    ],
+    planVersion: 99999,
+  };
+  const summary = planFitSummary({ status, timeline, logged, today: at(213) });
+  if (!summary || summary.signals.length < 3) throw new Error('plan-fit fixture not applied');
+  return { kinds: [...PLAN_FIT_KINDS], muted: 'reviewed', summary };
+}
+
+/**
+ * The live max `context` brief with `pending.planReview` at its max size, and the live full
+ * `context` with a max `planFit` (025d). The fields go where `contextDigest` renders them.
+ */
+export async function planFitSamples(): Promise<{ brief: BriefSample; full: BriefSample }> {
+  const text = await contextText('max');
+  const d = JSON.parse(text) as Record<string, unknown>;
+  const brief = JSON.stringify({ ...d, pending: [MAX_PLAN_REVIEW] });
+  const [full] = await fullSamples();
+  const f = JSON.parse(full?.text ?? '{}') as Record<string, unknown>;
+  return {
+    brief: { label: 'context.planReview', text: brief },
+    full: {
+      label: 'context.full.planFit',
+      text: JSON.stringify({ ...f, pending: [MAX_PLAN_REVIEW], planFit: maxPlanFit() }),
+    },
+  };
+}
+
 let briefs: Promise<BriefSample[]> | undefined;
 /** Cached: each sample set costs many connections against the per-user rate limit (60/min). */
 export function briefSamples(): Promise<BriefSample[]> {
@@ -495,10 +752,14 @@ async function buildBriefSamples(): Promise<BriefSample[]> {
   const plan = await planRulesTexts();
   const log = [...(await logTexts()), ...(await logWorstTexts())];
   const recipes = await recipesTexts();
+  const body = await bodyTexts();
+  const prices = await pricesTexts();
   if (!text.includes('"supplements":{"due":')) throw new Error('supplement fixture not applied');
   return [
     ...log,
     ...recipes,
+    ...body,
+    ...prices,
     { label: 'plan_rules.get', text: plan.get },
     { label: 'plan_rules.save_draft', text: plan.saved },
     { label: 'plan_rules.save_draft.invalid', text: plan.invalid },
@@ -506,5 +767,6 @@ async function buildBriefSamples(): Promise<BriefSample[]> {
     { label: 'context', text },
     { label: 'context.worst-case', text: worst },
     { label: 'context.worst-case-markup', text: markup },
+    (await planFitSamples()).brief,
   ];
 }

@@ -6,8 +6,11 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import type { McpScopedDb } from '../db/scoped.ts';
 import { registerAdicionarReceitasPrompt } from './prompts/adicionar-receitas.ts';
+import { registerAtualizarPrecosPrompt } from './prompts/atualizar-precos.ts';
 import { registerImportarPlanoPrompt } from './prompts/importar-plano.ts';
+import { BODY_ACTIONS, registerBodyTool } from './tools/body.ts';
 import { LOG_ACTIONS } from './tools/log.ts';
+import { PRICES_ACTIONS, registerPricesTool } from './tools/prices.ts';
 import { PLAN_RULES_ACTIONS } from './tools/plan-rules.ts';
 import { RECIPES_ACTIONS } from './tools/recipes.ts';
 import { registerContextTool } from './tools/context.ts';
@@ -37,13 +40,19 @@ export const TOOL_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   plan_rules: PLAN_RULES_ACTIONS,
   log: LOG_ACTIONS,
   recipes: RECIPES_ACTIONS,
+  body: BODY_ACTIONS,
+  prices: PRICES_ACTIONS,
 };
 
 /** Every tool name, for content-free logging (`tool` is logged only if it is one of these). */
 export const TOOL_NAMES: readonly string[] = Object.keys(TOOL_ACTIONS);
 
 /** Every prompt name; compared with the live `prompts/list` by the drift test. */
-export const PROMPT_NAMES: readonly string[] = ['importar-plano', 'adicionar-receitas'];
+export const PROMPT_NAMES: readonly string[] = [
+  'importar-plano',
+  'adicionar-receitas',
+  'atualizar-precos',
+];
 
 export function buildMcpServer(deps: ToolDeps): McpServer {
   const server = new McpServer(SERVER_INFO, {
@@ -54,7 +63,10 @@ export function buildMcpServer(deps: ToolDeps): McpServer {
   registerPlanRulesTool(server, deps);
   registerLogTool(server, deps);
   registerRecipesTool(server, deps);
+  registerBodyTool(server, deps);
+  registerPricesTool(server, deps);
   registerImportarPlanoPrompt(server);
   registerAdicionarReceitasPrompt(server);
+  registerAtualizarPrecosPrompt(server);
   return server;
 }

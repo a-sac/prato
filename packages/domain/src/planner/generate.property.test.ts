@@ -67,17 +67,27 @@ const feasibleArb: fc.Arbitrary<PlannerInput> = fc
     });
   });
 
-/** Variety limits over all filled fresh cooks: repeats, gaps and one protein per day. */
+/**
+ * Variety limits: repeats and gaps over fresh cooks, one protein per day over every filled meal
+ * except the meals of one cook (a dish and its leftovers, 032a).
+ */
 function varietyHolds(d: WeekPlanDraft, inp: PlannerInput): boolean {
   const protein = new Map(inp.recipes.map((r) => [r.id, r.protein]));
   const meals = d.meals.filter((m) => m.recipeId !== null);
+  const root = (m: PlannedMeal) => m.leftoverOf ?? m.key;
   const counts = new Map<string, number>();
   for (const m of meals) {
     if (m.recipeId === null) continue;
-    counts.set(m.recipeId, (counts.get(m.recipeId) ?? 0) + 1);
+    if (m.leftoverOf === null) counts.set(m.recipeId, (counts.get(m.recipeId) ?? 0) + 1);
     for (const o of meals) {
-      if (o === m) continue;
-      if (o.recipeId === m.recipeId && Math.abs(daysBetween(o.date, m.date)) < 3) return false;
+      if (o === m || root(o) === root(m)) continue;
+      if (
+        o.leftoverOf === null &&
+        m.leftoverOf === null &&
+        o.recipeId === m.recipeId &&
+        Math.abs(daysBetween(o.date, m.date)) < 3
+      )
+        return false;
       const p = protein.get(m.recipeId);
       if (
         o.date === m.date &&
@@ -215,10 +225,10 @@ describe('generateWeek properties (030a)', () => {
           const b = run(variant);
           const json = JSON.stringify({ meals: b.meals, a: b.personal['m-a'], s: b.stats });
           expect(json).not.toContain('§');
-          if (
-            JSON.stringify(a.meals.map((m) => m.recipeId)) ===
-            JSON.stringify(b.meals.map((m) => m.recipeId))
-          ) {
+          // L7 (032a): the picks include which meals are leftovers of which cook.
+          const picks = (d: WeekPlanDraft) =>
+            JSON.stringify(d.meals.map((m) => [m.recipeId, m.leftoverOf]));
+          if (picks(a) === picks(b)) {
             compared += 1;
             expect(b.meals).toEqual(a.meals);
             expect(b.personal['m-a']).toEqual(a.personal['m-a']);

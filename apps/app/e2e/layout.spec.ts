@@ -20,28 +20,32 @@ async function toBottom(page: Page) {
 
 /** The last focusable element in `main` sits above the nav and is the one hit at its centre. */
 async function expectLastFocusableClear(page: Page) {
-  await toBottom(page);
-  const r = await page.evaluate(() => {
-    const main = document.querySelector('main');
-    const sel =
-      'a[href],button:not([disabled]),input:not([disabled]),select,textarea,[tabindex="0"]';
-    const items = [...(main?.querySelectorAll<HTMLElement>(sel) ?? [])].filter(
-      (e) => e.getClientRects().length > 0,
-    );
-    const last = items.at(-1);
-    const navEl = document.querySelector('nav');
-    if (!last || !navEl) return null;
-    const b = last.getBoundingClientRect();
-    const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
-    return {
-      bottom: b.bottom,
-      navTop: navEl.getBoundingClientRect().top,
-      hit: !!hit && (hit === last || last.contains(hit)),
-    };
-  });
-  expect(r).not.toBeNull();
-  expect(r?.bottom).toBeLessThanOrEqual(r?.navTop ?? 0);
-  expect(r?.hit).toBe(true);
+  // Sections below the fold load after the first paint and grow the page, so scroll and measure
+  // again until the layout settles.
+  await expect(async () => {
+    await toBottom(page);
+    const r = await page.evaluate(() => {
+      const main = document.querySelector('main');
+      const sel =
+        'a[href],button:not([disabled]),input:not([disabled]),select,textarea,[tabindex="0"]';
+      const items = [...(main?.querySelectorAll<HTMLElement>(sel) ?? [])].filter(
+        (e) => e.getClientRects().length > 0,
+      );
+      const last = items.at(-1);
+      const navEl = document.querySelector('nav');
+      if (!last || !navEl) return null;
+      const b = last.getBoundingClientRect();
+      const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      return {
+        bottom: b.bottom,
+        navTop: navEl.getBoundingClientRect().top,
+        hit: !!hit && (hit === last || last.contains(hit)),
+      };
+    });
+    expect(r).not.toBeNull();
+    expect(r?.bottom).toBeLessThanOrEqual(r?.navTop ?? 0);
+    expect(r?.hit).toBe(true);
+  }).toPass();
 }
 
 for (const viewport of [

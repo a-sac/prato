@@ -2,7 +2,9 @@ import type { IsoDate } from '../dates';
 import type { PersonalMeal, PlannedMeal } from '../planner/types';
 import type { RecipeContent } from '../recipes/types';
 import { groceryLines, type ServedPart } from '../servings/cook';
+import type { MealGuests } from '../servings/guests';
 import type { HouseholdServing } from '../servings/types';
+import { partsAt } from '../week/guests';
 import type { Demand } from './types';
 
 export interface WeekDemandInput {
@@ -14,6 +16,8 @@ export interface WeekDemandInput {
   /** Personal meals of every member, flattened. */
   readonly personalMeals: readonly PersonalMeal[];
   readonly recipes: ReadonlyMap<string, RecipeContent>;
+  /** Guests of the week (036); required so no caller can forget them. Pass `[]` for none. */
+  readonly guests: readonly MealGuests[];
 }
 
 export interface WeekDemand {
@@ -100,7 +104,10 @@ export function weekDemand(input: WeekDemandInput): WeekDemand {
       missingRecipes += 1;
       continue;
     }
-    const parts = servedBy.get(meal.key) ?? meal.eaters.map(() => ({ scale: 1, components: [] }));
+    const parts = partsAt(
+      { meals: input.meals, servings: input.servings, guests: input.guests },
+      meal.key,
+    );
     demand.push(...recipeDemand(recipe, parts, meal.kind === 'shared' ? id : undefined));
   }
 

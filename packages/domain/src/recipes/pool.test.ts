@@ -3,7 +3,14 @@ import { ALLERGENS, CATALOG, FOODS } from '../../test/arbitraries/recipes';
 import { SENSITIVITIES } from '../sensitivities';
 import { ingredientGrams } from './grams';
 import { matchIngredients } from './mapping';
-import { recipePool, toPlannerRecipe } from './pool';
+import {
+  bankCandidates,
+  bankIdOf,
+  bankRef,
+  bankRefRecipes,
+  recipePool,
+  toPlannerRecipe,
+} from './pool';
 import { servingSummary } from './summary';
 import { recipeContains, recipeFoods, validateAllergenMap } from './allergens';
 import type { RecipeContent } from './types';
@@ -195,7 +202,7 @@ describe('planner view', () => {
       FOODS,
     );
     expect(out.recipes.map((x) => [x.id, x.known])).toEqual([
-      ['b-002', false],
+      ['bank:b-002', false],
       ['r-002', true],
       ['r-003', true],
     ]);
@@ -223,6 +230,70 @@ describe('planner view', () => {
     });
     expect(validateRecipe(r, f).errors).toEqual([
       { code: 'unknownFoodId', path: 'ingredients[0].foodId' },
+    ]);
+  });
+});
+
+describe('bank refs (027d)', () => {
+  it('AC1 bankRef and bankIdOf round-trip only valid bank ids', () => {
+    expect(bankRef('arroz-de-pato')).toBe('bank:arroz-de-pato');
+    expect(bankIdOf('bank:arroz-de-pato')).toBe('arroz-de-pato');
+    expect(bankIdOf(bankRef('a1'))).toBe('a1');
+    for (const bad of [
+      '',
+      'bank:',
+      'bank:Arroz',
+      'bank:a--b',
+      'bank:-a',
+      'bank:a-',
+      'bank:a b',
+      'bank:a:b',
+      `bank:${'a'.repeat(61)}`,
+      'BANK:a',
+      ' bank:a',
+      'arroz-de-pato',
+      '3f1c2a7e-8b9d-4c1e-9f00-1234567890ab',
+    ])
+      expect(bankIdOf(bad)).toBeNull();
+    expect(bankIdOf(`bank:${'a'.repeat(60)}`)).toBe('a'.repeat(60));
+  });
+  it('AC2 bankCandidates drops copied entries (even archived) and live same-name dishes', () => {
+    const e = (id: string, name: string) => ({ id, content: { name } });
+    const bank = [e('b-1', 'Arroz de Pato'), e('b-2', 'Caldo Verde'), e('b-3', 'Bacalhau à Brás')];
+    expect(bankCandidates(bank, [])).toEqual(bank);
+    expect(
+      bankCandidates(bank, [
+        { bankId: 'b-1', nameKey: 'outro', archived: true },
+        { bankId: null, nameKey: 'caldo verde', archived: false },
+        { bankId: null, nameKey: 'bacalhau a bras', archived: true },
+      ]).map((b) => b.id),
+    ).toEqual(['b-3']);
+    expect(
+      bankCandidates(bank, [{ bankId: null, nameKey: 'bacalhau a bras', archived: false }]).map(
+        (b) => b.id,
+      ),
+    ).toEqual(['b-1', 'b-2']);
+  });
+  it('bankRefRecipes prefers a valid copy, falls back to the bank, skips the rest', () => {
+    const r = recipe();
+    const quick = recipe({ totalMinutes: 15 });
+    const out = bankRefRecipes(
+      ['bank:b-2', 'bank:b-1', 'bank:b-1', 'bank:b-3', 'bank:b-4', 'r-001', 'bank:B'],
+      new Map([
+        ['b-1', r],
+        ['b-2', r],
+        ['b-4', r],
+      ]),
+      new Map<string, unknown>([
+        ['b-2', quick],
+        ['b-4', { bad: true }],
+      ]),
+      FOODS,
+    );
+    expect(out.map((x) => [x.id, x.known, x.totalMinutes])).toEqual([
+      ['bank:b-1', false, 30],
+      ['bank:b-2', false, 15],
+      ['bank:b-4', false, 30],
     ]);
   });
 });
