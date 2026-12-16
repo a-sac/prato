@@ -107,6 +107,23 @@ test.describe('Orçamento e loja principal', () => {
           ops: [{ op: 'add', id, key, at: Date.now() }],
         });
       }
+      // The household list is shared with the rest of the suite: lines other specs left behind
+      // would push Loja Um under the comparison coverage and hide the budget sentence. Price them
+      // in Loja Um too (loose, cheap); the store and its prices are archived in `finally`.
+      const listRes = await a.request.get('/api/shopping');
+      expect(listRes.ok()).toBe(true);
+      const { items } = (await listRes.json()) as { items: { key: string }[] };
+      const others = new Set(items.map((i) => i.key));
+      others.delete('food:arroz-cru');
+      others.delete('food:leite-meio-gordo');
+      for (const key of others) {
+        await a.request
+          .post('/api/prices', {
+            headers,
+            data: { storeId: um, key, loose: true, priceCents: 100 },
+          })
+          .catch(() => undefined);
+      }
 
       // Settings by keyboard.
       await a.goto('/compras/lojas');
