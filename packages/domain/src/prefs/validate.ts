@@ -11,6 +11,7 @@ import {
   ONBOARDING_STEPS,
   TASTE_RATINGS,
   type FoodPrefs,
+  type ValidFoodPrefs,
 } from './types';
 
 /** Closed issue codes (≤ 16 chars, ADR-017): codes and paths only, never stored text. */
@@ -45,8 +46,8 @@ type Obj = Readonly<Record<string, unknown>>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const has = (o: Obj, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 
-export function defaultFoodPrefs(): FoodPrefs {
-  return {
+export function defaultFoodPrefs(): ValidFoodPrefs {
+  const p: FoodPrefs = {
     v: FOOD_PREFS_VERSION,
     sensitivities: [],
     excludedFoodIds: [],
@@ -56,6 +57,7 @@ export function defaultFoodPrefs(): FoodPrefs {
     taste: {},
     onboarding: { status: 'new', done: [] },
   };
+  return p as ValidFoodPrefs;
 }
 
 /** A taste ref: a household recipe uuid or a well-formed `bankRef(id)`. */
@@ -102,17 +104,23 @@ function collector() {
       return;
     }
     let prev: string | null = null;
-    v.forEach((x: unknown, i) => {
+    // Index loop: a hole in a sparse array is a defect (`forEach` would skip it).
+    for (let i = 0; i < v.length; i += 1) {
       const q = `${p}[${String(i)}]`;
+      if (!(i in v)) {
+        err('badShape', q);
+        continue;
+      }
+      const x: unknown = v[i];
       if (list ? typeof x !== 'string' || !list.includes(x) : !(one?.(x, q) ?? true)) {
         if (list) err('badCode', q);
-        return;
+        continue;
       }
       const s = x as string;
       const before = prev !== null && (list ? list.indexOf(prev) >= list.indexOf(s) : prev >= s);
       if (before) err('badOrder', q);
       prev = s;
-    });
+    }
   };
   return { issues, err, closed, ordered };
 }
@@ -143,9 +151,11 @@ export function validateFoodPrefs(doc: unknown): {
       err('tooMany', 'sensitivities', { max: SENSITIVITIES.length });
     else {
       let prev = -1;
-      s.forEach((x: unknown, i) => {
+      for (let i = 0; i < s.length; i += 1) {
         const p = `sensitivities[${String(i)}]`;
-        if (!closed(x, p, ['id', 'level'])) return;
+        // A hole (sparse array) is not an object: `closed` reports it as `badShape`.
+        const x: unknown = i in s ? s[i] : undefined;
+        if (!closed(x, p, ['id', 'level'])) continue;
         const at = SENSITIVITIES.indexOf(x.id as (typeof SENSITIVITIES)[number]);
         if (typeof x.id !== 'string' || at < 0) err('badCode', `${p}.id`);
         else if (at <= prev) err('badOrder', p);
@@ -157,7 +167,7 @@ export function validateFoodPrefs(doc: unknown): {
         )
           err('badLevel', `${p}.level`);
         if (at >= 0) prev = Math.max(prev, at);
-      });
+      }
     }
   }
 
@@ -214,10 +224,10 @@ export function validateFoodPrefs(doc: unknown): {
  * The only read path for a stored doc (ADR-056): no row (`null` / `undefined`) is the defaults;
  * anything invalid is an error, never a silent default (the server answers 500 and keeps the row).
  */
-export function loadFoodPrefs(raw: unknown): Result<FoodPrefs, 'invalid', FoodPrefsIssueCode> {
+export function loadFoodPrefs(raw: unknown): Result<ValidFoodPrefs, 'invalid', FoodPrefsIssueCode> {
   if (raw === null || raw === undefined) return { ok: true, value: defaultFoodPrefs() };
   const r = validateFoodPrefs(raw);
   return r.ok
-    ? { ok: true, value: raw as FoodPrefs }
+    ? { ok: true, value: raw as ValidFoodPrefs }
     : { ok: false, error: 'invalid', issues: r.issues };
 }
