@@ -125,8 +125,9 @@ describe('entry and layout (AC1, AC2)', () => {
       t('screens.routine.rhythm.title'),
       t('screens.routine.cooking.title'),
       t('screens.routine.pattern.title'),
+      t('screens.routine.novelty.title'),
     ]);
-    expect(screen.getAllByText(t('screens.routine.shared'))).toHaveLength(7);
+    expect(screen.getAllByText(t('screens.routine.shared'))).toHaveLength(8);
   });
 });
 
@@ -2052,4 +2053,75 @@ describe('Eventos que se repetem (029h)', () => {
     await user.click(ev().getByRole('radio', { name: 'Pouco tempo para cozinhar' }));
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
   }, 15_000);
+});
+
+describe('novelty (028d AC11)', () => {
+  const region = () =>
+    within(screen.getByRole('region', { name: t('screens.routine.novelty.title') }));
+  const LEVELS = ['none', 'usual', 'balanced', 'adventurous'] as const;
+
+  it('shows the shared line, hint and 4 radios in order; no stored level checks Equilibrado', async () => {
+    await setup();
+    await ready();
+    const r = region();
+    expect(r.getByText(t('screens.routine.shared'))).toBeVisible();
+    expect(r.getByText(t('screens.routine.novelty.hint'))).toBeVisible();
+    const group = r.getByRole('group', { name: t('screens.routine.novelty.legend') });
+    const radios = within(group).getAllByRole('radio');
+    expect(radios.map((x) => x.closest('label')?.textContent)).toEqual(
+      LEVELS.map(
+        (l) =>
+          t(`screens.routine.novelty.level.${l}`) + t(`screens.routine.novelty.levelHint.${l}`),
+      ),
+    );
+    expect(
+      r.getByRole('radio', { name: t('screens.routine.novelty.level.balanced') }),
+    ).toBeChecked();
+    expect(r.getAllByRole('status').length).toBeGreaterThan(0);
+  });
+
+  it.each(LEVELS.filter((l) => l !== 'balanced'))(
+    'choosing %s sends one setNovelty and shows the stored level',
+    async (level) => {
+      const ctx = fakeContext();
+      const user = userEvent.setup();
+      await setup({ context: ctx });
+      await ready();
+      await user.click(
+        region().getByRole('radio', { name: t(`screens.routine.novelty.level.${level}`) }),
+      );
+      await waitFor(() => {
+        expect(ctx.householdOps).toHaveBeenCalledTimes(1);
+      });
+      expect(lastOps(ctx)).toEqual([{ op: 'setNovelty', level }]);
+      expect(ctx.state.context.novelty).toBe(level);
+      await region().findByText(t('screens.routine.status.saved'));
+      expect(
+        region().getByRole('radio', { name: t(`screens.routine.novelty.level.${level}`) }),
+      ).toBeChecked();
+    },
+  );
+
+  it('a stored level is shown checked', async () => {
+    await setup({ context: fakeContext({ ...syntheticContext(), novelty: 'none' }) });
+    await ready();
+    expect(
+      region().getByRole('radio', { name: t('screens.routine.novelty.level.none') }),
+    ).toBeChecked();
+  });
+
+  it('offline sends nothing and warns', async () => {
+    const ctx = fakeContext();
+    const user = userEvent.setup();
+    await setup({ context: ctx });
+    await ready();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    await user.click(
+      region().getByRole('radio', { name: t('screens.routine.novelty.level.adventurous') }),
+    );
+    expect(await region().findByText(t('screens.routine.errors.offline'))).toBeVisible();
+    expect(ctx.householdOps).not.toHaveBeenCalled();
+  });
 });

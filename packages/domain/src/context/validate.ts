@@ -2,7 +2,7 @@ import { daysBetween, isIsoDate } from '../dates';
 import type { Issue } from '../result';
 import { isPlainText } from '../text';
 import { CONTEXT_BOUNDS as B } from './bounds';
-import { EQUIPMENT } from './types';
+import { EQUIPMENT, NOVELTY_LEVELS } from './types';
 
 export const CONTEXT_ISSUE_CODES = [
   'badDate',
@@ -592,6 +592,7 @@ export function validateHouseholdContext(
           });
         },
       },
+      novelty: { opt: true, check: (x, q) => void checkEnum(x, q, issues, NOVELTY_LEVELS) },
     });
   }
   return result(issues);
