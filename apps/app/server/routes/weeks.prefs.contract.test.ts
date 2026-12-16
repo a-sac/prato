@@ -205,9 +205,10 @@ async function expectStoredValid(doc: WeekDoc) {
   const input = planned.input;
   if (!input) throw new Error('no generate input');
   const sdb = scopedDb(t.db, await scopeForPerson(t.db, hh.ids.personA));
-  // Generation opts every eater out of leftovers until 032c wires `eats_leftovers`.
+  // 032c: generation sets each eater's `acceptsLeftovers` from their own `eats_leftovers`.
+  const c = await sdb.weekPlanning.constraints();
   expect(input.eaters).toEqual(
-    (await sdb.weekPlanning.constraints()).eaters.map((e) => ({ ...e, acceptsLeftovers: false })),
+    c.eaters.map((e) => ({ ...e, acceptsLeftovers: c.leftovers[e.memberId] })),
   );
   const persons = {
     [hh.ids.personA]: await storedPerson(hh.ids.personA),
