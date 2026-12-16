@@ -80,6 +80,15 @@ export interface FoodPrefs {
   };
 }
 
+declare const validFoodPrefsBrand: unique symbol;
+
+/**
+ * A `FoodPrefs` that passed `validateFoodPrefs`. Only `loadFoodPrefs`, `applyFoodPrefsOps` and
+ * `defaultFoodPrefs` produce it, and `eaterFromPrefs` takes nothing else, so an unvalidated doc
+ * can never reach the planner.
+ */
+export type ValidFoodPrefs = FoodPrefs & { readonly [validFoodPrefsBrand]: true };
+
 export type FoodPrefsOp =
   | {
       readonly op: 'setSensitivity';

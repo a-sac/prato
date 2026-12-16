@@ -242,6 +242,18 @@ describe('applyFoodPrefsOps (AC2, P1)', () => {
     ]);
   });
 
+  it('a hole in a sparse ops or slots array is badShape, never a throw', () => {
+    const ops = new Array<unknown>(2);
+    ops[1] = { op: 'setOnboarding', status: 'done' };
+    expect(issuesOf(defaultFoodPrefs(), ops)).toEqual([{ code: 'badShape', path: 'ops[0]' }]);
+    const slots = new Array<unknown>(3);
+    slots[0] = 'breakfast';
+    slots[2] = 'supper';
+    expect(issuesOf(defaultFoodPrefs(), [{ op: 'setPersonalSlots', slots }])).toEqual([
+      { code: 'badShape', path: 'ops[0].slots[1]' },
+    ]);
+  });
+
   it('refuses ops on an invalid doc', () => {
     const broken = JSON.parse('{"v":1}') as FoodPrefs;
     expect(applyFoodPrefsOps(broken, [{ op: 'setOnboarding', status: 'done' }], ctx).ok).toBe(

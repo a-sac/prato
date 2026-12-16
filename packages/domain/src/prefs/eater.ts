@@ -1,7 +1,7 @@
 import type { PersonId } from '../context/types';
 import type { PlanRulesContent } from '../plan-rules/types';
 import type { Eater } from '../planner/types';
-import type { FoodPrefs, TasteRating } from './types';
+import type { TasteRating, ValidFoodPrefs } from './types';
 
 /**
  * Recipe ids a person never eats (spec 028 AC3): every `pass` ref plus its alias. `alias` maps a
@@ -30,12 +30,13 @@ export function blockedOf(
  * The one mapping from a person's stored prefs to 030's planner `Eater` (ADR-110). Hard rules
  * (allergies, strict intolerances, excluded foods, passed dishes, the `smallOk` cap) are passed as
  * stored; the planner's own gates enforce them and nothing relaxes them. Every day is a rest day
- * until 039. With `defaultFoodPrefs()` and no alias this equals the pre-028 default eater.
+ * until 039. With `defaultFoodPrefs()` and no alias this equals the pre-028 default eater. Only a
+ * validated doc (`ValidFoodPrefs`) is accepted, so stored data never reaches the planner unchecked.
  */
 export function eaterFromPrefs(
   memberId: PersonId,
   rules: PlanRulesContent | null,
-  prefs: FoodPrefs,
+  prefs: ValidFoodPrefs,
   alias: Readonly<Record<string, string>>,
 ): Eater {
   return {
