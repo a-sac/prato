@@ -505,6 +505,17 @@ describe("Privacy: B's answers on a stored week ignore A's prefs (S2)", () => {
     const doc = await storedDoc();
     const bOnly = doc.meals.filter((m) => m.eaters.length === 1 && m.eaters[0] === hh.ids.personB);
     expect(bOnly.length).toBe(7);
+    // Options list at most SWAP_LIMITS.options (8) dishes, ranked partly by random recipe ids: with
+    // 11 lunch dishes the peanut one could rank out of every list. Archiving three plain dishes
+    // leaves at most 8 candidates per cell, so the peanut dish is listed whenever its gate passes.
+    const plain = await t.query<{ id: string }>(
+      `select id from recipe where name_key in ('arroz quatro', 'arroz cinco', 'torrada')`,
+    );
+    expect(plain).toHaveLength(3);
+    for (const { id } of plain)
+      expect(
+        (await api(hh.h.app, 'DELETE', `/api/recipes/${id}`, { cookie: cookie('a') })).status,
+      ).toBe(204);
     // A shared cell where, without A's prefs, B may swap in the peanut dish.
     const shared = doc.meals.filter((m) => m.kind === 'shared' && m.eaters.length === 2);
     let target: string | undefined;
