@@ -2,7 +2,13 @@
  * Property suite for the scoping capability (spec 012, P1–P7). One PGlite per file; probe rows are
  * truncated between runs. Every property compares the database with an independent JS model.
  */
-import { DEFAULT_SHARING, MEASUREMENT_LEVELS, type SharingPrefs } from '@prato/domain';
+import {
+  addDays,
+  DEFAULT_SHARING,
+  MEASUREMENT_LEVELS,
+  type SharingPrefs,
+  weekdayOf,
+} from '@prato/domain';
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedHouseholds, type SeededHouseholds } from './test/fixtures.ts';
@@ -29,6 +35,7 @@ import {
   scopedDb,
   ScopeViolation,
 } from './scoped.ts';
+import { sourceStamp } from './weeks.ts';
 
 const RUNS = { numRuns: 100, seed: 12_012 } as const;
 
@@ -701,6 +708,142 @@ describe('P10 revocation', () => {
               expect(members.find((m) => m.id === scopes[x].personId)?.sharing).toEqual(model);
             }
           }
+        },
+      ),
+      RUNS,
+    );
+  });
+});
+
+describe('P11 weekPlanning grocery reads (042c, ADR-051)', () => {
+  const S = '2027-02-01';
+  const ctx = {
+    attendance: {},
+    diners: [],
+    lunchboxes: [],
+    out: [],
+    cook: null,
+    minutes: 0,
+    quick: false,
+  };
+  /** A valid household doc with no cells (nobody home). */
+  const householdDoc = JSON.stringify({
+    v: 1,
+    start: S,
+    seed: 0,
+    days: [0, 1, 2, 3, 4, 5, 6].map((i) => {
+      const date = addDays(S, i);
+      return {
+        date,
+        weekday: weekdayOf(date),
+        holiday: false,
+        away: false,
+        meals: { lunch: ctx, dinner: ctx },
+      };
+    }),
+    meals: [],
+    servings: [],
+    relaxed: [],
+    stats: { cells: 0, filled: 0, known: 0, newDistinct: 0 },
+    approvedBy: [],
+    approvedAt: null,
+  });
+  const personDoc = (who: Who) => {
+    const date = addDays(S, 1);
+    return JSON.stringify({
+      v: 1,
+      meals: [
+        {
+          key: `${date}:breakfast:${scopes[who].personId}`,
+          date,
+          slot: 'breakfast',
+          recipeId: `r-${who}`,
+          scale: 1,
+          items: [],
+          gaps: [],
+          fit: null,
+          why: [],
+        },
+      ],
+      servings: [],
+      ruleShort: [],
+    });
+  };
+  type House = 'h1' | 'h2';
+  const houseOf = (who: Who): House => (who === 'c' ? 'h2' : 'h1');
+  /** Members of each household in membership order (owner first). */
+  const MEMBERS: Record<House, readonly Who[]> = { h1: ['a', 'b'], h2: ['c'] };
+  const arbRev = fc.integer({ min: 0, max: 50 });
+  // Each person's row may sit on either household's week (a stray row models a member who left).
+  const arbPersonRow = fc.option(
+    fc.record({ on: fc.constantFrom<House>('h1', 'h2'), rev: arbRev }),
+    {
+      nil: null,
+    },
+  );
+
+  it('read only the actor household week and its members rows, never serialisable, never writing', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.record({
+          h1: fc.option(arbRev, { nil: null }),
+          h2: fc.option(arbRev, { nil: null }),
+        }),
+        fc.record({ a: arbPersonRow, b: arbPersonRow, c: arbPersonRow }),
+        async (weeks, rows) => {
+          await t.query(`delete from week_plan where start = '${S}'`);
+          const weekId: Partial<Record<House, string>> = {};
+          for (const h of ['h1', 'h2'] as const) {
+            const rev = weeks[h];
+            if (rev === null) continue;
+            const [w] = await t.query<{ id: string }>(
+              `insert into week_plan (household_id, start, doc, rev)
+               values ('${ids[h]}', '${S}', '${householdDoc}'::jsonb, ${String(rev)}) returning id`,
+            );
+            weekId[h] = w?.id ?? '';
+          }
+          for (const who of WHO) {
+            const r = rows[who];
+            const id = r === null ? undefined : weekId[r.on];
+            if (r === null || id === undefined) continue;
+            await t.query(
+              `insert into week_plan_person (person_id, week_plan_id, doc, rev)
+               values ('${scopes[who].personId}', '${id}', '${personDoc(who)}'::jsonb, ${String(r.rev)})`,
+            );
+          }
+          const snapshot = () =>
+            t.query(
+              `select to_jsonb(w) as w from week_plan w union all
+               select to_jsonb(p) from week_plan_person p order by 1`,
+            );
+          const before = await snapshot();
+
+          for (const who of WHO) {
+            const h = houseOf(who);
+            const sdb = scopedDb(t.db, scopes[who]);
+            const g = await sdb.weekPlanning.groceryInput(S);
+            const stamp = (await sdb.weekPlanning.stamps([S])).get(S);
+            expect(() => JSON.stringify(g)).toThrow('grocery_input_not_serialisable');
+            const rev = weeks[h];
+            if (rev === null) {
+              expect(g.week).toBeNull();
+              expect(g.stamp).toBe(sourceStamp(null, []));
+            } else {
+              const present = MEMBERS[h].filter((m) => rows[m]?.on === h);
+              expect(g.week?.personalMeals.map((m) => m.recipeId)).toEqual(
+                present.map((m) => `r-${m}`),
+              );
+              expect(g.stamp).toBe(
+                sourceStamp(
+                  rev,
+                  present.map((m) => rows[m]?.rev ?? -1),
+                ),
+              );
+              expect(() => JSON.stringify(g.week)).toThrow('grocery_input_not_serialisable');
+            }
+            expect(stamp).toBe(g.stamp);
+          }
+          expect(await snapshot()).toEqual(before);
         },
       ),
       RUNS,

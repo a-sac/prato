@@ -8,7 +8,6 @@ import {
   addDays,
   AISLES,
   type Aisle,
-  bankIdOf,
   cartExpired,
   type IsoDate,
   type ListItem,
@@ -18,7 +17,7 @@ import {
   weekStatus,
 } from '@prato/domain';
 import type { ScopedDb } from '../db/scoped.ts';
-import type { PreparedRecipe } from '../recipes/store.ts';
+import { type Bank, recipeContents } from './recipes.ts';
 
 export interface ShoppingWeek {
   start: IsoDate;
@@ -94,10 +93,11 @@ async function statusesOf(
   return out;
 }
 
+/** `bank` resolves the names of `bank:<id>` refs a proposed week's shared cells may hold (027e). */
 export async function readShopping(
   sdb: ScopedDb,
   today: IsoDate,
-  bank: ReadonlyMap<string, PreparedRecipe> = new Map(),
+  bank: Bank = () => new Map(),
 ): Promise<ShoppingBody> {
   const thisWeek = weekStart(today);
   const starts = [thisWeek, addDays(thisWeek, 7)] as const;
@@ -128,24 +128,13 @@ export async function readShopping(
     )
     .sort(order);
 
-  const allIds = [...new Set(shown.flatMap((i) => i.uses))];
+  const ids = [...new Set(shown.flatMap((i) => i.uses))];
+  const contents =
+    ids.length === 0 ? new Map<string, unknown>() : await recipeContents(sdb, ids, bank);
   const recipes: Record<string, string> = {};
-  const ids: string[] = [];
-  for (const id of allIds) {
-    const bankId = bankIdOf(id);
-    if (bankId === null) ids.push(id);
-    else {
-      const name = bank.get(bankId)?.content.name;
-      if (typeof name === 'string') recipes[id] = name;
-    }
-  }
-  const rows =
-    ids.length === 0
-      ? []
-      : await sdb.shared.select('recipe', { where: (t, o) => o.inArray(t.id, ids) });
-  for (const r of [...rows].sort((a, b) => cmp(a.id, b.id))) {
-    const name = (r.content as Partial<RecipeContent>).name;
-    if (typeof name === 'string') recipes[r.id] = name;
+  for (const [id, content] of [...contents].sort(([a], [b]) => cmp(a, b))) {
+    const name = (content as Partial<RecipeContent> | null)?.name;
+    if (typeof name === 'string') recipes[id] = name;
   }
   return { weeks, items: shown.map(publicItem), recipes };
 }
