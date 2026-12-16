@@ -26,7 +26,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // 204 was replaced by this measured figure.
 // 028d: the Preferências alimentares and Receitas novas strings (the prefs adapter loads lazily)
 // measure 204.564 on top of that, so 205 still holds (before 027f).
-const BUDGET = { firstRender: 205.4, lazyRoute: 40, css: 10 } as const;
+// 028g: the sample-week strings in the single catalog plus the `sample` method on the entry week
+// adapter measure 205.728 (+0.33, CI 205.73), so the cap is 205.8 (measured delta only).
+const BUDGET = { firstRender: 205.8, lazyRoute: 40, css: 10 } as const;
 // 062d: named exceptions to the 40 kB lazy rule (gzip kB), and the self-hosted OCR download.
 const RECEIPT_BUDGET = { pdfChunk: 150, ocrGlue: 15, pdfWorker: 400, ocrDownloadMB: 6 } as const;
 const kB = (code: string | Uint8Array) => gzipSync(code).length / 1000;
