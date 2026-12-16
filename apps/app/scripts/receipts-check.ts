@@ -1,13 +1,8 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, extname, join } from 'node:path';
-import {
-  linesFromTextItems,
-  parseReceipt,
-  RECEIPT_BOUNDS,
-  type ReceiptLine,
-  type TextItem,
-} from '@prato/domain';
+import { parseReceipt, RECEIPT_BOUNDS, type ReceiptLine } from '@prato/domain';
+import { ocrLinesOf, pdfPageLines } from '../src/receipts/lines.ts';
 import { LIMITS } from '../src/receipts/types.ts';
 
 /**
@@ -121,18 +116,7 @@ async function pdfLines(data: Uint8Array): Promise<ReceiptLine[]> {
     const lines: ReceiptLine[] = [];
     for (let n = 1; n <= doc.numPages; n++) {
       const content = await (await doc.getPage(n)).getTextContent();
-      const items: TextItem[] = [];
-      for (const raw of content.items) {
-        if (!('str' in raw)) continue;
-        const it = raw as { str: string; height: number; transform: number[] };
-        items.push({
-          str: it.str,
-          x: it.transform[4] ?? 0,
-          y: -(it.transform[5] ?? 0),
-          h: it.height || Math.abs(it.transform[3] ?? 0),
-        });
-      }
-      lines.push(...linesFromTextItems(items).map((text) => ({ text })));
+      lines.push(...pdfPageLines(content.items));
     }
     return lines.slice(0, RECEIPT_BOUNDS.maxLines);
   } finally {
@@ -144,14 +128,7 @@ type OcrWorker = Awaited<ReturnType<(typeof import('tesseract.js'))['createWorke
 
 async function imageLines(worker: OcrWorker, data: Uint8Array): Promise<ReceiptLine[]> {
   const { data: out } = await worker.recognize(Buffer.from(data), {}, { blocks: true });
-  const lines: ReceiptLine[] = [];
-  for (const block of out.blocks ?? [])
-    for (const para of block.paragraphs)
-      for (const line of para.lines) {
-        const text = line.text.replace(/\s+/g, ' ').trim().slice(0, RECEIPT_BOUNDS.maxLineChars);
-        if (text) lines.push({ text, conf: Math.round(line.confidence) });
-      }
-  return lines.slice(0, RECEIPT_BOUNDS.maxLines);
+  return ocrLinesOf(out).slice(0, RECEIPT_BOUNDS.maxLines);
 }
 
 const IMAGE = new Set(['.png', '.jpg', '.jpeg', '.webp']);

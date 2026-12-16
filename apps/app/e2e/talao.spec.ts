@@ -60,6 +60,7 @@ test.describe('Importar talão', () => {
 
   test('PDF: A confirms two rows, B sees them, undo; photo: real OCR reaches the review; nothing leaves the device', async ({
     browser,
+    baseURL,
   }, testInfo) => {
     test.setTimeout(240_000);
     const tag = `${testInfo.project.name.replaceAll('-', '')}${String(testInfo.repeatEachIndex)}${String(testInfo.retry)}`;
@@ -177,8 +178,13 @@ test.describe('Importar talão', () => {
         .filter({ hasText: STORE })
         .getByRole('link', { name: new RegExp(st.viewPrices) })
         .click();
-      for (const it of ticked)
-        await expect(b.getByRole('heading', { name: it.product })).toBeVisible();
+      for (const it of ticked) {
+        const card = b
+          .getByRole('listitem')
+          .filter({ has: b.getByRole('heading', { name: it.product, exact: true }) });
+        await expect(card.getByText(new RegExp(it.price)).first()).toBeVisible();
+        await expect(card.getByText(st.noPrice)).toHaveCount(0);
+      }
       await expect(b.getByRole('heading', { name: new RegExp(left.name, 'i') })).toHaveCount(0);
 
       // Undo: A's prices go (AC9 deletes the points; the store products stay, without a price and
@@ -252,6 +258,16 @@ test.describe('Importar talão', () => {
         expect(stored).not.toContain(f);
       expect(errors).toEqual([]);
     } finally {
+      // The store is household-shared and the run's DB is long-lived: archive it.
+      const list = await ctxA.request.get('/api/stores').catch(() => null);
+      const { stores = [] } = list?.ok()
+        ? ((await list.json()) as { stores?: { id: string; name: string }[] })
+        : {};
+      for (const s of stores.filter((x) => x.name === STORE)) {
+        await ctxA.request
+          .delete(`/api/stores/${s.id}`, { headers: { origin: baseURL ?? '' } })
+          .catch(() => undefined);
+      }
       await ctxA.close();
       await ctxB.close();
     }

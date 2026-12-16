@@ -1,6 +1,7 @@
 import * as pdfjs from 'pdfjs-dist';
 import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker';
-import { linesFromTextItems, RECEIPT_BOUNDS, type TextItem } from '@prato/domain';
+import { RECEIPT_BOUNDS } from '@prato/domain';
+import { pdfPageLines } from './lines.ts';
 import {
   ExtractError,
   LIMITS,
@@ -37,19 +38,7 @@ export async function extractPdf(file: File, ctx: ExtractContext): Promise<Extra
       checkAbort();
       const page = await doc.getPage(n);
       const content = await page.getTextContent();
-      const items: TextItem[] = [];
-      for (const raw of content.items) {
-        if (!('str' in raw)) continue;
-        const it = raw as { str: string; height: number; transform: number[] };
-        items.push({
-          str: it.str,
-          x: it.transform[4] ?? 0,
-          // pdf.js y grows upward; the domain groups top-down.
-          y: -(it.transform[5] ?? 0),
-          h: it.height || Math.abs(it.transform[3] ?? 0),
-        });
-      }
-      lines.push(...linesFromTextItems(items).map((text) => ({ text })));
+      lines.push(...pdfPageLines(content.items));
       // Only a share of the bar: a scan continues with render (10-20) and OCR (20-100).
       ctx.onProgress({ phase: 'pdf', pct: Math.round((n / doc.numPages) * 10) });
     }
