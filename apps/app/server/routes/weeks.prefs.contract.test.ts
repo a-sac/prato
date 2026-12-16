@@ -20,13 +20,20 @@ import {
   type WeekDoc,
 } from '@prato/domain';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SYNTHETIC_PLAN } from '../../../../packages/domain/test/arbitraries/plan-rules.ts';
 import { scopedDb } from '../db/scoped.ts';
+import { StoredWeekInvalid } from '../db/weeks.ts';
+import { seedActivePlan } from '../db/test/plan-rules.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { scopeForPerson } from '../db/test/scope.ts';
 import { api, type Household, seedLinkedHouseholds } from '../http/test/api.ts';
 
 /** The `PlannerInput` of the last generate, so the stored week can be re-judged with `checkAll`. */
-const planned = vi.hoisted(() => ({ input: null as PlannerInput | null }));
+const planned = vi.hoisted(() => ({
+  input: null as PlannerInput | null,
+  /** The `person` (prefs) argument of each `planFitsOf` call, by viewer. */
+  fitsPrefs: [] as { viewer: string; person: unknown }[],
+}));
 vi.mock('@prato/domain', async (importOriginal) => {
   const d = await importOriginal<typeof import('@prato/domain')>();
   return {
@@ -34,6 +41,10 @@ vi.mock('@prato/domain', async (importOriginal) => {
     generateWeek: (input: PlannerInput): ReturnType<typeof generateWeek> => {
       planned.input = input;
       return d.generateWeek(input);
+    },
+    planFitsOf: (...args: Parameters<typeof d.planFitsOf>): ReturnType<typeof d.planFitsOf> => {
+      planned.fitsPrefs.push({ viewer: args[0], person: args[7] });
+      return d.planFitsOf(...args);
     },
   };
 });
@@ -47,6 +58,7 @@ let hh: Household;
 
 beforeEach(async () => {
   planned.input = null;
+  planned.fitsPrefs = [];
   t = await createTestDb();
   hh = await seedLinkedHouseholds(t.db, { app: { clock: () => NOW, newSeed: () => 4242 } });
 });
@@ -144,15 +156,15 @@ async function prefsOps(who: Who, ops: readonly FoodPrefsOp[]) {
   expect(res.status).toBe(200);
 }
 
-/** A is out for every dinner of the week: those cells are B's alone. */
-async function aOutForDinner() {
+/** `who` is out for every dinner of the week: those cells are the other member's alone. */
+async function outForDinner(who: Who) {
   const res = await api(hh.h.app, 'POST', '/api/household/context/ops', {
     cookie: cookie('a'),
     body: {
       ops: [
         {
           op: 'setAttendance',
-          memberId: hh.ids.personA,
+          memberId: who === 'a' ? hh.ids.personA : hh.ids.personB,
           from: NEXT,
           to: '2026-03-15',
           meals: ['dinner'],
@@ -163,6 +175,7 @@ async function aOutForDinner() {
   });
   expect(res.status).toBe(200);
 }
+const aOutForDinner = () => outForDinner('a');
 
 const generate = (who: Who, rev: number | null) =>
   api(hh.h.app, 'POST', `/api/weeks/${NEXT}/generate`, { cookie: cookie(who), body: { rev } });
@@ -234,6 +247,36 @@ describe('AC7 planner wiring', () => {
           true,
         );
       }
+    },
+  );
+
+  it.each<Who>(['a', 'b'])(
+    "mirrored: when %s generates, B's (the partner's) prefs keep B's cells clear and never filter A's own",
+    async (who) => {
+      const s = await seedRecipes();
+      await outForDinner('b');
+      await prefsOps('b', A_OPS);
+      const res = await generate(who, null);
+      expect(res.status).toBe(201);
+      const doc = await storedDoc();
+      await expectStoredValid(doc);
+      const bCells = doc.meals.filter((m) => m.eaters.includes(hh.ids.personB));
+      expect(bCells.length).toBeGreaterThan(0);
+      const bDishes = [
+        ...bCells.map((m) => m.recipeId),
+        ...(await storedPerson(hh.ids.personB)).meals.map((m) => m.recipeId),
+      ].filter((id): id is string => typeof id === 'string');
+      expect(bDishes).not.toContain(s.peanut);
+      expect(bDishes).not.toContain(s.tomato);
+      expect(bDishes.filter((id) => s.milk.includes(id)).length).toBeLessThanOrEqual(1);
+      const aOnly = doc.meals.filter(
+        (m) => m.eaters.length === 1 && m.eaters[0] === hh.ids.personA,
+      );
+      expect(aOnly.length).toBe(7);
+      const avoided = new Set([s.peanut, s.tomato, ...s.milk]);
+      expect(aOnly.some((m) => typeof m.recipeId === 'string' && avoided.has(m.recipeId))).toBe(
+        true,
+      );
     },
   );
 
@@ -378,6 +421,18 @@ describe('AC7 fail closed', () => {
     expect(lines[0]).toMatch(/^week_doc_invalid(:prefs:[a-zA-Z]+)+$/);
   });
 
+  it('a present row of A whose doc is a jsonb null fails closed in constraints(), never as no prefs', async () => {
+    // Test seam: the table's check forbids a non-object doc; drop it to reach the defensive path.
+    await t.query('alter table food_prefs drop constraint food_prefs_doc_check');
+    await t.query(
+      `insert into food_prefs (person_id, doc) values ('${hh.ids.personA}', 'null'::jsonb)`,
+    );
+    const sdb = scopedDb(t.db, await scopeForPerson(t.db, hh.ids.personB));
+    const err = await sdb.weekPlanning.constraints().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StoredWeekInvalid);
+    expect((err as StoredWeekInvalid).codes).toEqual(['prefs:nullDoc']);
+  });
+
   it('an invalid stored doc of A makes a swap a 500 and leaves the stored week as it is', async () => {
     await seedRecipes();
     expect((await generate('a', null)).status).toBe(201);
@@ -428,5 +483,142 @@ describe('Privacy: twin runs', () => {
     const two = (await second.text()).replace(/"rev":\d+/g, '"rev":0');
     expect(two).toBe(one);
     expect(two).not.toMatch(/lupin|pepino|skipped|ideia-desconhecida/);
+  });
+});
+
+describe("Privacy: B's answers on a stored week ignore A's prefs (S2)", () => {
+  const UNKNOWN = '00000000-0000-4000-8000-000000000999';
+  const path = (key: string) => `/api/weeks/${NEXT}/meals/${encodeURIComponent(key)}`;
+  const bGet = (p: string) => api(hh.h.app, 'GET', p, { cookie: cookie('b') });
+  const bPatch = (key: string, recipeId: string) =>
+    api(hh.h.app, 'PATCH', path(key), { cookie: cookie('b'), body: { recipeId, rev: 1 } });
+  const optionIds = async (key: string) => {
+    const res = await bGet(`${path(key)}/options`);
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { options: { id: string }[] }).options.map((o) => o.id);
+  };
+
+  it("B's week, B's own-cell options and B's shared-cell refusal are byte-identical with and without A's prefs", async () => {
+    const s = await seedRecipes();
+    await aOutForDinner();
+    expect((await generate('a', null)).status).toBe(201);
+    const doc = await storedDoc();
+    const bOnly = doc.meals.filter((m) => m.eaters.length === 1 && m.eaters[0] === hh.ids.personB);
+    expect(bOnly.length).toBe(7);
+    // A shared cell where, without A's prefs, B may swap in the peanut dish.
+    const shared = doc.meals.filter((m) => m.kind === 'shared' && m.eaters.length === 2);
+    let target: string | undefined;
+    for (const m of shared)
+      if ((await optionIds(m.key)).includes(s.peanut)) {
+        target = m.key;
+        break;
+      }
+    if (!target) throw new Error('no shared cell offering the peanut dish');
+    const read = async () => ({
+      week: await (await bGet(`/api/weeks/${NEXT}`)).text(),
+      options: await Promise.all(
+        bOnly.map(async (m) => (await bGet(`${path(m.key)}/options`)).text()),
+      ),
+    });
+    const refusal = async (key: string, id: string) => {
+      const res = await bPatch(key, id);
+      return { status: res.status, body: await res.text() };
+    };
+    const before = await read();
+    const unknownBefore = await refusal(target, UNKNOWN);
+    expect(unknownBefore.status).toBe(409);
+
+    await prefsOps('a', A_OPS);
+    const stored = await rows();
+    const after = await read();
+    expect(after).toEqual(before);
+    // ("tomate" is also a synthetic recipe name, so only the prefs vocabulary is checked.)
+    for (const text of [after.week, ...after.options])
+      expect(text).not.toMatch(/peanuts|lactose|"allergy"|"smallOk"|smallOkWeeklyCap/);
+    // A's allergy now refuses the peanut dish on the shared cell: the same answer as an unknown id.
+    const refused = await refusal(target, s.peanut);
+    expect(refused).toEqual(unknownBefore);
+    expect(await refusal(target, UNKNOWN)).toEqual(unknownBefore);
+    expect(await rows()).toEqual(stored);
+
+    // Without A's peanut allergy the same swap goes through: the refusal above was A's prefs.
+    await prefsOps('a', [{ op: 'setSensitivity', id: 'peanuts', level: null }]);
+    expect((await bPatch(target, s.peanut)).status).toBe(200);
+  });
+});
+
+describe("Own plan-fit badges read only the viewer's own prefs (S1)", () => {
+  async function plansForBoth() {
+    for (const id of [hh.ids.personA, hh.ids.personB])
+      await seedActivePlan(
+        scopedDb(t.db, await scopeForPerson(t.db, id)),
+        SYNTHETIC_PLAN,
+        '2026-02-01',
+      );
+  }
+  const fitsOf = async (who: Who) => {
+    const res = await api(hh.h.app, 'GET', `/api/weeks/${NEXT}`, { cookie: cookie(who) });
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { week: { mine: { fits: Record<string, string> } } }).week.mine
+      .fits;
+  };
+
+  it("each viewer's badge gets their own sensitivities and excluded foods, never the other's", async () => {
+    await seedRecipes();
+    await plansForBoth();
+    await prefsOps('a', A_OPS);
+    await prefsOps('b', [{ op: 'setSensitivity', id: 'fish', level: 'strict' }]);
+    expect((await generate('a', null)).status).toBe(201);
+    planned.fitsPrefs = [];
+    expect(Object.keys(await fitsOf('a')).length).toBeGreaterThan(0);
+    expect(Object.keys(await fitsOf('b')).length).toBeGreaterThan(0);
+    expect(planned.fitsPrefs).toEqual([
+      {
+        viewer: hh.ids.personA,
+        person: {
+          sensitivities: [
+            { id: 'peanuts', level: 'allergy' },
+            { id: 'lactose', level: 'smallOk' },
+          ],
+          excludedFoodIds: ['tomate'],
+        },
+      },
+      {
+        viewer: hh.ids.personB,
+        person: { sensitivities: [{ id: 'fish', level: 'strict' }], excludedFoodIds: [] },
+      },
+    ]);
+  });
+
+  it("B's badges are byte-identical when A's prefs change", async () => {
+    await seedRecipes();
+    await plansForBoth();
+    expect((await generate('a', null)).status).toBe(201);
+    const read = async () =>
+      (await api(hh.h.app, 'GET', `/api/weeks/${NEXT}`, { cookie: cookie('b') })).text();
+    const before = await read();
+    expect(Object.keys(await fitsOf('b')).length).toBeGreaterThan(0);
+    await prefsOps('a', [
+      ...A_OPS,
+      { op: 'setSensitivity', id: 'fish', level: 'allergy' },
+      { op: 'setExcludedFood', foodId: 'leite-meio-gordo', excluded: true },
+    ]);
+    expect(await read()).toBe(before);
+  });
+
+  it('an invalid stored prefs doc of the viewer makes their week read a 500 (codes only)', async () => {
+    await seedRecipes();
+    await plansForBoth();
+    expect((await generate('a', null)).status).toBe(201);
+    await t.query(
+      `insert into food_prefs (person_id, doc) values ('${hh.ids.personB}', '{"v":2}')`,
+    );
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const res = await api(hh.h.app, 'GET', `/api/weeks/${NEXT}`, { cookie: cookie('b') });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'internal' });
+    const lines = log.mock.calls.map((c) => c.map(String).join(' '));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^prefs_doc_invalid(:[a-zA-Z]+)+$/);
   });
 });

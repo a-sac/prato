@@ -603,10 +603,11 @@ export function checkPersonal(
 }
 
 /**
- * How far `memberId` is over each count-rule `max` (key: rule id and period) and over their weekly
- * `smallOk` cap (key `smallOk`), with the totals `checkPersonal` tallies (lunches and dinners they
- * eat plus their judged personal meals; a group counts the plan's portions on a lunch or dinner and
- * the recipe's on a personal meal). Only overages above zero are listed. Private to that member:
+ * How far `memberId` is over each count-rule `max` (key: rule id and period), with the totals
+ * `checkPersonal` tallies (lunches and dinners they eat plus their judged personal meals; a group
+ * counts the plan's portions on a lunch or dinner and the recipe's on a personal meal). Only
+ * overages above zero are listed. The weekly `smallOk` cap is not here: one dish adds 1 to it
+ * wherever it sits, so the swap gate's `worseFor` already judges its growth exactly. Private to that member:
  * the swap gate compares it before and after a swap of theirs (028b), never shows it.
  */
 export function personalOverages(
@@ -623,7 +624,6 @@ export function personalOverages(
     for (const [k, n] of x.counts)
       if (k.startsWith(`${rule.id}\u0000`) && n > rule.max + FIT_EPSILON) out.set(k, n - rule.max);
   }
-  if (x.smallOk > x.cap) out.set('smallOk', x.smallOk - x.cap);
   return out;
 }
 

@@ -1,7 +1,8 @@
 /**
  * Spec 028 Privacy and Token budget (028b): food prefs are app-only. In production server code,
  * only `server/prefs/store.ts` and the trusted planner (`server/db/weeks.ts`) read the
- * `food_prefs` table; only the prefs route imports the store's writers; and nothing under
+ * `food_prefs` table; only the prefs route imports the store's writers (others take only the
+ * caller-only read hooks or the error class); and nothing under
  * `server/mcp/**` reaches the store except through the caller-only `ownSensitivities` hook.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -53,8 +54,11 @@ describe('food prefs boundary (028b)', () => {
     const hookOnly = (clause: string) => /^\{\s*ownSensitivities\s*\}$/.test(clause);
     for (const f of files.filter((x) => x.startsWith('server/mcp/')))
       for (const clause of storeImports(f)) expect(hookOnly(clause), f).toBe(true);
-    // Anything beyond the caller-only hook (read, write, plan check) is the prefs route's alone.
-    expect(files.filter((f) => storeImports(f).some((c) => !hookOnly(c)))).toEqual([
+    // Elsewhere: the caller-only read hooks (no person argument, `sdb.own` only) and the error class.
+    const ownOnly = (clause: string) =>
+      /^\{\s*(ownSensitivities|ownAvoidPrefs|StoredPrefsInvalid)\s*\}$/.test(clause);
+    // Anything beyond those (read, write, plan check) is the prefs route's alone.
+    expect(files.filter((f) => storeImports(f).some((c) => !ownOnly(c)))).toEqual([
       'server/routes/prefs.ts',
     ]);
   });

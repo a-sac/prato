@@ -37,6 +37,19 @@ export async function insertOnce(run: () => Promise<unknown>): Promise<boolean> 
   }
 }
 
+/**
+ * Loads a read row: no row is `load(null)` (the defaults); a present row whose doc is nullish (a
+ * jsonb `null`) is invalid, so it fails closed instead of reading as the defaults.
+ */
+function loadRow<T, I>(
+  stored: { doc: unknown } | null,
+  load: (raw: unknown) => Loaded<T, I>,
+): Loaded<T, I> {
+  if (!stored) return load(null);
+  if (stored.doc === null || stored.doc === undefined) return { ok: false };
+  return load(stored.doc);
+}
+
 /** `invalid` builds the error thrown for a stored document that fails `load`. */
 export async function readDoc<T, I>(
   row: DocRow,
@@ -44,7 +57,7 @@ export async function readDoc<T, I>(
   invalid: (issues: readonly I[] | undefined) => Error,
 ): Promise<{ value: T; rev: number }> {
   const stored = await row.read();
-  const r = load(stored?.doc ?? null);
+  const r = loadRow(stored, load);
   if (!r.ok) throw invalid(r.issues);
   return { value: r.value, rev: stored?.rev ?? 0 };
 }
@@ -58,7 +71,7 @@ export async function casWrite<T, I>(
 ): Promise<DocWriteResult<T, I>> {
   for (let attempt = 0; attempt <= DOC_WRITE_RETRIES; attempt++) {
     const stored = await row.read();
-    const current = load(stored?.doc ?? null);
+    const current = loadRow(stored, load);
     if (!current.ok) throw invalid(current.issues);
     const next = apply(current.value);
     if (!next.ok) return { ok: false, code: 'invalid', issues: next.issues ?? [] };

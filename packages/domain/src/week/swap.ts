@@ -351,12 +351,12 @@ function worseFor(
  * the viewer's swaps. Counted after the swap: every shared violation not in `before` (code, key and
  * rule) or on the swapped key; for each member who eats the swapped meal (the viewer included),
  * all of their violations when the swap makes their state worse (`worseFor`, and for the viewer's
- * own personal meal `ownGrew`: one of their `max` or cap overages grows), none otherwise; for a
- * member who does not eat it (the viewer included), only a violation new to their baseline. On an
- * own single-eater cell or own personal meal no other member's data is judged at all: the swap
- * cannot touch it.
+ * own personal meal `ownGrew`: one of their `max` overages grows), none otherwise; for a
+ * member who does not eat it, only a violation new to their baseline. On an own single-eater cell
+ * or own personal meal the other member does not eat it, and the swap cannot add a violation of
+ * theirs, so none of their data blocks it. Exported for its unit test only (not from the index).
  */
-function introduced(
+export function introduced(
   before: WeekCheck,
   after: WeekCheck,
   target: SwapTarget,
@@ -370,7 +370,6 @@ function introduced(
   const key = target.meal.key;
   const priorShared = new Set(before.shared.map(violationId));
   const shared = after.shared.filter((v) => v.key === key || !priorShared.has(violationId(v)));
-  const ownTarget = target.kind === 'personal' || target.meal.kind !== 'shared';
   const cellDates = new Map(next.meals.map((m) => [m.key, m.date]));
   const cellKeys = new Set(cellDates.keys());
   const personal: Record<PersonId, WeekCheck['personal'][PersonId]> = {};
@@ -378,8 +377,6 @@ function introduced(
     target.kind === 'personal' ? id === viewer : target.meal.eaters.includes(id);
   for (const [id, list] of Object.entries(after.personal)) {
     if (list.length === 0) continue;
-    // On an own cell or personal meal no other member's data is judged: the swap cannot touch it.
-    if (id !== viewer && ownTarget) continue;
     const theirs = new Map((hasOwn(next.persons, id)?.meals ?? []).map((m) => [m.key, m.date]));
     const dateOf = (k: string) => cellDates.get(k) ?? theirs.get(k);
     const p = prepared.find((e) => e.eater.memberId === id);
@@ -409,10 +406,11 @@ function introduced(
 }
 
 /**
- * Whether a swap of the viewer's own personal meal grows one of the viewer's `max` or `smallOk`
- * cap overages (028b). `worseFor` reads a group rule as unchanged by any filled dish, which holds
- * for a lunch or dinner (the plan's portions) but not for a personal meal (the recipe's portions),
- * so the totals are compared here: a new or larger overage is refused, a lower one is not.
+ * Whether a swap of the viewer's own personal meal grows one of the viewer's `max` overages (028b).
+ * `worseFor` reads a group rule as unchanged by any filled dish, which holds for a lunch or dinner
+ * (the plan's portions) but not for a personal meal (the recipe's portions), so the totals are
+ * compared here: a new or larger overage is refused, a lower one is not. (The `smallOk` cap counts
+ * 1 per dish anywhere, so `worseFor` judges it exactly.)
  */
 function ownOverageGrew(
   input: PlannerInput,

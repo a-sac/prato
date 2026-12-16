@@ -13,7 +13,13 @@ import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { scopeForPerson } from '../db/test/scope.ts';
 import type { ScopeEnv } from '../http/scope.ts';
 import { prefsRoutes } from '../routes/prefs.ts';
-import { ownSensitivities, readFoodPrefs, StoredPrefsInvalid, writeFoodPrefsOps } from './store.ts';
+import {
+  ownAvoidPrefs,
+  ownSensitivities,
+  readFoodPrefs,
+  StoredPrefsInvalid,
+  writeFoodPrefsOps,
+} from './store.ts';
 
 let t: TestDb;
 let ids: SeededHouseholds;
@@ -163,5 +169,50 @@ describe('AC8 ownSensitivities', () => {
     const err = await ownSensitivities(await sdbOf(ids.personA)).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(StoredPrefsInvalid);
     expect((err as StoredPrefsInvalid).codes.length).toBeGreaterThan(0);
+  });
+});
+
+describe('ownAvoidPrefs (033d badge, 028b)', () => {
+  it("returns only the caller's own sensitivities and excluded foods; defaults without a row", async () => {
+    const a = await sdbOf(ids.personA);
+    await writeFoodPrefsOps(
+      a,
+      [allergy, smallOk, { op: 'setExcludedFood', foodId: 'tomate', excluded: true }],
+      isFood,
+    );
+    expect(await ownAvoidPrefs(a)).toEqual({
+      sensitivities: [
+        { id: 'peanuts', level: 'allergy' },
+        { id: 'lactose', level: 'smallOk' },
+      ],
+      excludedFoodIds: ['tomate'],
+    });
+    expect(await ownAvoidPrefs(await sdbOf(ids.personB))).toEqual({
+      sensitivities: [],
+      excludedFoodIds: [],
+    });
+  });
+});
+
+describe('a present row whose doc is nullish fails closed (N1)', () => {
+  beforeEach(async () => {
+    // Test seam: the table's check forbids a non-object doc; drop it to reach the defensive path.
+    await t.query('alter table food_prefs drop constraint food_prefs_doc_check');
+    await t.query(
+      `insert into food_prefs (person_id, doc, rev) values ('${ids.personA}', 'null'::jsonb, 4)`,
+    );
+  });
+
+  it('every read and write of it throws StoredPrefsInvalid and nothing is written', async () => {
+    const a = await sdbOf(ids.personA);
+    const before = await rows();
+    for (const run of [
+      () => readFoodPrefs(a),
+      () => writeFoodPrefsOps(a, [allergy], isFood),
+      () => ownSensitivities(a),
+      () => ownAvoidPrefs(a),
+    ])
+      expect(await run().catch((e: unknown) => e)).toBeInstanceOf(StoredPrefsInvalid);
+    expect(await rows()).toEqual(before);
   });
 });

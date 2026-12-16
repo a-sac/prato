@@ -209,6 +209,8 @@ export function weekPlanningOps(db: Db, scope: Scope): WeekPlanning {
         .where(inArray(foodPrefs.personId, memberIds));
       const foodPrefsOf = new Map<string, ValidFoodPrefs>();
       for (const r of stored) {
+        // A present row with a nullish doc is invalid too (never read as the defaults).
+        if (r.doc === null || r.doc === undefined) throw new StoredWeekInvalid(['prefs:nullDoc']);
         const loaded = loadFoodPrefs(r.doc);
         if (!loaded.ok)
           throw new StoredWeekInvalid((loaded.issues ?? []).map((i) => `prefs:${i.code}`));

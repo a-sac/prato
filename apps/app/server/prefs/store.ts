@@ -75,6 +75,16 @@ export async function hasActivePlan(sdb: ScopedDb): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** The caller's own validated prefs via `sdb.own`; a present row with a nullish doc fails closed. */
+async function ownLoaded(sdb: Pick<ScopedDb, 'own'>): Promise<ValidFoodPrefs> {
+  const [row] = await sdb.own.select('food_prefs', { limit: 1 });
+  // A present row with a nullish doc fails closed (never "no sensitivities").
+  if (row && (row.doc === null || row.doc === undefined)) throw invalid(undefined);
+  const loaded = loadFoodPrefs(row?.doc ?? null);
+  if (!loaded.ok) throw invalid(loaded.issues);
+  return loaded.value;
+}
+
 /**
  * 025i1's hook (spec 028 AC8): the caller's own stored sensitivities, `[]` without a row. It takes
  * no person argument, so it can never return the other member's. A stored doc that fails to load
@@ -83,8 +93,21 @@ export async function hasActivePlan(sdb: ScopedDb): Promise<boolean> {
 export async function ownSensitivities(
   sdb: Pick<ScopedDb, 'own'>,
 ): Promise<{ id: Sensitivity; level: SensitivityLevel }[]> {
-  const [row] = await sdb.own.select('food_prefs', { limit: 1 });
-  const loaded = loadFoodPrefs(row?.doc ?? null);
-  if (!loaded.ok) throw invalid(loaded.issues);
-  return loaded.value.sensitivities.map((s) => ({ id: s.id, level: s.level }));
+  return (await ownLoaded(sdb)).sensitivities.map((s) => ({ id: s.id, level: s.level }));
+}
+
+/**
+ * The caller's own sensitivities and excluded foods for their plan-fit badge (033d, 028b). Like
+ * `ownSensitivities` it takes no person argument and reads only `sdb.own`; a stored doc that
+ * fails to load throws `StoredPrefsInvalid`.
+ */
+export async function ownAvoidPrefs(sdb: Pick<ScopedDb, 'own'>): Promise<{
+  sensitivities: { id: Sensitivity; level: SensitivityLevel }[];
+  excludedFoodIds: string[];
+}> {
+  const prefs = await ownLoaded(sdb);
+  return {
+    sensitivities: prefs.sensitivities.map((s) => ({ id: s.id, level: s.level })),
+    excludedFoodIds: [...prefs.excludedFoodIds],
+  };
 }

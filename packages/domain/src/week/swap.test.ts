@@ -19,7 +19,7 @@ import type { PlanRulesContent } from '../plan-rules/types';
 import { cellKey } from '../planner/cells';
 import { checkAll, isWeekValid } from '../planner';
 import { personalKey } from '../planner/personal';
-import type { Eater, PlannerInput, WeekCheck } from '../planner/types';
+import type { Eater, PersonalMeal, PlannedMeal, PlannerInput, WeekCheck } from '../planner/types';
 import {
   applySwap,
   defaultEater,
@@ -37,6 +37,7 @@ import {
   type PersonWeekDoc,
   type WeekDoc,
 } from '.';
+import { introduced } from './swap';
 
 const MORE = [
   ...RECIPES,
@@ -639,6 +640,7 @@ describe('swap gate judges each member only on meals they eat (028b review)', ()
       recipe('r-milk', { contains: ['milk'] }),
       recipe('r-milk2', { contains: ['milk'] }),
       recipe('r-egg', { contains: ['eggs'] }),
+      recipe('r-fish', { contains: ['fish'] }),
     ],
     eaters: [
       {
@@ -646,7 +648,15 @@ describe('swap gate judges each member only on meals they eat (028b review)', ()
         sensitivities: [{ id: 'milk', level: 'smallOk' }],
         smallOkWeeklyCap: 0,
       },
-      { ...defaultEater(B, null), sensitivities: [{ id: 'eggs', level: 'allergy' }] },
+      {
+        ...defaultEater(B, null),
+        // The allergy is filtered by `eligible` before the gate; the `smallOk` cap reaches it.
+        sensitivities: [
+          { id: 'eggs', level: 'allergy' },
+          { id: 'fish', level: 'smallOk' },
+        ],
+        smallOkWeeklyCap: 0,
+      },
     ],
   });
   const { household, persons } = build(inp);
@@ -692,6 +702,22 @@ describe('swap gate judges each member only on meals they eat (028b review)', ()
     expect(swap(SHARED, 'r-egg')).toEqual({ ok: false, error: 'notAnOption' });
     expect(swap(SHARED, 'r-milk2')).toEqual({ ok: false, error: 'notAnOption' });
     expect(swap(SHARED, 'r-004').ok).toBe(true);
+  });
+
+  it("a shared cell: the other eater's cap is judged by the gate, with the same answer as an unknown id", () => {
+    // r-fish passes `eligible` (a `smallOk` dish is no hard hit): with B's cap at 1 it is listed,
+    // so at cap 0 it is the gate on the substituted week that refuses it.
+    const roomy = {
+      ...inp,
+      eaters: inp.eaters.map((e) => (e.memberId === B ? { ...e, smallOkWeeklyCap: 1 } : e)),
+    };
+    expect(swapOptions(roomy, stored, persons, SHARED, A, 100)).toContain('r-fish');
+    expect(ids(SHARED)).not.toContain('r-fish');
+    expect(swap(SHARED, 'r-fish')).toEqual(swap(SHARED, 'r-unknown'));
+    expect(swap(SHARED, 'r-fish')).toEqual({ ok: false, error: 'notAnOption' });
+    // B does not eat A's lunch box: B's cap does not narrow it.
+    expect(ids(A_BOX)).toContain('r-fish');
+    expect(swap(A_BOX, 'r-fish').ok).toBe(true);
   });
 });
 
@@ -1195,6 +1221,7 @@ describe('swapOptions privacy (033d AC6)', () => {
 });
 
 describe('planFitsOf (033d own badges)', () => {
+  const NO_PREFS = { sensitivities: [], excludedFoodIds: [] };
   it("gives the viewer's own plan fit per own cell and personal meal, nothing without a plan", () => {
     const inp = plannerInput({ recipes: MORE }, [defaultEater(A, PLAN), defaultEater(B, null)]);
     const { household, persons } = build(inp);
@@ -1206,6 +1233,7 @@ describe('planFitsOf (033d own badges)', () => {
       inp.recipes,
       inp.categoryOfFood,
       inp.containsOfFood,
+      NO_PREFS,
     );
     const ownKeys = new Set([
       ...household.meals.filter((m) => m.eaters.includes(A)).map((m) => m.key),
@@ -1219,8 +1247,131 @@ describe('planFitsOf (033d own badges)', () => {
     // The synthetic recipes are an exact lunch for PLAN.
     expect(fits[cellKey(addDays(START, 2), 'lunch', 'shared', null)]).toBe('within');
     expect(
-      planFitsOf(B, household, persons[B] ?? null, null, inp.recipes, {}, inp.containsOfFood),
+      planFitsOf(
+        B,
+        household,
+        persons[B] ?? null,
+        null,
+        inp.recipes,
+        {},
+        inp.containsOfFood,
+        NO_PREFS,
+      ),
     ).toEqual({});
-    expect(planFitsOf(A, household, null, PLAN, inp.recipes, {}, {})).toEqual({});
+    expect(planFitsOf(A, household, null, PLAN, inp.recipes, {}, {}, NO_PREFS)).toEqual({});
+  });
+
+  it("028b: the viewer's own prefs drop a plan equivalent they avoid, so the meal reads outside", () => {
+    // No oil in any recipe: the fat portion comes from a plan component (`f-oil`).
+    const lean = MORE.map((r) => ({
+      ...r,
+      ingredients: r.ingredients.filter((i) => i.foodId !== 'f-oil'),
+    }));
+    const inp = plannerInput({ recipes: lean }, [defaultEater(A, PLAN), defaultEater(B, null)]);
+    const { household, persons } = build(inp);
+    const lunch = cellKey(addDays(START, 2), 'lunch', 'shared', null);
+    const fitsWith = (person: {
+      sensitivities: Eater['sensitivities'];
+      excludedFoodIds: string[];
+    }) =>
+      planFitsOf(
+        A,
+        household,
+        persons[A] ?? null,
+        PLAN,
+        inp.recipes,
+        inp.categoryOfFood,
+        inp.containsOfFood,
+        person,
+      );
+    expect(fitsWith(NO_PREFS)[lunch]).toBe('within');
+    // `f-oil` is the only equivalent of PLAN's fat group: excluding it leaves the lunch below plan.
+    expect(fitsWith({ sensitivities: [], excludedFoodIds: ['f-oil'] })[lunch]).toBe('outside');
+    // An excluded food outside the plan's groups changes nothing.
+    expect(fitsWith({ sensitivities: [], excludedFoodIds: ['f-other'] })[lunch]).toBe('within');
+  });
+});
+
+describe('introduced (033d, 028b): who is judged on a swap', () => {
+  const KEY = 'k-swapped';
+  const OTHER = 'k-other';
+  const cell = (eaters: string[], kind: PlannedMeal['kind']): PlannedMeal => ({
+    key: KEY,
+    date: START,
+    meal: 'dinner',
+    kind,
+    eaters,
+    cook: eaters[0] ?? null,
+    minutes: 30,
+    recipeId: 'r-001',
+    leftoverOf: null,
+    cooksFor: [KEY],
+    why: [],
+  });
+  const personalMeal: PersonalMeal = {
+    key: KEY,
+    date: START,
+    slot: 'breakfast',
+    recipeId: 'r-bfast',
+    scale: 1,
+    items: [],
+    gaps: [],
+    fit: null,
+    why: [],
+  };
+  const run = (
+    target: Parameters<typeof introduced>[2],
+    before: WeekCheck,
+    after: WeekCheck,
+    ownGrew = false,
+  ) =>
+    introduced(
+      before,
+      after,
+      target,
+      A,
+      [],
+      { meals: target.kind === 'cell' ? [target.meal] : [], persons: {} },
+      undefined,
+      recipe('r-new'),
+      ownGrew,
+    );
+  const stale = { code: 'sensitivity' as const, key: OTHER };
+  const fresh = { code: 'excluded' as const, key: OTHER };
+
+  it('a non-eater (own single-eater cell): a stored violation of theirs is ignored, only a new one counts', () => {
+    const target = { kind: 'cell' as const, meal: cell([A], 'lunchbox') };
+    const before: WeekCheck = { shared: [], personal: { [B]: [stale] } };
+    expect(run(target, before, { shared: [], personal: { [B]: [stale] } }).personal).toEqual({});
+    expect(run(target, before, { shared: [], personal: { [B]: [stale, fresh] } }).personal).toEqual(
+      { [B]: [stale, fresh] },
+    );
+  });
+
+  it('a non-eater (own personal meal): eats() is the viewer alone', () => {
+    const target = { kind: 'personal' as const, meal: personalMeal };
+    const before: WeekCheck = { shared: [], personal: { [A]: [stale], [B]: [stale] } };
+    const after: WeekCheck = { shared: [], personal: { [A]: [stale], [B]: [stale] } };
+    // Neither grew: the viewer's stored violation is not worse, B is not touched.
+    expect(run(target, before, after).personal).toEqual({});
+    // The viewer eats it: a grown overage blocks with all of their violations; B still not.
+    expect(run(target, before, after, true).personal).toEqual({ [A]: [stale] });
+  });
+
+  it('an eater of a shared cell: a violation on the swapped key counts even if stored before', () => {
+    const target = { kind: 'cell' as const, meal: cell([A, B], 'shared') };
+    const onKey = { code: 'sensitivity' as const, key: KEY };
+    const before: WeekCheck = { shared: [], personal: { [B]: [onKey] } };
+    expect(run(target, before, { shared: [], personal: { [B]: [onKey] } }).personal).toEqual({
+      [B]: [onKey],
+    });
+    // A stored violation elsewhere is not made worse by this swap.
+    expect(
+      run(
+        target,
+        { shared: [], personal: { [B]: [stale] } },
+        { shared: [], personal: { [B]: [stale] } },
+      ).personal,
+    ).toEqual({});
   });
 });
