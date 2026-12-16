@@ -176,6 +176,24 @@ export const ROW_ARBITRARIES: { [N in ScopedTableName]: ArbitraryFor<N> } = {
     maxPerScope: 1,
   },
   // 025d: one plan-fit document per person; `doc` is the synthetic empty document.
+  // 028: one food-prefs document per person; `doc` is the synthetic default document.
+  food_prefs: {
+    insert: fc.record({
+      doc: fc.constant({
+        v: 1,
+        sensitivities: [],
+        excludedFoodIds: [],
+        smallOkWeeklyCap: null,
+        avoidTags: [],
+        personalSlots: null,
+        taste: {},
+        onboarding: { status: 'new', done: [] },
+      }),
+      rev: fc.nat({ max: 1000 }),
+    }),
+    update: fc.nat({ max: 1000 }).map((rev) => ({ rev })),
+    maxPerScope: 1,
+  },
   plan_fit: {
     insert: fc.record({
       doc: fc.constant({ v: 1, timeline: [], prefs: { enabled: true, ack: null } }),
