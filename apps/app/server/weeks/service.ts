@@ -540,7 +540,13 @@ export async function generate(
   );
   // The bank alone never makes a week (027e AC6).
   if (!input.recipes.some((r) => r.known)) return fail('NO_RECIPES');
-  const generated = generateWeek(input);
+  // 032a plans leftovers for eaters who accept them; until 032c wires each member's
+  // `eats_leftovers` (and its week snapshot), every week is generated fresh as before. Only
+  // generation opts out: the gates leave it absent (= accepts), so stored leftovers stay valid.
+  const generated = generateWeek({
+    ...input,
+    eaters: input.eaters.map((e) => ({ ...e, acceptsLeftovers: false })),
+  });
   if (!generated.ok) throw new WeekGenerateInvalid();
   const noPlan = new Set(input.eaters.filter((e) => e.rules === null).map((e) => e.memberId));
   // From today on; a no-plan member's slot recipes at their usual portion (031b).
