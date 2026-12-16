@@ -196,3 +196,4 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-16 | 028a hardening: dense cap property (54% of runs hit the cap; first-id mutant killed), total validation on sparse arrays, branded `ValidFoodPrefs`, lunch-box coverage | done | PR #212 | 1 | ADR-110 |
 | 2026-12-16 | 062e `/compras/talao` receipt screen: pick, read on device, review matches, "Guardar N preços", Desfazer; 062b carry items; budget mismatch carried to 062f | done | PR #200 | 3 | ADR-117 |
 | 2026-12-16 | 064d Lojas settings section (weekly budget, main store), onboarding step description for 028f, e2e; restore on failed removal, single offline notice; 064 complete | done | PR #206 | 4 | ADR-118 |
+| 2026-12-16 | 063c Claude records prices over MCP (manual + web, low-confidence web prices), `atualizar-precos` prompt; e2e store/product isolation; 063 complete | done | PR #207 | 3 | ADR-119 |
