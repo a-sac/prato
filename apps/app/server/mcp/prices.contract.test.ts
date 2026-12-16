@@ -234,6 +234,15 @@ describe('prices stale', () => {
   });
 });
 
+describe('prices stale ordering (AC4)', () => {
+  it('lists the items by money at stake: old before missing before unpriced when scores tie', async () => {
+    const r = await call('a', { action: 'stale' });
+    const why = (r.json.items as unknown[][]).map((i) => i[5]);
+    expect(why.indexOf('unpriced')).toBeGreaterThan(why.indexOf('old'));
+    expect(why.indexOf('unpriced')).toBeGreaterThan(why.indexOf('missing'));
+  });
+});
+
 describe('prices input', () => {
   it('store on estimate is badShape at its name', async () => {
     const r = await call('a', { action: 'estimate', store: 'X' });
@@ -253,17 +262,35 @@ describe('prices input', () => {
     },
   );
 
-  it('record is not available yet (063c)', async () => {
-    const r = await call('a', { action: 'record' });
+  it.each([
+    [{ action: 'estimate', origin: 'web' }, 'origin'],
+    [{ action: 'stale', prices: [{}] }, 'prices'],
+    [{ action: 'record', prices: [{}] }, 'origin'],
+    [{ action: 'record', origin: 'web' }, 'prices'],
+    [{ action: 'record', origin: 'web', store: 'X', prices: [{}] }, 'store'],
+  ])('a stray or missing argument is badShape at its name: %j', async (args, path) => {
+    const r = await call('a', args);
     expect(r.isError).toBe(true);
+    expect(r.json).toMatchObject({ error: 'invalid', issues: [{ code: 'badShape', path }] });
   });
 
-  it('is read-only, idempotent and closed-world, within its definition budget', async () => {
+  it('prices outside 1 to 20 is an input validation error', async () => {
+    const r = await call('a', { action: 'record', origin: 'web', prices: [] });
+    expect(r.text).toContain('Input validation error');
+    const big = await call('a', {
+      action: 'record',
+      origin: 'web',
+      prices: Array.from({ length: 21 }, () => ({})),
+    });
+    expect(big.text).toContain('Input validation error');
+  });
+
+  it('is idempotent and closed-world, not read-only, within its definition budget', async () => {
     const c = await connectMcp(w.h.app, w.tokens.a);
     try {
       const def = (await c.listTools()).tools.find((x) => x.name === 'prices');
       expect(def?.annotations).toMatchObject({
-        readOnlyHint: true,
+        readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: true,
         openWorldHint: false,

@@ -184,3 +184,4 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-15 | 027d Bank in planner, domain: `bank:` refs on shared cells only, `bankCandidates`, `novelty.strict` (max 2 new), loader rule, `adoptBankRefs`; property tests; security review clean | done | PR #203 | 1 | ADR-109, ADR-120 |
 | 2026-12-15 | 064c "Custo estimado" card + weekly budget bar in Compras (lazy chunk, ranges only, neutral budget states) | done | PR #201 | 3 | ADR-118 |
 | 2026-12-15 | 063b `prices` tool `estimate` + `stale` (read-only), `readEstimate` data source, budget samples, household twin-run privacy tests; 2 test gaps carried to 063c | done | PR #202 | 3 | ADR-119 |
+| 2026-12-16 | 063c `prices` `record` (untrusted `recordPrices`), `atualizar-precos` prompt, docs, budget samples; next-week fallback test (AC2) carried | in-review | | 1 | ADR-119 |
