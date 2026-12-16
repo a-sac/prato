@@ -19,11 +19,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // under the 1 kB ADR-114 limit), so the budget is 202 kB with 0.86 kB of headroom left.
 // 027f: the bank-in-planner strings and Semana/DayCard wiring on top of develop measure 204.158
 // (064d and 063c included) measured 204.158 before merging 062e and 064c; merged with them CI
-// measures 205.276, so the cap is 205.3 (measured delta only).
+// measured 205.276 in CI; on top of 028d it measures 205.314 (CI +-0.04), so the cap is 205.4 (measured
+// delta only).
 // 064d took first render to 201.14 kB; 062e plus 064c measure 202.916 kB, so the cap is
 // 202.916 + 2 = 204.916, rounded up to 205 (ADR-114, ADR-117 amendment 062f). 064d's unmeasured
 // 204 was replaced by this measured figure.
-const BUDGET = { firstRender: 205.3, lazyRoute: 40, css: 10 } as const;
+// 028d: the Preferências alimentares and Receitas novas strings (the prefs adapter loads lazily)
+// measure 204.564 on top of that, so 205 still holds (before 027f).
+const BUDGET = { firstRender: 205.4, lazyRoute: 40, css: 10 } as const;
 // 062d: named exceptions to the 40 kB lazy rule (gzip kB), and the self-hosted OCR download.
 const RECEIPT_BUDGET = { pdfChunk: 150, ocrGlue: 15, pdfWorker: 400, ocrDownloadMB: 6 } as const;
 const kB = (code: string | Uint8Array) => gzipSync(code).length / 1000;

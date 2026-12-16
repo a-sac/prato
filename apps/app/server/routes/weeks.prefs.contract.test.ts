@@ -494,6 +494,53 @@ describe('Privacy: twin runs', () => {
   });
 });
 
+describe("Privacy (028d): a member's avoid tags and personal slots never reach the other", () => {
+  const READS = [
+    `/api/weeks/${NEXT}`,
+    '/api/me',
+    '/api/household',
+    '/api/household/context',
+    '/api/me/food-prefs',
+    '/api/me/context',
+  ];
+  const norm = (text: string) => text.replace(/"rev":\d+/g, '"rev":0');
+
+  it.each<[Who, Who]>([
+    ['a', 'b'],
+    ['b', 'a'],
+  ])('%s writes, %s reads byte-identical answers', async (writer, reader) => {
+    await seedRecipes();
+    await aOutForDinner();
+    let rev: number | null = null;
+    const read = async () => {
+      const gen = await generate(reader, rev);
+      expect(gen.status).toBe(201);
+      const text = await gen.text();
+      rev = (JSON.parse(text) as { week: { rev: number } }).week.rev;
+      const rest = await Promise.all(
+        READS.map(async (p) => (await api(hh.h.app, 'GET', p, { cookie: cookie(reader) })).text()),
+      );
+      return [text, ...rest].map(norm);
+    };
+    const before = await read();
+    // Tags no synthetic recipe carries, so the writer's own picks do not move either.
+    await prefsOps(writer, [
+      { op: 'setAvoidTag', tag: 'spicy', avoid: true },
+      { op: 'setAvoidTag', tag: 'raw', avoid: true },
+      { op: 'setAvoidTag', tag: 'soup', avoid: true },
+    ]);
+    expect(await read()).toEqual(before);
+    await prefsOps(writer, [
+      { op: 'setPersonalSlots', slots: ['breakfast', 'midMorning', 'afternoonSnack', 'supper'] },
+    ]);
+    expect(await read()).toEqual(before);
+    await prefsOps(writer, [{ op: 'setPersonalSlots', slots: [] }]);
+    const after = await read();
+    expect(after).toEqual(before);
+    for (const text of after) expect(text).not.toMatch(/spicy|"raw"|"soup"/);
+  });
+});
+
 describe("Privacy: B's answers on a stored week ignore A's prefs (S2)", () => {
   const UNKNOWN = '00000000-0000-4000-8000-000000000999';
   const path = (key: string) => `/api/weeks/${NEXT}/meals/${encodeURIComponent(key)}`;
@@ -513,6 +560,17 @@ describe("Privacy: B's answers on a stored week ignore A's prefs (S2)", () => {
     const doc = await storedDoc();
     const bOnly = doc.meals.filter((m) => m.eaters.length === 1 && m.eaters[0] === hh.ids.personB);
     expect(bOnly.length).toBe(7);
+    // Options list at most SWAP_LIMITS.options (8) dishes, ranked partly by random recipe ids: with
+    // 11 lunch dishes the peanut one could rank out of every list. Archiving three plain dishes
+    // leaves at most 8 candidates per cell, so the peanut dish is listed whenever its gate passes.
+    const plain = await t.query<{ id: string }>(
+      `select id from recipe where name_key in ('arroz quatro', 'arroz cinco', 'torrada')`,
+    );
+    expect(plain).toHaveLength(3);
+    for (const { id } of plain)
+      expect(
+        (await api(hh.h.app, 'DELETE', `/api/recipes/${id}`, { cookie: cookie('a') })).status,
+      ).toBe(204);
     // A shared cell where, without A's prefs, B may swap in the peanut dish.
     const shared = doc.meals.filter((m) => m.kind === 'shared' && m.eaters.length === 2);
     let target: string | undefined;

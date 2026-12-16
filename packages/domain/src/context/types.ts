@@ -75,6 +75,10 @@ export interface ShoppingSettings {
   readonly mainStoreId: string | null;
 }
 
+/** How many new recipes a week the household wants (028d). Absent on a document = `balanced`. */
+export const NOVELTY_LEVELS = ['none', 'usual', 'balanced', 'adventurous'] as const;
+export type NoveltyLevel = (typeof NOVELTY_LEVELS)[number];
+
 export interface HouseholdContext {
   readonly v: 1;
   readonly equipment: readonly Equipment[];
@@ -95,6 +99,7 @@ export interface HouseholdContext {
   readonly modes: readonly HouseholdMode[];
   readonly events: readonly RecurringEvent[];
   readonly shopping?: ShoppingSettings;
+  readonly novelty?: NoveltyLevel;
 }
 
 export type PrivateMode =

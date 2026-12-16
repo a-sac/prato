@@ -61,6 +61,8 @@ function keys(o: HouseholdOp): string[] {
       return ['shop:budget'];
     case 'setMainStore':
       return ['shop:main'];
+    case 'setNovelty':
+      return ['novelty'];
   }
 }
 

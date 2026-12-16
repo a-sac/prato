@@ -8,6 +8,7 @@ import { CookingSection } from '@/context/CookingSection';
 import { EventsSection } from '@/context/EventsSection';
 import { EquipmentSection } from '@/context/EquipmentSection';
 import { ModesSection } from '@/context/ModesSection';
+import { NoveltySection } from '@/context/NoveltySection';
 import { PatternSection } from '@/context/PatternSection';
 import { householdContextQuery } from '@/context/query';
 import { WeekSection } from '@/context/WeekSection';
@@ -67,6 +68,7 @@ export function Rotina() {
             <RhythmSection stored={ctx.data} />
             <CookingSection stored={ctx.data} members={names.data.members} />
             <PatternSection stored={ctx.data} members={names.data.members} />
+            <NoveltySection stored={ctx.data} />
           </div>
         ) : (
           <DelayedLoadingState />

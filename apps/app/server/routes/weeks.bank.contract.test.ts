@@ -280,6 +280,110 @@ describe('AC6 generate: bank candidates under strict novelty, no copy', () => {
   });
 });
 
+describe('028d novelty level: Rotina "Receitas novas" sets the planner cap', () => {
+  const setNovelty = (who: Who, level: unknown) =>
+    api(who.app, 'POST', '/api/household/context/ops', {
+      cookie: who.cookie,
+      body: { ops: [{ op: 'setNovelty', level }] },
+    });
+
+  it('either member sets it; `none` proposes no idea, `adventurous` lifts the cap to 3', async () => {
+    await seedRecipes();
+    const set = await setNovelty(b(), 'none');
+    expect(set.status).toBe(200);
+    expect(((await set.json()) as { context: { novelty?: string } }).context.novelty).toBe('none');
+    for (const s of [SEED, 1, 2, 3]) {
+      seed = s;
+      expect((await generate(a(), (await storedDocRev()) ?? null)).status).toBe(201);
+      expect(refsOf(await storedDoc())).toEqual([]);
+      expect((spy.inputs.at(-1) as PlannerInput).novelty).toEqual({ maxNew: 0, strict: true });
+    }
+    expect((await setNovelty(a(), 'usual')).status).toBe(200);
+    await generate(a(), (await storedDocRev()) ?? null);
+    expect((spy.inputs.at(-1) as PlannerInput).novelty).toEqual({ maxNew: 1, strict: true });
+    expect(new Set(refsOf(await storedDoc()).map((m) => m.recipeId)).size).toBeLessThanOrEqual(1);
+    expect((await setNovelty(a(), 'adventurous')).status).toBe(200);
+    await generate(a(), (await storedDocRev()) ?? null);
+    expect((spy.inputs.at(-1) as PlannerInput).novelty).toEqual({ maxNew: 3, strict: true });
+  });
+
+  it("an unknown level is a 400 and changes nothing; C never sees H1's level", async () => {
+    const res = await setNovelty(a(), 'wild');
+    expect(res.status).toBe(400);
+    const ctxOf = async (who: Who) =>
+      (
+        (await (
+          await api(who.app, 'GET', '/api/household/context', { cookie: who.cookie })
+        ).json()) as { context: { novelty?: string } }
+      ).context;
+    expect(await ctxOf(a())).not.toHaveProperty('novelty');
+    expect((await setNovelty(a(), 'none')).status).toBe(200);
+    expect((await ctxOf(b())).novelty).toBe('none');
+    expect(await ctxOf(c())).not.toHaveProperty('novelty');
+  });
+});
+
+describe('028d novelty level at approval: the adoption cap follows the current level', () => {
+  const setNovelty = async (level: string) => {
+    const res = await api(a().app, 'POST', '/api/household/context/ops', {
+      cookie: a().cookie,
+      body: { ops: [{ op: 'setNovelty', level }] },
+    });
+    expect(res.status).toBe(200);
+  };
+
+  /** Generates under the default (`balanced`) level until the week holds 2 distinct ideas. */
+  async function twoIdeas(): Promise<{ rev: number; refs: string[] }> {
+    // One own dish and a larger bank, so the planner fills its 2 new-idea slots.
+    bank = new Map(
+      Array.from({ length: 6 }, (_, i) => [
+        `nova-${String(i)}`,
+        prepared(recipe(`Nova ideia ${String(i)}`)),
+      ]),
+    );
+    await addOwn('Arroz um');
+    for (const s of [SEED, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+      seed = s;
+      const res = await generate(a(), (await storedDocRev()) ?? null);
+      expect(res.status).toBe(201);
+      const refs = [...new Set(refsOf(await storedDoc()).flatMap((m) => m.recipeId ?? []))];
+      if (refs.length === 2) return { rev: (await week(res)).rev, refs };
+    }
+    throw new Error('no seed proposes 2 ideas');
+  }
+  const copies = async () =>
+    (await recipeRows()).filter((r) => r.origin === 'bank' && r.archived_at === null);
+
+  it.each([
+    ['none', 0],
+    ['usual', 1],
+    ['adventurous', 2],
+  ] as const)('`%s` at approval adopts %i of 2 ideas; the rest stay refs', async (level, n) => {
+    const { rev, refs } = await twoIdeas();
+    await setNovelty(level);
+    const before = await recipeRows();
+    const res = await approve(a(), rev);
+    expect(res.status).toBe(200);
+    const out = await body(res);
+    if (n === 0) expect(out).not.toHaveProperty('adopted');
+    else expect(out.adopted).toBe(n);
+    expect((await recipeRows()).length - before.length).toBe(n);
+    expect(new Set(refsOf(await storedDoc()).map((m) => m.recipeId)).size).toBe(refs.length - n);
+  });
+
+  it('raising the level after an approval lets the remaining idea be adopted', async () => {
+    const { rev } = await twoIdeas();
+    await setNovelty('usual');
+    expect((await body(await approve(a(), rev))).adopted).toBe(1);
+    expect(await copies()).toHaveLength(1);
+    expect((await approve(a(), rev + 1, false)).status).toBe(200);
+    await setNovelty('adventurous');
+    expect((await body(await approve(a(), rev + 2))).adopted).toBe(1);
+    expect(await copies()).toHaveLength(2);
+    expect(refsOf(await storedDoc())).toEqual([]);
+  });
+});
+
 /** The stored rev of this week, or undefined. */
 async function storedDocRev(): Promise<number | undefined> {
   const [row] = await t.query<{ rev: number }>(
@@ -981,5 +1085,100 @@ describe('Post-commit view failure (027e re-review)', () => {
     expect(errors.mock.calls.map((c) => c.map(String).join(' '))).toEqual([
       'week_adopted_view_failed',
     ]);
+  });
+});
+
+describe('028d follow-up: fresh bank copies never pass 2, at any level and across weeks', () => {
+  const setNovelty = async (level: string) => {
+    const res = await api(a().app, 'POST', '/api/household/context/ops', {
+      cookie: a().cookie,
+      body: { ops: [{ op: 'setNovelty', level }] },
+    });
+    expect(res.status).toBe(200);
+  };
+  const ideas = (prefix: string): [string, PreparedRecipe][] =>
+    Array.from({ length: 6 }, (_, i) => [
+      `${prefix}-${String(i)}`,
+      prepared(recipe(`${prefix} ideia ${String(i)}`)),
+    ]);
+  const freshCopies = async () =>
+    (await recipeRows()).filter((r) => r.bank_id !== null && r.archived_at === null);
+  const distinctRefs = async (start: string) => [
+    ...new Set(refsOf(await storedDoc(start)).flatMap((m) => m.recipeId ?? [])),
+  ];
+
+  /** The first seed whose proposal for `start` holds `n` distinct ideas; its rev and refs. */
+  async function proposal(start: string, n: number): Promise<{ rev: number; refs: string[] }> {
+    for (seed = 1; seed < 60; seed += 1) {
+      const res = await generate(a(), (await storedRev(start)) ?? null, start);
+      expect(res.status).toBe(201);
+      const refs = await distinctRefs(start);
+      if (refs.length === n) return { rev: (await week(res)).rev, refs };
+    }
+    throw new Error(`no seed proposes ${String(n)} ideas`);
+  }
+
+  it('`adventurous` approving 3 ideas adopts 2; the third stays a bank ref', async () => {
+    bank = new Map(ideas('nova'));
+    await addOwn('Arroz um');
+    await setNovelty('adventurous');
+    const { rev, refs } = await proposal(THIS, 3);
+    expect((spy.inputs.at(-1) as PlannerInput).novelty).toEqual({ maxNew: 3, strict: true });
+    const res = await approve(a(), rev);
+    expect(res.status).toBe(200);
+    expect((await body(res)).adopted).toBe(2);
+    expect(await freshCopies()).toHaveLength(2);
+    const left = await distinctRefs(THIS);
+    expect(left).toHaveLength(1);
+    expect(refs).toContain(left[0]);
+    // With the cap spent, the next proposal is offered no bank candidate.
+    spy.inputs = [];
+    expect((await generate(a(), rev + 1)).status).toBe(201);
+    const input = spy.inputs.at(-1) as PlannerInput;
+    expect(input.recipes.some((r) => r.id.startsWith('bank:'))).toBe(false);
+  });
+
+  it('this week and next proposed before either approval: the second approval adopts none', async () => {
+    const one = ideas('esta');
+    const two = ideas('outra');
+    bank = new Map(one);
+    await addOwn('Arroz um');
+    const first = await proposal(THIS, 2);
+    bank = new Map(two);
+    const second = await proposal(NEXT, 2);
+    bank = new Map([...one, ...two]);
+    const a1 = await approve(a(), first.rev, true, THIS);
+    expect(a1.status).toBe(200);
+    expect((await body(a1)).adopted).toBe(2);
+    const a2 = await approve(a(), second.rev, true, NEXT);
+    expect(a2.status).toBe(200);
+    expect((await body(a2)).adopted ?? 0).toBe(0);
+    expect(await freshCopies()).toHaveLength(2);
+    expect(await distinctRefs(NEXT)).toEqual(expect.arrayContaining(second.refs));
+  });
+
+  it('a copy made through "Adicionar" meanwhile leaves room for one adoption across both weeks', async () => {
+    const one = ideas('esta');
+    const two = ideas('outra');
+    bank = new Map(one);
+    await addOwn('Arroz um');
+    const first = await proposal(THIS, 2);
+    bank = new Map(two);
+    const second = await proposal(NEXT, 2);
+    bank = new Map([...one, ...two]);
+    const [real] = [...preparedBank().keys()];
+    if (!real) throw new Error('empty bank');
+    const added = await api(b().app, 'POST', '/api/recipes', {
+      cookie: b().cookie,
+      body: { fromBank: real },
+    });
+    expect(added.status).toBe(201);
+    expect(await freshCopies()).toHaveLength(1);
+    const a1 = await approve(a(), first.rev, true, THIS);
+    expect((await body(a1)).adopted).toBe(1);
+    const a2 = await approve(a(), second.rev, true, NEXT);
+    expect(a2.status).toBe(200);
+    expect((await body(a2)).adopted ?? 0).toBe(0);
+    expect(await freshCopies()).toHaveLength(2);
   });
 });
