@@ -110,7 +110,9 @@ export interface WeekPlanning {
    * Stores a swap in one transaction, CAS on the week's `rev` and on each written person row's
    * `rev` (from `storedPersons`). A cell write replaces the household doc (rev + 1) and the listed
    * members' rows; an `own` write replaces only the caller's row and leaves the week's `rev` as it
-   * is (the other member learns nothing from it), after locking the week row at `expectRev`.
+   * is, after locking the week row at `expectRev`. The other member learns no meal content from it,
+   * but the row's new `rev` changes the source stamp, so their list shows `weekChanged` (042c,
+   * ADR-121 amendment): with two members that reveals that the caller changed something.
    */
   saveCell(
     start: IsoDate,
@@ -369,12 +371,15 @@ export function weekPlanningOps(db: Db, scope: Scope): WeekPlanning {
                 week.rev,
                 rows.map((r) => r.rev),
               ),
-              week: {
-                meals: doc.meals,
-                servings: doc.servings,
-                personalMeals,
-                guests: doc.guests ?? [],
-              },
+              week: serverOnly(
+                {
+                  meals: doc.meals,
+                  servings: doc.servings,
+                  personalMeals,
+                  guests: doc.guests ?? [],
+                },
+                'grocery_input_not_serialisable',
+              ),
             },
             'grocery_input_not_serialisable',
           ) as unknown as GroceryInput;
