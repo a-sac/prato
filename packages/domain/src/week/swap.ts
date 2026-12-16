@@ -349,10 +349,10 @@ function worseFor(
  * The violations a swap introduces (spec 033d, ADR-042), so that a stored week already broken by
  * someone's later private change (a new plan, a sensitivity) neither blocks nor reveals itself on
  * the viewer's swaps. Counted after the swap: every shared violation not in `before` (code, key and
- * rule) or on the swapped key; for another member who eats a swapped shared cell, all of their
- * violations when the swap makes their state worse (`worseFor`), none otherwise; the viewer's own
- * violations always count (their own data). On an own single-eater cell or own personal meal no
- * other member's data is judged at all: the swap cannot touch it.
+ * rule) or on the swapped key; for the viewer, and for another member who eats a swapped shared
+ * cell, all of their violations when the swap makes their state worse (`worseFor`), none otherwise.
+ * On an own single-eater cell or own personal meal no other member's data is judged at all: the
+ * swap cannot touch it.
  */
 function introduced(
   before: WeekCheck,
@@ -372,14 +372,28 @@ function introduced(
   const cellKeys = new Set(cellDates.keys());
   const personal: Record<PersonId, WeekCheck['personal'][PersonId]> = {};
   for (const [id, list] of Object.entries(after.personal)) {
-    if (id === viewer) {
-      personal[id] = list;
-      continue;
-    }
-    if (ownTarget || list.length === 0) continue;
+    if (list.length === 0) continue;
     const theirs = new Map((hasOwn(next.persons, id)?.meals ?? []).map((m) => [m.key, m.date]));
     const dateOf = (k: string) => cellDates.get(k) ?? theirs.get(k);
     const p = prepared.find((e) => e.eater.memberId === id);
+    // The viewer's own violations are judged like anyone's: a swap that removes or keeps one the
+    // stored week already had (e.g. after a new allergy) passes, so each offender can be swapped out.
+    if (id === viewer) {
+      const own = worseFor(
+        hasOwn(before.personal, id),
+        list,
+        p,
+        key,
+        target.meal.date,
+        dateOf,
+        cellKeys,
+        oldRecipe,
+        newRecipe,
+      );
+      if (own) personal[id] = list;
+      continue;
+    }
+    if (ownTarget) continue;
     // Someone who does not eat the cell is not touched by it: only a new violation of theirs counts.
     const worse = target.meal.eaters.includes(id)
       ? worseFor(

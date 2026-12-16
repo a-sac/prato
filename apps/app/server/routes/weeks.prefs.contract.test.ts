@@ -228,6 +228,39 @@ describe('AC7 planner wiring', () => {
   });
 });
 
+describe('A new allergy on a stored week', () => {
+  it('A can list options for and swap out each shared cell holding a dish A became allergic to', async () => {
+    const s = await seedRecipes();
+    const milk = new Set(s.milk);
+    const hasMilk = (id: string | null | undefined) => typeof id === 'string' && milk.has(id);
+    expect((await generate('a', null)).status).toBe(201);
+    const offending = (await storedDoc()).meals.filter(
+      (m) => m.kind === 'shared' && m.eaters.includes(hh.ids.personA) && hasMilk(m.recipeId),
+    );
+    expect(offending.length).toBeGreaterThanOrEqual(2);
+    await prefsOps('a', [{ op: 'setSensitivity', id: 'milk', level: 'allergy' }]);
+    let rev = 1;
+    for (const cell of offending) {
+      const path = `/api/weeks/${NEXT}/meals/${encodeURIComponent(cell.key)}`;
+      const res = await api(hh.h.app, 'GET', `${path}/options`, { cookie: cookie('a') });
+      expect(res.status).toBe(200);
+      const ids = ((await res.json()) as { options: { id: string }[] }).options.map((o) => o.id);
+      expect(ids.length).toBeGreaterThan(0);
+      expect(ids.filter(hasMilk)).toEqual([]);
+      const swap = await api(hh.h.app, 'PATCH', path, {
+        cookie: cookie('a'),
+        body: { recipeId: ids[0], rev },
+      });
+      expect(swap.status).toBe(200);
+      rev = ((await swap.json()) as { week: { rev: number } }).week.rev;
+    }
+    const left = (await storedDoc()).meals.filter(
+      (m) => m.eaters.includes(hh.ids.personA) && hasMilk(m.recipeId),
+    );
+    expect(left).toEqual([]);
+  });
+});
+
 describe('AC7 fail closed', () => {
   async function corruptA() {
     await t.query(

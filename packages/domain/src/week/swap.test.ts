@@ -513,7 +513,8 @@ describe("swap gate compares the other member's totals, not flagged cells (033d,
       ),
       { numRuns: RUNS, seed: 33_007 },
     );
-  });
+    // More of A's swaps now pass the gate, each with an undo check: allow for coverage under load.
+  }, 60_000);
 });
 
 describe("swap gate: another member's ruleMax totals never grow (033d, ADR-067)", () => {
@@ -723,7 +724,9 @@ describe("swap gate: another member's ruleMax totals never grow (033d, ADR-067)"
     );
     expect(accepted).toBeGreaterThan(0);
     expect(refusedForGrowth).toBeGreaterThan(0);
-  });
+    // More of A's swaps now pass the gate (own stale violations no longer block), so each run
+    // applies more swaps: allow for coverage on a shared machine.
+  }, 60_000);
 });
 
 describe('swapGate (033d)', () => {
