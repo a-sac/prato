@@ -323,6 +323,67 @@ describe('028d novelty level: Rotina "Receitas novas" sets the planner cap', () 
   });
 });
 
+describe('028d novelty level at approval: the adoption cap follows the current level', () => {
+  const setNovelty = async (level: string) => {
+    const res = await api(a().app, 'POST', '/api/household/context/ops', {
+      cookie: a().cookie,
+      body: { ops: [{ op: 'setNovelty', level }] },
+    });
+    expect(res.status).toBe(200);
+  };
+
+  /** Generates under the default (`balanced`) level until the week holds 2 distinct ideas. */
+  async function twoIdeas(): Promise<{ rev: number; refs: string[] }> {
+    // One own dish and a larger bank, so the planner fills its 2 new-idea slots.
+    bank = new Map(
+      Array.from({ length: 6 }, (_, i) => [
+        `nova-${String(i)}`,
+        prepared(recipe(`Nova ideia ${String(i)}`)),
+      ]),
+    );
+    await addOwn('Arroz um');
+    for (const s of [SEED, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+      seed = s;
+      const res = await generate(a(), (await storedDocRev()) ?? null);
+      expect(res.status).toBe(201);
+      const refs = [...new Set(refsOf(await storedDoc()).flatMap((m) => m.recipeId ?? []))];
+      if (refs.length === 2) return { rev: (await week(res)).rev, refs };
+    }
+    throw new Error('no seed proposes 2 ideas');
+  }
+  const copies = async () =>
+    (await recipeRows()).filter((r) => r.origin === 'bank' && r.archived_at === null);
+
+  it.each([
+    ['none', 0],
+    ['usual', 1],
+    ['adventurous', 2],
+  ] as const)('`%s` at approval adopts %i of 2 ideas; the rest stay refs', async (level, n) => {
+    const { rev, refs } = await twoIdeas();
+    await setNovelty(level);
+    const before = await recipeRows();
+    const res = await approve(a(), rev);
+    expect(res.status).toBe(200);
+    const out = await body(res);
+    if (n === 0) expect(out).not.toHaveProperty('adopted');
+    else expect(out.adopted).toBe(n);
+    expect((await recipeRows()).length - before.length).toBe(n);
+    expect(new Set(refsOf(await storedDoc()).map((m) => m.recipeId)).size).toBe(refs.length - n);
+  });
+
+  it('raising the level after an approval lets the remaining idea be adopted', async () => {
+    const { rev } = await twoIdeas();
+    await setNovelty('usual');
+    expect((await body(await approve(a(), rev))).adopted).toBe(1);
+    expect(await copies()).toHaveLength(1);
+    expect((await approve(a(), rev + 1, false)).status).toBe(200);
+    await setNovelty('adventurous');
+    expect((await body(await approve(a(), rev + 2))).adopted).toBe(1);
+    expect(await copies()).toHaveLength(2);
+    expect(refsOf(await storedDoc())).toEqual([]);
+  });
+});
+
 /** The stored rev of this week, or undefined. */
 async function storedDocRev(): Promise<number | undefined> {
   const [row] = await t.query<{ rev: number }>(
