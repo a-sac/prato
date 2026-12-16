@@ -33,7 +33,11 @@ test('A records a web price through Claude; B sees it as a low-confidence web pr
     viewport: { width: 360, height: 640 },
   });
   try {
-    const made = await ctxA.request.post('/api/stores', { data: { name: store } });
+    // The origin guard rejects unsafe API calls without a trusted Origin (403 forbidden_origin).
+    const made = await ctxA.request.post('/api/stores', {
+      headers: { origin: baseURL ?? '' },
+      data: { name: store },
+    });
     expect(made.status()).toBe(201);
     const { store: created } = (await made.json()) as { store: { id: string } };
 
