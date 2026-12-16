@@ -11,8 +11,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // 199.14 kB; the rest is React DOM, the router, Query, the auth client, tailwind-merge and the
 // single pt-PT catalog, so the first-render budget is measured + 2 kB (ADR-114, ADR-096 pattern).
 // First render = entry + its static imports, always >= the entry alone, so it is the single
-// binding JS gate and there is no separate entry check.
-const BUDGET = { firstRender: 201, lazyRoute: 40, css: 10 } as const;
+// binding JS gate and there is no separate entry check. 027f: 201 -> 202 for the bank-idea
+// strings of the single pt-PT catalog (measured 201.5 kB).
+const BUDGET = { firstRender: 202, lazyRoute: 40, css: 10 } as const;
 // 062d: named exceptions to the 40 kB lazy rule (gzip kB), and the self-hosted OCR download.
 const RECEIPT_BUDGET = { pdfChunk: 150, ocrGlue: 15, pdfWorker: 400, ocrDownloadMB: 6 } as const;
 const kB = (code: string | Uint8Array) => gzipSync(code).length / 1000;

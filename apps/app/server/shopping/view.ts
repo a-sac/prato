@@ -8,6 +8,7 @@ import {
   addDays,
   AISLES,
   type Aisle,
+  bankIdOf,
   cartExpired,
   type IsoDate,
   type ListItem,
@@ -17,6 +18,7 @@ import {
   weekStatus,
 } from '@prato/domain';
 import type { ScopedDb } from '../db/scoped.ts';
+import type { PreparedRecipe } from '../recipes/store.ts';
 
 export interface ShoppingWeek {
   start: IsoDate;
@@ -92,7 +94,11 @@ async function statusesOf(
   return out;
 }
 
-export async function readShopping(sdb: ScopedDb, today: IsoDate): Promise<ShoppingBody> {
+export async function readShopping(
+  sdb: ScopedDb,
+  today: IsoDate,
+  bank: ReadonlyMap<string, PreparedRecipe> = new Map(),
+): Promise<ShoppingBody> {
   const thisWeek = weekStart(today);
   const starts = [thisWeek, addDays(thisWeek, 7)] as const;
   const members = await sdb.members();
@@ -122,12 +128,21 @@ export async function readShopping(sdb: ScopedDb, today: IsoDate): Promise<Shopp
     )
     .sort(order);
 
-  const ids = [...new Set(shown.flatMap((i) => i.uses))];
+  const allIds = [...new Set(shown.flatMap((i) => i.uses))];
+  const recipes: Record<string, string> = {};
+  const ids: string[] = [];
+  for (const id of allIds) {
+    const bankId = bankIdOf(id);
+    if (bankId === null) ids.push(id);
+    else {
+      const name = bank.get(bankId)?.content.name;
+      if (typeof name === 'string') recipes[id] = name;
+    }
+  }
   const rows =
     ids.length === 0
       ? []
       : await sdb.shared.select('recipe', { where: (t, o) => o.inArray(t.id, ids) });
-  const recipes: Record<string, string> = {};
   for (const r of [...rows].sort((a, b) => cmp(a.id, b.id))) {
     const name = (r.content as Partial<RecipeContent>).name;
     if (typeof name === 'string') recipes[r.id] = name;

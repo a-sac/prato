@@ -275,6 +275,7 @@ export function createApp({
       today: () => localIsoDate(clock().getTime(), HOUSEHOLD_TIME_ZONE),
       now: () => clock().getTime(),
       limit: db ? (personId, nowMs) => hitShoppingRateLimit(db, personId, nowMs) : null,
+      bank: weekBank,
     }),
   );
   app.route(

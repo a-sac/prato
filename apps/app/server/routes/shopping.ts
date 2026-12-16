@@ -23,6 +23,7 @@ import { indexOf, loadRows, recordBought } from '../products/usage.ts';
 import { StoredWeekInvalid } from '../db/weeks.ts';
 import { appEstimateSource, readEstimate } from '../shopping/estimate.ts';
 import { generateList } from '../shopping/generate.ts';
+import type { PreparedRecipe } from '../recipes/store.ts';
 import { readShopping, type ShoppingBody } from '../shopping/view.ts';
 
 export const SHOPPING_BODY_LIMIT = 32 * 1024;
@@ -37,6 +38,8 @@ export interface ShoppingRouteDeps {
   limit: ((personId: string, nowMs: number) => Promise<RateLimitResult>) | null;
   /** Ids of new generated lines; defaults to random UUIDs. */
   newId?: () => string;
+  /** Bank ideas a stored week may reference (027f); defaults to none. */
+  bank?: () => ReadonlyMap<string, PreparedRecipe>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -84,6 +87,7 @@ export function shoppingRoutes({
   now,
   limit,
   newId = randomUUID,
+  bank,
 }: ShoppingRouteDeps) {
   const app = new Hono<ScopeEnv>();
   app.use('*', async (c, next) => {
@@ -96,7 +100,7 @@ export function shoppingRoutes({
     `"${createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 32)}"`;
 
   app.get('/', async (c) => {
-    const body = await readShopping(c.var.sdb, today());
+    const body = await readShopping(c.var.sdb, today(), bank?.());
     const etag = etagOf(body);
     c.header('etag', etag);
     const sent = c.req.header('if-none-match');
@@ -141,7 +145,7 @@ export function shoppingRoutes({
       },
     });
     await recordBought(sdb, result.newlyChecked, today());
-    return c.json({ ...(await readShopping(sdb, today())), ignored: result.ignored });
+    return c.json({ ...(await readShopping(sdb, today(), bank?.())), ignored: result.ignored });
   });
 
   app.post('/:start/generate', limitBody, limited, async (c) => {
@@ -154,6 +158,7 @@ export function shoppingRoutes({
         today: today(),
         now: now(),
         newId,
+        ...(bank ? { bank: bank() } : {}),
       });
       if (!r.ok) return c.json({ code: r.code }, r.code === 'LIST_STALE' ? 409 : 400);
     } catch (e) {
@@ -161,7 +166,7 @@ export function shoppingRoutes({
       console.error(['week_doc_invalid', ...e.codes].join(':'));
       return c.json({ error: 'internal' }, 500);
     }
-    return c.json(await readShopping(sdb, today()));
+    return c.json(await readShopping(sdb, today(), bank?.()));
   });
 
   return app;
