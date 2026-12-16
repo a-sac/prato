@@ -1,7 +1,7 @@
 /**
  * `/api/me/taste` (spec 028e AC12, ADR-110): the caller's own taste deck. App-only (no MCP tool).
  * Behind `requireSession` + `requireScope`; the caller's prefs come only from `sdb.own` (through
- * `readFoodPrefs`), the household's recipes from `sdb.shared` and the ideas from the public bank, so
+ * `ownFoodPrefs`), the household's recipes from `sdb.shared` and the ideas from the public bank, so
  * the deck never depends on the other member's prefs and no route takes a person id. Hard hits are
  * judged on the caller's own eater only. Rating is the prefs `rate` op. `no-store`.
  */
@@ -17,7 +17,7 @@ import {
 import { Hono, type MiddlewareHandler } from 'hono';
 import type { FoodReference } from '../foods/catalog.ts';
 import type { ScopeEnv } from '../http/scope.ts';
-import { readFoodPrefs, StoredPrefsInvalid } from '../prefs/store.ts';
+import { ownFoodPrefs, StoredPrefsInvalid } from '../prefs/store.ts';
 import type { PreparedRecipe } from '../recipes/store.ts';
 
 export interface TasteDeps {
@@ -55,7 +55,7 @@ export function tasteRoutes({ requireScope, reference, bank }: TasteDeps) {
     const { sdb } = c.var;
     let prefs;
     try {
-      prefs = (await readFoodPrefs(sdb)).prefs;
+      prefs = await ownFoodPrefs(sdb);
     } catch (e) {
       if (!(e instanceof StoredPrefsInvalid)) throw e;
       console.error(['prefs_doc_invalid', ...e.codes].join(':'));
