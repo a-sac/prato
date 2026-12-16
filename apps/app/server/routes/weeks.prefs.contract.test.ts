@@ -7,11 +7,16 @@
  */
 import {
   bankRef,
+  checkAll,
   defaultEater,
+  forCheck,
+  isWeekValid,
   type FoodPrefsOp,
+  type generateWeek,
   loadPersonWeekDoc,
   loadWeekDoc,
   type PersonWeekDoc,
+  type PlannerInput,
   type WeekDoc,
 } from '@prato/domain';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,6 +24,19 @@ import { scopedDb } from '../db/scoped.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { scopeForPerson } from '../db/test/scope.ts';
 import { api, type Household, seedLinkedHouseholds } from '../http/test/api.ts';
+
+/** The `PlannerInput` of the last generate, so the stored week can be re-judged with `checkAll`. */
+const planned = vi.hoisted(() => ({ input: null as PlannerInput | null }));
+vi.mock('@prato/domain', async (importOriginal) => {
+  const d = await importOriginal<typeof import('@prato/domain')>();
+  return {
+    ...d,
+    generateWeek: (input: PlannerInput): ReturnType<typeof generateWeek> => {
+      planned.input = input;
+      return d.generateWeek(input);
+    },
+  };
+});
 
 // Wednesday 2026-03-04 in Lisbon: next week starts Monday 03-09 (no past days).
 const NOW = new Date('2026-03-04T10:00:00Z');
@@ -28,6 +46,7 @@ let t: TestDb;
 let hh: Household;
 
 beforeEach(async () => {
+  planned.input = null;
   t = await createTestDb();
   hh = await seedLinkedHouseholds(t.db, { app: { clock: () => NOW, newSeed: () => 4242 } });
 });
@@ -165,6 +184,18 @@ async function storedPerson(personId: string): Promise<PersonWeekDoc> {
   if (!loaded.ok) throw new Error('stored person doc invalid');
   return loaded.value;
 }
+/** The stored week passes `checkAll` against the generate's input, whose eaters are constraints()'s. */
+async function expectStoredValid(doc: WeekDoc) {
+  const input = planned.input;
+  if (!input) throw new Error('no generate input');
+  const sdb = scopedDb(t.db, await scopeForPerson(t.db, hh.ids.personA));
+  expect(input.eaters).toEqual((await sdb.weekPlanning.constraints()).eaters);
+  const persons = {
+    [hh.ids.personA]: await storedPerson(hh.ids.personA),
+    [hh.ids.personB]: await storedPerson(hh.ids.personB),
+  };
+  expect(isWeekValid(checkAll(...forCheck(doc, persons), input))).toBe(true);
+}
 async function rows() {
   return {
     plans: await t.query(`select household_id, doc, rev from week_plan order by id`),
@@ -183,6 +214,7 @@ describe('AC7 planner wiring', () => {
         const res = await generate(who, round === 0 ? null : round);
         expect(res.status).toBe(201);
         const doc = await storedDoc();
+        await expectStoredValid(doc);
         const aCells = doc.meals.filter((m) => m.eaters.includes(hh.ids.personA));
         expect(aCells.length).toBeGreaterThan(0);
         const aDishes = [
@@ -258,6 +290,69 @@ describe('A new allergy on a stored week', () => {
       (m) => m.eaters.includes(hh.ids.personA) && hasMilk(m.recipeId),
     );
     expect(left).toEqual([]);
+  });
+});
+
+describe("AC7 swaps respect A's cap and excluded food", () => {
+  const patch = (key: string, recipeId: string, rev: number) =>
+    api(hh.h.app, 'PATCH', `/api/weeks/${NEXT}/meals/${encodeURIComponent(key)}`, {
+      cookie: cookie('a'),
+      body: { recipeId, rev },
+    });
+  const optionsOf = async (key: string) => {
+    const res = await api(
+      hh.h.app,
+      'GET',
+      `/api/weeks/${NEXT}/meals/${encodeURIComponent(key)}/options`,
+      { cookie: cookie('a') },
+    );
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { options: { id: string }[] }).options.map((o) => o.id);
+  };
+
+  it("a swap into a second lactose dish over A's cap of 1, or into the excluded food, is refused", async () => {
+    const s = await seedRecipes();
+    await prefsOps('a', A_OPS);
+    expect((await generate('a', null)).status).toBe(201);
+    const hasMilk = (id: string | null | undefined) =>
+      typeof id === 'string' && s.milk.includes(id);
+    const aShared = () =>
+      storedDoc().then((d) =>
+        d.meals.filter(
+          (m) =>
+            m.kind === 'shared' &&
+            m.eaters.includes(hh.ids.personA) &&
+            typeof m.recipeId === 'string',
+        ),
+      );
+    let rev = 1;
+    // A eats exactly one lactose dish: the cap of 1 is reached.
+    if (!(await aShared()).some((m) => hasMilk(m.recipeId))) {
+      let swapped = false;
+      for (const cell of await aShared()) {
+        const pick = (await optionsOf(cell.key)).find(hasMilk);
+        if (!pick) continue;
+        const res = await patch(cell.key, pick, rev);
+        expect(res.status).toBe(200);
+        rev = ((await res.json()) as { week: { rev: number } }).week.rev;
+        swapped = true;
+        break;
+      }
+      expect(swapped).toBe(true);
+    }
+    const cells = await aShared();
+    expect(cells.filter((m) => hasMilk(m.recipeId))).toHaveLength(1);
+    const target = cells.find((m) => !hasMilk(m.recipeId));
+    if (!target) throw new Error('no plain shared cell of A');
+    const before = await rows();
+    const listed = await optionsOf(target.key);
+    expect(listed.length).toBeGreaterThan(0);
+    for (const id of [...s.milk, s.tomato]) {
+      expect(listed).not.toContain(id);
+      const res = await patch(target.key, id, rev);
+      expect(res.status).toBe(409);
+      expect(await rows()).toEqual(before);
+    }
   });
 });
 

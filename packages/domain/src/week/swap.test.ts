@@ -19,7 +19,7 @@ import type { PlanRulesContent } from '../plan-rules/types';
 import { cellKey } from '../planner/cells';
 import { checkAll, isWeekValid } from '../planner';
 import { personalKey } from '../planner/personal';
-import type { PlannerInput, WeekCheck } from '../planner/types';
+import type { Eater, PlannerInput, WeekCheck } from '../planner/types';
 import {
   applySwap,
   defaultEater,
@@ -358,6 +358,141 @@ describe('swap gate judges what the swap introduces (033d, ADR-042)', () => {
   });
 });
 
+describe("swap gate judges the viewer's own violations like any eater's (028b)", () => {
+  const MILK = ['r-milk', 'r-milk2', 'r-milk3'] as const;
+  const inp = plannerInput({
+    recipes: [
+      ...MORE,
+      ...MILK.map((id) => recipe(id, { contains: ['milk'] })),
+      recipe('r-bfast-milk', {
+        meals: [],
+        tags: ['breakfast'],
+        totalMinutes: 5,
+        servings: 1,
+        contains: ['milk'],
+      }),
+      recipe('r-cheese', {
+        ingredients: [
+          { key: 'a', foodId: 'f-rice', grams: 400 },
+          { key: 'b', foodId: 'f-cheese', grams: 240 },
+          { key: 'c', foodId: 'f-oil', grams: 20 },
+        ],
+      }),
+    ],
+  });
+  const { household, persons } = build(inp);
+  const plain = household.meals.filter(
+    (m) =>
+      m.kind === 'shared' &&
+      m.recipeId !== null &&
+      m.leftoverOf === null &&
+      !household.meals.some((x) => x.leftoverOf === m.key),
+  );
+  const [first, second] = plain;
+  if (!first || !second) throw new Error('need two plain shared cells');
+  // The stored week, planned before A's change: milk in a shared cell and in A's own lunch box.
+  const stored: WeekDoc = {
+    ...household,
+    meals: household.meals.map((m) =>
+      m.key === first.key || m.key === A_BOX
+        ? { ...m, recipeId: m.key === A_BOX ? 'r-milk' : 'r-milk2', cooksFor: [m.key] }
+        : m,
+    ),
+  };
+  const later = (a: Partial<Eater>) => ({
+    ...inp,
+    eaters: [{ ...defaultEater(A, null), ...a }, defaultEater(B, null)],
+  });
+  const HARD = [
+    { sensitivities: [{ id: 'milk' as const, level: 'allergy' as const }] },
+    { sensitivities: [{ id: 'milk' as const, level: 'strict' as const }] },
+  ];
+
+  it('a stale own allergy or strict sensitivity no longer blocks swapping each offender out', () => {
+    for (const a of HARD) {
+      const l = later(a);
+      expect(isWeekValid(checkAll(...forCheck(stored, persons), l))).toBe(false);
+      for (const key of [first.key, A_BOX]) {
+        const options = swapOptions(l, stored, persons, key, A, 100) ?? [];
+        expect(options).toContain('r-001');
+        // Another offender stays in the week, yet the swap only removes one: allowed.
+        expect(applySwap(l, stored, persons, MEMBER_IDS, key, A, 'r-001', {}).ok).toBe(true);
+      }
+    }
+  });
+
+  it('a swap into a dish that hits the viewer is refused, on the same key or as a new violation', () => {
+    for (const a of HARD) {
+      const l = later(a);
+      const cases = [
+        { key: A_BOX, id: 'r-milk3' }, // same key, still milk
+        { key: first.key, id: 'r-milk3' },
+        { key: second.key, id: 'r-milk3' }, // a new violation
+        { key: A_BREAKFAST, id: 'r-bfast-milk' }, // a new violation on an own personal meal
+      ];
+      for (const { key, id } of cases) {
+        expect(swapOptions(l, stored, persons, key, A, 100) ?? []).not.toContain(id);
+        expect(applySwap(l, stored, persons, MEMBER_IDS, key, A, id, {}).ok).toBe(false);
+      }
+    }
+  });
+
+  it('a swap into a dish with an excluded food is refused despite a stale violation', () => {
+    const l = later({ excludedFoodIds: ['f-cheese'], ...HARD[0] });
+    for (const key of [A_BOX, second.key]) {
+      expect(swapOptions(l, stored, persons, key, A, 100) ?? []).not.toContain('r-cheese');
+      expect(applySwap(l, stored, persons, MEMBER_IDS, key, A, 'r-cheese', {}).ok).toBe(false);
+    }
+  });
+
+  it("property: the viewer's own smallOk overage never grows, and keeping or lowering it is allowed", () => {
+    // A's overage on the weekly cap: milk dishes A eats beyond it (the test's own oracle).
+    const overage = (doc: WeekDoc, cap: number) =>
+      Math.max(
+        0,
+        doc.meals.filter(
+          (m) => m.eaters.includes(A) && (MILK as readonly (string | null)[]).includes(m.recipeId),
+        ).length - cap,
+      );
+    const cells = [...plain.map((m) => m.key), A_BOX];
+    const dinners = inp.recipes
+      .filter((r) => r.meals.length > 0 && r.tags.includes('packable'))
+      .map((r) => r.id);
+    fc.assert(
+      fc.property(fc.subarray(cells), fc.integer({ min: 0, max: 2 }), fc.nat(), (milky, cap, t) => {
+        const target = cells[t % cells.length];
+        if (target === undefined) return;
+        const doc: WeekDoc = {
+          ...household,
+          meals: household.meals.map((m) => {
+            const i = milky.indexOf(m.key);
+            return i < 0 ? m : { ...m, recipeId: MILK[i % MILK.length] ?? 'r-milk' };
+          }),
+        };
+        const l = later({
+          sensitivities: [{ id: 'milk' as const, level: 'smallOk' as const }],
+          smallOkWeeklyCap: cap,
+        });
+        const options = swapOptions(l, doc, persons, target, A, 100) ?? [];
+        const current = meal(doc, target).recipeId;
+        const base = overage(doc, cap);
+        for (const id of dinners) {
+          if (id === current || id === 'r-cheese') continue;
+          const swapped = {
+            ...doc,
+            meals: doc.meals.map((m) => (m.key === target ? { ...m, recipeId: id } : m)),
+          };
+          const raised = overage(swapped, cap) > base;
+          expect({ id, offered: options.includes(id) }).toEqual({ id, offered: !raised });
+          const r = applySwap(l, doc, persons, MEMBER_IDS, target, A, id, {});
+          expect({ id, ok: r.ok }).toEqual({ id, ok: !raised });
+        }
+      }),
+      { numRuns: RUNS, seed: 28_002 },
+    );
+  }, 60_000);
+});
+
 describe("swap gate compares the other member's totals, not flagged cells (033d, ADR-067)", () => {
   const MILK = ['r-milk', 'r-milk2', 'r-milk3'] as const;
   const inp = plannerInput({
@@ -640,7 +775,8 @@ describe("swap gate: another member's ruleMax totals never grow (033d, ADR-067)"
     return out;
   };
 
-  it("property: an accepted swap never raises any of B's over-limit totals (fail closed)", () => {
+  // `viewer` swaps the shared cells: A (another member's totals) or B (the viewer's own, 028b).
+  const neverGrows = (viewer: string, seed: number) => {
     let accepted = 0;
     let refusedForGrowth = 0;
     fc.assert(
@@ -703,7 +839,7 @@ describe("swap gate: another member's ruleMax totals never grow (033d, ADR-067)"
           const later = withB(limits);
           const before = overages(stored, bMeals, limits);
           for (const id of dinners) {
-            const r = applySwap(later, stored, stash, MEMBER_IDS, target.key, A, id, {});
+            const r = applySwap(later, stored, stash, MEMBER_IDS, target.key, viewer, id, {});
             const after = overages(
               {
                 ...stored,
@@ -720,12 +856,20 @@ describe("swap gate: another member's ruleMax totals never grow (033d, ADR-067)"
           }
         },
       ),
-      { numRuns: RUNS, seed: 33_008 },
+      { numRuns: RUNS, seed },
     );
     expect(accepted).toBeGreaterThan(0);
     expect(refusedForGrowth).toBeGreaterThan(0);
-    // More of A's swaps now pass the gate (own stale violations no longer block), so each run
-    // applies more swaps: allow for coverage on a shared machine.
+  };
+
+  // Stale own violations no longer block, so more swaps pass and each run applies more of them:
+  // allow for coverage on a shared machine.
+  it("property: an accepted swap never raises any of B's over-limit totals (fail closed)", () => {
+    neverGrows(A, 33_008);
+  }, 60_000);
+
+  it("property: the viewer's own over-limit totals never grow either, stale ones aside (028b)", () => {
+    neverGrows(B, 28_003);
   }, 60_000);
 });
 
