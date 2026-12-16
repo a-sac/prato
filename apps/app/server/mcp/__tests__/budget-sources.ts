@@ -606,6 +606,38 @@ function pricesTexts(): Promise<BriefSample[]> {
           label === 'prices' ? '' : `.worst-case${label === 'markup' ? '-markup' : ''}`;
         out.push({ label: `prices.estimate${suffix}`, text: estimate });
         out.push({ label: `prices.stale${suffix}`, text: stale });
+        if (label !== 'prices') return;
+        // `record` (063c): 20 saved, then 20 failures of every kind with suggestions, then a bad shape.
+        const rec = (prices: unknown[]) => call({ action: 'record', origin: 'web', prices });
+        const saved = await rec(
+          Array.from({ length: 20 }, (_, i) => ({
+            store: storeName(i),
+            product: productName(i % 6),
+            cents: 100 + i,
+            loose: true,
+          })),
+        );
+        const errors = await rec(
+          Array.from({ length: 20 }, (_, i) => {
+            const k = i % 4;
+            if (k === 0)
+              return { store: storeName(2), product: 'Produto sintetico', cents: 100, loose: true };
+            if (k === 1)
+              return { store: storeName(2), product: productName(0), cents: 100_000, loose: true };
+            if (k === 2)
+              return { store: storeName(3), product: productName(1), cents: 100, pack: 'x' };
+            return {
+              store: 'Loja que nao existe',
+              product: productName(1),
+              cents: 100,
+              loose: true,
+            };
+          }),
+        );
+        const shape = await rec([{ nope: 1 }]);
+        out.push({ label: 'prices.record', text: saved });
+        out.push({ label: 'prices.record.errors', text: errors });
+        out.push({ label: 'prices.record.shape', text: shape });
       } finally {
         await c.close();
       }
