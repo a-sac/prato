@@ -26,7 +26,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // 204 was replaced by this measured figure.
 // 028d: the Preferências alimentares and Receitas novas strings (the prefs adapter loads lazily)
 // measure 204.564 on top of that, so 205 still holds (before 027f).
-const BUDGET = { firstRender: 205.4, lazyRoute: 40, css: 10 } as const;
+// 032d: the Semana leftover-label strings and wiring measure 206.103 in CI, so the cap is 206.2
+// (the measured delta only, ADR-114 amendment 032d).
+const BUDGET = { firstRender: 206.2, lazyRoute: 40, css: 10 } as const;
 // 062d: named exceptions to the 40 kB lazy rule (gzip kB), and the self-hosted OCR download.
 const RECEIPT_BUDGET = { pdfChunk: 150, ocrGlue: 15, pdfWorker: 400, ocrDownloadMB: 6 } as const;
 const kB = (code: string | Uint8Array) => gzipSync(code).length / 1000;
