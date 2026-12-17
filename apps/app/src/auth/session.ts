@@ -3,10 +3,16 @@
  * (no Better Auth `useSession`). 012 extends `Me` with `household`.
  */
 import { queryOptions } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 import { NetworkError, pickMe } from './api.ts';
-import type { AuthApi } from './api.ts';
+import type { AuthApi, Me } from './api.ts';
 
 export const meKey = ['me'] as const;
+
+/** The signed-in user id as cached now (`undefined` when signed out or not loaded yet). */
+export function currentUserId(queryClient: QueryClient): string | undefined {
+  return queryClient.getQueryData<Me | null>(meKey)?.userId;
+}
 
 const MAX_NETWORK_RETRIES = 2;
 

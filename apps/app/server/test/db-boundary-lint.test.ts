@@ -223,6 +223,21 @@ describe('MCP capability boundary (013b)', () => {
     expect(await mcp(code)).toHaveLength(1);
   });
 
+  it.each([
+    [
+      'member access',
+      'declare const s: { weekPlanning: unknown };\nexport const x = s.weekPlanning;\n',
+    ],
+    [
+      'destructuring',
+      'declare const s: { weekPlanning: unknown };\nexport const { weekPlanning } = s;\n',
+    ],
+    ['an indirect key', "const k = 'weekPlanning';\nexport default k;\n"],
+  ])('bans the planner capability by %s (033b)', async (_label, code) => {
+    expect(await mcp(code)).toHaveLength(1);
+    expect(await mcp(code, 'routes/x.ts')).toEqual([]);
+  });
+
   it.each(['ScopedDb', 'scopedDb', 'createScopedDb', 'scopeResolver'])(
     'bans importing %s from db/scoped',
     async (name) => {

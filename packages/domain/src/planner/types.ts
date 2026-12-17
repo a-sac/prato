@@ -71,6 +71,8 @@ export const PERSONAL_VIOLATION_CODES = [
    * (undefined or absent entry). Fails closed; the key is the member id. An empty list is "none".
    */
   'missingPersonal',
+  /** 032a: a leftover cell eaten by someone who does not accept leftovers. */
+  'noLeftovers',
 ] as const;
 export const VIOLATION_CODES = [...SHARED_VIOLATION_CODES, ...PERSONAL_VIOLATION_CODES] as const;
 export type SharedViolationCode = (typeof SHARED_VIOLATION_CODES)[number];
@@ -115,6 +117,18 @@ export interface Eater {
    * when `rules` is set: the plan's own slots decide.
    */
   readonly personalSlots: readonly PersonalSlot[] | null;
+  /**
+   * 032b's "Como sobras reaquecidas" (own row, server-only): this person may be planned reheated
+   * leftovers. Absent means `true`, the DB default. A leftover cell needs every eater to accept.
+   */
+  readonly acceptsLeftovers?: boolean;
+  /**
+   * This person's own taste (028e, ADR-110), in [0, 1] per recipe id: ranks their personal cells and
+   * every cook eaten by them alone (`individual` and `lunchbox` cells and those cells' leftovers), so
+   * another member's ratings never steer (or show through) them. Absent means no taste. A cook for a
+   * `shared` cell uses the household's `PlannerInput.affinity`.
+   */
+  readonly affinity?: Readonly<Record<string, number>>;
 }
 
 export interface FixedMeal {
@@ -142,9 +156,20 @@ export interface PlannerInput {
    */
   readonly containsOfFood: Readonly<Record<string, readonly Sensitivity[]>>;
   readonly seed: number;
-  /** `maxNew` defaults to 2 until 028. */
-  readonly novelty: { readonly maxNew: number };
+  /**
+   * 028g sample only (ADR-110): every candidate's jitter is a hash of (`seed`, cell key, recipe id)
+   * instead of a draw from one shared stream, units go in cell-key order instead of fewest options
+   * first, and a leftover group is never trimmed for lack of options. Removing a candidate that is
+   * never placed then leaves every pick unchanged. Off (absent) for generate.
+   */
+  readonly stableDraws?: boolean;
+  /**
+   * `maxNew` defaults to 2 until 028. With `strict` (027d, ADR-109) `maxNew` is a hard cap (the
+   * ladder never relaxes novelty) and a `known: false` recipe is only placed on `shared` cells.
+   */
+  readonly novelty: { readonly maxNew: number; readonly strict?: boolean };
   readonly recent: readonly { readonly recipeId: string; readonly date: IsoDate }[];
+  /** The household's taste for shared cells; personal cells use each `Eater.affinity` (028e). */
   readonly affinity: Readonly<Record<string, number>>;
   readonly fixed: readonly FixedMeal[];
 }
@@ -172,7 +197,11 @@ export interface PlannedMeal {
   readonly minutes: number;
   readonly recipeId: string | null;
   readonly leftoverOf: string | null;
-  /** `[key]` in 030; 032 extends it with the cells a batch cook covers. */
+  /**
+   * The cells this cook covers, always derived from `leftoverOf` (`cooksForOf`, 032a): a fresh or
+   * unfilled cell has `[key, …its leftovers in chronological order]`, a leftover `[]`. Never trust a
+   * stored or sent value.
+   */
   readonly cooksFor: readonly string[];
   readonly why: readonly SharedWhy[];
   readonly unfilled?: UnfilledCode;
@@ -254,6 +283,11 @@ export interface WeekPlanDraft {
         readonly ruleShort: readonly string[];
         /** Personal slots (030b), in date then slot order. */
         readonly meals: readonly PersonalMeal[];
+        /**
+         * The relaxation of the cells this member eats (shared and their own, 028e2, ADR-110):
+         * what their week's `relaxed` notice reads, never another member's cells.
+         */
+        readonly relaxed: readonly RelaxCode[];
       }
     >
   >;

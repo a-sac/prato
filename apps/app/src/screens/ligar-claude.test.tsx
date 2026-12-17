@@ -327,6 +327,72 @@ describe('Ligar ao Claude: Desligar (AC6, AC7, AC10)', () => {
   });
 });
 
+describe('Ligar ao Claude: revoke drops the row when the refetch fails (014b)', () => {
+  function failListAfterLoad(claude: ReturnType<typeof fakeClaude>) {
+    const first = claude.list.getMockImplementation();
+    claude.list.mockImplementationOnce(first ?? (() => Promise.resolve([])));
+    claude.list.mockImplementation(() => Promise.reject(new ClaudeLoadError(500)));
+  }
+
+  it('revoke one: row gone, success shown, no load-failed state', async () => {
+    const user = userEvent.setup();
+    const claude = fakeClaude([CONN_CLAUDE, CONN_UNVERIFIED]);
+    failListAfterLoad(claude);
+    await setup({ claude });
+    await screen.findAllByText(/^Ligado em /);
+    await user.click(must(disconnectButtons()[0]));
+    expect(await screen.findByText(t('screens.claude.list.disconnected'))).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(claude.list.mock.calls.length).toBeGreaterThanOrEqual(3); // load, refetch, retry
+      },
+      { timeout: 4000 },
+    );
+    expect(screen.queryByText(t('screens.claude.list.claude'))).toBeNull();
+    expect(screen.getByText(t('screens.claude.list.unverified'))).toBeInTheDocument();
+    expect(screen.queryByText(t('screens.claude.list.loadFailed'))).toBeNull();
+    expect(document.activeElement).toBe(listHeading());
+  });
+
+  it('revoke all: empty state, success shown, no load-failed state', async () => {
+    const user = userEvent.setup();
+    const claude = fakeClaude([CONN_CLAUDE, CONN_UNVERIFIED]);
+    failListAfterLoad(claude);
+    await setup({ claude });
+    await user.click(
+      await screen.findByRole('button', { name: t('screens.claude.list.disconnectAll') }),
+    );
+    expect(await screen.findByText(t('screens.claude.list.disconnectedAll'))).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(claude.list.mock.calls.length).toBeGreaterThanOrEqual(3); // load, refetch, retry
+      },
+      { timeout: 4000 },
+    );
+    expect(screen.getByText(t('screens.claude.list.emptyTitle'))).toBeInTheDocument();
+    expect(screen.queryByText(t('screens.claude.list.loadFailed'))).toBeNull();
+  });
+
+  it('404: row gone even though the refetch fails', async () => {
+    const user = userEvent.setup();
+    const claude = fakeClaude([CONN_CLAUDE, CONN_UNVERIFIED]);
+    claude.revoke.mockResolvedValue({ ok: false, error: { status: 404, code: undefined } });
+    failListAfterLoad(claude);
+    await setup({ claude });
+    await screen.findAllByText(/^Ligado em /);
+    await user.click(must(disconnectButtons()[0]));
+    expect(await screen.findByText(t('screens.claude.list.disconnected'))).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(claude.list.mock.calls.length).toBeGreaterThanOrEqual(3); // load, refetch, retry
+      },
+      { timeout: 4000 },
+    );
+    expect(screen.queryByText(t('screens.claude.list.claude'))).toBeNull();
+    expect(screen.queryByText(t('screens.claude.list.loadFailed'))).toBeNull();
+  });
+});
+
 describe('Ligar ao Claude: load errors (AC10)', () => {
   it('a failed load shows danger and Tentar outra vez; the guide stays', async () => {
     const user = userEvent.setup();

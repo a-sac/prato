@@ -5,7 +5,7 @@ import { addDays, daysBetween, weekdayOf } from '../dates';
 import { dateArb, householdArb, memberIdsArb, personArb } from '../../test/arbitraries/context';
 import { defaultHouseholdContext } from './defaults';
 import { diffWeeks } from './diff';
-import { resolveWeek } from './resolve';
+import { nextOccurrence, occursOn, resolveWeek } from './resolve';
 import type { HouseholdContext, Meal, RecurringEvent } from './types';
 
 const runs = { numRuns: 250, seed: 4242 };
@@ -522,5 +522,47 @@ describe('resolveWeek preferred cook', () => {
       resolveWeek({ household: h, memberIds: ids, start }).days[0]?.meals.lunch;
     expect(lunch(withBusy(10))).toMatchObject({ cook: 'm-a', minutes: 10 });
     expect(lunch(withBusy(0))).toMatchObject({ cook: 'm-b', minutes: 60 });
+  });
+});
+
+describe('occursOn / nextOccurrence', () => {
+  const eventArb = fc.record({
+    id: fc.constant('e1'),
+    label: fc.constant('x'),
+    anchor: dateArb,
+    every: fc.constantFrom(1 as const, 2 as const),
+    meal: fc.constantFrom<Meal>('lunch', 'dinner'),
+    members: fc.constant(['m-a']),
+    effect: fc.constant('out' as const),
+  });
+  const model = (e: RecurringEvent, d: string): boolean =>
+    daysBetween(e.anchor, d) >= 0 &&
+    daysBetween(e.anchor, d) % (7 * e.every) === 0 &&
+    (e.until === undefined || d <= e.until);
+  const withUntil = (e: RecurringEvent, n: number | null): RecurringEvent =>
+    n === null ? e : { ...e, until: addDays(e.anchor, n) };
+
+  it('matches the brute-force model and nextOccurrence is the first occurrence >= from', () => {
+    fc.assert(
+      fc.property(
+        eventArb,
+        fc.option(fc.integer({ min: 0, max: 120 }), { nil: null }),
+        fc.integer({ min: -20, max: 150 }),
+        (base, untilN, offset) => {
+          const e = withUntil(base, untilN);
+          const from = addDays(e.anchor, offset);
+          let first: string | null = null;
+          for (let i = 0; i < 400 && first === null; i++) {
+            const d = addDays(from, i);
+            if (model(e, d)) first = d;
+          }
+          expect(nextOccurrence(e, from)).toBe(first);
+          // consistent with the meal-aware internal rule
+          const d = addDays(from, 3);
+          expect(occursOn(e, d)).toBe(model(e, d));
+        },
+      ),
+      runs,
+    );
   });
 });

@@ -271,13 +271,20 @@ describe('013b one message per request: no batches, no listen stream', () => {
   });
 });
 
-describe('013b protocol: one context tool on both eras', () => {
+describe('013b protocol: the context tool on both eras', () => {
   it.each(['modern', 'legacy'] as const)('%s client: tools/list and context', async (era) => {
     quiet();
     const client = await connectMcp(w.h.app, w.tokens.a, era);
     try {
       const { tools } = await client.listTools();
-      expect(tools.map((x) => x.name)).toEqual(['context']);
+      expect(tools.map((x) => x.name)).toEqual([
+        'context',
+        'plan_rules',
+        'log',
+        'recipes',
+        'body',
+        'prices',
+      ]);
       const [tool] = tools;
       expect(tool?.annotations).toEqual({
         readOnlyHint: true,
@@ -297,12 +304,18 @@ describe('013b protocol: one context tool on both eras', () => {
         tz: 'Europe/Lisbon',
         me: { name: 'Pessoa A', role: 'owner' },
         household: { name: 'Casa 1', others: ['Pessoa B'] },
-        plan: null,
+        plan: { active: null, draft: null },
+        supplements: null,
         week: null,
         pending: [],
       });
+      // Without supplements or a plan, full adds only an empty planFit (025h adds today's
+      // supplement entries when there are any; 025d the plan-fit summary).
       const full = await client.callTool({ name: 'context', arguments: { detail: 'full' } });
-      expect(textOf(full)).toEqual(textOf(brief));
+      expect(textOf(full)).toEqual({
+        ...(textOf(brief) as object),
+        planFit: { kinds: [], muted: null, summary: null },
+      });
     } finally {
       await client.close();
     }

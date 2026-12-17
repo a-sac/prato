@@ -20,6 +20,7 @@ import { neutralButtonClass, primaryButtonClass } from './button-classes';
 
 export function AlertDialog({
   triggerLabel,
+  triggerAriaLabel,
   triggerClassName,
   title,
   description,
@@ -28,6 +29,8 @@ export function AlertDialog({
   onAction,
 }: {
   triggerLabel: string;
+  /** Accessible name that extends the visible label (label-in-name), e.g. with the item name. */
+  triggerAriaLabel?: string;
   triggerClassName?: string;
   title: string;
   description: string;
@@ -40,7 +43,12 @@ export function AlertDialog({
   const descriptionId = useId();
   return (
     <DialogTrigger>
-      <AriaButton className={cn(neutralButtonClass, triggerClassName)}>{triggerLabel}</AriaButton>
+      <AriaButton
+        {...(triggerAriaLabel ? { 'aria-label': triggerAriaLabel } : {})}
+        className={cn(neutralButtonClass, triggerClassName)}
+      >
+        {triggerLabel}
+      </AriaButton>
       <ModalOverlay
         isDismissable={false}
         className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center"

@@ -78,13 +78,17 @@ function written<T>(c: C, r: WriteResult<T>): Response {
 function opsRoute(
   write: (sdb: ScopedDb, ops: unknown, d: WriteDeps) => Promise<WriteResult<unknown>>,
   { today, newId }: ContextDeps,
+  prepare?: (sdb: ScopedDb, ops: unknown[]) => Promise<Partial<WriteDeps>>,
 ) {
   return (c: C) =>
     guarded(c, async () => {
       const ops = await readOps(c);
       if (!ops) return c.json(BAD_OPS, 400);
       const sdb: ScopedDb = c.var.sdb;
-      return written(c, await write(sdb, ops, { today: today(), newId }));
+      return written(
+        c,
+        await write(sdb, ops, { today: today(), newId, ...(await prepare?.(sdb, ops)) }),
+      );
     });
 }
 
@@ -123,7 +127,14 @@ export function contextRoutes(deps: ContextDeps) {
     noStore,
     requireScope,
     limit,
-    opsRoute(writeHouseholdOps, deps),
+    opsRoute(writeHouseholdOps, deps, async (sdb, ops) => {
+      const names = ops.some(
+        (o) => typeof o === 'object' && o !== null && (o as { op?: unknown }).op === 'setMainStore',
+      );
+      if (!names) return {};
+      const rows = await sdb.shared.select('store', { where: (t, o) => o.isNull(t.archivedAt) });
+      return { storeIds: rows.map((r) => r.id) };
+    }),
   );
 
   app.get('/me/context', noStore, requireScope, (c) =>

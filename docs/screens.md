@@ -9,6 +9,7 @@ The bottom nav has **Hoje · Semana · Compras · Eu**. **Despensa** is added in
 - **Semana**:
   - 7-day grid with lunch and dinner shared, and breakfast/snacks per person
   - attendance chips (casa / fora / marmita), batch and leftover links
+  - guests (036): a household-visible chip "Convidados: 2 adultos e 1 criança · nota" on the meal, and a "Convidados" button (shared meals and your own solo meals) opening a sheet with adults, children, each adult's portion and a note; "Desfazer" after saving
   - badges: novo, adaptado, promo, rápido
   - "Gerar semana" and swap sheet
 - **Refeição / Receita**: ingredients for N people, portions per person, "porque encaixa no plano" (owner), steps + cook mode (large text, screen awake), Bimby variant.

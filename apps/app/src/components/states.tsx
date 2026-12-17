@@ -7,20 +7,32 @@ import { NoticeBox } from '@/components/notice';
 import { useOnline } from '@/lib/use-online';
 import { useFocusOnNavigation } from '@/shell/navigated';
 
-export function LoadingState() {
+function SkeletonBody() {
   return (
-    <div role="status" aria-live="polite" className="flex flex-col gap-3 p-4">
+    <>
       <p className="text-ink-muted">{t('states.loading')}</p>
       <div aria-hidden="true" className="flex flex-col gap-3">
         <div className="h-6 w-2/3 animate-pulse rounded-input bg-surface-2" />
         <div className="h-24 animate-pulse rounded-input bg-surface-2" />
         <div className="h-24 animate-pulse rounded-input bg-surface-2" />
       </div>
+    </>
+  );
+}
+
+/** Router `pendingComponent` only (the router already delays it); components use the delayed one. */
+export function LoadingState() {
+  return (
+    <div role="status" aria-live="polite" className="flex flex-col gap-3 p-4">
+      <SkeletonBody />
     </div>
   );
 }
 
-/** `LoadingState` after `delayMs`, so fast responses never flash a skeleton (DR-35). */
+/**
+ * The loading skeleton after `delayMs`, so fast responses never flash it (DR-35). The status region
+ * is mounted at once and empty, so the later text is announced.
+ */
 export function DelayedLoadingState({ delayMs = 300 }: { delayMs?: number }) {
   const [shown, setShown] = useState(false);
   useEffect(() => {
@@ -31,7 +43,11 @@ export function DelayedLoadingState({ delayMs = 300 }: { delayMs?: number }) {
       clearTimeout(id);
     };
   }, [delayMs]);
-  return shown ? <LoadingState /> : null;
+  return (
+    <div role="status" aria-live="polite" className="flex flex-col gap-3 p-4">
+      {shown ? <SkeletonBody /> : null}
+    </div>
+  );
 }
 
 export function EmptyState({
@@ -52,7 +68,8 @@ export function EmptyState({
   );
 }
 
-export function ErrorState({ onRetry }: { onRetry: () => void }) {
+/** `body` replaces the generic "Não foi possível mostrar este ecrã." line when a screen has its own. */
+export function ErrorState({ onRetry, body }: { onRetry: () => void; body?: string }) {
   const h1 = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     document.title = t('shell.pageTitle', { page: t('states.error.title') });
@@ -64,7 +81,7 @@ export function ErrorState({ onRetry }: { onRetry: () => void }) {
         <h1 ref={h1} tabIndex={-1} className="text-xl focus:outline-none">
           {t('states.error.title')}
         </h1>
-        <p className="mt-1 text-ink">{t('states.error.body')}</p>
+        <p className="mt-1 text-ink">{body ?? t('states.error.body')}</p>
         <button
           type="button"
           onClick={onRetry}
@@ -91,11 +108,12 @@ export function RouteError() {
 export function OfflineBanner() {
   const online = useOnline();
   return (
-    <div role="status" aria-live="polite">
+    <div role="status" aria-live="polite" className="sticky top-0 z-30">
       {online ? null : (
         <NoticeBox
           tone="warning"
-          className="rounded-none"
+          data-offline-banner=""
+          className="rounded-none pt-[env(safe-area-inset-top)] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]"
           icon={<WifiOff aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-warning" />}
         >
           <p>{t('states.offline')}</p>

@@ -18,7 +18,20 @@ export const ROUTES = [
   { path: '/hoje', h1: ptPT.nav.today, auth: true, nav: true },
   { path: '/semana', h1: ptPT.nav.week, auth: true, nav: true },
   { path: '/compras', h1: ptPT.nav.shopping, auth: true, nav: true },
+  {
+    path: '/compras/recorrentes',
+    h1: ptPT.screens.shopping.recurring.title,
+    auth: true,
+    nav: true,
+  },
+  { path: '/compras/lojas', h1: ptPT.screens.shopping.stores.title, auth: true, nav: true },
   { path: '/eu', h1: ptPT.nav.me, auth: true, nav: true },
+  { path: '/eu/rotina', h1: ptPT.screens.routine.title, auth: true, nav: true },
+  { path: '/eu/preferencias', h1: ptPT.screens.prefs.title, auth: true, nav: true },
+  { path: '/eu/medicoes', h1: ptPT.screens.body.measurements.title, auth: true, nav: true },
+  { path: '/eu/estimativas', h1: ptPT.screens.body.estimates.title, auth: true, nav: true },
+  { path: '/receitas', h1: ptPT.screens.recipes.title, auth: true, nav: true },
+  { path: '/receitas/nova', h1: ptPT.screens.recipes.editor.title, auth: true, nav: true },
   { path: '/entrar', h1: ptPT.auth.signIn.title, auth: false, nav: false },
   { path: '/criar-conta', h1: ptPT.auth.signUp.title, auth: false, nav: false },
   { path: '/qualquer/rota', h1: ptPT.notFound.title, auth: false, nav: false },
@@ -40,7 +53,24 @@ const EXPECTED_4XX = [
   /\/api\/oauth\/consent-info\?/,
   // 012c: a no-longer-valid invite is a 400, shown as the invalid state.
   /\/api\/invites\/accept$/,
+  // 026b: an unknown recipe id is a 404, shown as the not-found state.
+  /\/api\/recipes\/[^/]+$/,
+  // 026d: restoring a recipe whose name another recipe took is a 409, shown as its own notice.
+  /\/api\/recipes\/[^/]+\/restore$/,
+  // 026c: the create form shows a 400 (missing allergen choice) and a 409 (name taken) inline.
+  /\/api\/recipes$/,
 ];
+
+/** Records unexpected console errors and uncaught exceptions of `page` into `errors`. */
+export function collectErrors(page: Page, errors: string[]): void {
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    const url = m.location().url;
+    if (/status of 4\d\d/.test(m.text()) && EXPECTED_4XX.some((r) => r.test(url))) return;
+    errors.push(`console: ${m.text()}`);
+  });
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+}
 
 export const test = base.extend<{ errors: string[] }>({
   // AC5 (011c): every request of a local test (browser context and `request`) comes from its own
@@ -55,22 +85,24 @@ export const test = base.extend<{ errors: string[] }>({
   },
   errors: async ({ page }, use) => {
     const errors: string[] = [];
-    page.on('console', (m) => {
-      if (m.type() !== 'error') return;
-      const url = m.location().url;
-      if (/status of 4\d\d/.test(m.text()) && EXPECTED_4XX.some((r) => r.test(url))) return;
-      errors.push(`console: ${m.text()}`);
-    });
-    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+    collectErrors(page, errors);
     await use(errors);
   },
 });
 export { expect };
 
-export async function expectNoAxeViolations(page: Page): Promise<void> {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
-    .analyze();
+/** `include`: CSS selectors to scope the scan to (default: the whole page). */
+export async function expectNoAxeViolations(page: Page, include?: string[]): Promise<void> {
+  let builder = new AxeBuilder({ page }).withTags([
+    'wcag2a',
+    'wcag2aa',
+    'wcag21a',
+    'wcag21aa',
+    'wcag22aa',
+    'best-practice',
+  ]);
+  for (const selector of include ?? []) builder = builder.include(selector);
+  const { violations } = await builder.analyze();
   const report = violations.map(
     (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
   );

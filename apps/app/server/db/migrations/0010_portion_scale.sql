@@ -1,0 +1,1 @@
+ALTER TABLE "person" ADD COLUMN "portion_scale" double precision DEFAULT 1 NOT NULL;

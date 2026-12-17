@@ -10,6 +10,7 @@ import { bodyLimit } from 'hono/body-limit';
 import type { McpScopedDb } from '../db/scoped.ts';
 import { errorLogLine } from '../http/errors.ts';
 import { rpcError } from '../http/rpc-error.ts';
+import { stripToolSchemaDialect } from './strip-schema.ts';
 import { buildMcpServer, TOOL_NAMES, type ToolDeps } from './server.ts';
 
 /**
@@ -54,6 +55,8 @@ const LOGGED_RPC_METHODS: readonly string[] = [
   'ping',
   'tools/list',
   'tools/call',
+  'prompts/list',
+  'prompts/get',
   'server/discover',
   'subscriptions/listen',
 ];
@@ -106,6 +109,24 @@ const handler = createMcpHandler(
   },
 );
 
+/** Spec 015c: rewrite a `tools/list` response (JSON or SSE `data:` lines) without `$schema` keys. */
+async function stripToolsList(res: Response): Promise<Response> {
+  const type = res.headers.get('content-type') ?? '';
+  const sse = type.includes('text/event-stream');
+  if (res.status !== 200 || !(sse || type.includes('application/json'))) return res;
+  const headers = new Headers(res.headers);
+  headers.delete('content-length');
+  const text = await res.text();
+  const rewrite = (json: string) => {
+    const message = parse(json);
+    return message === undefined ? json : JSON.stringify(stripToolSchemaDialect(message));
+  };
+  const out = sse
+    ? text.replace(/^data: (.*)$/gm, (_line, json: string) => `data: ${rewrite(json)}`)
+    : rewrite(text);
+  return new Response(out, { status: res.status, headers });
+}
+
 export function mcpRoutes({
   gate,
   clock,
@@ -148,6 +169,7 @@ export function mcpRoutes({
                 signal: c.req.raw.signal,
               });
               res = await handler.fetch(req, { authInfo });
+              if (fields.rpc === 'tools/list') res = await stripToolsList(res);
             }
           }
         }

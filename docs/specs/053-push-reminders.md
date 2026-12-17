@@ -1,0 +1,73 @@
+---
+id: 053
+slug: push-reminders
+milestone: M5
+critical: true         # 053b adds person tables and an own-row column (privacy boundary); 053c adds the first trusted job that mints a scope per person without a session and decides who receives which notification (a side channel, DR-56). 053a decides recipients through the per-viewer projection. 053d is not critical
+deps: [032d]
+blocked_on: ""         # nothing costs money (Hobby Schedules, see Proposed ADR); VAPID env vars are an owner step that only switches sending on (AC10)
+---
+
+# 053 — Web push prep reminders (descongelar, marmita) with quiet hours
+
+About 1,500 changed lines, so it is split in four parts. Build order: 053a → 053b → 053c → 053d (053d can start after 053b).
+
+| part | what | deps | critical | ~lines |
+|---|---|---|---|---|
+| 053a | Domain `reminders/`: prefs, quiet hours, send window, kinds from the viewer's week, payload descriptor | 032d | yes | 350 |
+| 053b | Migration (`push_subscription`, `reminder_sent`, `person.reminders`), scope registry, `/api/me/reminders` + `/api/me/push-subscriptions`, endpoint allowlist, privacy twin-runs, 066d/066e registries | 053a | yes | 500 |
+| 053c | `web-push` sender, VAPID env parsing, private Vercel Schedule function, `runReminders`, 404/410 cleanup, build-output tests, RUNBOOK owner step | 053b | yes | 400 |
+| 053d | Eu → "Lembretes" screen, `push-sw.js` via Workbox `importScripts`, iOS installed-PWA hint, unsubscribe on sign-out, e2e | 053b | no | 450 |
+
+## Goal
+Frozen leftovers need to move to the fridge the evening before, and lunch boxes are packed the night before. Semana already shows "Do congelador" (032d) and lunch boxes, but nobody looks at Semana at 20:00. A calm, opt-in push the evening before removes a thing to remember (PRD §0 Effort, Real life), with zero Claude usage and nothing private on the lock screen.
+
+## Acceptance criteria
+- [ ] AC1 Prefs (053a). `ReminderPrefs = { thaw, lunchbox: boolean; time: 17..21; quietStart: 20..24; quietEnd: 6..10 }` (whole hours, local Europe/Lisbon; 24 = midnight). Default `{ thaw: true, lunchbox: true, time: 20, quietStart: 22, quietEnd: 8 }`. `parseReminderPrefs` refuses out-of-range values and `time >= quietStart` (`timeInQuiet`). `toReminderPrefs` reads a stored value that fails to parse as both kinds off (fail closed: send nothing).
+- [ ] AC2 Quiet hours (053a). `inQuiet(minutes, prefs)` is true for `m >= quietStart*60 || m < quietEnd*60`. Given any prefs and any instant, When `dueReminder` runs, Then it returns `null` inside quiet hours. Nothing in 053c sends outside `dueReminder`.
+- [ ] AC3 Window (053a). Given local time `m` on date `E`, `dueReminder({ nowMs, prefs, kinds })` returns `{ eve: E, date: E+1, kinds }` only when `time*60 <= m < min(time*60 + 120, quietStart*60)` and `kinds` (filtered by the prefs switches) is not empty. For every valid prefs the window is ≥ 60 min, so one of the hourly runs (`:00` plus up to 15 min jitter) lands in it, also on DST change days.
+- [ ] AC4 Thaw (053a). `reminderKinds(viewer, doc, members, freezes, date)` projects the week with `weekViewFor(viewer, doc, null, members)` and gives `thaw` when a meal dated `date` that the viewer eats has `leftoverInfo(...).state === 'frozen'` under the week's snapshot rhythm (`doc.leftoverRhythm`; absent reads as fridge, like 032d). Given the same week, Then `thaw` is due exactly when Semana shows "Do congelador" to that viewer for that date.
+- [ ] AC5 Lunch box (053a). The same function gives `lunchbox` when a `kind: 'lunchbox'` cell dated `date` has the viewer among its eaters. A lunch box eaten only by the other member never gives the viewer a reminder.
+- [ ] AC6 One push per evening (053a/053c). Both kinds on the same eve become one notification. `reminder_sent (person_id, eve)` is claimed with `INSERT … ON CONFLICT DO NOTHING` before sending, so a repeated or duplicate run (same `executionId`) never sends twice. A missed evening is not caught up the next morning.
+- [ ] AC7 Payload (053a/053c). The payload is `{ title, body, url: '/semana', tag: 'prato-<eve>' }`, built server-side from catalog keys only (`reminders.push.*`), ≤ 300 bytes, TTL until `quietStart`. Given two households that differ only in dish names, recipe ids, allergens, person names and the other member's meals, Then the payload bytes are identical. It never carries a dish, allergen, person name or id.
+- [ ] AC8 Subscriptions (053b). `PUT /api/me/push-subscriptions { endpoint, keys: { p256dh, auth } }` stores the row for the session person only (no person id is accepted from the body). The endpoint must be `https:`, ≤ 1024 chars, with a host in the push-service allowlist (`fcm.googleapis.com`, `web.push.apple.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`); anything else is 400 `BAD_ENDPOINT` (no server-side request to arbitrary URLs). Keys are base64url of 65 and 16 bytes. At most 5 rows per person; a 6th replaces the oldest. 10 writes a minute per person (`push:<personId>`, 429 `RATE_LIMITED`).
+- [ ] AC9 Privacy (053b/053c). `push_subscription` and `reminder_sent` are `person` tables with peer spec `'self'`; `person.reminders` is read only on the own row (never in `members()`, `peer`, MCP or a week view). Given an endpoint already stored for B, When A PUTs it (shared device after B signed out), Then the row moves to A and the response is byte-identical to a new endpoint. A's `DELETE` of an endpoint A does not own is a 204 no-op and B's row is intact. `GET /api/me/reminders` shows only the caller's prefs and own device count. `runReminders` sends each person only their own kinds to their own endpoints (twin-run: B's weeks, prefs and devices never change what A receives or when).
+- [ ] AC10 No keys, graceful (053b/053c). Without `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`, `GET /api/me/reminders` answers `available: false, publicKey: null`, PUT answers 503 `PUSH_UNAVAILABLE`, and the schedule run returns before any DB read with one log line `reminders skip=no_keys`. Everything else (prefs, UI, tests) ships and passes without the keys.
+- [ ] AC11 Scheduling (053c). A static Vercel Schedule `prep-reminders`, cron `0 17-22 * * *`, timezone `Europe/Lisbon`, targets a private function (`schedule/v1beta` trigger, no route, no `CRON_SECRET`), declared in the generated `config.json`. A 404/410 from the push service deletes that row; other failures are counted. The run logs one content-free line (`reminders persons=N sent=M gone=K failed=F`; no ids, endpoints or hosts) and prunes `reminder_sent` rows older than 14 days.
+- [ ] AC12 UI (053d). Eu shows a "Lembretes" row to `/eu/lembretes`: a "Receber lembretes neste dispositivo" switch (subscribe/unsubscribe this browser), "Tirar do congelador" and "Preparar a marmita" switches, "Hora do lembrete" and "Sem notificações das … às …" selects. Permission is asked only on the switch tap. States, each a Notice with icon + text: unavailable (info), iOS not installed ("No iPhone, os lembretes só funcionam com o Prato no ecrã principal." plus `install.iosSteps`, from the 014a install store), permission denied (warning, how to allow), unsupported browser (info), offline (needs connection), `timeInQuiet` (inline danger next to the time). Saves on change with `role="status"` "Lembretes guardados."
+- [ ] AC13 Sign-out (053d). Signing out DELETEs this device's endpoint and calls `subscription.unsubscribe()` (local, also offline), so a shared device stops receiving the previous person's reminders.
+- [ ] AC14 Service worker (053d). `push-sw.js` (Workbox `importScripts`, no copy in it) shows `title`/`body`/`tag` from the payload and, on click, focuses or opens `url` only when it is a same-origin path starting with `/`. ADR-013 stays: `generateSW`, no `runtimeCaching` for `/api`.
+- [ ] pt-PT copy / a11y: every string in `pt-PT.ts` (`screens.me.reminders.*`, `reminders.push.*`), "tu" form, neutral (Safety 6, DR-56); native `<input type="checkbox" switch>` (DR-41) and labelled selects; ≥ 44px targets, 360px, 200 % text, axe clean light and dark, keyboard and VoiceOver order.
+- [ ] Token budget: no MCP change. `tools/list` bytes and `TOOL_ACTIONS` are unchanged; the token-budget test passes untouched.
+
+## Design
+- Domain (pure, `packages/domain/src/reminders/`): `types.ts` (`ReminderPrefs`, `ReminderKind = 'thaw' | 'lunchbox'`, `DEFAULT_REMINDER_PREFS`), `prefs.ts` (`parseReminderPrefs`, `toReminderPrefs`), `window.ts` (`localClock(nowMs, tz)` next to `localIsoDate` in `dates.ts`, `inQuiet`, `dueReminder`), `kinds.ts` (`reminderKinds`, reusing `weekViewFor` and `leftoverInfo`), `payload.ts` (`reminderMessage(kinds, eve)` → `{ keys, tag, url, ttlSeconds }`, no strings). Clock injected as `nowMs`.
+- API (session only, never MCP bearer): `GET /api/me/reminders` → `{ available, publicKey, prefs, devices }`; `PATCH /api/me/reminders { prefs }` → `{ prefs }` or 400 `{ code: 'BAD_PREFS', issues }`; `PUT`/`DELETE /api/me/push-subscriptions` (AC8–AC9) → 204.
+- DB (one create-only migration, next free number): `push_subscription (id, person_id → person ON DELETE CASCADE, endpoint text UNIQUE, p256dh, auth, created_at, updated_at)`; `reminder_sent (person_id → person CASCADE, eve date, sent_at, PRIMARY KEY (person_id, eve))`; `person.reminders jsonb NOT NULL DEFAULT '{}'` (own-row, ADR-082 pattern; `{}` reads as the defaults). Both tables in `TABLE_SCOPE` (`person`) and `PEER_CATEGORY` (`'self'`); 066d exports prefs, device count and created dates (never endpoint or keys); 066e deletion cascades.
+- Job (053c): `server/db/reminders.ts` is the only cross-household reader (db-boundary lint allowlist, like `invites.ts`): it lists persons with ≥ 1 subscription and mints their `Scope`. Everything else runs through `scopedDb(db, scope)`: own prefs, then (only inside the window) the week doc for `date` via the weeks service reader, recipe `freezes`, kinds, claim, send. `server/schedule/reminders.ts` is the function entry; `scripts/vercel-output.ts` writes `functions/schedule/reminders.func` (own esbuild bundle with `web-push`; the API bundle does not grow) and `config.json` `schedules`. `ce-*` headers are parsed by hand (only `executionId`, for the log).
+- UI (053d): `src/me/reminders.ts` adapter (strict parser, router-context fake), `screens/Lembretes.tsx` (lazy route), `public/push-sw.js`, `vite.config.ts` `workbox.importScripts: ['push-sw.js']`, sign-out hook. VAPID subject is the app origin (`https://…`), never an email.
+
+## Test plan
+- Property (fast-check): no instant inside quiet hours is ever due; every valid prefs has a ≥ 60 min window containing a run instant `h:00–h:15` for some `h` in 17–22 (incl. both 2026–2027 DST days); `reminderKinds` for A is unchanged by any change to cells A does not eat, B's sharing prefs or B's meals; `thaw` ⇔ 032d label state `frozen`; payload bytes independent of names, ids and allergens; `parseReminderPrefs ∘ serialise` round-trips.
+- Contract (PGlite): AC8 validation and allowlist table (http, IP literal, localhost, userinfo, unknown host), 5-device cap, 429; AC9 twin-runs in both directions (row move, foreign DELETE, GET bytes); AC10 with keys absent; 401 without session and with an MCP token; `runReminders` with a fake sender and fixed clock (window, dedupe across two runs and a duplicate `executionId`, 410 delete, prune, content-free log regex); build output has the schedule and trigger and `serve-output` gives 404 for the function path; licence test for `web-push` and its deps.
+- E2E (Playwright): Chromium 360px with `notifications` granted: Eu → Lembretes, switch on (fake push service records the PUT), change time, `timeInQuiet` error, axe light and dark; WebKit with iPhone emulation shows the install hint and no switch; sign-out sends the DELETE. `push-sw.js` unit test with a fake `self` (shows the payload, refuses an off-origin `url`).
+
+## Out of scope
+Morning catch-up, other reminder kinds (cook start, shopping), per-device prefs, dish names on the lock screen, MCP access to reminders, native apps, preview (develop) sending.
+
+## Risks / notes
+- Vercel Schedules is beta. If Hobby loses it, fall back to a legacy Cron Job (once a day at 19:00 UTC, path target + owner-set `CRON_SECRET`), with the reminder time then fixed to that run. Budget: 6 runs/day ≈ 186 runs/month per environment, ≈ 372 with develop, of Hobby's 5,000; future schedules (066g) share it.
+- Owner step (053c opens a `/blocker`, `needs-you`): generate a VAPID key pair (`npx web-push generate-vapid-keys`) and add `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` to Vercel Production. Agents never touch secrets. Changing the pair later invalidates every subscription (each person turns reminders on again).
+- iOS: push only in the installed PWA (iOS 16.4+) and permission only from a tap; Android/desktop Chromium and Firefox work in the browser.
+
+## Proposed ADR (ADR-124, proposed)
+- Sender: **`web-push` 4.0.0, MPL-2.0** (file-level copyleft; used unmodified as a dependency of the MIT repo, so allowed; its notice ships with the function). Deps `jws`, `asn1.js`, `http_ece`, `https-proxy-agent` (MIT, checked by the licence test). Chosen: the reference implementation (RFC 8030/8291/8292), maintained.
+- Considered: `@block65/webcrypto-web-push` 2.0.0, MIT, WebCrypto, one dep (`uint8array-extras`, MIT): smaller and portable to Cloudflare (ADR-002), but far less used; the swap stays easy behind a `PushSender` interface. Hand-rolled RFC 8291 on WebCrypto: rejected (own crypto). `@vercel/schedules` 0.1.0: rejected (no licence field, pre-1.0; four headers parsed by hand).
+- Scheduling: Vercel Schedules (beta) with a private function target: free on Hobby, timezone-aware, no secret. Rejected: legacy Cron Jobs (once a day, ±59 min, needs `CRON_SECRET`; kept as fallback), GitHub Actions `schedule` (best-effort delays, disabled after 60 idle days, needs a secret), external cron services (another account, sends a secret off-platform), Vercel Pro (money).
+
+## Owner questions (defaults applied unless the owner objects)
+1. Vercel Schedules (beta, free on Hobby) rather than the legacy daily Cron Job or Pro? **Default: Schedules, hourly 17:00–22:00 Lisbon.**
+2. Defaults: reminder at 20:00, no notifications 22:00–08:00, both kinds on once a device is switched on? **Default: yes.**
+3. Reminders also from a week that is still a `proposta` (what Hoje and Semana show)? **Default: yes.**
+4. A shared frozen leftover: each eater who opted in gets "descongelar" (not only the cook)? **Default: yes.**
+5. Lock screen never names the dish (only "sobras do congelador" / "marmita")? **Default: yes.**
+6. VAPID keys only in Production, so develop shows "ainda não disponíveis"? **Default: yes.**

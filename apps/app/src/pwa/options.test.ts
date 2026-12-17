@@ -3,7 +3,16 @@ import { join } from 'node:path';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { ptPT } from '../i18n/pt-PT.ts';
-import { NAVIGATE_DENYLIST, THEME, pwaManifest, pwaOptions } from './options.ts';
+import {
+  NAVIGATE_DENYLIST,
+  RECEIPT_CACHE,
+  RECEIPT_PRECACHE_IGNORES,
+  RECEIPT_RUNTIME_MATCH,
+  THEME,
+  ocrCacheWillUpdate,
+  pwaManifest,
+  pwaOptions,
+} from './options.ts';
 
 const tokens = readFileSync(join(import.meta.dirname, '../styles/tokens.css'), 'utf8');
 const denied = (p: string) => NAVIGATE_DENYLIST.some((r) => r.test(p));
@@ -52,16 +61,43 @@ describe('pwaOptions', () => {
     expect(o.injectRegister).toBe(false);
     expect(o.devOptions?.enabled).toBe(false);
     expect(wb.navigateFallback).toBe('index.html');
-    expect(wb).not.toHaveProperty('runtimeCaching');
     expect(wb.cleanupOutdatedCaches).toBe(true);
     expect(wb.skipWaiting).toBe(false);
     expect(wb.clientsClaim).toBe(false);
     expect(wb.globPatterns).toEqual(['**/*.{js,css,html,svg,png,ico,woff2,webmanifest}']);
   });
 
+  it('receipt libraries and OCR assets are runtime-cached, never precached (062d)', () => {
+    expect(wb.globIgnores).toEqual(RECEIPT_PRECACHE_IGNORES);
+    expect(wb.runtimeCaching).toHaveLength(1);
+    const rule = wb.runtimeCaching?.[0];
+    expect(rule?.handler).toBe('CacheFirst');
+    expect(rule?.options?.cacheName).toBe(RECEIPT_CACHE);
+    expect(RECEIPT_CACHE).toBe('prato-receipt-v1');
+    expect(rule?.options?.expiration?.maxAgeSeconds).toBe(30 * 24 * 60 * 60);
+    for (const p of [
+      '/ocr/7.0.0-7.0.0-1.0.0/worker.min.js',
+      '/ocr/7.0.0-7.0.0-1.0.0/por.traineddata.gz',
+      '/assets/receipt-pdf-AbC123.js',
+      '/assets/receipt-ocr-AbC123.js',
+      '/assets/pdf.worker.min-AbC123.js',
+    ])
+      expect(RECEIPT_RUNTIME_MATCH.test(p)).toBe(true);
+    for (const p of ['/assets/index-AbC123.js', '/api/prices', '/semana', '/assets/Talao-x.js'])
+      expect(RECEIPT_RUNTIME_MATCH.test(p)).toBe(false);
+  });
+
   it('denylist: server paths denied, SPA paths fall back', () => {
     expect(wb.navigateFallbackDenylist).toBe(NAVIGATE_DENYLIST);
-    for (const p of ['/api', '/api/auth/x', '/mcp', '/api?x=1', '/mcp?x', '/.well-known/oauth-x']) {
+    for (const p of [
+      '/api',
+      '/api/auth/x',
+      '/mcp',
+      '/api?x=1',
+      '/mcp?x',
+      '/.well-known/oauth-x',
+      '/ocr/x',
+    ]) {
       expect(denied(p)).toBe(true);
     }
     for (const p of [
@@ -103,5 +139,18 @@ describe('pwaOptions', () => {
         expect(denied(['', first, ...rest].join('/'))).toBe(false);
       }),
     );
+  });
+
+  it('receipt cache never keeps HTML or non-200 responses (062d review)', async () => {
+    const rule = wb.runtimeCaching?.[0];
+    expect(rule?.options?.plugins).toEqual([{ cacheWillUpdate: ocrCacheWillUpdate }]);
+    const res = (status: number, type: string) =>
+      new Response(status === 204 ? null : 'x', { status, headers: { 'content-type': type } });
+    const js = res(200, 'text/javascript');
+    expect(await ocrCacheWillUpdate({ response: js })).toBe(js);
+    const gz = res(200, 'application/gzip');
+    expect(await ocrCacheWillUpdate({ response: gz })).toBe(gz);
+    expect(await ocrCacheWillUpdate({ response: res(200, 'text/html; charset=utf-8') })).toBeNull();
+    expect(await ocrCacheWillUpdate({ response: res(404, 'text/plain') })).toBeNull();
   });
 });

@@ -6,6 +6,7 @@ import {
   capIssues,
   checkAtt,
   checkBool,
+  checkBudget,
   checkCapacity,
   checkDate,
   checkEnum,
@@ -30,6 +31,7 @@ import {
 } from './validate';
 import {
   EQUIPMENT,
+  NOVELTY_LEVELS,
   type Attendance,
   type Capacity,
   type CookingRhythm,
@@ -37,6 +39,7 @@ import {
   type HouseholdContext,
   type HouseholdMode,
   type Meal,
+  type NoveltyLevel,
   type PersonContext,
   type PrivateMode,
   type RecurringEvent,
@@ -78,7 +81,10 @@ export type HouseholdOp =
   | { readonly op: 'putMode'; readonly mode: WithOptionalId<HouseholdMode> }
   | { readonly op: 'removeMode'; readonly id: string }
   | { readonly op: 'putEvent'; readonly event: WithOptionalId<RecurringEvent> }
-  | { readonly op: 'removeEvent'; readonly id: string };
+  | { readonly op: 'removeEvent'; readonly id: string }
+  | { readonly op: 'setBudget'; readonly cents: number | null }
+  | { readonly op: 'setMainStore'; readonly storeId: string | null }
+  | { readonly op: 'setNovelty'; readonly level: NoveltyLevel };
 
 export type PersonOp =
   | {
@@ -92,6 +98,8 @@ export type PersonOp =
 export interface OpsContext {
   readonly memberIds: readonly string[];
   readonly newId: () => string;
+  /** The household's live store ids; when given, `setMainStore` must name one of them. */
+  readonly storeIds?: readonly string[];
 }
 
 const HOUSEHOLD_OPS = [
@@ -105,6 +113,9 @@ const HOUSEHOLD_OPS = [
   'removeMode',
   'putEvent',
   'removeEvent',
+  'setBudget',
+  'setMainStore',
+  'setNovelty',
 ] as const;
 const PERSON_OPS = ['putPrivateMode', 'removePrivateMode'] as const;
 const MEAL_ORDER: Record<Meal, number> = { lunch: 0, dinner: 1 };
@@ -124,6 +135,7 @@ function checkHouseholdOp(
   p: string,
   issues: Issues,
   memberIds: readonly string[],
+  storeIds?: readonly string[],
 ): void {
   if (!isRec(o)) {
     add(issues, 'badShape', p);
@@ -246,6 +258,37 @@ function checkHouseholdOp(
       });
       return;
     }
+    case 'setBudget': {
+      fields(o, p, issues, {
+        op,
+        cents: {
+          check: (x, q) => {
+            if (x !== null) checkBudget(x, q, issues);
+          },
+        },
+      });
+      return;
+    }
+    case 'setMainStore': {
+      fields(o, p, issues, {
+        op,
+        storeId: {
+          check: (x, q) => {
+            if (x === null) return;
+            if (checkId(x, q, issues) !== undefined && storeIds && !storeIds.includes(x as string))
+              add(issues, 'unknownStore', q);
+          },
+        },
+      });
+      return;
+    }
+    case 'setNovelty': {
+      fields(o, p, issues, {
+        op,
+        level: { check: (x, q) => void checkEnum(x, q, issues, NOVELTY_LEVELS) },
+      });
+      return;
+    }
     case 'removeMode':
     case 'removeEvent': {
       fields(o, p, issues, { op, id: { check: id } });
@@ -348,7 +391,7 @@ export function applyHouseholdOps(
     : ops;
   if (
     !checkAllOps(norm, issues, (o, p) => {
-      checkHouseholdOp(o, p, issues, ctx.memberIds);
+      checkHouseholdOp(o, p, issues, ctx.memberIds, ctx.storeIds);
     })
   )
     return invalid(issues);
@@ -364,6 +407,10 @@ export function applyHouseholdOps(
   const busy = new Map(d.busy.map((b) => [JSON.stringify([b.memberId, b.date]), b]));
   const modes = new Map(d.modes.map((m) => [m.id, m]));
   const events = new Map(d.events.map((e) => [e.id, e]));
+  let budgetCents = d.shopping?.budgetCents ?? null;
+  let mainStoreId = d.shopping?.mainStoreId ?? null;
+  let shoppingTouched = false;
+  let novelty = d.novelty;
 
   for (const [i, o] of norm.entries()) {
     switch (o.op) {
@@ -420,13 +467,32 @@ export function applyHouseholdOps(
       case 'removeEvent':
         events.delete(o.id);
         break;
+      case 'setBudget':
+        budgetCents = o.cents;
+        shoppingTouched = true;
+        break;
+      case 'setMainStore':
+        mainStoreId = o.storeId;
+        shoppingTouched = true;
+        break;
+      case 'setNovelty':
+        novelty = o.level;
+        break;
     }
   }
 
   if (issues.length > 0) return invalid(issues);
 
+  const { shopping: keptShopping, ...withNovelty } = d;
+  const rest = { ...withNovelty };
+  delete rest.novelty;
+  const shopping = shoppingTouched
+    ? budgetCents === null && mainStoreId === null
+      ? undefined
+      : { budgetCents, mainStoreId }
+    : keptShopping;
   const next = canonical({
-    ...d,
+    ...rest,
     equipment,
     rhythm,
     cooking: cooking as unknown as HouseholdContext['cooking'],
@@ -435,6 +501,8 @@ export function applyHouseholdOps(
     busy: [...busy.values()],
     modes: [...modes.values()],
     events: [...events.values()],
+    ...(shopping ? { shopping } : {}),
+    ...(novelty ? { novelty } : {}),
   });
   const after = validateHouseholdContext(next, ctx.memberIds);
   return after.ok ? { ok: true, value: next } : invalid(after.errors);

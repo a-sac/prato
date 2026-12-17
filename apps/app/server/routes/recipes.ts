@@ -5,25 +5,18 @@
  * soft; updates are compare-and-swap on `rev`. Another household's id answers exactly like an
  * unknown one. Errors carry codes and paths only, never recipe text.
  */
-import {
-  type Issue,
-  normaliseName,
-  recipeContains,
-  type RecipeContent,
-  SENSITIVITIES,
-  validateRecipe,
-  matchIngredients,
-  prepareRecipeInput,
-} from '@prato/domain';
+import { matchIngredients, recipeContains, type RecipeContent, SENSITIVITIES } from '@prato/domain';
 import { Hono, type MiddlewareHandler } from 'hono';
-import { bodyLimit } from 'hono/body-limit';
 import { type FoodReference, foodReference } from '../foods/catalog.ts';
 import { sqlState } from '../http/errors.ts';
+import { jsonBodyLimit, readJsonObject as readBody } from '../http/body.ts';
 import type { ScopeEnv } from '../http/scope.ts';
+import { recipeBank } from '../recipes/bank.ts';
+import { insertRecipe, prepareRecipe, RECIPE_LIMIT } from '../recipes/store.ts';
 
 export const MAX_BODY_BYTES = 64 * 1024;
-/** Unarchived recipes per household; keeps pool + bank within the planner's 1,000 (030). */
-export const MAX_RECIPES = 800;
+/** Unarchived recipes per household (the store's `RECIPE_LIMIT`). */
+export const MAX_RECIPES = RECIPE_LIMIT;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UNIQUE_VIOLATION = '23505';
@@ -34,26 +27,7 @@ export interface RecipesDeps {
   reference?: () => FoodReference;
 }
 
-/** The JSON object body, or null when it is not valid JSON or not an object. */
-async function readBody(req: Request): Promise<Record<string, unknown> | null> {
-  try {
-    const v: unknown = JSON.parse(await req.text());
-    if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
-      return v as Record<string, unknown>;
-    }
-  } catch {
-    // falls through
-  }
-  return null;
-}
-
-const limit = bodyLimit({
-  maxSize: MAX_BODY_BYTES,
-  onError: (c) => {
-    c.header('cache-control', 'no-store');
-    return c.json({ code: 'PAYLOAD_TOO_LARGE' }, 413);
-  },
-});
+const limit = jsonBodyLimit(MAX_BODY_BYTES);
 
 export function recipeRoutes({ requireScope, reference = foodReference }: RecipesDeps) {
   const app = new Hono<ScopeEnv>();
@@ -67,18 +41,7 @@ export function recipeRoutes({ requireScope, reference = foodReference }: Recipe
     c.json({ code: 'RECIPE_NOT_FOUND' }, 404);
 
   /** Prepares and validates a document; `ok: false` carries the issues (codes and paths). */
-  function prepare(
-    input: unknown,
-  ):
-    | { ok: true; content: RecipeContent; nameKey: string }
-    | { ok: false; issues: readonly Issue[] } {
-    const { catalog, foods } = reference();
-    const linked = prepareRecipeInput(input, catalog, foods);
-    const v = validateRecipe(linked, foods);
-    if (!v.ok) return { ok: false, issues: v.errors };
-    const content = linked as RecipeContent;
-    return { ok: true, content, nameKey: normaliseName(content.name) };
-  }
+  const prepare = (input: unknown) => prepareRecipe(input, reference());
 
   const stripKeys = (o: Record<string, unknown>, allowed: readonly string[]): boolean =>
     Object.keys(o).every((k) => allowed.includes(k));
@@ -133,27 +96,28 @@ export function recipeRoutes({ requireScope, reference = foodReference }: Recipe
   app.post('/', limit, async (c) => {
     const body = await readBody(c.req.raw);
     if (!body) return c.json({ code: 'INVALID_BODY' }, 400);
-    if (!stripKeys(body, ['content']) || !('content' in body)) {
+    const hasContent = 'content' in body;
+    const hasBank = 'fromBank' in body;
+    if (!stripKeys(body, ['content', 'fromBank']) || hasContent === hasBank) {
       return c.json({ code: 'INVALID_BODY' }, 400);
     }
-    const prepared = prepare(body.content);
-    if (!prepared.ok) return c.json({ code: 'INVALID_RECIPE', issues: prepared.issues }, 400);
-    try {
-      return await c.var.sdb.transaction(async (sdb) => {
-        const live = await sdb.shared.count('recipe', (t, o) => o.isNull(t.archivedAt));
-        if (live >= MAX_RECIPES) return c.json({ code: 'RECIPE_LIMIT' }, 409);
-        const [row] = await sdb.shared.insert('recipe', {
-          content: prepared.content,
-          nameKey: prepared.nameKey,
-          origin: 'own',
-        });
-        if (!row) throw new Error('insert_failed');
-        return c.json({ id: row.id, rev: row.rev }, 201);
-      });
-    } catch (err) {
-      if (sqlState(err) === UNIQUE_VIOLATION) return c.json({ code: 'RECIPE_NAME_TAKEN' }, 409);
-      throw err;
+    let input: unknown = body.content;
+    let bankId: string | undefined;
+    if (hasBank) {
+      if (typeof body.fromBank !== 'string') return c.json({ code: 'INVALID_BODY' }, 400);
+      const entry = recipeBank(reference()).get(body.fromBank);
+      if (!entry) return c.json({ code: 'BANK_RECIPE_NOT_FOUND' }, 404);
+      bankId = entry.id;
+      input = entry.content;
     }
+    const prepared = prepare(input);
+    if (!prepared.ok) return c.json({ code: 'INVALID_RECIPE', issues: prepared.issues }, 400);
+    const r = await (bankId === undefined
+      ? insertRecipe(c.var.sdb, prepared, 'own')
+      : insertRecipe(c.var.sdb, prepared, 'bank', bankId));
+    if (r.ok) return c.json(r.value, 201);
+    if (r.error === 'alreadyAdded') return c.json({ code: 'RECIPE_ALREADY_ADDED', id: r.id }, 409);
+    return c.json({ code: r.error === 'limit' ? 'RECIPE_LIMIT' : 'RECIPE_NAME_TAKEN' }, 409);
   });
 
   app.put('/:id', limit, async (c) => {

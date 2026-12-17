@@ -10,6 +10,7 @@ export interface Route {
   handle?: string;
   headers?: Record<string, string>;
   continue?: boolean;
+  status?: number;
 }
 
 /**
@@ -46,6 +47,17 @@ export function buildCsp(directives: Record<string, string[]> = cspDirectives): 
     .join('; ');
 }
 
+/**
+ * The self-hosted OCR assets (062d, ADR-117) are the only place WebAssembly may compile: the
+ * Tesseract worker and its cores are served from `/ocr/*` and a worker's CSP comes from its own
+ * response. The app's CSP is unchanged; this one only adds `'wasm-unsafe-eval'` to `script-src`
+ * (no JS eval).
+ */
+export const ocrCspDirectives: Record<string, string[]> = {
+  ...cspDirectives,
+  'script-src': ["'self'", "'wasm-unsafe-eval'"],
+};
+
 export function securityHeaders(): Record<string, string> {
   return {
     'Content-Security-Policy': buildCsp(),
@@ -64,6 +76,11 @@ export function buildConfig(): { version: 3; routes: Route[] } {
     version: 3,
     routes: [
       { src: '^/.*$', headers: securityHeaders(), continue: true },
+      {
+        src: '^/ocr/.*$',
+        headers: { 'Content-Security-Policy': buildCsp(ocrCspDirectives) },
+        continue: true,
+      },
       { src: '^/sw\\.js$', headers: { 'Cache-Control': 'no-cache' }, continue: true },
       {
         src: '^/manifest\\.webmanifest$',
@@ -76,6 +93,9 @@ export function buildConfig(): { version: 3; routes: Route[] } {
       // MCP (013b): Streamable HTTP, bearer-authenticated, served by the function.
       { src: MCP_ROUTE, dest: '/api' },
       { handle: 'filesystem' },
+      // 062d review: an /ocr/* path that is not a real file must never fall through to the SPA,
+      // which would serve index.html under the OCR CSP and let the service worker cache it.
+      { src: '^/ocr/.*$', status: 404 },
       { src: '^/.*$', dest: '/index.html' },
     ],
   };
@@ -112,6 +132,9 @@ export const ESM_REQUIRE_BANNER =
  * suffixes such as `@electric-sql+pglite@…`) and in kysely's engine-less PGlite dialect (ADR-050).
  */
 export const LEAK_MARKERS: readonly string[] = ['@electric-sql/pglite', SYNTHETIC_MARKER];
+
+/** Distinctive recipe-bank strings: must be in the API function, never in a client file (027 AC9). */
+export const BANK_MARKERS: readonly string[] = ['arroz-de-frango', 'Receita original Prato'];
 
 /** Pure. The markers found in `source`, case-insensitively, in `markers` order. */
 export function bundleLeaks(source: string, markers: readonly string[]): string[] {

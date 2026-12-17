@@ -10,7 +10,7 @@ type ServingIssue = Issue<ServingIssueCode>;
 
 const SERVING_FITS: readonly ServingFit[] = ['within', 'gaps', 'noSlot', 'unverified'];
 
-function scaleIssues(
+export function scaleIssues(
   x: number,
   path: string,
   grid: readonly number[],

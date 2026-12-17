@@ -1,0 +1,1 @@
+ALTER TABLE "person" ADD COLUMN "eats_leftovers" boolean DEFAULT true NOT NULL;

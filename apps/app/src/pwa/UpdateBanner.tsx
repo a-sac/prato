@@ -16,8 +16,12 @@ export function UpdateBanner({ visible, onUpdate, onLater }: UpdateBannerProps) 
     <div role="status" aria-live="polite">
       {visible ? (
         <div
-          className="fixed inset-x-2 z-40 flex flex-wrap items-center gap-2 rounded-card border border-line border-l-4 border-l-info bg-info-soft px-4 py-3 text-ink shadow-lg"
-          style={{ bottom: 'calc(env(safe-area-inset-bottom) + var(--prato-nav-h, 0px) + 8px)' }}
+          className="fixed z-40 flex flex-wrap items-center gap-2 rounded-card border border-line border-l-4 border-l-info bg-info-soft px-4 py-3 text-ink shadow-lg"
+          style={{
+            bottom: 'calc(var(--prato-nav-offset, 0px) + 0.5rem)',
+            left: 'max(0.5rem, env(safe-area-inset-left))',
+            right: 'max(0.5rem, env(safe-area-inset-right))',
+          }}
         >
           <Info aria-hidden="true" className="size-5 shrink-0 text-info" />
           <p className="min-w-0 flex-1 basis-48">{t('pwa.updateAvailable')}</p>

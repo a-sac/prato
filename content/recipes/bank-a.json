@@ -1,0 +1,4225 @@
+[
+  {
+    "id": "almondegas-no-forno-com-arroz",
+    "content": {
+      "v": 1,
+      "name": "Almôndegas no forno com arroz",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 50,
+      "activeMinutes": 25,
+      "effort": "medium",
+      "equipment": ["oven"],
+      "protein": "redMeat",
+      "tags": ["packable", "rice", "oven-baked"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Carne de vaca picada",
+          "qty": 500,
+          "unit": "g",
+          "foodId": "carne-de-vaca-picada-magra"
+        },
+        {
+          "key": "i2",
+          "name": "Ovo",
+          "qty": 1,
+          "unit": "unit",
+          "foodId": "ovo-cru",
+          "gramsEach": 60
+        },
+        {
+          "key": "i3",
+          "name": "Pão ralado",
+          "qty": 40,
+          "unit": "g",
+          "foodId": "pao-de-trigo"
+        },
+        {
+          "key": "i4",
+          "name": "Cebola",
+          "qty": 80,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i5",
+          "name": "Tomate",
+          "qty": 400,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i6",
+          "name": "Arroz",
+          "qty": 240,
+          "unit": "g",
+          "foodId": "arroz-cru"
+        },
+        {
+          "key": "i7",
+          "name": "Azeite",
+          "qty": 25,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i8",
+          "name": "Água para o arroz",
+          "qty": 500,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i9",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i10",
+          "name": "Salsa",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Aquecer o forno a 200 °C. Misturar a carne com o ovo, o pão, metade da cebola picada, o sal e a salsa e formar bolinhas.",
+        "Colocar as almôndegas num tabuleiro e assar 15 minutos.",
+        "Refogar o resto da cebola no azeite, juntar o tomate picado e cozinhar 10 minutos; deitar sobre as almôndegas e assar mais 10 minutos, até estarem bem cozinhadas por dentro.",
+        "Cozer o arroz com a água e uma pitada de sal, tapado, 12 minutos, e servir."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "arroz-de-frango",
+    "content": {
+      "v": 1,
+      "name": "Arroz de frango",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 50,
+      "activeMinutes": 20,
+      "effort": "medium",
+      "equipment": [],
+      "protein": "poultry",
+      "tags": ["packable", "rice", "stewed"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Arroz agulha",
+          "qty": 280,
+          "unit": "g",
+          "foodId": "arroz-cru"
+        },
+        {
+          "key": "i2",
+          "name": "Peito de frango",
+          "qty": 500,
+          "unit": "g",
+          "foodId": "peito-de-frango-cru"
+        },
+        {
+          "key": "i3",
+          "name": "Cenoura",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "cenoura-crua"
+        },
+        {
+          "key": "i4",
+          "name": "Ervilhas (peso cozido)",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "ervilhas-cozidas"
+        },
+        {
+          "key": "i5",
+          "name": "Cebola",
+          "qty": 120,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i6",
+          "name": "Tomate",
+          "qty": 200,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i7",
+          "name": "Azeite",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i8",
+          "name": "Água",
+          "qty": 700,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i9",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i10",
+          "name": "Louro",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Cortar o frango em cubos e temperar com sal.",
+        "Refogar a cebola no azeite com o louro, juntar o frango e dourar 5 minutos.",
+        "Acrescentar o tomate picado e a cenoura em cubos e cozinhar 5 minutos.",
+        "Juntar a água e deixar ferver; adicionar o arroz e as ervilhas e cozer 12 minutos em lume médio.",
+        "Verificar que o frango está bem cozinhado e deixar descansar 3 minutos."
+      ],
+      "bimby": {
+        "steps": [
+          "Colocar no copo a cebola, o louro e o azeite e programar 3 min, 100 °C, velocidade lenta.",
+          "Juntar o frango em cubos, o tomate e a cenoura e programar 8 min, 100 °C, velocidade lenta, sentido inverso.",
+          "Juntar a água, o sal, o arroz e as ervilhas e programar 14 min, 100 °C, velocidade lenta, sentido inverso.",
+          "Confirmar que o frango está cozinhado e deixar repousar 3 minutos."
+        ],
+        "totalMinutes": 40,
+        "activeMinutes": 15
+      },
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "arroz-de-lombo-e-ervilhas",
+    "content": {
+      "v": 1,
+      "name": "Arroz de lombo e ervilhas",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 45,
+      "activeMinutes": 20,
+      "effort": "medium",
+      "equipment": [],
+      "protein": "pork",
+      "tags": ["packable", "rice", "stewed"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Arroz",
+          "qty": 280,
+          "unit": "g",
+          "foodId": "arroz-cru"
+        },
+        {
+          "key": "i2",
+          "name": "Lombo de porco em cubos",
+          "qty": 450,
+          "unit": "g",
+          "foodId": "lombo-de-porco"
+        },
+        {
+          "key": "i3",
+          "name": "Ervilhas (peso cozido)",
+          "qty": 250,
+          "unit": "g",
+          "foodId": "ervilhas-cozidas"
+        },
+        {
+          "key": "i4",
+          "name": "Tomate",
+          "qty": 200,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i5",
+          "name": "Cebola",
+          "qty": 120,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i6",
+          "name": "Azeite",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i7",
+          "name": "Água",
+          "qty": 700,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i8",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i9",
+          "name": "Coentros",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Dourar a carne em cubos no azeite, juntar a cebola e refogar 5 minutos.",
+        "Acrescentar o tomate picado e cozinhar 5 minutos.",
+        "Juntar a água e o sal e cozer 10 minutos; adicionar o arroz e as ervilhas e cozer 12 minutos.",
+        "Confirmar que a carne está bem cozinhada e servir com coentros."
+      ],
+      "bimby": {
+        "steps": [
+          "Colocar no copo a cebola e o azeite e programar 3 min, 100 °C, velocidade lenta.",
+          "Juntar a carne em cubos e o tomate e programar 8 min, 100 °C, velocidade lenta, sentido inverso.",
+          "Juntar a água, o sal, o arroz e as ervilhas e programar 14 min, 100 °C, velocidade lenta, sentido inverso.",
+          "Confirmar que a carne está bem cozinhada e servir com coentros."
+        ],
+        "totalMinutes": 40,
+        "activeMinutes": 15
+      },
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "arroz-de-mexilhao",
+    "content": {
+      "v": 1,
+      "name": "Arroz de mexilhão",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 40,
+      "activeMinutes": 25,
+      "effort": "medium",
+      "equipment": [],
+      "protein": "seafood",
+      "tags": ["rice", "stewed"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Arroz agulha",
+          "qty": 280,
+          "unit": "g",
+          "foodId": "arroz-cru"
+        },
+        {
+          "key": "i2",
+          "name": "Mexilhão cozido sem concha",
+          "qty": 500,
+          "unit": "g",
+          "foodId": "mexilhao"
+        },
+        {
+          "key": "i3",
+          "name": "Tomate",
+          "qty": 300,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i4",
+          "name": "Cebola",
+          "qty": 120,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i5",
+          "name": "Dentes de alho",
+          "qty": 10,
+          "unit": "g",
+          "foodId": "alho"
+        },
+        {
+          "key": "i6",
+          "name": "Azeite",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i7",
+          "name": "Água",
+          "qty": 800,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i8",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i9",
+          "name": "Coentros",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Lavar bem o mexilhão com casca, descartar os que estiverem abertos, cozer em lume forte até abrirem e retirar a carne (guardar o líquido filtrado para o arroz).",
+        "Refogar a cebola e o alho no azeite, juntar o tomate picado e cozinhar 8 minutos.",
+        "Adicionar a água, o sal e o arroz e cozer 12 minutos em lume médio.",
+        "Juntar o mexilhão cozinhado e deixar 3 minutos para ficar quente.",
+        "Descansar 2 minutos e servir com coentros picados."
+      ],
+      "notes": "Descarta os mexilhões que não abrirem ao cozer. O peso indicado é o da carne já cozida.",
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "bacalhau-com-grao-e-espinafres",
+    "content": {
+      "v": 1,
+      "name": "Bacalhau com grão e espinafres",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 35,
+      "activeMinutes": 20,
+      "effort": "medium",
+      "equipment": [],
+      "protein": "fish",
+      "tags": ["packable", "stewed"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Bacalhau salgado seco",
+          "qty": 300,
+          "unit": "g",
+          "foodId": "bacalhau-cru"
+        },
+        {
+          "key": "i2",
+          "name": "Grão-de-bico cozido",
+          "qty": 400,
+          "unit": "g",
+          "foodId": "grao-de-bico-cozido"
+        },
+        {
+          "key": "i3",
+          "name": "Espinafres",
+          "qty": 300,
+          "unit": "g",
+          "foodId": "espinafres-crus"
+        },
+        {
+          "key": "i4",
+          "name": "Cebola",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i5",
+          "name": "Dentes de alho",
+          "qty": 10,
+          "unit": "g",
+          "foodId": "alho"
+        },
+        {
+          "key": "i6",
+          "name": "Azeite",
+          "qty": 40,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i7",
+          "name": "Louro",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        },
+        {
+          "key": "i8",
+          "name": "Pimenta",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Cortar o bacalhau em lombos e retirar as espinhas visíveis.",
+        "Refogar a cebola e o alho no azeite com o louro, em lume brando, até ficarem translúcidos.",
+        "Juntar o grão e um pouco de água, deixar levantar fervura e colocar o bacalhau por cima; tapar e cozer 12 minutos.",
+        "Acrescentar os espinafres, tapar 3 minutos até murcharem e temperar com pimenta. Provar antes de pôr sal, porque o bacalhau já é salgado."
+      ],
+      "notes": "Dessalgar o bacalhau em água fria no frigorífico durante 24 a 48 horas, trocando a água algumas vezes. Este tempo não está incluído no total.",
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "batido-de-banana-e-aveia",
+    "content": {
+      "v": 1,
+      "name": "Batido de banana e aveia",
+      "servings": 1,
+      "meals": [],
+      "totalMinutes": 5,
+      "activeMinutes": 5,
+      "effort": "easy",
+      "equipment": ["blender"],
+      "protein": "dairy",
+      "tags": ["breakfast", "raw", "vegetarian"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Banana",
+          "qty": 120,
+          "unit": "g",
+          "foodId": "banana"
+        },
+        {
+          "key": "i2",
+          "name": "Leite",
+          "qty": 250,
+          "unit": "ml",
+          "foodId": "leite-meio-gordo"
+        },
+        {
+          "key": "i3",
+          "name": "Flocos de aveia",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "flocos-de-aveia"
+        },
+        {
+          "key": "i4",
+          "name": "Iogurte natural",
+          "qty": 60,
+          "unit": "g",
+          "foodId": "iogurte-natural"
+        },
+        {
+          "key": "i5",
+          "name": "Canela",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Colocar todos os ingredientes no copo da liquidificadora.",
+        "Triturar 1 minuto, até ficar homogéneo, e servir logo."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "bifes-de-peru-com-arroz-de-cenoura",
+    "content": {
+      "v": 1,
+      "name": "Bifes de peru com arroz de cenoura",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 35,
+      "activeMinutes": 20,
+      "effort": "easy",
+      "equipment": [],
+      "protein": "poultry",
+      "tags": ["packable", "rice"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Bifes de peito de peru",
+          "qty": 600,
+          "unit": "g",
+          "foodId": "peito-de-peru"
+        },
+        {
+          "key": "i2",
+          "name": "Arroz",
+          "qty": 240,
+          "unit": "g",
+          "foodId": "arroz-cru"
+        },
+        {
+          "key": "i3",
+          "name": "Cenoura ralada",
+          "qty": 250,
+          "unit": "g",
+          "foodId": "cenoura-crua"
+        },
+        {
+          "key": "i4",
+          "name": "Cebola",
+          "qty": 100,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i5",
+          "name": "Azeite",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i6",
+          "name": "Água",
+          "qty": 550,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i7",
+          "name": "Sumo de limão",
+          "qty": 20,
+          "unit": "g",
+          "foodId": "limao"
+        },
+        {
+          "key": "i8",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        }
+      ],
+      "steps": [
+        "Refogar a cebola picada no azeite, juntar a cenoura ralada e o arroz e mexer 1 minuto.",
+        "Adicionar a água e o sal, tapar e cozer em lume brando 12 minutos.",
+        "Temperar os bifes com sal e limão e grelhar numa frigideira bem quente, 4 minutos de cada lado, até estarem bem cozinhados.",
+        "Servir os bifes sobre o arroz."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "bolonhesa-de-lentilhas",
+    "content": {
+      "v": 1,
+      "name": "Bolonhesa de lentilhas",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 40,
+      "activeMinutes": 20,
+      "effort": "easy",
+      "equipment": ["freezer"],
+      "protein": "legumes",
+      "tags": ["packable", "freezes", "batch", "pasta", "vegan"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Esparguete",
+          "qty": 320,
+          "unit": "g",
+          "foodId": "massa-crua"
+        },
+        {
+          "key": "i2",
+          "name": "Lentilhas cozidas",
+          "qty": 500,
+          "unit": "g",
+          "foodId": "lentilhas-cozidas"
+        },
+        {
+          "key": "i3",
+          "name": "Tomate",
+          "qty": 600,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i4",
+          "name": "Cenoura",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "cenoura-crua"
+        },
+        {
+          "key": "i5",
+          "name": "Cebola",
+          "qty": 120,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i6",
+          "name": "Dentes de alho",
+          "qty": 10,
+          "unit": "g",
+          "foodId": "alho"
+        },
+        {
+          "key": "i7",
+          "name": "Azeite",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i8",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i9",
+          "name": "Orégãos",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Picar finamente a cebola, a cenoura e o alho e refogar no azeite 8 minutos.",
+        "Juntar o tomate picado, os orégãos e o sal e cozinhar 15 minutos, a esmagar o tomate.",
+        "Acrescentar as lentilhas e cozinhar mais 5 minutos.",
+        "Cozer a massa em água com sal, escorrer e servir com o molho."
+      ],
+      "bimby": {
+        "steps": [
+          "Colocar no copo a cebola, a cenoura e o alho e picar 5 s, velocidade média.",
+          "Juntar o azeite e programar 5 min, 100 °C, velocidade lenta.",
+          "Juntar o tomate, os orégãos e o sal e programar 15 min, 100 °C, velocidade lenta.",
+          "Juntar as lentilhas e programar 5 min, 100 °C, velocidade lenta, sentido inverso. Servir com a massa cozida à parte."
+        ],
+        "totalMinutes": 35,
+        "activeMinutes": 15
+      },
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "borrego-estufado-com-batata",
+    "content": {
+      "v": 1,
+      "name": "Borrego estufado com batata",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 100,
+      "activeMinutes": 20,
+      "effort": "medium",
+      "equipment": ["freezer"],
+      "protein": "redMeat",
+      "tags": ["freezes", "stewed"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Borrego em pedaços",
+          "qty": 700,
+          "unit": "g",
+          "foodId": "carne-de-borrego"
+        },
+        {
+          "key": "i2",
+          "name": "Batata",
+          "qty": 800,
+          "unit": "g",
+          "foodId": "batata-crua"
+        },
+        {
+          "key": "i3",
+          "name": "Cenoura",
+          "qty": 200,
+          "unit": "g",
+          "foodId": "cenoura-crua"
+        },
+        {
+          "key": "i4",
+          "name": "Cebola",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i5",
+          "name": "Tomate",
+          "qty": 300,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i6",
+          "name": "Dentes de alho",
+          "qty": 10,
+          "unit": "g",
+          "foodId": "alho"
+        },
+        {
+          "key": "i7",
+          "name": "Azeite",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i8",
+          "name": "Água",
+          "qty": 300,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i9",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i10",
+          "name": "Louro",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Temperar a carne com sal e dourar no azeite em lume forte.",
+        "Juntar a cebola, o alho, o louro e a cenoura em rodelas e refogar 5 minutos.",
+        "Acrescentar o tomate e a água, tapar e cozer em lume brando 50 minutos.",
+        "Juntar a batata em cubos e cozer mais 25 minutos, até a carne se desfazer com um garfo."
+      ],
+      "bimby": {
+        "steps": [
+          "Colocar no copo a cebola, o alho, o louro e o azeite e programar 3 min, 100 °C, velocidade lenta.",
+          "Juntar o tomate e a água e programar 4 min, 100 °C, velocidade lenta.",
+          "Colocar a carne temperada no cesto de vapor, ajustar sobre o copo e programar 50 min, 100 °C, velocidade lenta.",
+          "Juntar a batata e a cenoura e programar mais 25 min, 100 °C, velocidade lenta, sentido inverso."
+        ],
+        "totalMinutes": 90,
+        "activeMinutes": 15
+      },
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "caldeirada-de-pescada",
+    "content": {
+      "v": 1,
+      "name": "Caldeirada de pescada",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 50,
+      "activeMinutes": 20,
+      "effort": "medium",
+      "equipment": [],
+      "protein": "fish",
+      "tags": ["stewed"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Pescada em postas",
+          "qty": 600,
+          "unit": "g",
+          "foodId": "pescada-crua"
+        },
+        {
+          "key": "i2",
+          "name": "Batata",
+          "qty": 700,
+          "unit": "g",
+          "foodId": "batata-crua"
+        },
+        {
+          "key": "i3",
+          "name": "Tomate",
+          "qty": 400,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i4",
+          "name": "Pimento verde",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "pimento-verde"
+        },
+        {
+          "key": "i5",
+          "name": "Cebola",
+          "qty": 200,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i6",
+          "name": "Azeite",
+          "qty": 40,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i7",
+          "name": "Água",
+          "qty": 400,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i8",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i9",
+          "name": "Louro",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        },
+        {
+          "key": "i10",
+          "name": "Coentros",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Cortar a batata em rodelas, o tomate, o pimento e a cebola em fatias.",
+        "Dispor numa panela larga camadas de cebola, batata, pimento e tomate, com louro, sal e azeite.",
+        "Juntar a água, tapar e cozer 20 minutos em lume brando.",
+        "Colocar a pescada por cima, tapar e cozer 10 minutos, sem mexer para o peixe não se desfazer.",
+        "Servir com coentros picados."
+      ],
+      "bimby": {
+        "steps": [
+          "Cortar os legumes em fatias grossas. Colocar no copo a cebola, o louro e o azeite e programar 3 min, 100 °C, velocidade lenta.",
+          "Juntar o tomate e o pimento e programar 5 min, 100 °C, velocidade lenta.",
+          "Colocar a batata no cesto de vapor, ajustar sobre o copo e juntar a água e o sal. Programar 20 min, 100 °C, velocidade lenta.",
+          "Juntar a pescada ao cesto e programar mais 10 min, 100 °C, velocidade lenta. Servir tudo junto."
+        ],
+        "totalMinutes": 45,
+        "activeMinutes": 15
+      },
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "carapau-assado-com-batata-e-salada",
+    "content": {
+      "v": 1,
+      "name": "Carapau assado com batata e salada",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 45,
+      "activeMinutes": 15,
+      "effort": "easy",
+      "equipment": ["oven"],
+      "protein": "fish",
+      "tags": ["oven-baked"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Carapau limpo",
+          "qty": 600,
+          "unit": "g",
+          "foodId": "carapau"
+        },
+        {
+          "key": "i2",
+          "name": "Batata",
+          "qty": 700,
+          "unit": "g",
+          "foodId": "batata-crua"
+        },
+        {
+          "key": "i3",
+          "name": "Tomate",
+          "qty": 300,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i4",
+          "name": "Pimento verde",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "pimento-verde"
+        },
+        {
+          "key": "i5",
+          "name": "Cebola",
+          "qty": 100,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i6",
+          "name": "Azeite",
+          "qty": 35,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i7",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i8",
+          "name": "Salsa",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Aquecer o forno a 200 °C. Cortar a batata em gomos e assar com metade do azeite e sal durante 25 minutos.",
+        "Temperar o carapau com sal e colocá-lo no tabuleiro; assar 12 a 15 minutos, até a carne se soltar da espinha.",
+        "Fazer uma salada com o tomate, o pimento e a cebola em tiras, o restante azeite, sal e salsa.",
+        "Servir tudo junto."
+      ],
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "creme-de-brocolos-e-batata",
+    "content": {
+      "v": 1,
+      "name": "Creme de brócolos e batata",
+      "servings": 6,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 30,
+      "activeMinutes": 10,
+      "effort": "easy",
+      "equipment": ["blender", "freezer"],
+      "protein": "none",
+      "tags": ["packable", "freezes", "soup", "vegan"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Brócolos (peso cozido)",
+          "qty": 500,
+          "unit": "g",
+          "foodId": "brocolos-cozidos"
+        },
+        {
+          "key": "i2",
+          "name": "Batata",
+          "qty": 450,
+          "unit": "g",
+          "foodId": "batata-crua"
+        },
+        {
+          "key": "i3",
+          "name": "Cebola",
+          "qty": 100,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i4",
+          "name": "Dentes de alho",
+          "qty": 8,
+          "unit": "g",
+          "foodId": "alho"
+        },
+        {
+          "key": "i5",
+          "name": "Azeite",
+          "qty": 25,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i6",
+          "name": "Água",
+          "qty": 1200,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i7",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i8",
+          "name": "Pimenta",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Cortar a batata em cubos, separar os brócolos em ramos e picar a cebola e o alho.",
+        "Refogar a cebola e o alho no azeite 3 minutos.",
+        "Juntar a batata, a água e o sal e cozer 12 minutos; acrescentar os brócolos e cozer mais 6 minutos.",
+        "Triturar até ficar liso e temperar com pimenta."
+      ],
+      "bimby": {
+        "steps": [
+          "Colocar no copo a cebola, o alho e o azeite e programar 3 min, 100 °C, velocidade lenta.",
+          "Juntar a batata, a água e o sal e programar 12 min, 100 °C, velocidade lenta.",
+          "Juntar os brócolos e programar 6 min, 100 °C, velocidade lenta.",
+          "Triturar 40 s, da velocidade mínima à rápida."
+        ],
+        "totalMinutes": 25,
+        "activeMinutes": 8
+      },
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "dourada-no-forno-com-legumes",
+    "content": {
+      "v": 1,
+      "name": "Dourada no forno com legumes",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 50,
+      "activeMinutes": 15,
+      "effort": "easy",
+      "equipment": ["oven"],
+      "protein": "fish",
+      "tags": ["oven-baked"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Dourada em filetes",
+          "qty": 700,
+          "unit": "g",
+          "foodId": "dourada"
+        },
+        {
+          "key": "i2",
+          "name": "Courgette",
+          "qty": 400,
+          "unit": "g",
+          "foodId": "courgette"
+        },
+        {
+          "key": "i3",
+          "name": "Cenouras",
+          "qty": 250,
+          "unit": "g",
+          "foodId": "cenoura-crua"
+        },
+        {
+          "key": "i4",
+          "name": "Cebola",
+          "qty": 100,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i5",
+          "name": "Batata",
+          "qty": 500,
+          "unit": "g",
+          "foodId": "batata-crua"
+        },
+        {
+          "key": "i6",
+          "name": "Azeite",
+          "qty": 35,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i7",
+          "name": "Sumo de limão",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "limao"
+        },
+        {
+          "key": "i8",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i9",
+          "name": "Tomilho",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Aquecer o forno a 200 °C. Cortar a batata e a cenoura em rodelas finas e a courgette e a cebola em meias-luas.",
+        "Assar a batata e a cenoura com metade do azeite e sal durante 20 minutos.",
+        "Juntar a courgette e a cebola, colocar a dourada por cima, regar com o limão e o restante azeite e polvilhar com tomilho.",
+        "Assar mais 15 minutos, até o peixe estar opaco e se desfazer em lascas."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "empadao-de-peru",
+    "content": {
+      "v": 1,
+      "name": "Empadão de peru",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 70,
+      "activeMinutes": 30,
+      "effort": "medium",
+      "equipment": ["oven", "freezer"],
+      "protein": "poultry",
+      "tags": ["packable", "freezes", "batch", "oven-baked"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Peru picado",
+          "qty": 500,
+          "unit": "g",
+          "foodId": "peru-picado"
+        },
+        {
+          "key": "i2",
+          "name": "Batata",
+          "qty": 900,
+          "unit": "g",
+          "foodId": "batata-crua"
+        },
+        {
+          "key": "i3",
+          "name": "Cenoura",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "cenoura-crua"
+        },
+        {
+          "key": "i4",
+          "name": "Cebola",
+          "qty": 120,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i5",
+          "name": "Tomate",
+          "qty": 250,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i6",
+          "name": "Leite",
+          "qty": 100,
+          "unit": "ml",
+          "foodId": "leite-meio-gordo"
+        },
+        {
+          "key": "i7",
+          "name": "Azeite",
+          "qty": 25,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i8",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i9",
+          "name": "Noz-moscada",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Cozer a batata em água com sal até ficar macia e esmagar com o leite e a noz-moscada.",
+        "Refogar a cebola e a cenoura ralada no azeite, juntar a carne e cozinhar até perder a cor rosada, cerca de 10 minutos.",
+        "Acrescentar o tomate picado e cozinhar mais 8 minutos; temperar com sal.",
+        "Aquecer o forno a 200 °C. Numa forma, espalhar a carne e cobrir com o puré.",
+        "Assar 20 minutos, até gratinar."
+      ],
+      "notes": "A carne picada deve ficar bem cozinhada, sem partes rosadas. Pode congelar-se em doses antes de ir ao forno.",
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "esparguete-com-frango-e-brocolos",
+    "content": {
+      "v": 1,
+      "name": "Esparguete com frango e brócolos",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 30,
+      "activeMinutes": 20,
+      "effort": "easy",
+      "equipment": [],
+      "protein": "poultry",
+      "tags": ["packable", "pasta"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Esparguete",
+          "qty": 320,
+          "unit": "g",
+          "foodId": "massa-crua"
+        },
+        {
+          "key": "i2",
+          "name": "Peito de frango",
+          "qty": 450,
+          "unit": "g",
+          "foodId": "peito-de-frango-cru"
+        },
+        {
+          "key": "i3",
+          "name": "Brócolos (peso cozido)",
+          "qty": 400,
+          "unit": "g",
+          "foodId": "brocolos-cozidos"
+        },
+        {
+          "key": "i4",
+          "name": "Dentes de alho",
+          "qty": 10,
+          "unit": "g",
+          "foodId": "alho"
+        },
+        {
+          "key": "i5",
+          "name": "Azeite",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i6",
+          "name": "Sumo de limão",
+          "qty": 20,
+          "unit": "g",
+          "foodId": "limao"
+        },
+        {
+          "key": "i7",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i8",
+          "name": "Pimenta",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Cozer a massa em água com sal e escorrer, guardando um pouco da água.",
+        "Cortar o frango em tiras finas e saltear no azeite até estar bem cozinhado, cerca de 8 minutos.",
+        "Juntar o alho laminado e os brócolos em ramos e saltear 3 minutos.",
+        "Misturar a massa, um pouco da água da cozedura e o limão e temperar com pimenta."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "frango-assado-com-batata-doce",
+    "content": {
+      "v": 1,
+      "name": "Frango assado com batata-doce",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 60,
+      "activeMinutes": 15,
+      "effort": "easy",
+      "equipment": ["oven"],
+      "protein": "poultry",
+      "tags": ["packable", "oven-baked"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Coxas de frango",
+          "qty": 900,
+          "unit": "g",
+          "foodId": "coxa-de-frango"
+        },
+        {
+          "key": "i2",
+          "name": "Batata-doce",
+          "qty": 700,
+          "unit": "g",
+          "foodId": "batata-doce-crua"
+        },
+        {
+          "key": "i3",
+          "name": "Cebola",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i4",
+          "name": "Dentes de alho",
+          "qty": 10,
+          "unit": "g",
+          "foodId": "alho"
+        },
+        {
+          "key": "i5",
+          "name": "Azeite",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i6",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i7",
+          "name": "Colorau",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Temperar o frango com sal, colorau e o alho picado e deixar repousar 15 minutos.",
+        "Aquecer o forno a 200 °C. Cortar a batata-doce em gomos e a cebola em quartos.",
+        "Dispor tudo num tabuleiro, regar com o azeite e assar 45 a 50 minutos, virando uma vez.",
+        "Confirmar que o frango está bem cozinhado, sem partes rosadas junto ao osso e com os sucos transparentes."
+      ],
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "frango-estufado-com-ervilhas",
+    "content": {
+      "v": 1,
+      "name": "Frango estufado com ervilhas",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 60,
+      "activeMinutes": 20,
+      "effort": "medium",
+      "equipment": ["freezer"],
+      "protein": "poultry",
+      "tags": ["packable", "freezes", "stewed"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Coxas de frango",
+          "qty": 900,
+          "unit": "g",
+          "foodId": "coxa-de-frango"
+        },
+        {
+          "key": "i2",
+          "name": "Ervilhas (peso cozido)",
+          "qty": 300,
+          "unit": "g",
+          "foodId": "ervilhas-cozidas"
+        },
+        {
+          "key": "i3",
+          "name": "Batata",
+          "qty": 600,
+          "unit": "g",
+          "foodId": "batata-crua"
+        },
+        {
+          "key": "i4",
+          "name": "Cebola",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i5",
+          "name": "Tomate",
+          "qty": 300,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i6",
+          "name": "Azeite",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i7",
+          "name": "Água",
+          "qty": 200,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i8",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i9",
+          "name": "Louro",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Temperar o frango com sal e dourar no azeite, 5 minutos de cada lado.",
+        "Juntar a cebola picada e o louro e refogar 5 minutos; acrescentar o tomate e a água.",
+        "Tapar e cozer em lume brando 25 minutos.",
+        "Juntar a batata em cubos e as ervilhas e cozer mais 20 minutos, até a batata estar macia e o frango bem cozinhado."
+      ],
+      "bimby": {
+        "steps": [
+          "Colocar no copo a cebola, o louro e o azeite e programar 3 min, 100 °C, velocidade lenta.",
+          "Juntar o tomate e a água e programar 4 min, 100 °C, velocidade lenta.",
+          "Colocar o frango temperado no cesto de vapor, ajustar sobre o copo e programar 25 min, 100 °C, velocidade lenta.",
+          "Juntar a batata e as ervilhas e programar mais 20 min, 100 °C, velocidade lenta, sentido inverso. Confirmar que o frango está bem cozinhado."
+        ],
+        "totalMinutes": 55,
+        "activeMinutes": 15
+      },
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "frango-salteado-com-cogumelos-e-arroz",
+    "content": {
+      "v": 1,
+      "name": "Frango salteado com cogumelos e arroz",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 35,
+      "activeMinutes": 25,
+      "effort": "easy",
+      "equipment": [],
+      "protein": "poultry",
+      "tags": ["packable", "rice"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Peito de frango",
+          "qty": 600,
+          "unit": "g",
+          "foodId": "peito-de-frango-cru"
+        },
+        {
+          "key": "i2",
+          "name": "Cogumelos",
+          "qty": 400,
+          "unit": "g",
+          "foodId": "cogumelos"
+        },
+        {
+          "key": "i3",
+          "name": "Cebola",
+          "qty": 100,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i4",
+          "name": "Arroz",
+          "qty": 240,
+          "unit": "g",
+          "foodId": "arroz-cru"
+        },
+        {
+          "key": "i5",
+          "name": "Azeite",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i6",
+          "name": "Água para o arroz",
+          "qty": 500,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i7",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i8",
+          "name": "Pimenta",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Cozer o arroz com a água e uma pitada de sal, tapado, em lume brando, 12 minutos.",
+        "Cortar o frango em tiras e saltear no azeite em lume forte até estar bem cozinhado e sem partes rosadas, cerca de 8 minutos.",
+        "Juntar a cebola em meias-luas e os cogumelos laminados e saltear 6 minutos.",
+        "Temperar com sal e pimenta e servir com o arroz."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "hamburguer-caseiro-com-batata-doce-assada",
+    "content": {
+      "v": 1,
+      "name": "Hambúrguer caseiro com batata-doce assada",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 45,
+      "activeMinutes": 20,
+      "effort": "easy",
+      "equipment": ["oven", "grill"],
+      "protein": "redMeat",
+      "tags": ["oven-baked", "grilled"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Carne de vaca picada",
+          "qty": 500,
+          "unit": "g",
+          "foodId": "carne-de-vaca-picada-magra"
+        },
+        {
+          "key": "i2",
+          "name": "Ovo",
+          "qty": 1,
+          "unit": "unit",
+          "foodId": "ovo-cru",
+          "gramsEach": 60
+        },
+        {
+          "key": "i3",
+          "name": "Flocos de aveia",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "flocos-de-aveia"
+        },
+        {
+          "key": "i4",
+          "name": "Batata-doce",
+          "qty": 700,
+          "unit": "g",
+          "foodId": "batata-doce-crua"
+        },
+        {
+          "key": "i5",
+          "name": "Alface",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "alface"
+        },
+        {
+          "key": "i6",
+          "name": "Tomate",
+          "qty": 250,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i7",
+          "name": "Azeite",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i8",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i9",
+          "name": "Pimenta",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Aquecer o forno a 220 °C. Cortar a batata-doce em palitos, regar com metade do azeite e assar 30 minutos.",
+        "Misturar a carne com o ovo, a aveia, o sal e a pimenta e moldar 4 hambúrgueres.",
+        "Grelhar numa frigideira com o restante azeite 5 a 6 minutos de cada lado, até estarem bem cozinhados e sem partes rosadas.",
+        "Servir com a alface e o tomate e a batata-doce assada."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "iogurte-com-fruta-e-sementes",
+    "content": {
+      "v": 1,
+      "name": "Iogurte com fruta e sementes",
+      "servings": 1,
+      "meals": [],
+      "totalMinutes": 5,
+      "activeMinutes": 5,
+      "effort": "easy",
+      "equipment": [],
+      "protein": "dairy",
+      "tags": ["breakfast", "raw", "vegetarian"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Iogurte natural",
+          "qty": 170,
+          "unit": "g",
+          "foodId": "iogurte-natural"
+        },
+        {
+          "key": "i2",
+          "name": "Morangos",
+          "qty": 100,
+          "unit": "g",
+          "foodId": "morango"
+        },
+        {
+          "key": "i3",
+          "name": "Flocos de aveia",
+          "qty": 25,
+          "unit": "g",
+          "foodId": "flocos-de-aveia"
+        },
+        {
+          "key": "i4",
+          "name": "Sementes de chia",
+          "qty": 8,
+          "unit": "g",
+          "foodId": "sementes-de-chia"
+        },
+        {
+          "key": "i5",
+          "name": "Mel",
+          "qty": 8,
+          "unit": "g",
+          "foodId": "mel"
+        }
+      ],
+      "steps": [
+        "Cortar os morangos em pedaços.",
+        "Colocar o iogurte numa taça e juntar a fruta, a aveia e as sementes.",
+        "Regar com o mel."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "iogurte-grego-com-nozes-e-mel",
+    "content": {
+      "v": 1,
+      "name": "Iogurte grego com nozes e mel",
+      "servings": 1,
+      "meals": [],
+      "totalMinutes": 5,
+      "activeMinutes": 5,
+      "effort": "easy",
+      "equipment": [],
+      "protein": "dairy",
+      "tags": ["packable", "snack", "raw", "vegetarian"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Iogurte grego",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "iogurte-grego"
+        },
+        {
+          "key": "i2",
+          "name": "Nozes",
+          "qty": 15,
+          "unit": "g",
+          "foodId": "nozes"
+        },
+        {
+          "key": "i3",
+          "name": "Mel",
+          "qty": 8,
+          "unit": "g",
+          "foodId": "mel"
+        },
+        {
+          "key": "i4",
+          "name": "Mirtilos",
+          "qty": 50,
+          "unit": "g",
+          "foodId": "mirtilos"
+        }
+      ],
+      "steps": [
+        "Colocar o iogurte num copo ou frasco.",
+        "Juntar os mirtilos e as nozes partidas e regar com o mel."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "lombo-de-porco-no-forno-com-batata",
+    "content": {
+      "v": 1,
+      "name": "Lombo de porco no forno com batata",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 75,
+      "activeMinutes": 15,
+      "effort": "easy",
+      "equipment": ["oven"],
+      "protein": "pork",
+      "tags": ["packable", "oven-baked"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Lombo de porco",
+          "qty": 700,
+          "unit": "g",
+          "foodId": "lombo-de-porco"
+        },
+        {
+          "key": "i2",
+          "name": "Batata",
+          "qty": 800,
+          "unit": "g",
+          "foodId": "batata-crua"
+        },
+        {
+          "key": "i3",
+          "name": "Cebola",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i4",
+          "name": "Dentes de alho",
+          "qty": 10,
+          "unit": "g",
+          "foodId": "alho"
+        },
+        {
+          "key": "i5",
+          "name": "Azeite",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i6",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i7",
+          "name": "Louro",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        },
+        {
+          "key": "i8",
+          "name": "Colorau",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Temperar o lombo com sal, colorau, alho picado e louro e deixar repousar 20 minutos.",
+        "Aquecer o forno a 200 °C. Cortar a batata em gomos e a cebola em quartos.",
+        "Colocar tudo num tabuleiro com o azeite e assar 50 a 60 minutos, regando de vez em quando.",
+        "Deixar repousar 10 minutos e fatiar, confirmando que a carne está bem cozinhada."
+      ],
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "lombo-estufado-com-grao",
+    "content": {
+      "v": 1,
+      "name": "Lombo estufado com grão",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 60,
+      "activeMinutes": 20,
+      "effort": "medium",
+      "equipment": ["freezer"],
+      "protein": "pork",
+      "tags": ["freezes", "stewed"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Lombo de porco em cubos",
+          "qty": 600,
+          "unit": "g",
+          "foodId": "lombo-de-porco"
+        },
+        {
+          "key": "i2",
+          "name": "Grão-de-bico cozido",
+          "qty": 400,
+          "unit": "g",
+          "foodId": "grao-de-bico-cozido"
+        },
+        {
+          "key": "i3",
+          "name": "Tomate",
+          "qty": 400,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i4",
+          "name": "Cebola",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i5",
+          "name": "Cenoura",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "cenoura-crua"
+        },
+        {
+          "key": "i6",
+          "name": "Azeite",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i7",
+          "name": "Água",
+          "qty": 200,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i8",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i9",
+          "name": "Louro",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Temperar a carne com sal e dourar no azeite em lume forte.",
+        "Juntar a cebola, a cenoura em rodelas e o louro e refogar 5 minutos.",
+        "Acrescentar o tomate e a água, tapar e cozer em lume brando 30 minutos.",
+        "Juntar o grão e cozer mais 10 minutos, até a carne estar macia e bem cozinhada."
+      ],
+      "bimby": {
+        "steps": [
+          "Colocar no copo a cebola, a cenoura, o louro e o azeite e programar 3 min, 100 °C, velocidade lenta.",
+          "Juntar o tomate e a água e programar 4 min, 100 °C, velocidade lenta.",
+          "Colocar a carne temperada no cesto de vapor, ajustar sobre o copo e programar 30 min, 100 °C, velocidade lenta.",
+          "Juntar o grão e programar mais 10 min, 100 °C, velocidade lenta, sentido inverso. Confirmar que a carne está macia e bem cozinhada."
+        ],
+        "totalMinutes": 55,
+        "activeMinutes": 15
+      },
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "lombo-salteado-com-pimentos-e-arroz",
+    "content": {
+      "v": 1,
+      "name": "Lombo salteado com pimentos e arroz",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 35,
+      "activeMinutes": 25,
+      "effort": "easy",
+      "equipment": [],
+      "protein": "pork",
+      "tags": ["packable", "rice"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Lombo de porco",
+          "qty": 600,
+          "unit": "g",
+          "foodId": "lombo-de-porco"
+        },
+        {
+          "key": "i2",
+          "name": "Pimento vermelho",
+          "qty": 200,
+          "unit": "g",
+          "foodId": "pimento-vermelho"
+        },
+        {
+          "key": "i3",
+          "name": "Pimento verde",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "pimento-verde"
+        },
+        {
+          "key": "i4",
+          "name": "Cebola",
+          "qty": 100,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i5",
+          "name": "Arroz",
+          "qty": 240,
+          "unit": "g",
+          "foodId": "arroz-cru"
+        },
+        {
+          "key": "i6",
+          "name": "Azeite",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i7",
+          "name": "Água para o arroz",
+          "qty": 520,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i8",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i9",
+          "name": "Colorau",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Cozer o arroz com a água e o sal, tapado, em lume brando, 12 minutos.",
+        "Cortar o lombo em tiras e saltear no azeite com o colorau até estar bem cozinhado, cerca de 8 minutos.",
+        "Juntar a cebola e os pimentos em tiras e saltear 8 minutos.",
+        "Servir com o arroz."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "lulas-estufadas-com-batata",
+    "content": {
+      "v": 1,
+      "name": "Lulas estufadas com batata",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 60,
+      "activeMinutes": 20,
+      "effort": "medium",
+      "equipment": [],
+      "protein": "seafood",
+      "tags": ["stewed"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Lulas limpas em rodelas",
+          "qty": 600,
+          "unit": "g",
+          "foodId": "lulas"
+        },
+        {
+          "key": "i2",
+          "name": "Batata",
+          "qty": 700,
+          "unit": "g",
+          "foodId": "batata-crua"
+        },
+        {
+          "key": "i3",
+          "name": "Tomate",
+          "qty": 400,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i4",
+          "name": "Cebola",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i5",
+          "name": "Pimento vermelho",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "pimento-vermelho"
+        },
+        {
+          "key": "i6",
+          "name": "Dentes de alho",
+          "qty": 10,
+          "unit": "g",
+          "foodId": "alho"
+        },
+        {
+          "key": "i7",
+          "name": "Azeite",
+          "qty": 40,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i8",
+          "name": "Água",
+          "qty": 200,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i9",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i10",
+          "name": "Colorau",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Refogar a cebola, o alho e o pimento no azeite com o colorau, 8 minutos.",
+        "Juntar o tomate picado e cozinhar 5 minutos.",
+        "Adicionar as lulas, a água e o sal, tapar e cozer em lume brando 25 minutos.",
+        "Juntar a batata em cubos e cozer mais 20 minutos, até as lulas e a batata estarem macias."
+      ],
+      "bimby": {
+        "steps": [
+          "Colocar no copo a cebola, o alho, o pimento, o colorau e o azeite e programar 5 min, 100 °C, velocidade lenta.",
+          "Juntar o tomate e programar 4 min, 100 °C, velocidade lenta.",
+          "Juntar as lulas, a água e o sal e programar 25 min, 100 °C, velocidade lenta, sentido inverso.",
+          "Juntar a batata em cubos e programar 18 min, 100 °C, velocidade lenta, sentido inverso."
+        ],
+        "totalMinutes": 55,
+        "activeMinutes": 15
+      },
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "maca-assada-com-canela",
+    "content": {
+      "v": 1,
+      "name": "Maçã assada com canela",
+      "servings": 2,
+      "meals": [],
+      "totalMinutes": 35,
+      "activeMinutes": 5,
+      "effort": "easy",
+      "equipment": ["oven"],
+      "protein": "none",
+      "tags": ["snack", "oven-baked", "vegan"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Maçãs",
+          "qty": 300,
+          "unit": "g",
+          "foodId": "maca"
+        },
+        {
+          "key": "i2",
+          "name": "Passas de uva",
+          "qty": 20,
+          "unit": "g",
+          "foodId": "uvas-passas"
+        },
+        {
+          "key": "i3",
+          "name": "Mel",
+          "qty": 10,
+          "unit": "g",
+          "foodId": "mel"
+        },
+        {
+          "key": "i4",
+          "name": "Água",
+          "qty": 60,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i5",
+          "name": "Canela",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Aquecer o forno a 180 °C.",
+        "Retirar o centro às maçãs e colocá-las num tabuleiro com a água.",
+        "Encher com as passas, regar com o mel e polvilhar com canela.",
+        "Assar 30 minutos, até ficarem macias."
+      ],
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "massa-a-bolonhesa",
+    "content": {
+      "v": 1,
+      "name": "Massa à bolonhesa",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 45,
+      "activeMinutes": 20,
+      "effort": "easy",
+      "equipment": ["freezer"],
+      "protein": "redMeat",
+      "tags": ["packable", "freezes", "batch", "pasta"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Esparguete",
+          "qty": 320,
+          "unit": "g",
+          "foodId": "massa-crua"
+        },
+        {
+          "key": "i2",
+          "name": "Carne de vaca picada",
+          "qty": 450,
+          "unit": "g",
+          "foodId": "carne-de-vaca-picada-magra"
+        },
+        {
+          "key": "i3",
+          "name": "Tomate",
+          "qty": 600,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i4",
+          "name": "Cenoura",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "cenoura-crua"
+        },
+        {
+          "key": "i5",
+          "name": "Cebola",
+          "qty": 120,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i6",
+          "name": "Dentes de alho",
+          "qty": 10,
+          "unit": "g",
+          "foodId": "alho"
+        },
+        {
+          "key": "i7",
+          "name": "Azeite",
+          "qty": 25,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i8",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i9",
+          "name": "Orégãos",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Refogar a cebola, a cenoura ralada e o alho no azeite 6 minutos.",
+        "Juntar a carne e mexer até perder a cor rosada, desfazendo os grumos.",
+        "Acrescentar o tomate picado, o sal e os orégãos e cozinhar em lume brando 25 minutos.",
+        "Cozer a massa em água com sal, escorrer e servir com o molho."
+      ],
+      "bimby": {
+        "steps": [
+          "Colocar no copo a cebola, a cenoura e o alho e picar 5 s, velocidade média.",
+          "Juntar o azeite e programar 5 min, 100 °C, velocidade lenta.",
+          "Juntar a carne e programar 6 min, 100 °C, velocidade lenta, sentido inverso.",
+          "Juntar o tomate, o sal e os orégãos e programar 20 min, 100 °C, velocidade lenta, sentido inverso. Servir com a massa cozida à parte."
+        ],
+        "totalMinutes": 40,
+        "activeMinutes": 15
+      },
+      "notes": "A carne picada deve ficar bem cozinhada, sem partes rosadas. O molho congela bem em doses.",
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "massa-com-atum-e-tomate",
+    "content": {
+      "v": 1,
+      "name": "Massa com atum e tomate",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 25,
+      "activeMinutes": 15,
+      "effort": "easy",
+      "equipment": [],
+      "protein": "fish",
+      "tags": ["packable", "pasta"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Massa",
+          "qty": 320,
+          "unit": "g",
+          "foodId": "massa-crua"
+        },
+        {
+          "key": "i2",
+          "name": "Atum em lata ao natural",
+          "qty": 240,
+          "unit": "g",
+          "foodId": "atum-em-lata-ao-natural"
+        },
+        {
+          "key": "i3",
+          "name": "Tomate",
+          "qty": 500,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i4",
+          "name": "Cebola",
+          "qty": 100,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i5",
+          "name": "Dentes de alho",
+          "qty": 10,
+          "unit": "g",
+          "foodId": "alho"
+        },
+        {
+          "key": "i6",
+          "name": "Azeite",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i7",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i8",
+          "name": "Orégãos",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Cozer a massa em água com sal segundo as instruções da embalagem.",
+        "Refogar a cebola e o alho no azeite, juntar o tomate em cubos e cozinhar 10 minutos.",
+        "Escorrer o atum, juntar ao molho com os orégãos e aquecer 2 minutos.",
+        "Misturar a massa escorrida no molho."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "massa-com-camarao-e-courgette",
+    "content": {
+      "v": 1,
+      "name": "Massa com camarão e courgette",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 25,
+      "activeMinutes": 20,
+      "effort": "easy",
+      "equipment": [],
+      "protein": "seafood",
+      "tags": ["packable", "pasta"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Massa",
+          "qty": 320,
+          "unit": "g",
+          "foodId": "massa-crua"
+        },
+        {
+          "key": "i2",
+          "name": "Camarão cozido sem casca",
+          "qty": 300,
+          "unit": "g",
+          "foodId": "camarao-cozido"
+        },
+        {
+          "key": "i3",
+          "name": "Courgette",
+          "qty": 400,
+          "unit": "g",
+          "foodId": "courgette"
+        },
+        {
+          "key": "i4",
+          "name": "Dentes de alho",
+          "qty": 10,
+          "unit": "g",
+          "foodId": "alho"
+        },
+        {
+          "key": "i5",
+          "name": "Azeite",
+          "qty": 35,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i6",
+          "name": "Sumo de limão",
+          "qty": 20,
+          "unit": "g",
+          "foodId": "limao"
+        },
+        {
+          "key": "i7",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i8",
+          "name": "Salsa",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Cozer a massa em água com sal e escorrer, guardando uma chávena da água.",
+        "Cortar a courgette em meias-luas e saltear no azeite com o alho laminado, 5 minutos.",
+        "Juntar o camarão e aquecer 2 minutos, depois a massa, um pouco da água da cozedura e o sumo de limão.",
+        "Servir com salsa picada."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "omelete-de-forno-com-legumes",
+    "content": {
+      "v": 1,
+      "name": "Omelete de forno com legumes",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 35,
+      "activeMinutes": 15,
+      "effort": "easy",
+      "equipment": ["oven"],
+      "protein": "eggs",
+      "tags": ["packable", "oven-baked", "vegetarian"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Ovos",
+          "qty": 8,
+          "unit": "unit",
+          "foodId": "ovo-cru",
+          "gramsEach": 60
+        },
+        {
+          "key": "i2",
+          "name": "Courgette",
+          "qty": 300,
+          "unit": "g",
+          "foodId": "courgette"
+        },
+        {
+          "key": "i3",
+          "name": "Cebola",
+          "qty": 100,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i4",
+          "name": "Pimento vermelho",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "pimento-vermelho"
+        },
+        {
+          "key": "i5",
+          "name": "Queijo fresco",
+          "qty": 120,
+          "unit": "g",
+          "foodId": "queijo-fresco"
+        },
+        {
+          "key": "i6",
+          "name": "Azeite",
+          "qty": 20,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i7",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i8",
+          "name": "Pimenta",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Aquecer o forno a 180 °C. Cortar os legumes em cubos pequenos e saltear no azeite 6 minutos.",
+        "Bater os ovos com o sal e a pimenta e juntar o queijo fresco aos pedaços e os legumes.",
+        "Deitar numa forma untada e assar 20 minutos, até estar firme e dourada.",
+        "Deixar repousar 5 minutos antes de cortar."
+      ],
+      "notes": "Fica bem firme e totalmente cozinhada. Serve quente ou fria.",
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "palitos-de-cenoura-com-humus",
+    "content": {
+      "v": 1,
+      "name": "Palitos de cenoura com húmus",
+      "servings": 2,
+      "meals": [],
+      "totalMinutes": 10,
+      "activeMinutes": 10,
+      "effort": "easy",
+      "equipment": [],
+      "protein": "legumes",
+      "tags": ["packable", "snack", "raw", "vegan"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Cenouras",
+          "qty": 200,
+          "unit": "g",
+          "foodId": "cenoura-crua"
+        },
+        {
+          "key": "i2",
+          "name": "Pepino",
+          "qty": 100,
+          "unit": "g",
+          "foodId": "pepino"
+        },
+        {
+          "key": "i3",
+          "name": "Húmus",
+          "qty": 80,
+          "unit": "g",
+          "foodId": "humus"
+        }
+      ],
+      "steps": ["Cortar a cenoura e o pepino em palitos.", "Servir com o húmus para molhar."],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "panquecas-de-banana-e-aveia",
+    "content": {
+      "v": 1,
+      "name": "Panquecas de banana e aveia",
+      "servings": 2,
+      "meals": [],
+      "totalMinutes": 20,
+      "activeMinutes": 15,
+      "effort": "easy",
+      "equipment": ["blender"],
+      "protein": "eggs",
+      "tags": ["breakfast", "vegetarian"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Bananas maduras",
+          "qty": 200,
+          "unit": "g",
+          "foodId": "banana"
+        },
+        {
+          "key": "i2",
+          "name": "Flocos de aveia",
+          "qty": 80,
+          "unit": "g",
+          "foodId": "flocos-de-aveia"
+        },
+        {
+          "key": "i3",
+          "name": "Ovos",
+          "qty": 2,
+          "unit": "unit",
+          "foodId": "ovo-cru",
+          "gramsEach": 60
+        },
+        {
+          "key": "i4",
+          "name": "Iogurte natural",
+          "qty": 60,
+          "unit": "g",
+          "foodId": "iogurte-natural"
+        },
+        {
+          "key": "i5",
+          "name": "Azeite para a frigideira",
+          "qty": 5,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i6",
+          "name": "Canela",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Triturar a banana, a aveia, os ovos e o iogurte até obter uma massa espessa.",
+        "Aquecer uma frigideira antiaderente com um fio de azeite em lume médio.",
+        "Deitar pequenas porções de massa e cozinhar 2 a 3 minutos de cada lado, até estarem douradas e firmes.",
+        "Servir com canela."
+      ],
+      "notes": "Cozinha as panquecas até ficarem bem firmes por dentro, porque levam ovo.",
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "papa-de-aveia-com-maca-e-canela",
+    "content": {
+      "v": 1,
+      "name": "Papa de aveia com maçã e canela",
+      "servings": 1,
+      "meals": [],
+      "totalMinutes": 10,
+      "activeMinutes": 5,
+      "effort": "easy",
+      "equipment": [],
+      "protein": "dairy",
+      "tags": ["breakfast", "vegetarian"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Flocos de aveia",
+          "qty": 45,
+          "unit": "g",
+          "foodId": "flocos-de-aveia"
+        },
+        {
+          "key": "i2",
+          "name": "Leite",
+          "qty": 250,
+          "unit": "ml",
+          "foodId": "leite-meio-gordo"
+        },
+        {
+          "key": "i3",
+          "name": "Maçã",
+          "qty": 120,
+          "unit": "g",
+          "foodId": "maca"
+        },
+        {
+          "key": "i4",
+          "name": "Nozes",
+          "qty": 10,
+          "unit": "g",
+          "foodId": "nozes"
+        },
+        {
+          "key": "i5",
+          "name": "Canela",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Ralar a maçã com casca.",
+        "Cozinhar os flocos com o leite e a maçã em lume brando, a mexer, cerca de 5 minutos, até engrossar.",
+        "Servir com canela e as nozes partidas."
+      ],
+      "bimby": {
+        "steps": [
+          "Colocar no copo os flocos, o leite e a maçã ralada e programar 6 min, 90 °C, velocidade lenta.",
+          "Servir com canela e nozes."
+        ],
+        "totalMinutes": 10,
+        "activeMinutes": 3
+      },
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "pescada-no-forno-com-batata",
+    "content": {
+      "v": 1,
+      "name": "Pescada no forno com batata",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 50,
+      "activeMinutes": 15,
+      "effort": "easy",
+      "equipment": ["oven"],
+      "protein": "fish",
+      "tags": ["packable", "oven-baked"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Pescada em postas ou filetes",
+          "qty": 600,
+          "unit": "g",
+          "foodId": "pescada-crua"
+        },
+        {
+          "key": "i2",
+          "name": "Batata",
+          "qty": 800,
+          "unit": "g",
+          "foodId": "batata-crua"
+        },
+        {
+          "key": "i3",
+          "name": "Tomate",
+          "qty": 300,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i4",
+          "name": "Cebola",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i5",
+          "name": "Azeite",
+          "qty": 40,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i6",
+          "name": "Sumo de limão",
+          "qty": 40,
+          "unit": "g",
+          "foodId": "limao"
+        },
+        {
+          "key": "i7",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i8",
+          "name": "Salsa",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Aquecer o forno a 200 °C.",
+        "Cortar a batata em rodelas finas, o tomate e a cebola em rodelas e dispor num tabuleiro com metade do azeite e sal.",
+        "Assar a batata 25 minutos.",
+        "Colocar a pescada por cima, temperar com sal, o sumo de limão e o restante azeite e assar mais 15 minutos, até o peixe se desfazer em lascas.",
+        "Servir com salsa picada."
+      ],
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "robalo-com-ervilhas-e-arroz",
+    "content": {
+      "v": 1,
+      "name": "Robalo com ervilhas e arroz",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 40,
+      "activeMinutes": 20,
+      "effort": "medium",
+      "equipment": [],
+      "protein": "fish",
+      "tags": ["rice", "stewed"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Robalo em filetes",
+          "qty": 600,
+          "unit": "g",
+          "foodId": "robalo"
+        },
+        {
+          "key": "i2",
+          "name": "Ervilhas (peso cozido)",
+          "qty": 300,
+          "unit": "g",
+          "foodId": "ervilhas-cozidas"
+        },
+        {
+          "key": "i3",
+          "name": "Arroz",
+          "qty": 240,
+          "unit": "g",
+          "foodId": "arroz-cru"
+        },
+        {
+          "key": "i4",
+          "name": "Cebola",
+          "qty": 100,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i5",
+          "name": "Azeite",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i6",
+          "name": "Água",
+          "qty": 600,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i7",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i8",
+          "name": "Hortelã",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Refogar a cebola picada no azeite, juntar o arroz e mexer 1 minuto.",
+        "Adicionar a água e o sal, tapar e cozer 12 minutos.",
+        "Juntar as ervilhas e colocar o robalo por cima; tapar e cozer 6 minutos, até o peixe se desfazer em lascas.",
+        "Servir com hortelã picada."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "salada-de-frango-com-feijao-branco",
+    "content": {
+      "v": 1,
+      "name": "Salada de frango com feijão-branco",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 20,
+      "activeMinutes": 20,
+      "effort": "easy",
+      "equipment": [],
+      "protein": "poultry",
+      "tags": ["packable", "salad"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Peito de frango",
+          "qty": 450,
+          "unit": "g",
+          "foodId": "peito-de-frango-cru"
+        },
+        {
+          "key": "i2",
+          "name": "Feijão-branco cozido",
+          "qty": 400,
+          "unit": "g",
+          "foodId": "feijao-branco-cozido"
+        },
+        {
+          "key": "i3",
+          "name": "Alface",
+          "qty": 200,
+          "unit": "g",
+          "foodId": "alface"
+        },
+        {
+          "key": "i4",
+          "name": "Tomate",
+          "qty": 250,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i5",
+          "name": "Pepino",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "pepino"
+        },
+        {
+          "key": "i6",
+          "name": "Azeite",
+          "qty": 35,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i7",
+          "name": "Sumo de limão",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "limao"
+        },
+        {
+          "key": "i8",
+          "name": "Mostarda",
+          "qty": 10,
+          "unit": "g",
+          "contains": ["mustard"]
+        },
+        {
+          "key": "i9",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        }
+      ],
+      "steps": [
+        "Cozer o peito de frango em água com sal 12 a 15 minutos, até estar bem cozinhado, e desfiar.",
+        "Rasgar a alface e cortar o tomate e o pepino.",
+        "Misturar o azeite, o limão e a mostarda para o molho.",
+        "Juntar o frango e o feijão aos legumes e temperar com o molho."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "salada-de-grao-com-queijo-fresco",
+    "content": {
+      "v": 1,
+      "name": "Salada de grão com queijo fresco",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 15,
+      "activeMinutes": 15,
+      "effort": "easy",
+      "equipment": [],
+      "protein": "legumes",
+      "tags": ["packable", "salad", "vegetarian"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Grão-de-bico cozido",
+          "qty": 600,
+          "unit": "g",
+          "foodId": "grao-de-bico-cozido"
+        },
+        {
+          "key": "i2",
+          "name": "Queijo fresco",
+          "qty": 250,
+          "unit": "g",
+          "foodId": "queijo-fresco"
+        },
+        {
+          "key": "i3",
+          "name": "Tomate",
+          "qty": 300,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i4",
+          "name": "Pepino",
+          "qty": 200,
+          "unit": "g",
+          "foodId": "pepino"
+        },
+        {
+          "key": "i5",
+          "name": "Cebola roxa",
+          "qty": 60,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i6",
+          "name": "Azeite",
+          "qty": 40,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i7",
+          "name": "Sumo de limão",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "limao"
+        },
+        {
+          "key": "i8",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i9",
+          "name": "Hortelã",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Escorrer e passar o grão por água.",
+        "Cortar o tomate e o pepino em cubos e a cebola em meias-luas finas.",
+        "Misturar tudo com o queijo fresco em cubos, o azeite, o limão e o sal.",
+        "Polvilhar com hortelã picada."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "salada-morna-de-bacalhau-com-feijao-frade",
+    "content": {
+      "v": 1,
+      "name": "Salada morna de bacalhau com feijão-frade",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 25,
+      "activeMinutes": 15,
+      "effort": "easy",
+      "equipment": [],
+      "protein": "fish",
+      "tags": ["packable", "salad"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Bacalhau salgado seco",
+          "qty": 225,
+          "unit": "g",
+          "foodId": "bacalhau-cru"
+        },
+        {
+          "key": "i2",
+          "name": "Feijão-frade cozido",
+          "qty": 480,
+          "unit": "g",
+          "foodId": "feijao-frade-cozido"
+        },
+        {
+          "key": "i3",
+          "name": "Tomate",
+          "qty": 250,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i4",
+          "name": "Cebola roxa ou comum",
+          "qty": 80,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i5",
+          "name": "Rúcula",
+          "qty": 100,
+          "unit": "g",
+          "foodId": "rucula"
+        },
+        {
+          "key": "i6",
+          "name": "Azeite",
+          "qty": 40,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i7",
+          "name": "Vinagre",
+          "qty": 15,
+          "unit": "ml",
+          "foodId": "vinagre"
+        },
+        {
+          "key": "i8",
+          "name": "Salsa",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Cozer o bacalhau em água a ferver 6 a 8 minutos, escorrer e desfazer em lascas.",
+        "Aquecer ligeiramente o feijão-frade.",
+        "Misturar o feijão com o tomate em cubos, a cebola em meias-luas finas e a rúcula.",
+        "Juntar o bacalhau, temperar com o azeite, o vinagre e a salsa picada. Servir morno."
+      ],
+      "notes": "Dessalgar o bacalhau em água fria no frigorífico durante 24 a 48 horas, trocando a água algumas vezes. Este tempo não está incluído no total.",
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "salmao-grelhado-com-legumes",
+    "content": {
+      "v": 1,
+      "name": "Salmão grelhado com legumes",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 35,
+      "activeMinutes": 20,
+      "effort": "easy",
+      "equipment": ["oven", "grill"],
+      "protein": "fish",
+      "tags": ["grilled"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Salmão em postas",
+          "qty": 600,
+          "unit": "g",
+          "foodId": "salmao-cru"
+        },
+        {
+          "key": "i2",
+          "name": "Courgette",
+          "qty": 400,
+          "unit": "g",
+          "foodId": "courgette"
+        },
+        {
+          "key": "i3",
+          "name": "Pimento vermelho",
+          "qty": 300,
+          "unit": "g",
+          "foodId": "pimento-vermelho"
+        },
+        {
+          "key": "i4",
+          "name": "Batata-doce",
+          "qty": 500,
+          "unit": "g",
+          "foodId": "batata-doce-crua"
+        },
+        {
+          "key": "i5",
+          "name": "Azeite",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i6",
+          "name": "Sumo de limão",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "limao"
+        },
+        {
+          "key": "i7",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i8",
+          "name": "Pimenta",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Aquecer o forno a 220 °C. Cortar a batata-doce em cubos e assar 15 minutos com um pouco de azeite.",
+        "Cortar a courgette e o pimento em pedaços, juntar ao tabuleiro e assar mais 10 minutos.",
+        "Temperar o salmão com sal, pimenta e limão e grelhar 4 a 5 minutos de cada lado, até estar bem cozinhado.",
+        "Servir o salmão sobre os legumes."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "sopa-de-abobora-e-cenoura",
+    "content": {
+      "v": 1,
+      "name": "Sopa de abóbora e cenoura",
+      "servings": 6,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 40,
+      "activeMinutes": 15,
+      "effort": "easy",
+      "equipment": ["blender", "freezer"],
+      "protein": "none",
+      "tags": ["packable", "freezes", "batch", "soup", "vegan"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Abóbora",
+          "qty": 600,
+          "unit": "g",
+          "foodId": "abobora"
+        },
+        {
+          "key": "i2",
+          "name": "Cenouras",
+          "qty": 300,
+          "unit": "g",
+          "foodId": "cenoura-crua"
+        },
+        {
+          "key": "i3",
+          "name": "Cebola",
+          "qty": 120,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i4",
+          "name": "Batata",
+          "qty": 250,
+          "unit": "g",
+          "foodId": "batata-crua"
+        },
+        {
+          "key": "i5",
+          "name": "Azeite",
+          "qty": 25,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i6",
+          "name": "Água",
+          "qty": 1200,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i7",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i8",
+          "name": "Noz-moscada",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Descascar e cortar em cubos a abóbora, as cenouras e a batata; picar a cebola.",
+        "Refogar a cebola no azeite em lume brando, 5 minutos, sem deixar escurecer.",
+        "Juntar os legumes, a água e o sal e cozer 25 minutos, até tudo estar macio.",
+        "Triturar até obter um creme liso e provar o sal. Servir com um pouco de noz-moscada."
+      ],
+      "bimby": {
+        "steps": [
+          "Colocar no copo a cebola e o azeite e programar 3 min, 100 °C, velocidade lenta.",
+          "Juntar os legumes em cubos, a água e o sal e programar 22 min, 100 °C, velocidade lenta.",
+          "Triturar 45 s, da velocidade mínima à rápida, até ficar liso."
+        ],
+        "totalMinutes": 35,
+        "activeMinutes": 10
+      },
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "sopa-de-couve-e-batata",
+    "content": {
+      "v": 1,
+      "name": "Sopa de couve e batata",
+      "servings": 6,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 40,
+      "activeMinutes": 15,
+      "effort": "easy",
+      "equipment": ["blender", "freezer"],
+      "protein": "none",
+      "tags": ["packable", "freezes", "batch", "soup", "vegan"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Batata",
+          "qty": 700,
+          "unit": "g",
+          "foodId": "batata-crua"
+        },
+        {
+          "key": "i2",
+          "name": "Couve galega",
+          "qty": 250,
+          "unit": "g",
+          "foodId": "couve-galega"
+        },
+        {
+          "key": "i3",
+          "name": "Cebola",
+          "qty": 120,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i4",
+          "name": "Dentes de alho",
+          "qty": 10,
+          "unit": "g",
+          "foodId": "alho"
+        },
+        {
+          "key": "i5",
+          "name": "Azeite",
+          "qty": 30,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i6",
+          "name": "Água",
+          "qty": 1400,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i7",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        }
+      ],
+      "steps": [
+        "Descascar a batata e cortar em cubos; picar a cebola e o alho e cortar a couve em tiras finas.",
+        "Refogar a cebola e o alho no azeite numa panela, em lume brando, até ficarem macios.",
+        "Juntar a batata e a água, temperar com sal e cozer 20 minutos, até a batata desfazer com um garfo.",
+        "Triturar a sopa até ficar cremosa, juntar a couve e deixar ferver mais 5 minutos."
+      ],
+      "bimby": {
+        "steps": [
+          "Colocar no copo a cebola, o alho e o azeite e programar 3 min, 100 °C, velocidade lenta.",
+          "Juntar a batata, a água e o sal e programar 20 min, 100 °C, velocidade lenta.",
+          "Triturar 40 s, da velocidade mínima à rápida. Juntar a couve e programar 5 min, 100 °C, velocidade lenta, sentido inverso."
+        ],
+        "totalMinutes": 35,
+        "activeMinutes": 10
+      },
+      "notes": "Arrefece depressa e guarda no frigorífico até 3 dias ou no congelador em doses.",
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "sopa-de-feijao-e-couve",
+    "content": {
+      "v": 1,
+      "name": "Sopa de feijão e couve",
+      "servings": 6,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 45,
+      "activeMinutes": 15,
+      "effort": "easy",
+      "equipment": ["blender", "freezer"],
+      "protein": "legumes",
+      "tags": ["packable", "freezes", "batch", "soup", "vegan"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Feijão encarnado cozido",
+          "qty": 400,
+          "unit": "g",
+          "foodId": "feijao-vermelho-cozido"
+        },
+        {
+          "key": "i2",
+          "name": "Couve",
+          "qty": 250,
+          "unit": "g",
+          "foodId": "couve-galega"
+        },
+        {
+          "key": "i3",
+          "name": "Cenouras",
+          "qty": 200,
+          "unit": "g",
+          "foodId": "cenoura-crua"
+        },
+        {
+          "key": "i4",
+          "name": "Batata",
+          "qty": 300,
+          "unit": "g",
+          "foodId": "batata-crua"
+        },
+        {
+          "key": "i5",
+          "name": "Cebola",
+          "qty": 120,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i6",
+          "name": "Azeite",
+          "qty": 25,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i7",
+          "name": "Água",
+          "qty": 1400,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i8",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i9",
+          "name": "Folha de louro",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Cortar a cenoura e a batata em cubos pequenos, picar a cebola e cortar a couve em tiras.",
+        "Refogar a cebola no azeite com o louro, juntar a cenoura e a batata e mexer 2 minutos.",
+        "Adicionar a água e o sal e cozer 20 minutos.",
+        "Triturar metade da sopa, voltar a juntar à panela, acrescentar o feijão e a couve e cozer mais 10 minutos.",
+        "Retirar o louro e provar o sal."
+      ],
+      "bimby": {
+        "steps": [
+          "Colocar no copo a cebola, o louro e o azeite e programar 3 min, 100 °C, velocidade lenta.",
+          "Juntar a cenoura, a batata, a água e o sal e programar 20 min, 100 °C, velocidade lenta.",
+          "Retirar o louro, triturar 20 s na velocidade média e juntar o feijão e a couve.",
+          "Programar 8 min, 100 °C, velocidade lenta, sentido inverso."
+        ],
+        "totalMinutes": 40,
+        "activeMinutes": 10
+      },
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "sopa-de-grao-e-espinafres",
+    "content": {
+      "v": 1,
+      "name": "Sopa de grão e espinafres",
+      "servings": 6,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 35,
+      "activeMinutes": 15,
+      "effort": "easy",
+      "equipment": ["freezer"],
+      "protein": "legumes",
+      "tags": ["packable", "freezes", "batch", "soup", "vegan"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Grão-de-bico cozido",
+          "qty": 450,
+          "unit": "g",
+          "foodId": "grao-de-bico-cozido"
+        },
+        {
+          "key": "i2",
+          "name": "Espinafres",
+          "qty": 250,
+          "unit": "g",
+          "foodId": "espinafres-crus"
+        },
+        {
+          "key": "i3",
+          "name": "Batata",
+          "qty": 300,
+          "unit": "g",
+          "foodId": "batata-crua"
+        },
+        {
+          "key": "i4",
+          "name": "Cebola",
+          "qty": 120,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i5",
+          "name": "Dentes de alho",
+          "qty": 8,
+          "unit": "g",
+          "foodId": "alho"
+        },
+        {
+          "key": "i6",
+          "name": "Azeite",
+          "qty": 25,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i7",
+          "name": "Água",
+          "qty": 1300,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i8",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i9",
+          "name": "Cominhos",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Picar a cebola e o alho e cortar a batata em cubos.",
+        "Refogar a cebola e o alho no azeite com uma pitada de cominhos.",
+        "Juntar a batata, a água e o sal e cozer 15 minutos.",
+        "Acrescentar o grão e os espinafres e cozer mais 5 minutos, até os espinafres murcharem. Servir sem triturar ou triturar parcialmente."
+      ],
+      "bimby": {
+        "steps": [
+          "Colocar no copo a cebola, o alho, os cominhos e o azeite e programar 3 min, 100 °C, velocidade lenta.",
+          "Juntar a batata, a água e o sal e programar 15 min, 100 °C, velocidade lenta.",
+          "Juntar o grão e os espinafres e programar 5 min, 100 °C, velocidade lenta, sentido inverso."
+        ],
+        "totalMinutes": 30,
+        "activeMinutes": 10
+      },
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "sopa-de-lentilhas-e-cenoura",
+    "content": {
+      "v": 1,
+      "name": "Sopa de lentilhas e cenoura",
+      "servings": 6,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 40,
+      "activeMinutes": 15,
+      "effort": "easy",
+      "equipment": ["freezer"],
+      "protein": "legumes",
+      "tags": ["packable", "freezes", "batch", "soup", "vegan"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Lentilhas cozidas",
+          "qty": 450,
+          "unit": "g",
+          "foodId": "lentilhas-cozidas"
+        },
+        {
+          "key": "i2",
+          "name": "Cenouras",
+          "qty": 350,
+          "unit": "g",
+          "foodId": "cenoura-crua"
+        },
+        {
+          "key": "i3",
+          "name": "Cebola",
+          "qty": 120,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i4",
+          "name": "Tomate",
+          "qty": 250,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i5",
+          "name": "Dentes de alho",
+          "qty": 8,
+          "unit": "g",
+          "foodId": "alho"
+        },
+        {
+          "key": "i6",
+          "name": "Azeite",
+          "qty": 25,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i7",
+          "name": "Água",
+          "qty": 1200,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i8",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i9",
+          "name": "Cominhos",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Picar a cebola e o alho, ralar ou cortar a cenoura em rodelas finas e cortar o tomate em cubos.",
+        "Refogar a cebola e o alho no azeite com os cominhos.",
+        "Juntar a cenoura, o tomate, a água e o sal e cozer 20 minutos.",
+        "Acrescentar as lentilhas e cozer mais 8 minutos. Triturar uma parte para engrossar."
+      ],
+      "bimby": {
+        "steps": [
+          "Colocar no copo a cebola, o alho, os cominhos e o azeite e programar 3 min, 100 °C, velocidade lenta.",
+          "Juntar a cenoura, o tomate, a água e o sal e programar 18 min, 100 °C, velocidade lenta.",
+          "Juntar as lentilhas e programar 6 min, 100 °C, velocidade lenta, sentido inverso."
+        ],
+        "totalMinutes": 35,
+        "activeMinutes": 10
+      },
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "sopa-de-tomate-com-ovo",
+    "content": {
+      "v": 1,
+      "name": "Sopa de tomate com ovo",
+      "servings": 6,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 35,
+      "activeMinutes": 15,
+      "effort": "medium",
+      "equipment": [],
+      "protein": "eggs",
+      "tags": ["packable", "soup", "vegetarian"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Tomate maduro",
+          "qty": 900,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i2",
+          "name": "Cebola",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "cebola"
+        },
+        {
+          "key": "i3",
+          "name": "Dentes de alho",
+          "qty": 10,
+          "unit": "g",
+          "foodId": "alho"
+        },
+        {
+          "key": "i4",
+          "name": "Pão alentejano em fatias",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "pao-de-trigo"
+        },
+        {
+          "key": "i5",
+          "name": "Ovos",
+          "qty": 6,
+          "unit": "unit",
+          "foodId": "ovo-cru",
+          "gramsEach": 60
+        },
+        {
+          "key": "i6",
+          "name": "Azeite",
+          "qty": 25,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i7",
+          "name": "Água",
+          "qty": 1000,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i8",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i9",
+          "name": "Hortelã ou coentros",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Cortar o tomate em pedaços e picar a cebola e o alho.",
+        "Refogar a cebola e o alho no azeite, juntar o tomate e cozinhar 10 minutos até desfazer.",
+        "Adicionar a água e o sal e deixar ferver 10 minutos.",
+        "Escalfar os ovos na sopa a ferver, um a um, até a gema e a clara estarem totalmente cozidas, cerca de 5 minutos.",
+        "Servir sobre o pão em fatias, com as ervas picadas."
+      ],
+      "notes": "Os ovos devem ficar completamente cozidos. Para uma sopa mais lisa, tritura o tomate antes de juntar os ovos.",
+      "bimby": {
+        "steps": [
+          "Colocar no copo a cebola, o alho e o azeite e programar 3 min, 100 °C, velocidade lenta.",
+          "Juntar o tomate em pedaços, a água e o sal e programar 15 min, 100 °C, velocidade lenta.",
+          "Com a sopa a ferver, partir os ovos para o copo, um a um, e programar 5 min, 100 °C, velocidade lenta, sentido inverso, até a gema e a clara estarem totalmente cozidas.",
+          "Servir sobre o pão em fatias, com as ervas picadas."
+        ],
+        "totalMinutes": 30,
+        "activeMinutes": 10
+      },
+      "source": {
+        "label": "Tradicional portuguesa · versão Prato"
+      }
+    }
+  },
+  {
+    "id": "tofu-salteado-com-legumes-e-arroz",
+    "content": {
+      "v": 1,
+      "name": "Tofu salteado com legumes e arroz",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 35,
+      "activeMinutes": 20,
+      "effort": "easy",
+      "equipment": [],
+      "protein": "legumes",
+      "tags": ["packable", "rice", "vegan"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Tofu firme",
+          "qty": 400,
+          "unit": "g",
+          "foodId": "tofu"
+        },
+        {
+          "key": "i2",
+          "name": "Arroz",
+          "qty": 240,
+          "unit": "g",
+          "foodId": "arroz-cru"
+        },
+        {
+          "key": "i3",
+          "name": "Brócolos (peso cozido)",
+          "qty": 400,
+          "unit": "g",
+          "foodId": "brocolos-cozidos"
+        },
+        {
+          "key": "i4",
+          "name": "Cenouras",
+          "qty": 200,
+          "unit": "g",
+          "foodId": "cenoura-crua"
+        },
+        {
+          "key": "i5",
+          "name": "Pimento vermelho",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "pimento-vermelho"
+        },
+        {
+          "key": "i6",
+          "name": "Molho de soja",
+          "qty": 40,
+          "unit": "ml",
+          "foodId": "molho-de-soja"
+        },
+        {
+          "key": "i7",
+          "name": "Azeite",
+          "qty": 25,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i8",
+          "name": "Água para o arroz",
+          "qty": 500,
+          "unit": "ml",
+          "foodId": "agua"
+        },
+        {
+          "key": "i9",
+          "name": "Dentes de alho",
+          "qty": 8,
+          "unit": "g",
+          "foodId": "alho"
+        }
+      ],
+      "steps": [
+        "Cozer o arroz com a água em lume brando e tapado, 12 minutos.",
+        "Cortar o tofu em cubos e dourar no azeite em lume forte.",
+        "Juntar o alho laminado, a cenoura em tiras finas, o pimento e os brócolos e saltear 6 minutos.",
+        "Temperar com o molho de soja e servir sobre o arroz."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "torrada-com-ovo-mexido-e-tomate",
+    "content": {
+      "v": 1,
+      "name": "Torrada com ovo mexido e tomate",
+      "servings": 1,
+      "meals": [],
+      "totalMinutes": 10,
+      "activeMinutes": 10,
+      "effort": "easy",
+      "equipment": [],
+      "protein": "eggs",
+      "tags": ["breakfast", "vegetarian"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Pão integral",
+          "qty": 60,
+          "unit": "g",
+          "foodId": "pao-integral"
+        },
+        {
+          "key": "i2",
+          "name": "Ovos",
+          "qty": 2,
+          "unit": "unit",
+          "foodId": "ovo-cru",
+          "gramsEach": 60
+        },
+        {
+          "key": "i3",
+          "name": "Tomate",
+          "qty": 100,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i4",
+          "name": "Azeite",
+          "qty": 5,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i5",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        }
+      ],
+      "steps": [
+        "Torrar o pão.",
+        "Mexer os ovos com uma pitada de sal numa frigideira com o azeite, em lume brando, até ficarem totalmente cozidos.",
+        "Servir sobre a torrada com o tomate às rodelas."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "tosta-de-queijo-fresco-e-tomate",
+    "content": {
+      "v": 1,
+      "name": "Tosta de queijo fresco e tomate",
+      "servings": 1,
+      "meals": [],
+      "totalMinutes": 5,
+      "activeMinutes": 5,
+      "effort": "easy",
+      "equipment": [],
+      "protein": "dairy",
+      "tags": ["snack", "vegetarian"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Pão integral",
+          "qty": 40,
+          "unit": "g",
+          "foodId": "pao-integral"
+        },
+        {
+          "key": "i2",
+          "name": "Queijo fresco",
+          "qty": 60,
+          "unit": "g",
+          "foodId": "queijo-fresco"
+        },
+        {
+          "key": "i3",
+          "name": "Tomate cereja",
+          "qty": 60,
+          "unit": "g",
+          "foodId": "tomate-cherry"
+        },
+        {
+          "key": "i4",
+          "name": "Orégãos",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Torrar o pão e barrar com o queijo fresco.",
+        "Cobrir com o tomate cereja cortado ao meio e polvilhar com orégãos."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "tosta-de-requeijao-e-pera",
+    "content": {
+      "v": 1,
+      "name": "Tosta de requeijão e pera",
+      "servings": 1,
+      "meals": [],
+      "totalMinutes": 5,
+      "activeMinutes": 5,
+      "effort": "easy",
+      "equipment": [],
+      "protein": "dairy",
+      "tags": ["breakfast", "vegetarian"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Pão de centeio",
+          "qty": 60,
+          "unit": "g",
+          "foodId": "pao-de-centeio"
+        },
+        {
+          "key": "i2",
+          "name": "Requeijão",
+          "qty": 60,
+          "unit": "g",
+          "foodId": "requeijao"
+        },
+        {
+          "key": "i3",
+          "name": "Pera",
+          "qty": 120,
+          "unit": "g",
+          "foodId": "pera"
+        },
+        {
+          "key": "i4",
+          "name": "Nozes",
+          "qty": 10,
+          "unit": "g",
+          "foodId": "nozes"
+        },
+        {
+          "key": "i5",
+          "name": "Mel",
+          "qty": 5,
+          "unit": "g",
+          "foodId": "mel"
+        }
+      ],
+      "steps": [
+        "Torrar o pão e barrar com o requeijão.",
+        "Cobrir com a pera em fatias finas e as nozes partidas.",
+        "Regar com o mel."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  },
+  {
+    "id": "wraps-de-frango-e-legumes",
+    "content": {
+      "v": 1,
+      "name": "Wraps de frango e legumes",
+      "servings": 4,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 25,
+      "activeMinutes": 20,
+      "effort": "easy",
+      "equipment": [],
+      "protein": "poultry",
+      "tags": ["packable"],
+      "ingredients": [
+        {
+          "key": "i1",
+          "name": "Tortilhas de trigo",
+          "qty": 8,
+          "unit": "unit",
+          "foodId": "tortilha-de-trigo",
+          "gramsEach": 60
+        },
+        {
+          "key": "i2",
+          "name": "Peito de frango",
+          "qty": 450,
+          "unit": "g",
+          "foodId": "peito-de-frango-cru"
+        },
+        {
+          "key": "i3",
+          "name": "Alface",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "alface"
+        },
+        {
+          "key": "i4",
+          "name": "Tomate",
+          "qty": 250,
+          "unit": "g",
+          "foodId": "tomate"
+        },
+        {
+          "key": "i5",
+          "name": "Cenoura ralada",
+          "qty": 150,
+          "unit": "g",
+          "foodId": "cenoura-ralada"
+        },
+        {
+          "key": "i6",
+          "name": "Iogurte natural",
+          "qty": 120,
+          "unit": "g",
+          "foodId": "iogurte-natural"
+        },
+        {
+          "key": "i7",
+          "name": "Azeite",
+          "qty": 15,
+          "unit": "g",
+          "foodId": "azeite"
+        },
+        {
+          "key": "i8",
+          "name": "Sal",
+          "qty": null,
+          "unit": "g",
+          "foodId": "sal"
+        },
+        {
+          "key": "i9",
+          "name": "Pimenta",
+          "qty": null,
+          "unit": "g",
+          "contains": []
+        }
+      ],
+      "steps": [
+        "Cortar o frango em tiras, temperar com sal e pimenta e saltear no azeite até estar bem cozinhado, cerca de 8 minutos.",
+        "Misturar o iogurte com uma pitada de sal para fazer o molho.",
+        "Aquecer ligeiramente as tortilhas.",
+        "Rechear com a alface, o tomate, a cenoura, o frango e o molho e enrolar."
+      ],
+      "source": {
+        "label": "Receita original Prato"
+      }
+    }
+  }
+]

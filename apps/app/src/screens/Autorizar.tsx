@@ -7,11 +7,12 @@ import { ENTRAR, HOME, hasSignedOAuthQuery, markSignedOut } from '@/auth/continu
 import { meKey, meQuery } from '@/auth/session';
 import { Button } from '@/components/form';
 import { Notice, NoticeBox } from '@/components/notice';
-import { ErrorState, LoadingState } from '@/components/states';
+import { ErrorState, DelayedLoadingState } from '@/components/states';
 import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
 import { leavePage } from '@/lib/location';
 import { Screen } from '@/shell/Screen';
+import { endListSync } from '@/shopping/sync';
 
 /**
  * Autorizar (spec 013a): the OAuth consent screen. It renders only what the server verified for
@@ -90,7 +91,7 @@ function ConsentRequest({ query }: { query: string }) {
     if (signedOut) void router.navigate({ href: entrarHref(query), replace: true });
   }, [signedOut, query, router]);
 
-  if (info.isPending || me.isPending || signedOut) return <LoadingState />;
+  if (info.isPending || me.isPending || signedOut) return <DelayedLoadingState />;
   // A failed focus refetch of `me` keeps its data: only a missing person is an error here.
   const person = me.data;
   if (info.isError || !person) {
@@ -233,8 +234,10 @@ function ConsentForm({
     }
     // The next person on this phone must never see this person's cached data.
     markSignedOut();
+    endListSync(queryClient);
     queryClient.clear();
     router.clearCache();
+    await router.options.context.offline.wipeWithin(1000);
     await toEntrar();
   }
 

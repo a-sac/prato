@@ -24,8 +24,10 @@ export function NoticeBox({
   icon,
   children,
   className,
+  ...rest
 }: {
   tone: NoticeTone;
+  'data-offline-banner'?: string;
   /** Override the default tone icon (e.g. a WifiOff for offline). */
   icon?: ReactNode;
   children: ReactNode;
@@ -35,6 +37,7 @@ export function NoticeBox({
   return (
     <div
       data-tone={tone}
+      {...rest}
       className={cn(
         'flex min-h-11 items-start gap-2 rounded-input border-l-4 px-3 py-2.5 text-ink',
         box,

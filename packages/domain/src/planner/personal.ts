@@ -10,7 +10,7 @@ import {
   type Slot,
   type SlotKind,
 } from '../plan-rules/types';
-import { nextFloat, seedRng, type RngState } from '../random';
+import { hashString, nextFloat, seedRng, type RngState } from '../random';
 import type { PlannerRecipe, RecipeTag } from '../recipes/types';
 import { SENSITIVITIES, type Sensitivity } from '../sensitivities';
 import {
@@ -347,7 +347,7 @@ export function planPersonal(
   for (const m of eaten) tally(x, eatenDish(x, m));
   const plans = slotPlans(x);
   const uses = new Map<string, number>();
-  let rng: RngState = seedRng((input.seed ^ hashId(p.eater.memberId)) >>> 0);
+  let rng: RngState = seedRng((input.seed ^ hashString(p.eater.memberId)) >>> 0);
   const draw = () => {
     const [v, next] = nextFloat(rng);
     rng = next;
@@ -355,6 +355,8 @@ export function planPersonal(
   };
   const used = (k: string) => uses.get(k) ?? 0;
   const household = input.household.equipment;
+  // Only this person's own taste: the household mean would carry the other member's ratings (028e).
+  const taste = p.eater.affinity ?? {};
 
   const meals = plans.map((sp, n): PersonalMeal => {
     const tag = PERSONAL_SLOT_TAG[sp.slot];
@@ -389,7 +391,7 @@ export function planPersonal(
       const scale = fit?.ok ? fit.scale : 1;
       const dish = dishOf(x, sp.date, r, scale, [], false);
       if (overMax(x, dish) || smallOkFull(x, dish)) continue;
-      const affinity = input.affinity[r.id] ?? 0;
+      const affinity = taste[r.id] ?? 0;
       const soft = smallOkHit(p, r) || r.tags.some((t) => p.eater.avoidTags.includes(t));
       const kind = fit?.ok
         ? fit.unverified
@@ -461,7 +463,7 @@ export function planPersonal(
     if (best.fit && best.progress) why.push('ruleProgress');
     if (best.recipe) {
       why.push('known');
-      if ((input.affinity[best.recipe.id] ?? 0) >= Q.favouriteAffinity) why.push('favourite');
+      if ((taste[best.recipe.id] ?? 0) >= Q.favouriteAffinity) why.push('favourite');
     }
     return {
       ...base,
@@ -558,16 +560,6 @@ function ruleShort(x: Person): string[] {
     .map((rule) => rule.id);
 }
 
-/** FNV-1a over UTF-16 code units: a per-member seed offset (pure, stable). */
-function hashId(s: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i += 1) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return h;
-}
-
 /**
  * Items of a group no bucket covers (free-text or `other` equivalents) above the slot's own band
  * for that group: the bucket check cannot see them, so they are judged per group.
@@ -609,8 +601,42 @@ export function checkPersonal(
   memberId: PersonId,
   input: PlannerInput,
 ): readonly Violation<PersonalViolationCode>[] {
+  return judgePersonal(week, meals, memberId, input).out;
+}
+
+/**
+ * How far `memberId` is over each count-rule `max` (key: rule id and period), with the totals
+ * `checkPersonal` tallies (lunches and dinners they eat plus their judged personal meals; a group
+ * counts the plan's portions on a lunch or dinner and the recipe's on a personal meal). Only
+ * overages above zero are listed. The weekly `smallOk` cap is not here: one dish adds 1 to it
+ * wherever it sits, so the swap gate's `worseFor` already judges its growth exactly. Private to that member:
+ * the swap gate compares it before and after a swap of theirs (028b), never shows it.
+ */
+export function personalOverages(
+  week: { readonly meals: readonly CheckedMeal[] },
+  meals: readonly CheckedPersonalMeal[],
+  memberId: PersonId,
+  input: PlannerInput,
+): ReadonlyMap<string, number> {
+  const { x } = judgePersonal(week, meals, memberId, input);
+  const out = new Map<string, number>();
+  if (!x) return out;
+  for (const rule of x.countRules) {
+    if (rule.max === undefined) continue;
+    for (const [k, n] of x.counts)
+      if (k.startsWith(`${rule.id}\u0000`) && n > rule.max + FIT_EPSILON) out.set(k, n - rule.max);
+  }
+  return out;
+}
+
+function judgePersonal(
+  week: { readonly meals: readonly CheckedMeal[] },
+  meals: readonly CheckedPersonalMeal[],
+  memberId: PersonId,
+  input: PlannerInput,
+): { readonly out: readonly Violation<PersonalViolationCode>[]; readonly x: Person | null } {
   const p = prepareEaters(input).find((e) => e.eater.memberId === memberId);
-  if (!p) return meals.map((m) => ({ code: 'badSlot' as const, key: m.key }));
+  if (!p) return { out: meals.map((m) => ({ code: 'badSlot' as const, key: m.key })), x: null };
   const x = person(p, input);
   const out: Violation<PersonalViolationCode>[] = [];
   const add = (code: PersonalViolationCode, key: string, ruleId?: string) =>
@@ -693,7 +719,7 @@ export function checkPersonal(
     if (smallOkFull(x, dish)) add('smallOkCap', m.key);
     tally(x, dish);
   }
-  return out;
+  return { out, x };
 }
 
 /**

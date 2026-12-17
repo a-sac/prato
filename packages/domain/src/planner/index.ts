@@ -2,6 +2,7 @@
 // for 030a/030b/031; servers only build inputs, validate them and check weeks.
 export * from './types';
 export {
+  FROZEN_MAX_DAYS,
   PLANNER_BOUNDS,
   PLANNER_QUOTAS,
   PLANNER_WEIGHTS,
@@ -16,6 +17,28 @@ export {
 } from './validate';
 export { cellKey, mealCells } from './cells';
 export { checkWeek, isWeekValid } from './check';
-export { fixedRefusalFor, generateWeek, type FixedRefusal, type GenerateResult } from './generate';
+export {
+  cooksForOf,
+  leftoverInfo,
+  leftoverPlan,
+  leftoverState,
+  type LeftoverGroup,
+  type LeftoverInfo,
+  type LeftoverPlan,
+  type LeftoverState,
+} from './leftovers';
+export {
+  fixedRefusalFor,
+  generateWeek,
+  householdServingsFor,
+  type FixedRefusal,
+  type GenerateResult,
+} from './generate';
 export { NO_PLAN_SLOTS_DEFAULT, PERSONAL_LIMITS } from './bounds';
 export { checkAll, checkPersonal, personalKey, PERSONAL_SLOT_TAG } from './personal';
+export {
+  DEFAULT_LEFTOVER_PREF,
+  parseLeftoverPref,
+  toLeftoverPref,
+  type LeftoverPref,
+} from './leftover-pref';

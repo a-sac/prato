@@ -53,3 +53,27 @@ describe('t()', () => {
     expect(() => t('nope.key')).toThrow();
   });
 });
+
+describe('recipeTags (026f AC4)', () => {
+  it('pins the 17 pt-PT labels', () => {
+    expect(ptPT.recipeTags).toEqual({
+      packable: 'Dá para a marmita',
+      freezes: 'Congela bem',
+      batch: 'Dá para cozinhar em lote',
+      breakfast: 'Pequeno-almoço',
+      snack: 'Lanche',
+      soup: 'Sopa',
+      salad: 'Salada',
+      pasta: 'Massa',
+      rice: 'Arroz',
+      'oven-baked': 'No forno',
+      grilled: 'Grelhado',
+      stewed: 'Estufado',
+      fried: 'Frito',
+      raw: 'Cru',
+      vegetarian: 'Vegetariano',
+      vegan: 'Vegan',
+      spicy: 'Picante',
+    });
+  });
+});
