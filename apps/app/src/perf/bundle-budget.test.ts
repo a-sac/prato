@@ -34,7 +34,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // Recycle, aria-hidden, AC9) measures 206.414, so the cap is 206.5 (measured delta only).
 // 032d merged with 028g (develop): the leftover labels plus the sample-week strings measure
 // 206.928, so the cap is 207.0 (measured delta only, ADR-114).
-const BUDGET = { firstRender: 207.0, lazyRoute: 40, css: 10 } as const;
+// 032e: the carried-leftover and next-week labels (strings plus DayCard/week api wiring) measure
+// 207.152 locally and 207.157 in CI, so the cap is 207.2 (measured delta only, ADR-114).
+const BUDGET = { firstRender: 207.2, lazyRoute: 40, css: 10 } as const;
 // 062d: named exceptions to the 40 kB lazy rule (gzip kB), and the self-hosted OCR download.
 const RECEIPT_BUDGET = { pdfChunk: 150, ocrGlue: 15, pdfWorker: 400, ocrDownloadMB: 6 } as const;
 const kB = (code: string | Uint8Array) => gzipSync(code).length / 1000;
