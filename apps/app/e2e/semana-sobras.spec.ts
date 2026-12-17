@@ -29,7 +29,8 @@ function recipe(name: string) {
     effort: 'easy',
     equipment: [],
     protein: 'none',
-    tags: ['rice'],
+    // A lunch box only takes a packable dish, so its leftover source must be packable too (032a AC2).
+    tags: ['rice', 'packable'],
     ingredients: [{ key: 'arroz', name: 'Arroz cozido', qty: 200, unit: 'g' }],
     steps: ['Passo sintético.'],
   };
@@ -41,6 +42,7 @@ test('A lunch box days show the Sobras label and Fazer a mais; axe light and dar
   extraHTTPHeaders,
 }, info) => {
   test.skip(info.project.name !== 'mobile-360', 'one journey per server run');
+  test.slow(); // seven routine saves, generation, two axe passes and the restore
   const open = async (state: string) =>
     browser.newContext({
       storageState: state,
