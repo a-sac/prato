@@ -31,6 +31,20 @@ test.describe('A', () => {
     await expect(outside.getByText(NAME)).toBeVisible();
     await expectNoAxeViolations(page);
 
+    // A self "Ferro" gets the general review note (025i1): info tone, axe clean, then removed.
+    const IRON = `Ferro ${Math.random().toString(36).slice(2, 8)}`;
+    await page.getByRole('button', { name: s.add }).click();
+    await page.getByLabel(s.form.name).fill(IRON);
+    await page.getByRole('button', { name: s.form.save }).click();
+    const ironRow = outside.getByRole('listitem').filter({ hasText: IRON });
+    await expect(ironRow.getByText(s.review.category)).toBeVisible();
+    await expect(ironRow.getByText(`Tipo: ${s.review.categories.iron}`)).toBeVisible();
+    await expect(outside.getByRole('status')).toHaveCount(0);
+    await expectNoAxeViolations(page);
+    await ironRow.getByRole('button', { name: s.deleteNamed.replace('{name}', IRON) }).click();
+    await page.getByRole('button', { name: s.deleteDialog.confirm }).click();
+    await expect(ironRow).toHaveCount(0);
+
     await page.goto('/hoje');
     const card = page.getByRole('region', { name: s.today.title });
     const taken = card.getByRole('button', {

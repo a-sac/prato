@@ -23,6 +23,26 @@ describe('supplements adapter (025g)', () => {
     );
   });
 
+  it('parses review ids, dropping unknown ones, and tolerates a missing field (025i1)', () => {
+    expect(parseItem(item).review).toEqual({ categories: [], conflicts: [] });
+    const r = parseItem({
+      ...item,
+      review: {
+        categories: ['iron', 'newCategory', 7],
+        conflicts: [
+          { sensitivity: 'fish', level: 'allergy' },
+          { sensitivity: 'unknown', level: 'allergy' },
+          { sensitivity: 'milk', level: 'weird' },
+        ],
+      },
+    }).review;
+    expect(r).toEqual({
+      categories: ['iron'],
+      conflicts: [{ sensitivity: 'fish', level: 'allergy' }],
+    });
+    expect(parseItem({ ...item, review: 'x' }).review).toEqual({ categories: [], conflicts: [] });
+  });
+
   it('parses today entries with a null dose', () => {
     const v = parseToday({
       date: '2026-12-02',

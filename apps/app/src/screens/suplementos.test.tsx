@@ -109,6 +109,47 @@ describe('Eu → Suplementos', () => {
     expect(await screen.findByText('Suplemento Z')).toBeInTheDocument();
   });
 
+  it('shows review notes on active self rows only, and says so after a save with a note (025i1)', async () => {
+    const withNote = (
+      id: string,
+      name: string,
+      source: 'self' | 'dietitian',
+      stopped: string | null,
+    ) => ({
+      ...fakeItem(id, name, source, {}, stopped),
+      review: { categories: ['iron' as const], conflicts: [] },
+    });
+    const api = fakeSupplements([
+      withNote('n', 'Suplemento N', 'self', null),
+      withNote('p', 'Suplemento P', 'dietitian', null),
+      {
+        ...withNote('s', 'Suplemento S', 'self', '2026-11-30'),
+        review: { categories: ['iron'], conflicts: [] },
+      },
+      B(),
+    ]);
+    await setup(api);
+    const user = userEvent.setup();
+    const rows = await screen.findAllByRole('listitem');
+    const row = (name: string) => {
+      const found = rows.find((r) => r.textContent.includes(name));
+      if (!found) throw new Error('row');
+      return found;
+    };
+    expect(within(row('Suplemento N')).getByText(s('review.category'))).toBeInTheDocument();
+    expect(within(row('Suplemento B')).queryByText(s('review.category'))).toBeNull();
+    // The prescribed item carries no category note from the server; the stopped one is not shown.
+    expect(screen.getAllByText(s('review.category'))).toHaveLength(2);
+    api.create.mockResolvedValueOnce({
+      ok: true,
+      item: withNote('z', 'Ferro Z', 'self', null),
+    });
+    await user.click(screen.getByRole('button', { name: s('add') }));
+    await user.type(screen.getByLabelText(s('form.name')), 'Ferro Z');
+    await user.click(screen.getByRole('button', { name: s('form.save') }));
+    expect(await screen.findByText(s('review.savedWithNote'))).toBeInTheDocument();
+  });
+
   it('shows field errors without calling the API', async () => {
     const api = await setup();
     const user = userEvent.setup();

@@ -108,6 +108,7 @@ describe('CRUD /api/me/supplements', () => {
       source: 'dietitian',
       prescribed: true,
       stoppedOn: null,
+      review: { categories: [], conflicts: [] },
     });
     expect((await call('a', 'GET', '/api/me/supplements')).json).toEqual({ items: [item] });
   });
@@ -181,6 +182,7 @@ describe('CRUD /api/me/supplements', () => {
       source: 'otherProfessional',
       prescribed: true,
       stoppedOn: null,
+      review: { categories: [], conflicts: [] },
     });
   });
 
@@ -196,6 +198,71 @@ describe('CRUD /api/me/supplements', () => {
     expect(await allRows()).toBe('[]');
     expect((await call('a', 'DELETE', `/api/me/supplements/${id}`)).status).toBe(204);
     expect((await call('a', 'DELETE', '/api/me/supplements/not-a-uuid')).status).toBe(204);
+  });
+});
+
+describe('review notes (025i1)', () => {
+  const reviewOf = (r: Reply) =>
+    (r.json.item as { review: { categories: string[]; conflicts: unknown[] } }).review;
+  const setSens = (who: Who, id: string, level: string) =>
+    api(hh.h.app, 'POST', '/api/me/food-prefs/ops', {
+      cookie: hh.cookies[who],
+      body: { ops: [{ op: 'setSensitivity', id, level }] },
+    });
+
+  it('POST, PUT and GET carry category ids for a self item only', async () => {
+    const r = await call('a', 'POST', '/api/me/supplements', {
+      spec: spec('Ferro'),
+      source: 'self',
+    });
+    expect(reviewOf(r)).toEqual({ categories: ['iron'], conflicts: [] });
+    const id = (r.json.item as { id: string }).id;
+    const put = await call('a', 'PUT', `/api/me/supplements/${id}`, {
+      spec: spec('Ferro'),
+      source: 'dietitian',
+      stoppedOn: null,
+    });
+    expect(reviewOf(put).categories).toEqual([]);
+    await call('a', 'PUT', `/api/me/supplements/${id}`, {
+      spec: spec('Ferro'),
+      source: 'self',
+      stoppedOn: null,
+    });
+    const list = (await call('a', 'GET', '/api/me/supplements')).json.items as {
+      review: unknown;
+    }[];
+    expect(list.map((i) => i.review)).toEqual([{ categories: ['iron'], conflicts: [] }]);
+  });
+
+  it("conflicts use only the caller's own sensitivities, never the peer's", async () => {
+    expect((await setSens('a', 'fish', 'allergy')).status).toBe(200);
+    const a = await call('a', 'POST', '/api/me/supplements', {
+      spec: spec('Óleo de peixe'),
+      source: 'dietitian',
+    });
+    expect(reviewOf(a)).toEqual({
+      categories: [],
+      conflicts: [{ sensitivity: 'fish', level: 'allergy' }],
+    });
+    const b = await call('b', 'POST', '/api/me/supplements', {
+      spec: spec('Óleo de peixe'),
+      source: 'self',
+    });
+    expect(reviewOf(b).conflicts).toEqual([]);
+    const listB = (await call('b', 'GET', '/api/me/supplements')).json.items as {
+      review: { conflicts: unknown[] };
+    }[];
+    expect(listB.every((i) => i.review.conflicts.length === 0)).toBe(true);
+  });
+
+  it('never logs a category id, a sensitivity or a name', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await call('a', 'POST', '/api/me/supplements', { spec: spec('Ferro'), source: 'self' });
+    await call('a', 'GET', '/api/me/supplements');
+    const out = JSON.stringify([...spy.mock.calls, ...log.mock.calls, ...warn.mock.calls]);
+    expect(out).not.toMatch(/iron|Ferro|conflicts/);
   });
 });
 

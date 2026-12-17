@@ -15,6 +15,7 @@ import { Screen } from '@/shell/Screen';
 import { supplementsKey, supplementsTodayKey } from '@/supplements/api';
 import type { ApiIssue, SaveResult, SupplementItem } from '@/supplements/api';
 import { doseLabel, frequencyLabel, timingLabel } from '@/supplements/labels';
+import { hasReviewNote, ReviewNotes } from '@/supplements/ReviewNotes';
 import { SourceBadge } from '@/supplements/SourceBadge';
 import { SupplementForm } from '@/supplements/SupplementForm';
 import type { FormValue } from '@/supplements/SupplementForm';
@@ -64,7 +65,9 @@ export function Suplementos() {
   const [mode, setMode] = useState<Mode>(null);
   const [saving, setSaving] = useState(false);
   const [issues, setIssues] = useState<readonly ApiIssue[]>([]);
-  const [notice, setNotice] = useState<'saved' | 'stopped' | 'resumed' | null>(null);
+  const [notice, setNotice] = useState<'saved' | 'savedWithNote' | 'stopped' | 'resumed' | null>(
+    null,
+  );
   const [rowFailed, setRowFailed] = useState(false);
   const addRef = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
@@ -134,7 +137,7 @@ export function Suplementos() {
     if (res.ok) {
       restoreFocus.current = true;
       setMode(null);
-      setNotice('saved');
+      setNotice(res.item && hasReviewNote(res.item.review) ? 'savedWithNote' : 'saved');
       await refresh();
     } else if (res.issues.length > 0) {
       setIssues(res.issues);
@@ -213,6 +216,7 @@ export function Suplementos() {
           ) : null}
           <SourceBadge source={i.source} />
         </div>
+        {!stoppedItem ? <ReviewNotes review={i.review} /> : null}
         <div className="flex flex-wrap gap-2">
           <Button
             aria-label={t('screens.supplements.editNamed', { name })}
@@ -273,11 +277,13 @@ export function Suplementos() {
         <div role="status">
           {notice === 'saved'
             ? t('screens.supplements.form.saved')
-            : notice === 'stopped'
-              ? t('screens.supplements.stoppedStatus')
-              : notice === 'resumed'
-                ? t('screens.supplements.resumedStatus')
-                : null}
+            : notice === 'savedWithNote'
+              ? t('screens.supplements.review.savedWithNote')
+              : notice === 'stopped'
+                ? t('screens.supplements.stoppedStatus')
+                : notice === 'resumed'
+                  ? t('screens.supplements.resumedStatus')
+                  : null}
         </div>
         <Notice tone="warning">{!online ? t('screens.supplements.errors.offline') : null}</Notice>
         <Notice tone="danger">{rowFailed ? t('screens.supplements.errors.failed') : null}</Notice>

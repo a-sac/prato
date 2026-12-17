@@ -17,6 +17,7 @@ export function fakeItem(
     source,
     prescribed: source !== 'self',
     stoppedOn,
+    review: { categories: [], conflicts: [] },
   };
 }
 
@@ -58,6 +59,7 @@ export function fakeSupplements(initial: SupplementItem[] = []) {
       source,
       prescribed: source !== 'self',
       stoppedOn: null,
+      review: { categories: [], conflicts: [] },
     };
     items.push(item);
     return Promise.resolve({ ok: true, item });
@@ -65,7 +67,14 @@ export function fakeSupplements(initial: SupplementItem[] = []) {
   const update = vi.fn<SupplementsApi['update']>((id, spec, source, stoppedOn) => {
     const i = items.findIndex((x) => x.id === id);
     if (i < 0) return Promise.resolve({ ok: false, error: { status: 404 }, issues: [] });
-    const item: SupplementItem = { id, spec, source, prescribed: source !== 'self', stoppedOn };
+    const item: SupplementItem = {
+      id,
+      spec,
+      source,
+      prescribed: source !== 'self',
+      stoppedOn,
+      review: items[i]?.review ?? { categories: [], conflicts: [] },
+    };
     items[i] = item;
     return Promise.resolve({ ok: true, item });
   });

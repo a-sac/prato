@@ -3,13 +3,14 @@
  * `requireSession` + `requireScope`; every read and write goes through `c.var.sdb.own` via
  * `server/supplements/store.ts`, so there is no person id in path, query or body. Another
  * person's item id answers exactly like an unknown one. Errors carry codes and paths only, and
- * nothing here logs a name, note or dose. Supplement `source` is app-only (ADR-039).
+ * nothing here logs a name, note, dose or review category (025i1). Supplement `source` is app-only (ADR-039).
  */
 import { isPrescribed, type IsoDate, type Supplement, todayList } from '@prato/domain';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { INVALID_BODY, readJsonBody } from '../http/body.ts';
 import type { ScopeEnv } from '../http/scope.ts';
+import { type ItemReview, reviewerFor } from '../supplements/review.ts';
 import {
   createSupplement,
   deleteSupplement,
@@ -40,13 +41,14 @@ const limit = bodyLimit({
 });
 
 /** The API shape of an item: the spec flattened, plus source, prescribed and stoppedOn. */
-function toItem(s: Supplement) {
+function toItem(s: Supplement, review: ItemReview) {
   return {
     id: s.id,
     ...s.spec,
     source: s.source,
     prescribed: isPrescribed(s),
     stoppedOn: s.stoppedOn,
+    review,
   };
 }
 
@@ -94,7 +96,8 @@ export function supplementRoutes({ requireScope, today }: SupplementsDeps) {
 
   app.get('/', async (c) => {
     const items = sortForList(await listSupplements(c.var.sdb));
-    return c.json({ items: items.map(toItem) });
+    const review = await reviewerFor(c.var.sdb);
+    return c.json({ items: items.map((s) => toItem(s, review(s))) });
   });
 
   app.get('/today', async (c) => {
@@ -111,7 +114,8 @@ export function supplementRoutes({ requireScope, today }: SupplementsDeps) {
     const read = await readObject(c.req.raw, ['spec', 'source']);
     if (!read.ok) return invalid(c, read.issues);
     const r = await createSupplement(c.var.sdb, read.body.spec, read.body.source);
-    return r.ok ? c.json({ item: toItem(r.value) }, 201) : fail(c, r);
+    if (!r.ok) return fail(c, r);
+    return c.json({ item: toItem(r.value, (await reviewerFor(c.var.sdb))(r.value)) }, 201);
   });
 
   app.put('/:id', limit, async (c) => {
@@ -126,7 +130,8 @@ export function supplementRoutes({ requireScope, today }: SupplementsDeps) {
       stoppedOn,
       today(),
     );
-    return r.ok ? c.json({ item: toItem(r.value) }, 200) : fail(c, r);
+    if (!r.ok) return fail(c, r);
+    return c.json({ item: toItem(r.value, (await reviewerFor(c.var.sdb))(r.value)) }, 200);
   });
 
   // 204 always: an unknown or another person's id deletes nothing and answers the same.

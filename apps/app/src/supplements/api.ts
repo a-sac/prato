@@ -4,11 +4,30 @@
  * closed: an item is accepted only if the domain's `validateSupplementSpec` accepts its spec.
  * Writes never carry a person id. Server text is never rendered; only issue codes and paths.
  */
-import { SUPPLEMENT_SOURCES, validateSupplementSpec } from '@prato/domain';
-import type { SupplementSource, SupplementSpec, TodayEntry } from '@prato/domain';
+import {
+  REVIEW_CATEGORY_IDS,
+  SENSITIVITIES,
+  SENSITIVITY_LEVELS,
+  SUPPLEMENT_SOURCES,
+  validateSupplementSpec,
+} from '@prato/domain';
+import type {
+  ReviewCategoryId,
+  Sensitivity,
+  SensitivityLevel,
+  SupplementSource,
+  SupplementSpec,
+  TodayEntry,
+} from '@prato/domain';
 
 export const supplementsKey = ['me', 'supplements'] as const;
 export const supplementsTodayKey = ['me', 'supplements', 'today'] as const;
+
+/** General review notes (025i1): closed ids only; the copy lives in the i18n catalog. */
+export interface ItemReview {
+  categories: ReviewCategoryId[];
+  conflicts: { sensitivity: Sensitivity; level: SensitivityLevel }[];
+}
 
 /** One item as the API returns it: the spec flattened, plus source, prescribed and stoppedOn. */
 export interface SupplementItem {
@@ -17,6 +36,7 @@ export interface SupplementItem {
   source: SupplementSource;
   prescribed: boolean;
   stoppedOn: string | null;
+  review: ItemReview;
 }
 
 export interface TodayView {
@@ -78,6 +98,37 @@ function parseSpec(o: Obj): SupplementSpec {
   return r.value;
 }
 
+/**
+ * Lenient on purpose: ids this bundle does not know (server content newer than the cached bundle)
+ * are dropped, and a missing or malformed field is "no notes". Notes are advisory, never a reason
+ * to refuse an item.
+ */
+function parseReview(raw: unknown): ItemReview {
+  const out: ItemReview = { categories: [], conflicts: [] };
+  if (!isObj(raw)) return out;
+  if (Array.isArray(raw.categories)) {
+    for (const c of raw.categories as unknown[]) {
+      if (REVIEW_CATEGORY_IDS.includes(c as ReviewCategoryId))
+        out.categories.push(c as ReviewCategoryId);
+    }
+  }
+  if (Array.isArray(raw.conflicts)) {
+    for (const c of raw.conflicts as unknown[]) {
+      if (
+        isObj(c) &&
+        SENSITIVITIES.includes(c.sensitivity as Sensitivity) &&
+        SENSITIVITY_LEVELS.includes(c.level as SensitivityLevel)
+      ) {
+        out.conflicts.push({
+          sensitivity: c.sensitivity as Sensitivity,
+          level: c.level as SensitivityLevel,
+        });
+      }
+    }
+  }
+  return out;
+}
+
 /** Strict parser for one API item. Throws `SupplementsLoadError`. */
 export function parseItem(raw: unknown): SupplementItem {
   if (!isObj(raw)) throw new SupplementsLoadError();
@@ -96,6 +147,7 @@ export function parseItem(raw: unknown): SupplementItem {
     source: source as SupplementSource,
     prescribed,
     stoppedOn,
+    review: parseReview(raw.review),
   };
 }
 
