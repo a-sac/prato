@@ -19,6 +19,7 @@ import {
   generateCarried,
   loadPersonWeekDoc,
   loadWeekDoc,
+  offeredCarry,
   splitDraft,
   swapOptions,
   weekViewFor,
@@ -230,6 +231,40 @@ describe('W+1 takes over the meals ahead (032e AC10)', () => {
     expect(
       isWeekValid(checkAll(...forCheck(declined.household, declined.persons), declined.inp)),
     ).toBe(true);
+  });
+
+  it('offeredCarry keeps only cooks whose recipe is offered and whose eaters are all members', () => {
+    const carry = carryFrom(w.household, shift(days([A, B])));
+    expect(carry.carryIn.length).toBeGreaterThan(0);
+    expect(carry.fixed.length).toBeGreaterThan(0);
+    const all = { recipeIds: new Set(POOL.map((r) => r.id)), memberIds: MEMBER_IDS };
+    expect(offeredCarry(carry, all)).toEqual(carry);
+    const [first] = carry.carryIn;
+    if (!first) throw new Error('fixture');
+    // The first cook's recipe is archived: it and its leftovers are dropped, nothing else.
+    const archived = offeredCarry(carry, {
+      ...all,
+      recipeIds: new Set(POOL.map((r) => r.id).filter((id) => id !== first.recipeId)),
+    });
+    expect(archived.carryIn).toEqual(carry.carryIn.filter((c) => c.recipeId !== first.recipeId));
+    const kept = new Set(archived.carryIn.map((c) => c.key));
+    expect(archived.fixed).toEqual(
+      carry.fixed.filter(
+        (f) =>
+          f.recipeId !== first.recipeId && f.leftoverOf !== undefined && kept.has(f.leftoverOf),
+      ),
+    );
+    // A member left: every cook they ate is dropped with its leftovers.
+    const gone = offeredCarry(carry, { ...all, memberIds: [A] });
+    expect(gone.carryIn.every((c) => c.eaters.every((id) => id === A))).toBe(true);
+    const roots = new Set(gone.carryIn.map((c) => c.key));
+    expect(gone.fixed.every((f) => f.leftoverOf !== undefined && roots.has(f.leftoverOf))).toBe(
+      true,
+    );
+    expect(offeredCarry(carry, { recipeIds: new Set(), memberIds: MEMBER_IDS })).toEqual({
+      carryIn: [],
+      fixed: [],
+    });
   });
 
   it('drift: true once W’s meals ahead change after W+1 was generated', () => {

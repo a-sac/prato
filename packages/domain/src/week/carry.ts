@@ -73,6 +73,25 @@ export function carryFrom(
 }
 
 /**
+ * The week before's carried leftovers the planner can still resolve (032e). A cook whose recipe is
+ * no longer offered (archived since) or whose eaters are no longer all members is dropped with its
+ * leftovers, which are then cooked fresh, so the week before never blocks this one.
+ */
+export function offeredCarry(
+  carry: ReturnType<typeof carryFrom>,
+  offer: { readonly recipeIds: ReadonlySet<string>; readonly memberIds: readonly PersonId[] },
+): ReturnType<typeof carryFrom> {
+  const carryIn = carry.carryIn.filter(
+    (c) => offer.recipeIds.has(c.recipeId) && c.eaters.every((id) => offer.memberIds.includes(id)),
+  );
+  const roots = new Set(carryIn.map((c) => c.key));
+  const fixed = carry.fixed.filter(
+    (f) => offer.recipeIds.has(f.recipeId) && f.leftoverOf !== undefined && roots.has(f.leftoverOf),
+  );
+  return { carryIn, fixed };
+}
+
+/**
  * `generateWeek` with carried leftovers (032e): a carried leftover the week can no longer take (a
  * new allergy, someone who now declines leftovers, a shorter fridge time) is dropped and the week
  * generated again, so the week before's changes never block this one. Other refusals and invalid
