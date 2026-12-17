@@ -157,6 +157,13 @@ export interface PlannerInput {
   readonly containsOfFood: Readonly<Record<string, readonly Sensitivity[]>>;
   readonly seed: number;
   /**
+   * 028g sample only (ADR-110): every candidate's jitter is a hash of (`seed`, cell key, recipe id)
+   * instead of a draw from one shared stream, units go in cell-key order instead of fewest options
+   * first, and a leftover group is never trimmed for lack of options. Removing a candidate that is
+   * never placed then leaves every pick unchanged. Off (absent) for generate.
+   */
+  readonly stableDraws?: boolean;
+  /**
    * `maxNew` defaults to 2 until 028. With `strict` (027d, ADR-109) `maxNew` is a hard cap (the
    * ladder never relaxes novelty) and a `known: false` recipe is only placed on `shared` cells.
    */

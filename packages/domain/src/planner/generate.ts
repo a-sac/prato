@@ -246,7 +246,13 @@ export function generateWeek(input: PlannerInput): GenerateResult {
     return opts;
   };
 
-  // Leftover groups first (032a AC1/AC2): a group with no option drops its latest leftover.
+  // 028g (ADR-110): with `stableDraws` nothing about a unit's order, shape or draws depends on how
+  // many options it has, so a candidate that is never placed cannot move any other pick.
+  const stable = input.stableDraws === true;
+
+  // Leftover groups first (032a AC1/AC2): a group with no option drops its latest leftover. Under
+  // `stableDraws` it is never trimmed: a group with no pick splits into singletons in the loop
+  // below, the same path as a group whose options all fail.
   const plan = leftoverPlan(cells, rhythm, acceptsOf(input.eaters), new Set(fixedByKey.keys()));
   const units: Unit[] = [];
   const grouped = new Set<string>();
@@ -258,7 +264,7 @@ export function generateWeek(input: PlannerInput): GenerateResult {
       return c ? [c] : [];
     });
     let opts = optionsFor([src, ...rest]);
-    while (opts.length === 0 && rest.length > 0) {
+    while (!stable && opts.length === 0 && rest.length > 0) {
       rest = rest.slice(0, -1);
       opts = optionsFor([src, ...rest]);
     }
@@ -276,7 +282,9 @@ export function generateWeek(input: PlannerInput): GenerateResult {
     const y = b.cells[0]?.key ?? '';
     return x < y ? -1 : x > y ? 1 : 0;
   };
-  const order = [...units].sort((a, b) => a.opts.length - b.opts.length || byUnitKey(a, b));
+  const order = [...units].sort((a, b) =>
+    stable ? byUnitKey(a, b) : a.opts.length - b.opts.length || byUnitKey(a, b),
+  );
 
   const eatersOf = (c: MealCell) =>
     c.eaters.flatMap((id) => {
@@ -355,9 +363,14 @@ export function generateWeek(input: PlannerInput): GenerateResult {
     if (!unit || !cell) continue;
     const opts = unit.opts;
     // One stream per unit (its cook's key), so a unit's jitter never depends on how many options
-    // other units had or where they fell in the order (028e, ADR-110).
+    // other units had or where they fell in the order (028e, ADR-110). Under `stableDraws` (028g
+    // sample) each candidate's jitter is its own hash, so it never depends on the unit's options.
     let rng = seedRng(hashString(`${String(input.seed)}:${cell.key}`));
-    const jitter = opts.map(() => {
+    const jitter = opts.map((o) => {
+      if (stable)
+        return nextFloat(
+          seedRng(hashString(`${String(input.seed)}:${cell.key}:${o.recipe.id}`)),
+        )[0];
       const [x, next] = nextFloat(rng);
       rng = next;
       return x;

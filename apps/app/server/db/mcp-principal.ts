@@ -98,3 +98,14 @@ export function hitShoppingRateLimit(
 ): Promise<RateLimitResult> {
   return hitRateLimit(db, `shopping:${personId}`, nowMs, SHOPPING_RATE_LIMIT);
 }
+
+/** Per-person limit of `GET /api/weeks/sample` (key `sample:<personId>`; spec 028g AC15). */
+export const SAMPLE_RATE_LIMIT = { windowS: 60, max: 20 } as const;
+
+export function hitSampleRateLimit(
+  db: Db,
+  personId: string,
+  nowMs: number,
+): Promise<RateLimitResult> {
+  return hitRateLimit(db, `sample:${personId}`, nowMs, SAMPLE_RATE_LIMIT);
+}

@@ -198,6 +198,11 @@ describe('validatePlannerInput (AC1)', () => {
     expect(codes(input({ seed: 1.5 }))).toEqual(['badStep@seed']);
   });
 
+  it('stableDraws is an optional boolean (028g)', () => {
+    expect(codes(input({ stableDraws: true }))).toEqual([]);
+    expect(codes({ ...input(), stableDraws: 'yes' })).toEqual(['badShape@stableDraws']);
+  });
+
   it('caps collection sizes (tooMany)', () => {
     const many = Array.from({ length: 1001 }, (_, i) => recipe(`r-${String(i)}`));
     expect(codes(input({ recipes: many }))).toEqual(['tooMany@recipes']);

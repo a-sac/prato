@@ -9,6 +9,7 @@ import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { parseGuests } from '@prato/domain';
 import { bodyLimit } from 'hono/body-limit';
 import { StoredContextInvalid } from '../context/store.ts';
+import type { RateLimitResult } from '../db/mcp-principal.ts';
 import type { ScopeEnv } from '../http/scope.ts';
 import { StoredPrefsInvalid } from '../prefs/store.ts';
 import {
@@ -16,6 +17,8 @@ import {
   generate,
   options,
   readWeek,
+  sample,
+  type SampleSeed,
   setGuestsFor,
   swap,
   StoredWeekInvalid,
@@ -30,6 +33,10 @@ export const WEEK_BODY_LIMIT = 16 * 1024;
 
 export interface WeekRouteDeps extends WeekDeps {
   requireScope: MiddlewareHandler<ScopeEnv>;
+  /** The per-person bucket of `GET /sample` (028g AC15); `null` without a DB. */
+  sampleLimit: ((personId: string) => Promise<RateLimitResult>) | null;
+  /** The sample's keyed seed (028g, ADR-110): never reproducible without the server secret. */
+  sampleSeed: SampleSeed;
 }
 
 type C = Context<ScopeEnv>;
@@ -102,13 +109,26 @@ function answer(c: C, r: WeekOutcome, ok: 200 | 201 = 200): Response {
   );
 }
 
-export function weekRoutes({ requireScope, ...deps }: WeekRouteDeps) {
+export function weekRoutes({ requireScope, sampleLimit, sampleSeed, ...deps }: WeekRouteDeps) {
   const app = new Hono<ScopeEnv>();
   app.use('*', async (c, next) => {
     c.header('cache-control', 'no-store');
     await next();
   });
   app.use('*', requireScope);
+
+  // 028g: the onboarding sample week (registered before `/:start`). A dry run that stores nothing;
+  // shared cells as names only, limited per person.
+  app.get('/sample', async (c) => {
+    if (sampleLimit) {
+      const hit = await sampleLimit(c.var.sdb.scope.personId);
+      if (!hit.ok) {
+        c.header('retry-after', String(hit.retryAfterS));
+        return c.json({ code: 'RATE_LIMITED' }, 429);
+      }
+    }
+    return guarded(c, async () => c.json(await sample(c.var.sdb, deps, sampleSeed)));
+  });
 
   app.get('/:start', (c) =>
     guarded(c, async () => answer(c, await readWeek(c.var.sdb, c.req.param('start'), deps))),

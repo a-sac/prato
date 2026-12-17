@@ -113,7 +113,22 @@ export type WeekResult =
     }
   | { ok: false; error: WeekError };
 
+/** `GET /api/weeks/sample` (028g AC15): next week's shared cells as names, nothing stored. */
+export interface SampleWeek {
+  start: string;
+  /** Household members. */
+  people: number;
+  days: { date: string; meals: { meal: MealName; name: string | null }[] }[];
+  /** Distinct household dishes on shared cells. */
+  known: number;
+  /** Distinct new dishes on shared cells. */
+  new: number;
+}
+export type SampleBody = SampleWeek | { empty: true };
+
 export interface WeekApi {
+  /** `GET /api/weeks/sample`. Throws on a network failure, non-200 (incl. 429) or malformed body. */
+  sample(): Promise<SampleBody>;
   /** `GET /api/weeks/:start`; `null` = no week yet. Throws on a network failure, non-200 or malformed body. */
   get(start: string): Promise<WeekView | null>;
   /** `POST /api/weeks/:start/generate { rev }` (`null` = first generation); never throws. */
@@ -140,10 +155,13 @@ export class WeekParseError extends Error {
   }
 }
 
-/** `status` 0 = network. */
+/** `status` 0 = network. `retryAfterS` is the 429 `retry-after` header, when it is a number. */
 export class WeekLoadError extends Error {
   override readonly name = 'WeekLoadError';
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly retryAfterS?: number,
+  ) {
     super('week_unavailable');
   }
 }
@@ -290,6 +308,32 @@ export function parseWeekBody(body: unknown): WeekView | null {
   };
 }
 
+/** Strict read of the sample body; only the known fields are kept. */
+export function parseSampleBody(body: unknown): SampleBody {
+  if (!isRecord(body)) fail();
+  if (body.empty === true) return { empty: true };
+  const count = (v: unknown) => (Number.isInteger(v) ? nonNeg(v) : fail());
+  return {
+    start: date(body.start),
+    people: count(body.people),
+    days: arr(body.days).map((d) => {
+      if (!isRecord(d)) fail();
+      return {
+        date: date(d.date),
+        meals: arr(d.meals).map((m) => {
+          if (!isRecord(m)) fail();
+          return {
+            meal: oneOf<MealName>(['lunch', 'dinner'], m.meal),
+            name: m.name === null ? null : str(m.name),
+          };
+        }),
+      };
+    }),
+    known: count(body.known),
+    new: count(body.new),
+  };
+}
+
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 export function createWeekApi(fetchImpl: FetchLike = (url, init) => fetch(url, init)): WeekApi {
@@ -346,6 +390,35 @@ export function createWeekApi(fetchImpl: FetchLike = (url, init) => fetch(url, i
     url(start, `/meals/${encodeURIComponent(key)}${tail}`);
 
   return {
+    async sample() {
+      let res: Response;
+      try {
+        res = await fetchImpl('/api/weeks/sample', {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers: { accept: 'application/json' },
+        });
+      } catch {
+        throw new WeekLoadError(0);
+      }
+      if (res.status !== 200) {
+        await res.text().catch(() => undefined);
+        const retryAfter = Number(res.headers.get('retry-after') ?? Number.NaN);
+        throw new WeekLoadError(
+          res.status,
+          res.status === 429 && Number.isFinite(retryAfter) && retryAfter > 0
+            ? retryAfter
+            : undefined,
+        );
+      }
+      let json: unknown;
+      try {
+        json = (await res.json()) as unknown;
+      } catch {
+        return fail();
+      }
+      return parseSampleBody(json);
+    },
     async get(start) {
       let res: Response;
       try {

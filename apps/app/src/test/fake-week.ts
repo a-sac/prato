@@ -1,5 +1,13 @@
 import { vi } from 'vitest';
-import type { OptionsResult, WeekApi, WeekCell, WeekResult, WeekView } from '@/week/api';
+import type {
+  OptionsResult,
+  SampleBody,
+  SampleWeek,
+  WeekApi,
+  WeekCell,
+  WeekResult,
+  WeekView,
+} from '@/week/api';
 
 /** Synthetic week in the shape of 033b's `GET /api/weeks/:start` (never real data). */
 export function weekFor(start: string, patch: Partial<WeekView> = {}): WeekView {
@@ -86,6 +94,32 @@ export function weekFor(start: string, patch: Partial<WeekView> = {}): WeekView 
   };
 }
 
+/** Synthetic sample week (028g): two shared meals on Monday, an empty Tuesday, one Wednesday dinner without a suggestion. */
+export function fakeSample(patch: Partial<SampleWeek> = {}): SampleWeek {
+  const start = '2026-03-09';
+  const day = (n: number) =>
+    new Date(Date.parse(`${start}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  return {
+    start,
+    people: 2,
+    days: Array.from({ length: 7 }, (_, i) => ({
+      date: day(i),
+      meals:
+        i === 0
+          ? [
+              { meal: 'lunch' as const, name: 'Feijoada teste' },
+              { meal: 'dinner' as const, name: 'Sopa simples' },
+            ]
+          : i === 2
+            ? [{ meal: 'dinner' as const, name: null }]
+            : [],
+    })),
+    known: 1,
+    new: 1,
+    ...patch,
+  };
+}
+
 /** Swap options of the fake: every recipe of the week's `recipes` except the current one. */
 export const FAKE_OPTION = { id: 'r-003', name: 'Arroz de pato teste', totalMinutes: 40 };
 
@@ -100,8 +134,12 @@ export function fakeWeek(
     generate?: () => WeekResult | undefined;
     options?: () => OptionsResult | undefined;
     swap?: () => WeekResult | undefined;
+    sample?: () => SampleBody;
   } = {},
 ) {
+  const sample = vi.fn<WeekApi['sample']>(() =>
+    Promise.resolve(structuredClone(opts.sample?.() ?? fakeSample())),
+  );
   const get = vi.fn<WeekApi['get']>((start) =>
     Promise.resolve(structuredClone(weeks[start] ?? null)),
   );
@@ -217,7 +255,7 @@ export function fakeWeek(
     weeks[start] = week;
     return Promise.resolve({ ok: true, week: structuredClone(week) });
   });
-  return { get, generate, approve, options, swap, setGuests, weeks } satisfies WeekApi & {
+  return { sample, get, generate, approve, options, swap, setGuests, weeks } satisfies WeekApi & {
     weeks: typeof weeks;
   };
 }
