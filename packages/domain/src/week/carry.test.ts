@@ -184,7 +184,7 @@ describe('W+1 takes over the meals ahead (032e AC10)', () => {
     expect(next.household.carryIn).toEqual(carryRootsOf(w.household));
     expect(loadWeekDoc(next.household, MEMBER_IDS)).toMatchObject({ ok: true });
     expect(isWeekValid(checkAll(...forCheck(next.household, next.persons), next.inp))).toBe(true);
-    expect(carryDrift(w.household, next.household)).toBe(false);
+    expect(carryDrift(w.household, next.household, A)).toBe(false);
   });
 
   it('W+1’s list does not buy the carried leftovers again', () => {
@@ -240,14 +240,41 @@ describe('W+1 takes over the meals ahead (032e AC10)', () => {
         m.leftoverOf === S(6, 'dinner') ? { ...m, recipeId: 'r-015' } : m,
       ),
     };
-    expect(carryDrift(swapped, next.household)).toBe(true);
-    expect(carryDrift({ ...w.household, ahead: [] }, next.household)).toBe(true);
-    expect(carryDrift(null, next.household)).toBe(true);
+    expect(carryDrift(swapped, next.household, A)).toBe(true);
+    expect(carryDrift(swapped, next.household, B)).toBe(true);
+    expect(carryDrift({ ...w.household, ahead: [] }, next.household, A)).toBe(true);
+    expect(carryDrift(null, next.household, A)).toBe(true);
     // A W+1 generated before W had meals ahead drifts once W has them.
     const early = weekNext(null);
     expect(early.household.carryIn).toBeUndefined();
-    expect(carryDrift(null, early.household)).toBe(false);
-    expect(carryDrift(w.household, early.household)).toBe(true);
+    expect(carryDrift(null, early.household, A)).toBe(false);
+    expect(carryDrift(w.household, early.household, A)).toBe(true);
+  });
+
+  it('privacy: a change to another member’s own cook never shows as drift to the viewer', () => {
+    // A eats Sunday dinner alone and takes next Monday's lunch box from it; B is out.
+    const soloSunday = days([A, B], (i) =>
+      i === 6 ? { dinner: { diners: [A], out: [B], cook: A } } : {},
+    );
+    const nextDays = shift(
+      days([A, B], (i) => (i === 0 ? { lunch: { diners: [B], lunchboxes: [A], cook: B } } : {})),
+    );
+    const prev = stored(weekW({ days: soloSunday, ahead: { days: nextDays } }));
+    const solo = cellKey(addDays(START, 6), 'dinner', 'individual', A);
+    const boxA = cellKey(addDays(START, 7), 'lunch', 'lunchbox', A);
+    expect(prev.household.ahead?.find((m) => m.key === boxA)?.leftoverOf).toBe(solo);
+    const next = weekNext(prev.household, { days: nextDays });
+    expect(next.household.meals.find((m) => m.key === boxA)?.leftoverOf).toBe(solo);
+    // A swaps their own Sunday dinner (and so the lunch box) to another dish.
+    const changed: WeekDoc = {
+      ...prev.household,
+      meals: prev.household.meals.map((m) => (m.key === solo ? { ...m, recipeId: 'r-015' } : m)),
+      ahead: (prev.household.ahead ?? []).map((m) =>
+        m.leftoverOf === solo ? { ...m, recipeId: 'r-015' } : m,
+      ),
+    };
+    expect(carryDrift(changed, next.household, A)).toBe(true);
+    expect(carryDrift(changed, next.household, B)).toBe(false);
   });
 
   it('a swap of a carried leftover in W+1 detaches it (the gate resolves carryIn)', () => {

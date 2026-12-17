@@ -1,4 +1,4 @@
-import type { DayContext } from '../context/types';
+import type { DayContext, PersonId } from '../context/types';
 import { mealCells } from '../planner/cells';
 import { generateWeek, type GenerateResult } from '../planner/generate';
 import { leftoverRoot } from '../planner/leftovers';
@@ -70,12 +70,16 @@ export function carryFrom(
  * `generateWeek` with carried leftovers (032e): a carried leftover the week can no longer take (a
  * new allergy, someone who now declines leftovers, a shorter fridge time) is dropped and the week
  * generated again, so the week before's changes never block this one. Other refusals and invalid
- * input are returned as they are. Server-only, like `generateWeek`'s refusal.
+ * input are returned as they are. Server-only, like `generateWeek`'s refusal. `generate` is
+ * `generateWeek` (injectable so a server test can observe every input).
  */
-export function generateCarried(input: PlannerInput): GenerateResult {
+export function generateCarried(
+  input: PlannerInput,
+  generate: (input: PlannerInput) => GenerateResult = generateWeek,
+): GenerateResult {
   let fixed = input.fixed;
   for (;;) {
-    const r = generateWeek({ ...input, fixed });
+    const r = generate({ ...input, fixed });
     if (r.ok || r.error !== 'fixedViolates') return r;
     const refused = new Set([...r.issues, ...Object.values(r.personal).flat()].map((i) => i.path));
     const carried = new Set((input.carryIn ?? []).map((c) => c.key));
@@ -96,10 +100,17 @@ export function generateCarried(input: PlannerInput): GenerateResult {
  * Whether the week before changed its meals ahead after this week was generated (032e AC10): its
  * cooks differ from this week's `carryIn` snapshot, or a carried leftover of this week is no longer
  * one of its meals ahead (same key, cook and dish). Then the week should be generated again.
+ * Per viewer (ADR-042): only cooks and carried leftovers `viewer` eats count, so a change to another
+ * member's own cells (whose dish may be hidden) never shows as drift to them.
  */
-export function carryDrift(prev: Prev | null, doc: Pick<WeekDoc, 'meals' | 'carryIn'>): boolean {
-  const stored = doc.carryIn ?? [];
-  const now = prev ? carryRootsOf(prev) : [];
+export function carryDrift(
+  prev: Prev | null,
+  doc: Pick<WeekDoc, 'meals' | 'carryIn'>,
+  viewer: PersonId,
+): boolean {
+  const mine = (c: CarryRoot) => c.eaters.includes(viewer);
+  const stored = (doc.carryIn ?? []).filter(mine);
+  const now = (prev ? carryRootsOf(prev) : []).filter(mine);
   if (JSON.stringify(now) !== JSON.stringify(stored)) return true;
   const roots = new Set(stored.map((c) => c.key));
   const ahead = prev?.ahead ?? [];
@@ -107,6 +118,7 @@ export function carryDrift(prev: Prev | null, doc: Pick<WeekDoc, 'meals' | 'carr
   return doc.meals.some(
     (m) =>
       m.leftoverOf !== null &&
+      m.eaters.includes(viewer) &&
       roots.has(m.leftoverOf) &&
       !ahead.some(
         (a) =>
