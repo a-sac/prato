@@ -27,6 +27,7 @@ export {
   type LeftoverPlan,
   type LeftoverState,
 } from './leftovers';
+export { canBeMain, EXTRA_TAG, extraBatches, type ExtraBatch } from './extras';
 export {
   fixedRefusalFor,
   generateWeek,

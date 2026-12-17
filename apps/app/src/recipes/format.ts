@@ -41,6 +41,7 @@ const TAG_KEYS: Record<RecipeTag, MessageKey> = {
   vegetarian: 'recipeTags.vegetarian',
   vegan: 'recipeTags.vegan',
   spicy: 'recipeTags.spicy',
+  dessert: 'recipeTags.dessert',
 };
 
 const ALLERGEN_KEYS: Record<Sensitivity, MessageKey> = {

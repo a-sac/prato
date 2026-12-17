@@ -42,6 +42,7 @@ import {
   type PersonalMeal,
   type PersonalSlot,
   type PersonalViolationCode,
+  type PlannedExtra,
   type PlannerInput,
   type SharedWhy,
   type Violation,
@@ -80,6 +81,8 @@ export interface EatenMeal {
   readonly date: IsoDate;
   readonly meal: Meal;
   readonly recipe: PlannerRecipe;
+  /** 032f: a soup starter or dessert served with the meal; counts its tags, not the slot's groups. */
+  readonly extra?: boolean;
 }
 
 /** What one meal adds to the person's weekly tallies. */
@@ -218,9 +221,10 @@ const groupRuleIds = (x: Person): readonly string[] => [
  */
 function eatenDish(x: Person, m: EatenMeal): Dish {
   const groups = new Map<string, number>();
-  const def = x.rules
-    ? slotsFor(x.rules, dayTypeOf(x, m.date)).find((s) => s.kind === m.meal)
-    : undefined;
+  const def =
+    x.rules && m.extra !== true
+      ? slotsFor(x.rules, dayTypeOf(x, m.date)).find((s) => s.kind === m.meal)
+      : undefined;
   for (const ex of def?.exchanges ?? [])
     groups.set(ex.groupId, (groups.get(ex.groupId) ?? 0) + ex.portions);
   return { date: m.date, tags: m.recipe.tags, groups, smallOk: smallOkHit(x.p, m.recipe) };
@@ -644,8 +648,16 @@ function judgePersonal(
   const recipes = new Map(input.recipes.map((r) => [r.id, r]));
   for (const m of week.meals) {
     const r = m.recipeId === null ? undefined : recipes.get(m.recipeId);
-    if (r && m.eaters.includes(memberId))
+    if (r && m.eaters.includes(memberId)) {
       tally(x, eatenDish(x, { date: m.date, meal: m.meal, recipe: r }));
+      // 032f: extras count for tag rules and the smallOk cap, as in `checkWeek`.
+      // A malformed entry is `checkWeek`'s `badExtra`; it never throws here (fail closed).
+      for (const e of Array.isArray(m.extras) ? (m.extras as readonly unknown[]) : []) {
+        if (!e || typeof e !== 'object') continue;
+        const er = recipes.get((e as PlannedExtra).recipeId);
+        if (er) tally(x, eatenDish(x, { date: m.date, meal: m.meal, recipe: er, extra: true }));
+      }
+    }
   }
   const plans = new Map(slotPlans(x).map((s) => [s.key, s]));
   const groups = new Map(x.rules?.groups.map((g) => [g.id, g]) ?? []);

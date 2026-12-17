@@ -8,6 +8,7 @@ import {
   smallOkHit,
   type PreparedEater,
 } from '../planner/eligible';
+import { canBeMain } from '../planner/extras';
 import { cellServing, householdServingsFor, swapWhy } from '../planner/generate';
 import { FIT_EPSILON, PERSONAL_LIMITS } from '../planner/bounds';
 import { cooksForOf, leftoverState } from '../planner/leftovers';
@@ -199,6 +200,8 @@ function candidates(
     return input.recipes.filter(
       (r) =>
         r.id !== current &&
+        // 032f: a dessert is never a main.
+        canBeMain(r) &&
         eligible(r, cell, prepared, input.household).ok &&
         leftovers.every(
           (l) =>

@@ -34,6 +34,7 @@ export const RECIPE_TAGS = [
   'vegetarian',
   'vegan',
   'spicy',
+  'dessert',
 ] as const;
 export type RecipeTag = (typeof RECIPE_TAGS)[number];
 

@@ -4,7 +4,7 @@ import type { ExchangeCategory } from '../foods/types';
 import { DAY_TYPES, type DayType } from '../plan-rules/types';
 import { PACKABLE_TAG, type PlannerRecipe } from '../recipes/types';
 import { matchedBy, type Sensitivity } from '../sensitivities';
-import { fitRecipe, type Fit } from './fit';
+import { fitRecipe, fitWithExtras, type Fit } from './fit';
 import {
   planBuckets,
   portionIndex,
@@ -144,6 +144,29 @@ export function fitFor(
     m.fits.set(needs, fit);
   }
   return fit;
+}
+
+/**
+ * `fitFor` with extras (032f): the main at the chosen scale plus each extra at one serving. Same as
+ * `fitFor` without extras; `null` without a plan or slot.
+ */
+export function fitWithExtrasFor(
+  p: PreparedEater,
+  main: PlannerRecipe,
+  extras: readonly PlannerRecipe[],
+  date: IsoDate,
+  meal: Meal,
+): Fit | null {
+  if (extras.length === 0) return fitFor(p, main, date, meal);
+  const needs = needsFor(p, date, meal);
+  const index = p.index;
+  if (!needs || !index) return null;
+  const portions = (r: PlannerRecipe) => {
+    const m = memoOf(p, r);
+    m.portions ??= portionsWith(index, r, profileOf(p, r));
+    return m.portions;
+  };
+  return fitWithExtras(portions(main), extras.map(portions), needs);
 }
 
 /** A hard sensitivity, a block or an always-excluded food of this eater excludes the recipe. */

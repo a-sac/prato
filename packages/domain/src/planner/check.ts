@@ -2,19 +2,37 @@ import type { PersonId } from '../context/types';
 import { daysBetween } from '../dates';
 import type { CountRule } from '../plan-rules/types';
 import { FREEZES_TAG, PACKABLE_TAG, type PlannerRecipe } from '../recipes/types';
-import { PLANNER_QUOTAS, SMALL_OK_WEEKLY_CAP_DEFAULT } from './bounds';
+import { FIT_EPSILON, PLANNER_QUOTAS, SMALL_OK_WEEKLY_CAP_DEFAULT } from './bounds';
 import { mealCells } from './cells';
-import { fitFor, hardHit, prepareEaters, smallOkHit, type PreparedEater } from './eligible';
+import {
+  fitWithExtrasFor,
+  hardHit,
+  prepareEaters,
+  smallOkHit,
+  type PreparedEater,
+} from './eligible';
+import { batchLife, canBeMain, EXTRA_TAG } from './extras';
 import { isEarlier, leftoverRoot, leftoverState } from './leftovers';
-import type {
-  CheckedMeal,
-  MealCell,
-  PersonalViolationCode,
-  PlannerInput,
-  SharedViolationCode,
-  Violation,
-  WeekCheck,
+import {
+  EXTRA_ROLES,
+  type CheckedMeal,
+  type MealCell,
+  type PersonalViolationCode,
+  type PlannedExtra,
+  type PlannerInput,
+  type SharedViolationCode,
+  type Violation,
+  type WeekCheck,
 } from './types';
+
+/** A meal's extras; anything but an array reads as one malformed extra (fail closed). */
+const extrasOf = (m: CheckedMeal): readonly (PlannedExtra | null)[] => {
+  const xs: unknown = m.extras;
+  if (xs === undefined) return [];
+  return Array.isArray(xs) ? (xs as readonly (PlannedExtra | null)[]) : [null];
+};
+
+const isRole = (v: unknown): boolean => (EXTRA_ROLES as readonly unknown[]).includes(v);
 
 const sameList = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((x, i) => x === b[i]);
@@ -70,6 +88,37 @@ export function checkWeek(
     if (n > PLANNER_QUOTAS.maxLeftovers) overCap.add(m.key);
   }
 
+  // 032f: per extra batch, counted with `batchLife` as `planExtras` does, up to the reheated meal.
+  // At most `maxLeftovers` dependents, never below zero servings.
+  const batchKey = (key: string, role: unknown) => `${key}\u0000${String(role)}`;
+  const cellIdx = new Map(cells.map((c, i) => [c.key, i]));
+  const extraBad = new Set<string>();
+  const extraOverCap = new Set<string>();
+  for (const m of firstByKey.values())
+    for (const x of extrasOf(m)) {
+      if (!x || typeof x !== 'object') continue;
+      if (x.leftoverOf === null) {
+        const r = recipes.get(x.recipeId);
+        const at = cellIdx.get(m.key);
+        if (r && at !== undefined && batchLife(cells, at, at, r.servings).left < -FIT_EPSILON)
+          extraBad.add(batchKey(m.key, x.role));
+        continue;
+      }
+      const root = cellByKey.get(x.leftoverOf);
+      const cooked = firstByKey.get(x.leftoverOf);
+      const cook = cooked
+        ? extrasOf(cooked).find((y) => y?.role === x.role && y.leftoverOf === null)
+        : undefined;
+      const r = cook ? recipes.get(cook.recipeId) : undefined;
+      const from = cellIdx.get(x.leftoverOf);
+      const to = cellIdx.get(m.key);
+      // A missing or later cook is `badLeftover` below.
+      if (!root || !r || from === undefined || to === undefined || to <= from) continue;
+      const { left, deps } = batchLife(cells, from, to, r.servings);
+      if (deps > PLANNER_QUOTAS.maxLeftovers) extraOverCap.add(batchKey(m.key, x.role));
+      if (left < -FIT_EPSILON) extraBad.add(batchKey(m.key, x.role));
+    }
+
   const seen = new Set<string>();
   const eaten: { meal: CheckedMeal; recipe: PlannerRecipe }[] = [];
   for (const m of week.meals) {
@@ -90,6 +139,7 @@ export function checkWeek(
 
     if (m.recipeId === null) {
       if (m.leftoverOf !== null) addShared('badLeftover', m.key);
+      if (extrasOf(m).length > 0) addShared('badExtra', m.key);
       continue;
     }
     const recipe = recipes.get(m.recipeId);
@@ -132,6 +182,60 @@ export function checkWeek(
     if ((cell?.packable ?? m.kind === 'lunchbox') && !recipe.tags.includes(PACKABLE_TAG))
       addShared('notPackable', m.key);
 
+    // 032f: soup starters and desserts are judged like meals: one per role, on a filled home
+    // meal, cooked where there is time for them or reheated from an earlier batch its eaters ate.
+    const extraRecipes: PlannerRecipe[] = [];
+    let reheatedExtra = false;
+    const roles = new Set<unknown>();
+    // A dessert is never a main (032f).
+    let badExtra =
+      !canBeMain(recipe) || (extrasOf(m).length > 0 && (cell?.kind ?? m.kind) === 'lunchbox');
+    for (const x of extrasOf(m)) {
+      if (!x || !isRole(x.role) || roles.has(x.role)) {
+        badExtra = true;
+        continue;
+      }
+      roles.add(x.role);
+      const r = recipes.get(x.recipeId);
+      if (!r) {
+        addShared('unknownRecipe', m.key);
+        continue;
+      }
+      if (
+        !r.tags.includes(EXTRA_TAG[x.role]) ||
+        // An extra is never its own meal's main.
+        r.id === recipe.id ||
+        extraBad.has(batchKey(m.key, x.role))
+      )
+        badExtra = true;
+      extraRecipes.push(r);
+      eaten.push({ meal: m, recipe: r });
+      if (!r.meals.includes(m.meal)) addShared('wrongMeal', m.key);
+      if (x.leftoverOf === null) {
+        if (!r.equipment.every((e) => input.household.equipment.includes(e)))
+          addShared('equipment', m.key);
+        const minutes = cell?.minutes ?? 0;
+        if (cell && (minutes === 0 || r.totalMinutes > minutes)) addShared('tooLong', m.key);
+        continue;
+      }
+      reheatedExtra = true;
+      const root = firstByKey.get(x.leftoverOf);
+      const cook = root
+        ? extrasOf(root).find((y) => y?.role === x.role && y.leftoverOf === null)
+        : undefined;
+      const age = root ? daysBetween(root.date, m.date) : Infinity;
+      if (
+        !root ||
+        cook?.recipeId !== x.recipeId ||
+        !isEarlier(root, m) ||
+        leftoverState(age, input.household.rhythm, r.tags.includes(FREEZES_TAG)) === 'expired' ||
+        !m.eaters.every((id) => root.eaters.includes(id)) ||
+        extraOverCap.has(batchKey(m.key, x.role))
+      )
+        addShared('badLeftover', m.key);
+    }
+    if (badExtra) addShared('badExtra', m.key);
+
     const diners = new Set(m.eaters);
     let notForEveryone = false;
     let unknownEater = false;
@@ -142,16 +246,16 @@ export function checkWeek(
         unknownEater = true;
         continue;
       }
-      const hit = hardHit(p, recipe);
-      if (hit) {
-        notForEveryone = true;
-        addPersonal(id, { code: hit, key: m.key });
+      const codes = new Set<PersonalViolationCode>();
+      for (const r of [recipe, ...extraRecipes]) {
+        const hit = hardHit(p, r);
+        if (hit) codes.add(hit);
       }
-      if (leftover && p.eater.acceptsLeftovers === false) {
-        notForEveryone = true;
-        addPersonal(id, { code: 'noLeftovers', key: m.key });
-      }
-      const fit = fitFor(p, recipe, m.date, m.meal);
+      if ((leftover || reheatedExtra) && p.eater.acceptsLeftovers === false)
+        codes.add('noLeftovers');
+      for (const code of codes) addPersonal(id, { code, key: m.key });
+      if (codes.size > 0) notForEveryone = true;
+      const fit = fitWithExtrasFor(p, recipe, extraRecipes, m.date, m.meal);
       if (fit && !fit.ok) addPersonal(id, { code: 'excess', key: m.key });
     }
     if (unknownEater) addShared('unknownEater', m.key);

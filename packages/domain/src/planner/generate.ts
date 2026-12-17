@@ -9,7 +9,15 @@ import { FREEZES_TAG } from '../recipes/types';
 import { PLANNER_QUOTAS as Q, PLANNER_WEIGHTS as W, SMALL_OK_WEEKLY_CAP_DEFAULT } from './bounds';
 import { mealCells } from './cells';
 import { checkWeek } from './check';
-import { eligible, fitFor, prepareEaters, smallOkHit, type PreparedEater } from './eligible';
+import {
+  eligible,
+  fitFor,
+  fitWithExtrasFor,
+  prepareEaters,
+  smallOkHit,
+  type PreparedEater,
+} from './eligible';
+import { canBeMain, planExtras } from './extras';
 import { acceptsOf, cooksForOf, leftoverPlan, leftoverRoot } from './leftovers';
 import { planPersonal } from './personal';
 import type { Fit } from './fit';
@@ -18,6 +26,7 @@ import {
   type DietWhy,
   type FixedRefusalCode,
   type MealCell,
+  type PlannedExtra,
   type PlannedMeal,
   type PlannerInput,
   type RelaxCode,
@@ -250,6 +259,8 @@ export function generateWeek(input: PlannerInput): GenerateResult {
       // 027d AC4: under `strict` a new dish only goes to a meal everyone at home shares.
       if (strict && !r.known && unit.some((c) => c.kind !== 'shared')) continue;
       if (frozen && !r.tags.includes(FREEZES_TAG)) continue;
+      // 032f: a dessert is only ever an extra, never the main dish.
+      if (!canBeMain(r)) continue;
       const e = eligible(r, src, prepared, input.household);
       if (!e.ok) continue;
       if (rest.every((c) => eligible(r, c, prepared, input.household, { reheat: true }).ok))
@@ -483,7 +494,16 @@ export function generateWeek(input: PlannerInput): GenerateResult {
     }
   }
 
-  return { ok: true, value: draftOf(input, cells, placed, prepared, isRecent, recipes) };
+  // 032f: soup starters and desserts come after the mains, and never change a main pick.
+  const extras = planExtras({
+    input,
+    cells,
+    mains: new Map(placed.map((x) => [x.cell.key, x.recipe])),
+    prepared,
+    recipes,
+    taste: (c) => tasteOf([c], input, preparedById),
+  });
+  return { ok: true, value: draftOf(input, cells, placed, prepared, isRecent, recipes, extras) };
 }
 
 /** Builds the draft from the picks alone: why codes, relaxation and personal servings. */
@@ -494,7 +514,14 @@ function draftOf(
   prepared: readonly PreparedEater[],
   isRecent: (id: string, date: IsoDate) => boolean,
   recipes: readonly PlannerRecipe[],
+  extras: ReadonlyMap<string, readonly PlannedExtra[]>,
 ): WeekPlanDraft {
+  const recipeById = new Map(recipes.map((r) => [r.id, r]));
+  const extraRecipes = (key: string) =>
+    (extras.get(key) ?? []).flatMap((e) => {
+      const r = recipeById.get(e.recipeId);
+      return r ? [r] : [];
+    });
   const placed = [...placedIn].sort((a, b) => a.idx - b.idx);
   const byKey = new Map(placed.map((x) => [x.cell.key, x]));
   const flags = relaxFlags(placed, input.novelty.maxNew, true);
@@ -554,7 +581,14 @@ function draftOf(
       : x.leftoverOf !== null
         ? [...relax, 'leftover']
         : sharedWhy(x, placed, relax, taste(x), isRecent);
-    return { ...base, recipeId: x.recipe.id, leftoverOf: x.leftoverOf, why };
+    const extra = extras.get(c.key);
+    return {
+      ...base,
+      recipeId: x.recipe.id,
+      leftoverOf: x.leftoverOf,
+      why,
+      ...(extra && extra.length > 0 ? { extras: extra } : {}),
+    };
   });
 
   // Personal slots come last (030b): the shared picks never depend on them.
@@ -564,7 +598,15 @@ function draftOf(
       const own = planPersonal(
         p,
         input,
-        mine.map((x) => ({ date: x.cell.date, meal: x.cell.meal, recipe: x.recipe })),
+        mine.flatMap((x) => [
+          { date: x.cell.date, meal: x.cell.meal, recipe: x.recipe },
+          ...extraRecipes(x.cell.key).map((recipe) => ({
+            date: x.cell.date,
+            meal: x.cell.meal,
+            recipe,
+            extra: true,
+          })),
+        ]),
         recipes,
       );
       const relaxed = relaxedBy.get(p.eater.memberId) ?? [];
@@ -572,7 +614,12 @@ function draftOf(
         return [p.eater.memberId, { servings: [], ruleShort: [], meals: own.meals, relaxed }];
       const minTags = new Set(tagRules(p, 'min').map((r) => r.subject.id));
       const servings: Serving[] = mine.map((x) =>
-        servingOf(x.cell.key, x.recipe, fitFor(p, x.recipe, x.cell.date, x.cell.meal), minTags),
+        servingOf(
+          x.cell.key,
+          x.recipe,
+          fitWithExtrasFor(p, x.recipe, extraRecipes(x.cell.key), x.cell.date, x.cell.meal),
+          minTags,
+        ),
       );
       return [p.eater.memberId, { servings, ruleShort: own.ruleShort, meals: own.meals, relaxed }];
     }),

@@ -106,6 +106,14 @@ describe('swapTarget / swapOptions (033d)', () => {
     expect(swapOptions(inp, household, persons, SHARED, B)).toEqual(options);
   });
 
+  it('a dessert-tagged recipe is never offered as a main, and checkAll refuses it (032f)', () => {
+    const cake = recipe('r-cake', { tags: ['dessert'], totalMinutes: 5 });
+    const { inp, household, persons } = build(plannerInput({ recipes: [...MORE, cake] }));
+    expect(swapOptions(inp, household, persons, SHARED, A)).not.toContain('r-cake');
+    expect(swapOptions(inp, household, persons, B_ALONE, B)).not.toContain('r-cake');
+    expect(validWith(inp, household, persons, SHARED, 'r-cake')).toBe(false);
+  });
+
   it('AC9: lunch boxes only offer packable recipes', () => {
     const { inp, household, persons } = build();
     const options = swapOptions(inp, household, persons, A_BOX, A) ?? [];

@@ -50,6 +50,11 @@ export const SHARED_VIOLATION_CODES = [
   'tooLong',
   'notPackable',
   'badLeftover',
+  /**
+   * 032f: a malformed extra (a repeated role, a recipe without its role's tag, an extra on a lunch
+   * box or an unfilled cell) or a batch served beyond its servings.
+   */
+  'badExtra',
 ] as const;
 /** Personal violations: only under that member's `personal` entry. */
 export const PERSONAL_VIOLATION_CODES = [
@@ -172,6 +177,25 @@ export interface PlannerInput {
   /** The household's taste for shared cells; personal cells use each `Eater.affinity` (028e). */
   readonly affinity: Readonly<Record<string, number>>;
   readonly fixed: readonly FixedMeal[];
+  /**
+   * 032f/032g Rotina "Sopa e sobremesa": add a soup starter and/or a homemade dessert to home
+   * meals, each cooked in a batch and served across meals. Absent means both off.
+   */
+  readonly extras?: { readonly starter: boolean; readonly dessert: boolean };
+}
+
+/** 032f: what an extra is for; the role is derived from the recipe's tag (`EXTRA_TAG`). */
+export const EXTRA_ROLES = ['starter', 'dessert'] as const;
+export type ExtraRole = (typeof EXTRA_ROLES)[number];
+
+/**
+ * A soup starter or a dessert served with a home meal (032f). `leftoverOf` is `null` on the meal
+ * where its batch is cooked and that meal's key on every later meal served from the batch.
+ */
+export interface PlannedExtra {
+  readonly role: ExtraRole;
+  readonly recipeId: string;
+  readonly leftoverOf: string | null;
 }
 
 /** One meal to fill: a (date, meal) for the diners at home, or one lunch box. */
@@ -205,6 +229,8 @@ export interface PlannedMeal {
   readonly cooksFor: readonly string[];
   readonly why: readonly SharedWhy[];
   readonly unfilled?: UnfilledCode;
+  /** 032f: at most one per role, in `EXTRA_ROLES` order. Absent means none. */
+  readonly extras?: readonly PlannedExtra[];
 }
 
 /** A shortfall below a bucket's band at the chosen scale, in portions; 031 fills it. */
@@ -296,7 +322,7 @@ export interface WeekPlanDraft {
 /** The parts of a planned meal that `checkWeek` judges. */
 export type CheckedMeal = Pick<
   PlannedMeal,
-  'key' | 'date' | 'meal' | 'kind' | 'eaters' | 'recipeId' | 'leftoverOf'
+  'key' | 'date' | 'meal' | 'kind' | 'eaters' | 'recipeId' | 'leftoverOf' | 'extras'
 >;
 
 export interface Violation<C extends ViolationCode = ViolationCode> {

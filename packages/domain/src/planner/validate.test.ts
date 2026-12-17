@@ -198,6 +198,15 @@ describe('validatePlannerInput (AC1)', () => {
     expect(codes(input({ seed: 1.5 }))).toEqual(['badStep@seed']);
   });
 
+  it('extras is an optional pair of booleans (032f)', () => {
+    expect(codes(input({ extras: { starter: true, dessert: false } }))).toEqual([]);
+    expect(codes({ ...input(), extras: { starter: 'yes', dessert: false } })).toEqual([
+      'badShape@extras.starter',
+    ]);
+    expect(codes({ ...input(), extras: { starter: true } })).toEqual(['badShape@extras.dessert']);
+    expect(codes({ ...input(), extras: true })).toEqual(['badShape@extras']);
+  });
+
   it('stableDraws is an optional boolean (028g)', () => {
     expect(codes(input({ stableDraws: true }))).toEqual([]);
     expect(codes({ ...input(), stableDraws: 'yes' })).toEqual(['badShape@stableDraws']);

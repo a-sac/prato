@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { exchangeBand } from '../plan-rules/tolerance';
 import { FIT_EPSILON, PORTION_SCALE, TRACE_PORTIONS } from './bounds';
-import { fitRecipe } from './fit';
+import { exceeds, fitRecipe, fitWithExtras } from './fit';
 import type { RecipePortions, SlotNeeds } from './needs';
 
 const needsOf = (need: readonly number[], pct = 0.1, unmapped = false): SlotNeeds => ({
@@ -115,4 +115,69 @@ describe('fitRecipe (AC4)', () => {
       { seed: 34, numRuns: 300 },
     );
   }, 60_000);
+});
+
+describe('fitWithExtras (032f AC11)', () => {
+  it('with no extras it is fitRecipe', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.integer({ min: 0, max: 30 }), { minLength: 1, maxLength: 4 }),
+        fc.array(fc.integer({ min: 0, max: 30 }), { minLength: 4, maxLength: 4 }),
+        (p, n) => {
+          const r = portionsOf(p.map((x) => x / 10));
+          const needs = needsOf(n.slice(0, p.length).map((x) => x / 10));
+          expect(fitWithExtras(r, [], needs)).toEqual(fitRecipe(r, needs));
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it('counts extras at scale 1 on top of the main at the chosen scale', () => {
+    // The main alone fits exactly at scale 2; a starter worth 1 cereal portion leaves room for 1.
+    const main = portionsOf([1, 0.5]);
+    const soup = portionsOf([1, 0]);
+    expect(fitRecipe(main, needsOf([2, 1]))).toMatchObject({ ok: true, scale: 2 });
+    const f = fitWithExtras(main, [soup], needsOf([2, 1]));
+    expect(f).toMatchObject({ ok: true });
+    if (!f.ok) throw new Error('expected a fit');
+    expect(1 + f.scale * 1).toBeLessThanOrEqual(exchangeBand(2, 0.1).hi + FIT_EPSILON);
+  });
+
+  it('is not ok when the extras alone exceed a band', () => {
+    expect(fitWithExtras(portionsOf([0.5]), [portionsOf([2])], needsOf([1])).ok).toBe(false);
+  });
+
+  it('an unverified extra makes the fit unverified', () => {
+    const f = fitWithExtras(portionsOf([1]), [portionsOf([0], 50)], needsOf([1]));
+    expect(f).toMatchObject({ ok: true, unverified: true });
+  });
+
+  it('never exceeds a band at the chosen scale (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.integer({ min: 0, max: 30 }), { minLength: 3, maxLength: 3 }),
+        fc.array(fc.array(fc.integer({ min: 0, max: 10 }), { minLength: 3, maxLength: 3 }), {
+          maxLength: 2,
+        }),
+        fc.array(fc.integer({ min: 0, max: 30 }), { minLength: 3, maxLength: 3 }),
+        (m, xs, n) => {
+          const needs = needsOf(n.map((x) => x / 10));
+          const extras = xs.map((x) => portionsOf(x.map((v) => v / 10)));
+          const f = fitWithExtras(portionsOf(m.map((x) => x / 10)), extras, needs);
+          if (!f.ok) return;
+          const base = [0, 1, 2].map((b) => extras.reduce((s, e) => s + (e.portions[b] ?? 0), 0));
+          expect(
+            exceeds(
+              m.map((x) => x / 10),
+              needs,
+              f.scale,
+              base,
+            ),
+          ).toBe(false);
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
 });
