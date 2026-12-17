@@ -175,6 +175,33 @@ describe('generateWeek properties (030a)', () => {
     );
   }, 60_000);
 
+  it('G4b (028e2): each member’s codes judge the cells they eat; the week’s are their union', () => {
+    fc.assert(
+      fc.property(fc.oneof(plannerInputArb, feasibleArb), (inp) => {
+        const d = run(inp);
+        const union = new Set<string>();
+        for (const e of inp.eaters) {
+          const codes = d.personal[e.memberId]?.relaxed ?? [];
+          for (const c of codes) union.add(c);
+          const mine = d.meals.filter((m) => m.recipeId !== null && m.eaters.includes(e.memberId));
+          const known = mine.filter(
+            (m) => inp.recipes.find((r) => r.id === m.recipeId)?.known === true,
+          ).length;
+          const fresh = new Set(
+            mine
+              .filter((m) => inp.recipes.find((r) => r.id === m.recipeId)?.known === false)
+              .map((m) => m.recipeId),
+          ).size;
+          if (!codes.includes('knownRatio'))
+            expect(known).toBeGreaterThanOrEqual(Math.ceil(0.7 * mine.length));
+          if (!codes.includes('novelty')) expect(fresh).toBeLessThanOrEqual(inp.novelty.maxNew);
+        }
+        expect([...d.relaxed].sort()).toEqual([...union].sort());
+      }),
+      { seed: 307, numRuns: 200 },
+    );
+  }, 60_000);
+
   it('G5: no variety relax means repeat, gap and protein limits hold', () => {
     fc.assert(
       fc.property(fc.oneof(plannerInputArb, feasibleArb), (inp) => {

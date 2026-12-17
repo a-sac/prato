@@ -73,6 +73,7 @@ const declining = (inp: PlannerInput): PlannerInput => ({
  * Fingerprints of 030a's output for `cases()` (recorded before 032a). Re-recorded once for 028e
  * (ADR-110 amendment): variety is judged per eater-set and each unit draws its jitter from its own
  * stream, so these are 030a's rules under that change; every case still passes `checkWeek` below.
+ * 028e2 (known share and `maxNew` per eater-set, relaxed per member) moved none of them.
  */
 const GOLDEN: readonly string[] = [
   '3f5bdc3f8fff95bd',
@@ -137,10 +138,27 @@ const GOLDEN: readonly string[] = [
   'ec0afbb30fec3205',
 ];
 
+/**
+ * The output without each member's own `relaxed` codes (028e2, ADR-110), a field added after the
+ * fingerprints were recorded: everything else (picks, reasons, household codes) must not move.
+ */
+function withoutPersonalRelaxed(r: ReturnType<typeof generateWeek>): unknown {
+  if (!r.ok) return r;
+  const personal = Object.fromEntries(
+    Object.entries(r.value.personal).map(([id, p]) => [
+      id,
+      { servings: p.servings, ruleShort: p.ruleShort, meals: p.meals },
+    ]),
+  );
+  return { ...r, value: { ...r.value, personal } };
+}
+
 describe('generateWeek golden (032a AC3)', () => {
   it('with nobody accepting leftovers the output is byte-identical to 030a', () => {
     expect(cases().filter((i) => generateWeek(i).ok).length).toBeGreaterThan(40);
-    const got = cases().map((inp) => fingerprint(JSON.stringify(generateWeek(declining(inp)))));
+    const got = cases().map((inp) =>
+      fingerprint(JSON.stringify(withoutPersonalRelaxed(generateWeek(declining(inp))))),
+    );
     expect(got).toEqual(GOLDEN);
     for (const inp of cases().map(declining)) {
       const r = generateWeek(inp);

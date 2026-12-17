@@ -281,6 +281,94 @@ describe('generateWeek (030a)', () => {
     },
   );
 
+  describe.each([
+    ['m-a', 'm-b'],
+    ['m-b', 'm-a'],
+  ] as const)(
+    'known share, maxNew and relaxed per eater-set: %s’s private picks never move what %s sees (028e2, ADR-110)',
+    (owner, viewer) => {
+      // Shared lunches; the owner dines alone (the viewer is out). Lunch and dinner dishes are
+      // disjoint and free of animal protein, so variety links nothing across the two: only the
+      // week-level counts (known share, maxNew, relaxed) could carry the owner's picks over.
+      const week = days(['m-a', 'm-b'], () => ({
+        lunch: { diners: ['m-a', 'm-b'] },
+        dinner: { diners: [owner], out: [viewer] },
+      }));
+      const lunches = [
+        ...pool(3, () => ({ meals: ['lunch'], protein: 'none' })).map(renamed('l')),
+        ...pool(4, () => ({ meals: ['lunch'], protein: 'none', known: false })).map(renamed('n')),
+      ];
+      const dinners = pool(8, () => ({
+        meals: ['dinner'],
+        protein: 'none',
+        contains: ['milk'],
+      })).map(renamed('d'));
+      const newDinner = recipe('r-nd', { meals: ['dinner'], protein: 'none', known: false });
+      const run = (seed: number, ownerOver: Partial<Eater>, o: Partial<PlannerInput> = {}) =>
+        draft(
+          input({
+            seed,
+            days: week,
+            recipes: [...lunches, ...dinners, newDinner],
+            novelty: { maxNew: 2, strict: true },
+            eaters: [eater(owner, ownerOver), eater(viewer)].sort((x, y) =>
+              x.memberId < y.memberId ? -1 : 1,
+            ),
+            ...o,
+          }),
+        );
+      const seen = (d: WeekPlanDraft) =>
+        JSON.stringify({
+          meals: d.meals.filter((m) => m.eaters.includes(viewer)),
+          personal: d.personal[viewer],
+        });
+      const ownerDinners = (d: WeekPlanDraft) =>
+        d.meals.filter((m) => m.meal === 'dinner').map((m) => m.recipeId);
+
+      it('known share: the owner’s unfilled dinners (an allergy) leave the shared lunches byte-identical', () => {
+        for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+          const before = run(seed, {});
+          const after = run(seed, { sensitivities: [{ id: 'milk', level: 'allergy' }] });
+          // Not vacuous: the allergy empties every dinner the owner eats alone.
+          expect(ownerDinners(before).every((id) => id !== null)).toBe(true);
+          expect(ownerDinners(after).every((id) => id === null)).toBe(true);
+          expect(seen(after)).toBe(seen(before));
+        }
+      });
+
+      it('maxNew: a new dish fixed on the owner’s own dinner leaves the shared lunches byte-identical', () => {
+        const D0 = `2027-01-04:dinner:individual:${owner}`;
+        let news = 0;
+        const one = { novelty: { maxNew: 1, strict: true } };
+        for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+          const known = run(seed, {}, { ...one, fixed: [{ key: D0, recipeId: 'r-d000' }] });
+          const fresh = run(seed, {}, { ...one, fixed: [{ key: D0, recipeId: 'r-nd' }] });
+          expect(seen(fresh)).toBe(seen(known));
+          news += known.meals.filter(
+            (m) => m.meal === 'lunch' && m.recipeId?.startsWith('r-n') === true,
+          ).length;
+        }
+        // Not vacuous: the shared lunches do take new dishes, so a household count would bind.
+        expect(news).toBeGreaterThan(0);
+      });
+
+      it('relaxed: each member’s codes judge only the cells they eat', () => {
+        // Two dinner dishes for seven dinners: the owner's own week relaxes variety, the viewer's
+        // (shared lunches with seven lunch dishes) does not, and the owner's allergy never shows.
+        const few = (seed: number, ownerOver: Partial<Eater>) =>
+          run(seed, ownerOver, { recipes: [...lunches, ...dinners.slice(0, 2)] });
+        for (const seed of [1, 2, 3, 4]) {
+          const d = few(seed, {});
+          expect(d.personal[owner]?.relaxed).toContain('variety');
+          expect(d.personal[viewer]?.relaxed).toEqual([]);
+          expect(d.relaxed).toContain('variety');
+          const allergic = few(seed, { sensitivities: [{ id: 'milk', level: 'allergy' }] });
+          expect(seen(allergic)).toBe(seen(d));
+        }
+      });
+    },
+  );
+
   it('ranks a smallOk dish down but still uses it, and keeps the weekly cap hard', () => {
     const plain = recipe('r-plain', { protein: 'fish' });
     const milky = recipe('r-milk', { protein: 'poultry', contains: ['milk'] });

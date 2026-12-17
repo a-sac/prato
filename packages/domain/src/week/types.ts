@@ -78,6 +78,12 @@ export interface PersonWeekDoc {
    * stored before 032c) means `true`, the DB default. Own row only; never in a view.
    */
   readonly eatsLeftovers?: boolean;
+  /**
+   * The relaxation of the cells this member eats (shared and their own) at generation (028e2,
+   * ADR-110): their week's `relaxed` notice reads only this, never the week's household codes.
+   * Absent (a doc stored before 028e2) reads as not relaxed.
+   */
+  readonly relaxed?: readonly RelaxCode[];
 }
 
 /** What a write touched: a 030 cell of that kind, or the editor's own personal meals. */

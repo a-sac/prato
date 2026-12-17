@@ -127,6 +127,7 @@ export function splitDraft(
       servings: p.servings.map(serving),
       ruleShort: [...p.ruleShort],
       ...(typeof accepts === 'boolean' ? { eatsLeftovers: accepts } : {}),
+      relaxed: [...p.relaxed],
     };
   }
   return { household, persons };

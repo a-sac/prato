@@ -14,6 +14,7 @@ import { acceptsOf, cooksForOf, leftoverPlan, leftoverRoot } from './leftovers';
 import { planPersonal } from './personal';
 import type { Fit } from './fit';
 import {
+  RELAX_CODES,
   SHARED_WHY,
   type DietWhy,
   type FixedRefusalCode,
@@ -108,6 +109,15 @@ const tasteOf = (
  */
 const shareEater = (a: MealCell, b: MealCell): boolean =>
   a.eaters.some((id) => b.eaters.includes(id));
+
+/**
+ * Whether `cell` is eaten by every member of `group` (a cook's eater-set). The known share and
+ * `maxNew` are counted per eater-set: over the cells everyone eating the cook also eats, so a
+ * member's own picks (and so their private prefs) never count against a shared cell, and the other
+ * member's never against mine (028e2, ADR-110).
+ */
+const covers = (group: readonly PersonId[], cell: MealCell): boolean =>
+  group.every((id) => cell.eaters.includes(id));
 
 /** The chronologically previous meal slot: same-day lunch for a dinner, last dinner for a lunch. */
 const isPrevSlot = (prev: MealCell, cell: MealCell): boolean =>
@@ -276,7 +286,8 @@ export function generateWeek(input: PlannerInput): GenerateResult {
       units.push({ cells: [c], opts: optionsFor([c]) });
 
   const fillable = cells.filter((c) => !noCookTime(c) || grouped.has(c.key));
-  const targetKnown = Math.ceil(Q.knownShare * fillable.length);
+  const targetKnown = (group: readonly PersonId[]) =>
+    Math.ceil(Q.knownShare * fillable.filter((c) => covers(group, c)).length);
   const byUnitKey = (a: Unit, b: Unit) => {
     const x = a.cells[0]?.key ?? '';
     const y = b.cells[0]?.key ?? '';
@@ -352,8 +363,10 @@ export function generateWeek(input: PlannerInput): GenerateResult {
     return [...cooks.values()].every((n) => n < Q.maxFreshCooks);
   };
 
-  const knownCount = () => placed.filter((x) => x.recipe.known).length;
-  const newIds = () => new Set(placed.filter((x) => !x.recipe.known).map((x) => x.recipe.id));
+  const knownCount = (group: readonly PersonId[]) =>
+    placed.filter((x) => x.recipe.known && covers(group, x.cell)).length;
+  const newIds = (group: readonly PersonId[]) =>
+    new Set(placed.filter((x) => !x.recipe.known && covers(group, x.cell)).map((x) => x.recipe.id));
   const place = (cell: MealCell, recipe: PlannerRecipe, leftoverOf: string | null) =>
     placed.push({ cell, idx: cellIdx.get(cell.key) ?? 0, recipe, leftoverOf, fixed: false });
 
@@ -376,8 +389,11 @@ export function generateWeek(input: PlannerInput): GenerateResult {
       return x;
     });
     const later = order.slice(i).flatMap((u) => u.cells);
-    const knownOnly = knownCount() + (later.length - unit.cells.length) < targetKnown;
-    const seenNew = newIds();
+    // Per eater-set (028e2): only cells every eater of this cook also eats count.
+    const group = cell.eaters;
+    const open = (cs: readonly MealCell[]) => cs.filter((c) => covers(group, c)).length;
+    const knownOnly = knownCount(group) + (open(later) - open(unit.cells)) < targetKnown(group);
+    const seenNew = newIds(group);
     const noveltyFull = seenNew.size >= input.novelty.maxNew;
     const mine = eatersOf(cell);
     const taste = tasteOf(unit.cells, input, preparedById);
@@ -477,14 +493,19 @@ function draftOf(
   const filled = placed.length;
   const known = placed.filter((x) => x.recipe.known).length;
   const newDistinct = new Set(placed.filter((x) => !x.recipe.known).map((x) => x.recipe.id)).size;
-  const relaxed: RelaxCode[] = [];
-  if ([...flags.values()].some((f) => f.includes('relaxedVariety'))) relaxed.push('variety');
-  if (
-    newDistinct > input.novelty.maxNew ||
-    [...flags.values()].some((f) => f.includes('relaxedNovelty'))
-  )
-    relaxed.push('novelty');
-  if (known < Math.ceil(Q.knownShare * filled)) relaxed.push('knownRatio');
+  // Each member's relaxation, judged on the cells they eat alone (028e2, ADR-110): it goes to their
+  // own person doc, so the bit a member reads never reflects the other member's own cells.
+  const relaxedBy = new Map(
+    prepared.map((p) => [
+      p.eater.memberId,
+      relaxedOf(
+        placed.filter((x) => x.cell.eaters.includes(p.eater.memberId)),
+        input.novelty.maxNew,
+      ),
+    ]),
+  );
+  // The household's codes: any member's (stored in the week doc, never shown as such).
+  const relaxed = RELAX_CODES.filter((r) => [...relaxedBy.values()].some((c) => c.includes(r)));
 
   const cooksFor = cooksForOf(
     cells.map((c) => ({ key: c.key, leftoverOf: byKey.get(c.key)?.leftoverOf ?? null })),
@@ -528,13 +549,14 @@ function draftOf(
         mine.map((x) => ({ date: x.cell.date, meal: x.cell.meal, recipe: x.recipe })),
         recipes,
       );
+      const relaxed = relaxedBy.get(p.eater.memberId) ?? [];
       if (!p.eater.rules)
-        return [p.eater.memberId, { servings: [], ruleShort: [], meals: own.meals }];
+        return [p.eater.memberId, { servings: [], ruleShort: [], meals: own.meals, relaxed }];
       const minTags = new Set(tagRules(p, 'min').map((r) => r.subject.id));
       const servings: Serving[] = mine.map((x) =>
         servingOf(x.cell.key, x.recipe, fitFor(p, x.recipe, x.cell.date, x.cell.meal), minTags),
       );
-      return [p.eater.memberId, { servings, ruleShort: own.ruleShort, meals: own.meals }];
+      return [p.eater.memberId, { servings, ruleShort: own.ruleShort, meals: own.meals, relaxed }];
     }),
   );
 
@@ -549,10 +571,27 @@ function draftOf(
 }
 
 /**
+ * The relaxation codes of some cells (`placed` in chronological order): variety or novelty when a
+ * meal among them is flagged (`relaxFlags` on these cells alone), novelty also past `maxNew`
+ * distinct new dishes, and the known ratio below `knownShare`.
+ */
+function relaxedOf(placed: readonly Placed[], maxNew: number): RelaxCode[] {
+  const flags = [...relaxFlags(placed, maxNew).values()];
+  const known = placed.filter((x) => x.recipe.known).length;
+  const newDistinct = new Set(placed.filter((x) => !x.recipe.known).map((x) => x.recipe.id)).size;
+  const out: RelaxCode[] = [];
+  if (flags.some((f) => f.includes('relaxedVariety'))) out.push('variety');
+  if (newDistinct > maxNew || flags.some((f) => f.includes('relaxedNovelty'))) out.push('novelty');
+  if (known < Math.ceil(Q.knownShare * placed.length)) out.push('knownRatio');
+  return out;
+}
+
+/**
  * Which picked (never fixed) meals break variety or novelty, judged on the final picks in
  * chronological order: the later of two conflicting meals sharing an eater (or the picked one, next
  * to a fixed one), the fresh cooks beyond the weekly repeat limit of an eater, and every meal of a
- * new recipe beyond `maxNew` distinct ones (fixed new recipes count first).
+ * new recipe beyond `maxNew` distinct ones among the cells its eaters all eat (`covers`; fixed new
+ * recipes count first).
  */
 function relaxFlags(placed: readonly Placed[], maxNew: number): Map<string, SharedWhy[]> {
   const flags = new Map<string, SharedWhy[]>();
@@ -604,13 +643,18 @@ function relaxFlags(placed: readonly Placed[], maxNew: number): Map<string, Shar
         }
       }
     }
-  const allowed = new Set<string>();
-  for (const x of placed) if (x.fixed && !x.recipe.known) allowed.add(x.recipe.id);
-  for (const x of placed) {
-    if (x.recipe.known || allowed.has(x.recipe.id)) continue;
-    if (allowed.size < maxNew) allowed.add(x.recipe.id);
-    else flag(x, 'relaxedNovelty');
-  }
+  // `maxNew` per eater-set (028e2): the new dishes allowed among the cells a meal's eaters all eat.
+  const allowedFor = (group: readonly PersonId[]): ReadonlySet<string> => {
+    const mine = placed.filter((x) => covers(group, x.cell));
+    const allowed = new Set<string>();
+    for (const x of mine) if (x.fixed && !x.recipe.known) allowed.add(x.recipe.id);
+    for (const x of mine)
+      if (!x.recipe.known && !allowed.has(x.recipe.id) && allowed.size < maxNew)
+        allowed.add(x.recipe.id);
+    return allowed;
+  };
+  for (const x of placed)
+    if (!x.recipe.known && !allowedFor(x.cell.eaters).has(x.recipe.id)) flag(x, 'relaxedNovelty');
   return flags;
 }
 
