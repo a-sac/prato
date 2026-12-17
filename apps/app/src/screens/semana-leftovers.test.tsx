@@ -160,6 +160,8 @@ describe('Semana leftovers (032d AC9)', () => {
     expect(await main().findByText(t('screens.week.leftover'))).toBeVisible();
     expect(main().getByText('Sobras do jantar de segunda')).toBeVisible();
     expect(main().getByText(t('screens.week.cooksMoreOne'))).toBeVisible();
+    const badge = main().getByText(t('screens.week.leftover'));
+    expect(within(badge).getByTestId('leftover-icon')).toHaveAttribute('aria-hidden', 'true');
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
   });
 
@@ -168,6 +170,7 @@ describe('Semana leftovers (032d AC9)', () => {
     frozen.recipes['r-001'] = { name: 'Feijoada teste', totalMinutes: 90, freezes: true };
     await setup(fakeWeek({ [starts.this]: frozen }));
     expect(await main().findByText(new RegExp(t('screens.week.frozen')))).toBeVisible();
+    expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
     cleanup();
     const expired = leftoverWeek({ leftoverRhythm: { fridgeDays: 2, useFreezer: false } }, 5);
     await setup(fakeWeek({ [starts.this]: expired }));
@@ -175,6 +178,7 @@ describe('Semana leftovers (032d AC9)', () => {
     const own = await main().findByText(t('screens.week.leftoverExpired'));
     expect(own.closest('[data-tone="warning"]')).not.toBeNull();
     expect(own.closest('[role="status"]')).not.toBeNull();
+    expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
     cleanup();
     // Rui's view of the same box (another member's lunch box): no swap, so no instruction.
     const others = leftoverWeek({ leftoverRhythm: { fridgeDays: 2, useFreezer: false } }, 5);
@@ -199,6 +203,7 @@ describe('Semana leftovers (032d AC9)', () => {
     await userEvent.click(await main().findByRole('button', { name: lbl }));
     const sheet = await screen.findByRole('dialog', { name: t('screens.week.swap.title') });
     expect(within(sheet).getByText(t('screens.week.swapSourceNote'))).toBeVisible();
+    expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
   });
 
   it('shows the leftover swap note when swapping the leftover row itself', async () => {

@@ -101,9 +101,13 @@ test('A lunch box days show the Sobras label and Fazer a mais; axe light and dar
     }
     await expect(pa.getByText(w.proposal, { exact: true })).toBeVisible();
 
-    await expect(pa.getByText(/^Sobras do (jantar|almoço) de /).first()).toBeVisible();
-    await expect(pa.getByText(w.leftover, { exact: true }).first()).toBeVisible();
-    await expect(pa.getByText(/^Fazer a mais: /).first()).toBeVisible();
+    // The label and badge share one day card with the lunch box row; "Fazer a mais" sits in the
+    // day card of the dinner that cooks for it (a different card from the leftover row).
+    const origin = /^Sobras do (jantar|almoço) de /;
+    const leftoverCard = pa.locator('section').filter({ has: pa.getByText(origin) });
+    await expect(leftoverCard.first().getByText(w.leftover, { exact: true })).toBeVisible();
+    const cookCard = pa.locator('section').filter({ has: pa.getByText(/^Fazer a mais: /) });
+    await expect(cookCard.first().getByText(/^Fazer a mais: /)).toBeVisible();
 
     const floating = pa.locator('nav.fixed, div.sticky');
     await floating.evaluateAll((els) => {
@@ -124,6 +128,18 @@ test('A lunch box days show the Sobras label and Fazer a mais; axe light and dar
     await pbPage.goto('/semana');
     await pbPage.getByRole('button', { name: w.nextWeek }).click();
     await expect(pbPage.getByText(w.proposal, { exact: true })).toBeVisible();
+    // B sees the badge and the origin line together on the same day card (the root is visible to B),
+    // and never a badge without its origin line.
+    const bBadges = pbPage.getByText(w.leftover, { exact: true });
+    const bOrigins = pbPage.getByText(origin);
+    expect(await bBadges.count()).toBe(await bOrigins.count());
+    await expect(
+      pbPage
+        .locator('section')
+        .filter({ has: bOrigins.first() })
+        .getByText(w.leftover, { exact: true })
+        .first(),
+    ).toBeVisible();
     expect(await pbPage.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       360,
     );

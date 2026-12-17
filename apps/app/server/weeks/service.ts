@@ -443,12 +443,21 @@ async function resolveRefs(sdb: Pick<ScopedDb, 'shared'>, refs: readonly string[
     new Map([...copies].map(([id, r]) => [id, r.content])),
     deps.reference().foods,
   );
-  const names = new Map<string, { name: string; totalMinutes: number; bankId: string }>();
+  const names = new Map<
+    string,
+    { name: string; totalMinutes: number; bankId: string; freezes?: true }
+  >();
   for (const ref of [...refs].sort()) {
     const id = bankIdOf(ref);
     if (id === null) continue;
-    const n = nameOf(copies.get(id)?.content) ?? nameOf(bank.get(id)?.content);
-    if (n) names.set(ref, { ...n, bankId: id });
+    const content = copies.get(id)?.content ?? bank.get(id)?.content;
+    const n = nameOf(content);
+    if (n)
+      names.set(ref, {
+        ...n,
+        bankId: id,
+        ...(hasFreezes(content) ? { freezes: true as const } : {}),
+      });
   }
   return { recipes, names };
 }

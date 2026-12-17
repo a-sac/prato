@@ -1,5 +1,6 @@
 import { homeCellKey } from '@prato/domain';
 import { Link } from '@tanstack/react-router';
+import { Recycle } from 'lucide-react';
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { t } from '@/i18n';
@@ -56,9 +57,10 @@ function RecipeName({ week, id }: { week: WeekView; id: string }) {
   );
 }
 
-function Badge({ children }: { children: string }) {
+function Badge({ children, icon }: { children: string; icon?: ReactNode }) {
   return (
-    <span className="rounded-input border border-line bg-surface-2 px-1.5 py-0.5 text-xs font-semibold">
+    <span className="inline-flex items-center gap-1 rounded-input border border-line bg-surface-2 px-1.5 py-0.5 text-xs font-semibold">
+      {icon}
       {children}
     </span>
   );
@@ -189,7 +191,13 @@ function Cell({
               </Badge>
             ) : null}
             {cell.why.includes('quick') ? <Badge>{t('screens.week.badges.quick')}</Badge> : null}
-            {leftover ? <Badge>{t('screens.week.leftover')}</Badge> : null}
+            {leftover ? (
+              <Badge
+                icon={<Recycle aria-hidden="true" className="size-3" data-testid="leftover-icon" />}
+              >
+                {t('screens.week.leftover')}
+              </Badge>
+            ) : null}
             {eats ? <OwnBadges week={week} mealKey={cell.key} /> : null}
           </span>
         ) : (
