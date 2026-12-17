@@ -109,7 +109,8 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 028f | Guided setup flow: steps, progress, first sign-in redirect, skip/resume | 028c, 028d | no | specced | docs/specs/028-onboarding.md · add `'shopping'` to `OnboardingStep` and its step list, using `src/shopping/setup-step.ts` from 064d (ADR-118) · when the 064d settings section is used as the onboarding step, show the existing offline message (it has none when used on its own; 064d review) |
 | 028g | Sample week: dry-run route, shared-cells projection, strip | 028b, 033b, 027e | yes | done | docs/specs/028-onboarding.md · ADR-122 · carry to 028f: mount `SampleStrip` at the top of every step and of the closing screen |
 | 028h | Dishes step (paste list on device, copy request for own Claude) + taste deck UI | 028e, 028f, 027c, 035a2 | no | specced | docs/specs/028-onboarding.md · on shared cells `favourite` can reveal the other member's love; reword the 'Só tu vês as tuas respostas' copy or drop `favourite` from shared-cell reasons (028e review, ADR-110) |
-| 028i | Private mark on the viewer's own cells when a stored week no longer fits their preferences | 028b | yes | todo | docs/specs/028-onboarding.md |
+| 028i1 | Prefs mark, domain + API: pure `prefsMarks` (reuses `hardHit`, extracted `smallOkOver`), single own prefs read in `viewOf`, `mine.marks`, property + contract + twin privacy tests | 028b | yes | awaiting-approval | docs/specs/028i-prefs-drift-mark.md · ADR-123 (proposed) |
+| 028i2 | Prefs mark, Semana UI: hard warning notice, soft "Preferes evitar" badge, summary notice, `replan` copy, component + e2e | 028i1 | no | specced | docs/specs/028i-prefs-drift-mark.md · allergy path user-visible once 028c merges |
 | 029 | Household context domain (read side): types, `CONTEXT_BOUNDS`, dates, defaults, `resolveWeek` (attendance precedence, cook/minutes, quick, private `own` section), `diffWeeks`; property tests | 001 | no | done | split from the original 029 (see spec); pure, so not blocked by 012; ADR-015 shared vs private |
 | 029a | Household context domain (write side): `validateHouseholdContext`/`validatePersonContext`, `applyHouseholdOps`/`applyPersonOps`, prune, sanitize; property tests (idempotent, commuting ops) | 029 | no | done | split from 029; design decided in spec 029 |
 | 029b | Household context persistence + API: `household_context` (shared) + `person_context` (private sick/freeMeal) jsonb docs, CAS on `rev`, `GET`/`POST /api/household/context[/ops]`, `/api/me/context[/ops]`; privacy contract tests | 029a, 012 | yes | done | split from 029; design decided in spec 029; create-only migration |
@@ -212,7 +213,11 @@ The `/build-v1` loop works through it in order, respecting `deps`. Each item is 
 | 050f | "Registo rápido": pure pt-PT phrase parser + dictation box with confirm chips, no AI | 050d | no | specced | docs/specs/050-meal-logging.md |
 | 051 | Habit stats + anchors feeding the planner | 050 | yes | todo | |
 | 052 | Weekly retro + rating of shared meals ("gostei / não repetir") | 050 | no | todo | |
-| 053 | Web push + prep reminders (descongelar, marmita) with quiet hours | 032d | no | todo | iOS requires installed PWA |
+| 053 | Web push + prep reminders (descongelar, marmita) with quiet hours | 032d | yes | specced | iOS requires installed PWA · split 053a–d; spec docs/specs/053-push-reminders.md (ADR-124) · owner step: VAPID env vars in Vercel Production (sending stays off until then) |
+| 053a | Reminders domain (pure): prefs + quiet hours, send window, kinds from the per-viewer week (thaw = 032d "Do congelador"), payload descriptor | 032d | yes | awaiting-approval | docs/specs/053-push-reminders.md |
+| 053b | `push_subscription`/`reminder_sent`/`person.reminders` create-only migration, `/api/me/reminders` + `/api/me/push-subscriptions`, endpoint allowlist, privacy twin-runs, 066d/066e registries | 053a | yes | awaiting-approval | docs/specs/053-push-reminders.md |
+| 053c | `web-push` sender, VAPID env, private Vercel Schedule function, `runReminders`, 410 cleanup, build-output tests, RUNBOOK owner step | 053b | yes | awaiting-approval | docs/specs/053-push-reminders.md |
+| 053d | Eu → Lembretes screen, `push-sw.js` via Workbox `importScripts`, iOS installed-PWA hint, unsubscribe on sign-out, e2e | 053b | no | specced | docs/specs/053-push-reminders.md |
 
 ## M6 — Prices & receipts → v1
 | id | title | deps | critical | status | notes |
