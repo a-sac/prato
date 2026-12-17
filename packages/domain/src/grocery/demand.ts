@@ -18,6 +18,11 @@ export interface WeekDemandInput {
   readonly recipes: ReadonlyMap<string, RecipeContent>;
   /** Guests of the week (036); required so no caller can forget them. Pass `[]` for none. */
   readonly guests: readonly MealGuests[];
+  /**
+   * 032e: the week before's cooks that carried-in leftovers come from (`WeekDoc.carryIn`). A chain
+   * whose root is one of them was bought with the week before, so it is never bought again.
+   */
+  readonly carryIn?: readonly { readonly key: string; readonly date: IsoDate }[];
 }
 
 export interface WeekDemand {
@@ -27,13 +32,21 @@ export interface WeekDemand {
   readonly missingRecipes: number;
 }
 
-/** Date of the leftover-chain root; a loop or a break uses the cell's own date. */
-function rootDate(meal: PlannedMeal, byKey: ReadonlyMap<string, PlannedMeal>): IsoDate {
+/**
+ * Date of the leftover-chain root; a loop or a break uses the cell's own date. A chain that ends at
+ * a carried root (032e) returns `null`: the week before bought it, whatever the root's date.
+ */
+function rootDate(
+  meal: PlannedMeal,
+  byKey: ReadonlyMap<string, PlannedMeal>,
+  carried: ReadonlySet<string>,
+): IsoDate | null {
   const seen = new Set<string>([meal.key]);
   let cur = meal;
   while (cur.leftoverOf !== null) {
     const next = byKey.get(cur.leftoverOf);
-    if (!next || seen.has(next.key)) return meal.date;
+    if (!next) return carried.has(cur.leftoverOf) ? null : meal.date;
+    if (seen.has(next.key)) return meal.date;
     seen.add(next.key);
     cur = next;
   }
@@ -76,11 +89,14 @@ function recipeDemand(
 
 /**
  * The household's demand for the rest of an approved week (040 AC9). Each eaten serving is bought
- * once; food cooked before `from` is skipped; personal meals feed the shared list without any
+ * once; food cooked before `from` is skipped, and so is (032e) any meal whose chain ends at a
+ * carried-in root, whatever that root's date (the cook's week bought it: a week's meals ahead are
+ * passed with its meals); personal meals feed the shared list without any
  * member, key or date (ADR-020). Plan text (items without a food) never reaches the list.
  */
 export function weekDemand(input: WeekDemandInput): WeekDemand {
   const byKey = new Map(input.meals.map((m) => [m.key, m]));
+  const carried = new Set((input.carryIn ?? []).map((c) => c.key));
   const servedBy = new Map<string, ServedPart[]>();
   for (const s of input.servings) {
     const list = servedBy.get(s.mealKey) ?? [];
@@ -93,7 +109,8 @@ export function weekDemand(input: WeekDemandInput): WeekDemand {
   for (const meal of input.meals) {
     if (meal.unfilled !== undefined) continue;
     const id = rootRecipeId(meal, byKey);
-    if (rootDate(meal, byKey) < input.from) continue;
+    const date = rootDate(meal, byKey, carried);
+    if (date === null || date < input.from) continue;
     if (id === null) {
       // A leftover whose chain loops, breaks or has no recipe cannot be bought: surface it.
       if (meal.leftoverOf !== null) missingRecipes += 1;

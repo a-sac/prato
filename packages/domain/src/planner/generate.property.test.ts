@@ -9,6 +9,7 @@ import {
   PLAN,
   plannerInputArb,
   recipe,
+  START,
 } from '../../test/arbitraries/planner';
 import { validRhythmArb } from '../../test/arbitraries/context';
 import { daysBetween } from '../dates';
@@ -420,7 +421,11 @@ describe.each([
       stable: fc.boolean(),
       maxNew: fc.integer({ min: 0, max: 3 }),
       target: fc.integer({ min: 0, max: 5 }),
-      change: fc.constantFrom('love', 'like', 'allergy', 'blocked'),
+      change: fc.constantFrom('love', 'like', 'allergy', 'blocked', 'carry'),
+      // 032e: the owner's own Monday cell is a carried leftover of their own cook the day before
+      // (in both twins, or for `change: 'carry'` in the second twin only), of a dish `r-b*`.
+      carry: fc.boolean(),
+      carryDish: fc.integer({ min: 0, max: 3 }),
     });
 
     it('the other’s cells and personal output stay byte-identical', () => {
@@ -462,11 +467,32 @@ describe.each([
                 : k === 'other'
                   ? { diners: [other], out: [owner] }
                   : { diners: [] };
+          // A carried leftover needs its eater to accept leftovers (else it is refused).
+          const carrying = t.leftovers && (t.carry || t.change === 'carry');
           const week = days(['m-a', 'm-b'], (i) => ({
-            [t.ownSlot]: t.ownHome[i] ? cellOf('owner') : cellOf('none'),
+            [t.ownSlot]: t.ownHome[i] || (i === 0 && carrying) ? cellOf('owner') : cellOf('none'),
             [restSlot]: cellOf(t.rest[i] ?? 'none'),
           }));
-          const twin = (ownerOver: Partial<Eater>, affinity: PlannerInput['affinity']) =>
+          const ROOT = cellKey('2027-01-03', 'dinner', 'individual', owner);
+          const OWN0 = cellKey(START, t.ownSlot, 'individual', owner);
+          const dish = `r-b${String(t.carryDish)}`;
+          const carried = {
+            carryIn: [
+              {
+                key: ROOT,
+                date: '2027-01-03',
+                meal: 'dinner' as const,
+                eaters: [owner],
+                recipeId: dish,
+              },
+            ],
+            fixed: [{ key: OWN0, recipeId: dish, leftoverOf: ROOT }],
+          };
+          const twin = (
+            ownerOver: Partial<Eater>,
+            affinity: PlannerInput['affinity'],
+            carry = carrying && t.change !== 'carry',
+          ) =>
             run(
               input({
                 seed: t.seed,
@@ -480,16 +506,25 @@ describe.each([
                   eater(owner, { acceptsLeftovers: t.leftovers, ...ownerOver }),
                   eater(other, { acceptsLeftovers: t.leftovers }),
                 ].sort((x, y) => (x.memberId < y.memberId ? -1 : 1)),
+                ...(carry ? carried : {}),
               }),
             );
           const before = twin({}, {});
+          // 032c S4 (accepted residual): with no carry, the owner's open cell may be planned as a
+          // leftover of a shared cook; that is the hidden-lunch-box case, not a carry-in channel.
+          if (t.change === 'carry' && carrying) {
+            const own0 = before.meals.find((m) => m.key === OWN0);
+            fc.pre(!own0?.leftoverOf?.includes(':shared:'));
+          }
           const rating = t.change === 'love' ? 1 : 0.5;
           const after =
             t.change === 'allergy'
               ? twin({ sensitivities: [{ id: 'milk', level: 'allergy' }] }, {})
               : t.change === 'blocked'
                 ? twin({ blocked: [target] }, {})
-                : twin({ affinity: { [target]: rating } }, { [target]: rating / 2 });
+                : t.change === 'carry'
+                  ? twin({}, {}, carrying)
+                  : twin({ affinity: { [target]: rating } }, { [target]: rating / 2 });
           const seen = (d: WeekPlanDraft) =>
             JSON.stringify({
               meals: d.meals.filter((m) => m.eaters.includes(other)),

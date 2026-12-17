@@ -13,8 +13,10 @@ import {
   SENSITIVITIES,
   SLOT_ORDER,
   type DraftMacroTargets,
+  loadWeekDoc,
   type PlanDraftInput,
 } from '@prato/domain';
+import { api } from '../../http/test/api.ts';
 import { scopedDb } from '../../db/scoped.ts';
 import { createTestDb } from '../../db/test/pglite.ts';
 import { seedActivePlan } from '../../db/test/plan-rules.ts';
@@ -735,6 +737,100 @@ export async function planFitSamples(): Promise<{ brief: BriefSample; full: Brie
   };
 }
 
+/**
+ * 032e (spec 032 token-budget AC): the brief responses that read a planned week, in a household
+ * whose weeks hold leftovers, meals ahead and carried leftovers. A Sunday batch with 3 fridge days
+ * plans this week's leftovers and next Monday to Wednesday as meals ahead; next week takes them
+ * over as carried leftovers, and its shopping list (040b) does not buy them again.
+ */
+let leftoverSamples: Promise<BriefSample[]> | undefined;
+export function leftoverWeekSamples(): Promise<BriefSample[]> {
+  return (leftoverSamples ??= (async () => {
+    const THIS = '2026-12-14';
+    const NEXT = '2026-12-21';
+    const t = await createTestDb();
+    const w = await seedMcpWorld(t.db, { clock: () => new Date('2026-12-14T08:00:00Z') });
+    const call = async (method: string, path: string, body: unknown, status: number) => {
+      const res = await api(w.h.app, method, path, { cookie: w.cookies.a, body });
+      if (res.status !== status) throw new Error(`leftover fixture: ${path} ${String(res.status)}`);
+      return res;
+    };
+    for (const [i, name] of ['Arroz um', 'Arroz dois', 'Arroz três', 'Arroz quatro'].entries())
+      await call(
+        'POST',
+        '/api/recipes',
+        {
+          content: {
+            v: 1,
+            name,
+            servings: 2,
+            meals: ['lunch', 'dinner'],
+            totalMinutes: 20,
+            activeMinutes: 10,
+            effort: 'easy',
+            equipment: [],
+            protein: i % 2 === 0 ? 'fish' : 'poultry',
+            tags: ['rice', 'packable'],
+            ingredients: [{ key: 'arroz', name: 'Arroz cozido', qty: 200, unit: 'g' }],
+            steps: ['Aquecer o arroz.'],
+          },
+        },
+        201,
+      );
+    await call(
+      'POST',
+      '/api/household/context/ops',
+      {
+        ops: [
+          {
+            op: 'setRhythm',
+            rhythm: { kind: 'batch', batchDays: [6], fridgeDays: 3, useFreezer: false },
+          },
+        ],
+      },
+      200,
+    );
+    await call('POST', `/api/weeks/${THIS}/generate`, { rev: null }, 201);
+    await call('POST', `/api/weeks/${NEXT}/generate`, { rev: null }, 201);
+    await call('POST', `/api/shopping/${NEXT}/generate`, { rev: null }, 200);
+    const docs = await t.query<{ start: string; doc: unknown }>(
+      `select start::text as start, doc from week_plan order by start`,
+    );
+    const [before, after] = docs.map((r) => loadWeekDoc(r.doc, [w.ids.personA, w.ids.personB]));
+    const carried =
+      after?.ok === true
+        ? after.value.meals.filter(
+            (m) =>
+              m.leftoverOf !== null &&
+              (after.value.carryIn ?? []).some((c) => c.key === m.leftoverOf),
+          )
+        : [];
+    if (
+      before?.ok !== true ||
+      (before.value.ahead ?? []).length === 0 ||
+      !before.value.meals.some((m) => m.leftoverOf !== null) ||
+      carried.length === 0
+    )
+      throw new Error('leftover fixture not applied');
+    const c = await connectMcp(w.h.app, w.tokens.a);
+    const tool = async (name: string, args: Record<string, unknown>) => {
+      const res = await c.callTool({ name, arguments: args });
+      return res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+    };
+    try {
+      return [
+        { label: 'context.week-leftovers', text: await tool('context', {}) },
+        {
+          label: 'prices.estimate.week-leftovers',
+          text: await tool('prices', { action: 'estimate' }),
+        },
+      ];
+    } finally {
+      await c.close();
+    }
+  })());
+}
+
 let briefs: Promise<BriefSample[]> | undefined;
 /** Cached: each sample set costs many connections against the per-user rate limit (60/min). */
 export function briefSamples(): Promise<BriefSample[]> {
@@ -768,5 +864,6 @@ async function buildBriefSamples(): Promise<BriefSample[]> {
     { label: 'context.worst-case', text: worst },
     { label: 'context.worst-case-markup', text: markup },
     (await planFitSamples()).brief,
+    ...(await leftoverWeekSamples()),
   ];
 }

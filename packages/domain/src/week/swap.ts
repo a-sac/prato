@@ -47,7 +47,7 @@ const own = (persons: Persons, id: PersonId): PersonWeekDoc | undefined =>
  * another member's single-eater cell or personal meal, is `null`, exactly like an unknown key.
  */
 export function swapTarget(
-  doc: Pick<WeekDoc, 'meals'>,
+  doc: Pick<WeekDoc, 'meals' | 'ahead'>,
   persons: Persons,
   key: string,
   viewer: PersonId,
@@ -77,13 +77,18 @@ const cellOf = (m: PlannedMeal): MealCell => ({
  * it is (from `leftoverOf` via `cooksForOf`, never a stored `cooksFor`), the cook first; a leftover
  * alone (it is detached); nothing for a personal meal.
  */
-function groupOf(doc: Pick<WeekDoc, 'meals'>, target: SwapTarget): readonly PlannedMeal[] {
+function groupOf(
+  doc: Pick<WeekDoc, 'meals' | 'ahead'>,
+  target: SwapTarget,
+): readonly PlannedMeal[] {
   if (target.kind !== 'cell') return [];
   const m = target.meal;
   if (m.leftoverOf !== null) return [m];
-  const i = doc.meals.findIndex((x) => x.key === m.key);
-  const keys = new Set(cooksForOf(doc.meals)[i] ?? []);
-  return [m, ...doc.meals.filter((x) => x.key !== m.key && keys.has(x.key))];
+  // 032e: a cook's leftovers include its meals ahead (next week), which follow it too.
+  const all = [...doc.meals, ...(doc.ahead ?? [])];
+  const i = all.findIndex((x) => x.key === m.key);
+  const keys = new Set(cooksForOf(all)[i] ?? []);
+  return [m, ...all.filter((x) => x.key !== m.key && keys.has(x.key))];
 }
 
 const cellFields = (m: PlannedMeal) => ({
@@ -137,31 +142,40 @@ function swappedPersonal(
 /** The week's meals and every member's personal meals with `target` replaced by `recipe`. */
 function substituted(
   input: PlannerInput,
-  doc: Pick<WeekDoc, 'meals'>,
+  doc: Pick<WeekDoc, 'meals' | 'ahead'>,
   persons: Persons,
   target: SwapTarget,
   viewer: PersonId,
   recipe: PlannerRecipe,
   prefs: Readonly<Record<PersonId, PortionPref>>,
-): { meals: PlannedMeal[]; persons: Record<PersonId, PersonWeekDoc> } {
+): {
+  meals: PlannedMeal[];
+  ahead?: PlannedMeal[];
+  persons: Record<PersonId, PersonWeekDoc>;
+} {
   if (target.kind === 'cell') {
     const group = new Set(groupOf(doc, target).map((m) => m.key));
-    const meals = doc.meals.map((m) =>
+    const swap = (m: PlannedMeal) =>
       !group.has(m.key)
         ? m
         : m.key === target.meal.key
           ? swappedCell(m, recipe)
-          : followingLeftover(m, recipe),
-    );
-    // 032c: never trust a stored `cooksFor`; derive every one from `leftoverOf` after the write.
-    const covers = cooksForOf(meals);
+          : followingLeftover(m, recipe);
+    const meals = doc.meals.map(swap);
+    const ahead = doc.ahead?.map(swap);
+    // 032c: never trust a stored `cooksFor`; derive every one from `leftoverOf` after the write
+    // (032e: over the week and its meals ahead).
+    const all = [...meals, ...(ahead ?? [])];
+    const covers = cooksForOf(all);
+    const fixed = all.map((m, i) => {
+      const cooksFor = covers[i] ?? [m.key];
+      return JSON.stringify(cooksFor) === JSON.stringify(m.cooksFor)
+        ? m
+        : { ...m, cooksFor: [...cooksFor] };
+    });
     return {
-      meals: meals.map((m, i) => {
-        const cooksFor = covers[i] ?? [m.key];
-        return JSON.stringify(cooksFor) === JSON.stringify(m.cooksFor)
-          ? m
-          : { ...m, cooksFor: [...cooksFor] };
-      }),
+      meals: fixed.slice(0, meals.length),
+      ...(ahead ? { ahead: fixed.slice(meals.length) } : {}),
       persons: { ...persons },
     };
   }
@@ -234,7 +248,7 @@ function candidates(
  */
 export function swapOptions(
   input: PlannerInput,
-  doc: Pick<WeekDoc, 'meals'>,
+  doc: Pick<WeekDoc, 'meals' | 'ahead'>,
   persons: Persons,
   key: string,
   viewer: PersonId,
@@ -260,7 +274,7 @@ export function swapOptions(
 /** The candidates for `target`, in `swapOptions` order, before the gate. */
 function ranked(
   input: PlannerInput,
-  doc: Pick<WeekDoc, 'meals'>,
+  doc: Pick<WeekDoc, 'meals' | 'ahead'>,
   persons: Persons,
   target: SwapTarget,
   viewer: PersonId,
@@ -297,7 +311,7 @@ function ranked(
  */
 function restorable(
   input: PlannerInput,
-  doc: Pick<WeekDoc, 'meals'>,
+  doc: Pick<WeekDoc, 'meals' | 'ahead'>,
   persons: Persons,
   key: string,
   viewer: PersonId,
@@ -483,7 +497,7 @@ export function introduced(
  */
 function ownOverageGrew(
   input: PlannerInput,
-  doc: Pick<WeekDoc, 'meals'>,
+  doc: Pick<WeekDoc, 'meals' | 'ahead'>,
   persons: Persons,
   next: { meals: readonly PlannedMeal[]; persons: Readonly<Record<PersonId, PersonWeekDoc>> },
   viewer: PersonId,
@@ -500,7 +514,7 @@ function ownOverageGrew(
 /** `recipe` under `target`: the substituted docs and the gate's answer on what the swap introduces. */
 function verdict(
   input: PlannerInput,
-  doc: Pick<WeekDoc, 'meals'>,
+  doc: Pick<WeekDoc, 'meals' | 'ahead'>,
   persons: Persons,
   target: SwapTarget,
   viewer: PersonId,
@@ -510,7 +524,7 @@ function verdict(
   before: WeekCheck,
 ) {
   const next = substituted(input, doc, persons, target, viewer, recipe, prefs);
-  const after = checkAll(...forCheck({ meals: next.meals }, next.persons), input);
+  const after = checkAll(...forCheck(next, next.persons), input);
   const old = input.recipes.find((r) => r.id === target.meal.recipeId);
   const gate = swapGate(
     introduced(
@@ -604,7 +618,7 @@ export function applySwap(
 
   const previous = target.meal.recipeId;
   const withPlan = input.eaters.some((e) => e.memberId === viewer && e.rules !== null);
-  const undoFor = (household: Pick<WeekDoc, 'meals'>, changed: Persons) =>
+  const undoFor = (household: Pick<WeekDoc, 'meals' | 'ahead'>, changed: Persons) =>
     previous !== null &&
     (target.kind === 'personal' ? !withPlan : target.meal.leftoverOf === null) &&
     restorable(input, household, { ...persons, ...changed }, key, viewer, previous, offered);
@@ -624,7 +638,8 @@ export function applySwap(
 
   // The swapped cook and every leftover that follows it (032c), each sized for its own slot.
   const group = new Set(groupOf(doc, target).map((m) => m.key));
-  const cells = next.meals.filter((m) => group.has(m.key));
+  const both = [...next.meals, ...(next.ahead ?? [])];
+  const cells = both.filter((m) => group.has(m.key));
   const cell = cells.find((m) => m.key === key) ?? target.meal;
   const changed: Record<PersonId, PersonWeekDoc> = {};
   const fresh = new Map<string, HouseholdServing[]>();
@@ -647,7 +662,7 @@ export function applySwap(
     if (!served.ok) return { ok: false, error: 'invalid' };
     fresh.set(c.key, served.value);
   }
-  const servings: HouseholdServing[] = next.meals.flatMap(
+  const servings: HouseholdServing[] = both.flatMap(
     (m) => fresh.get(m.key) ?? doc.servings.filter((s) => s.mealKey === m.key),
   );
   // A cook's leftover on a shared cell changes household data too (approvals follow it).
@@ -656,6 +671,7 @@ export function applySwap(
     {
       ...doc,
       meals: next.meals,
+      ...(next.ahead ? { ahead: next.ahead } : {}),
       servings,
       stats: { ...NEUTRAL_STATS },
     },

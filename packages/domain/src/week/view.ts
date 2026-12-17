@@ -63,8 +63,11 @@ export function weekViewFor(
   };
   // Cells whose dish the viewer may not see: a link to one (leftover of, cooked for) would reveal
   // that dish through the linking cell's recipe, so such links are cut from every projected cell.
+  // 032e: a meal ahead (next week) counts too: a shared cook's `cooksFor` may name one.
   const hidden = new Set(
-    doc.meals.filter((m) => !visibleOf(m).includes('mealName')).map((m) => m.key),
+    [...doc.meals, ...(doc.ahead ?? [])]
+      .filter((m) => !visibleOf(m).includes('mealName'))
+      .map((m) => m.key),
   );
   const meals = doc.meals.map((m): WeekMealView => {
     const v = projectForViewer(m, plannedMealFacetMap(m.kind), visibleOf(m)) as WeekMealView;
@@ -80,6 +83,12 @@ export function weekViewFor(
       ...(v.cooksFor === undefined ? {} : { cooksFor: v.cooksFor.filter((k) => !hidden.has(k)) }),
     };
   });
+  // 032e: the origins of carried leftovers the viewer sees (a cut link names nothing).
+  const linked = new Set(meals.flatMap((m) => (m.leftoverOf ? [m.leftoverOf] : [])));
+  const carried = (doc.carryIn ?? [])
+    .filter((r) => linked.has(r.key))
+    .map((r) => ({ key: r.key, date: r.date, meal: r.meal }));
+  const weekKeys = new Set(doc.meals.map((m) => m.key));
   const mine = (ownPerson?.meals ?? []).map((m): PersonalMealView => ({
     key: m.key,
     date: m.date,
@@ -102,8 +111,13 @@ export function weekViewFor(
     // also count the other member's cells; none stored (no doc, or one from before) is not relaxed.
     relaxed: (ownPerson?.relaxed ?? []).length > 0,
     meals,
+    ...(carried.length > 0 ? { carried } : {}),
     guests: doc.guests ?? [],
-    mine: { meals: mine, servings: doc.servings.filter((s) => s.memberId === viewer) },
+    // The week's own meals only: servings of meals ahead (032e) belong to next week's view.
+    mine: {
+      meals: mine,
+      servings: doc.servings.filter((s) => s.memberId === viewer && weekKeys.has(s.mealKey)),
+    },
   };
 }
 

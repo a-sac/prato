@@ -177,6 +177,52 @@ describe('weekDemand examples (AC9)', () => {
     expect(bad.missingRecipes).toBe(4);
   });
 
+  it('032e: a leftover whose root is carried in from the week before is already bought', () => {
+    const carried = plannedMeal({ key: 'b', date: '2027-01-05', leftoverOf: 'w0' });
+    const fresh = plannedMeal({ key: 'c', date: '2027-01-05' });
+    const carryIn = [{ key: 'w0', date: '2027-01-03' }];
+    // Without carryIn the link is broken, so the meal is bought on its own date.
+    expect(sumOf(weekDemand(base({ meals: [carried, fresh] })).demand, 'f-a', 'g')).toBe(400);
+    expect(weekDemand(base({ meals: [carried, fresh], carryIn })).demand.map((d) => d.qty)).toEqual(
+      weekDemand(base({ meals: [fresh] })).demand.map((d) => d.qty),
+    );
+    expect(weekDemand(base({ meals: [carried], carryIn }))).toEqual({
+      demand: [],
+      missingRecipes: 0,
+    });
+    // A key of the week wins over a carried root with the same key.
+    const root = plannedMeal({ key: 'w0', date: '2027-01-04' });
+    expect(sumOf(weekDemand(base({ meals: [root, carried], carryIn })).demand, 'f-a', 'g')).toBe(
+      400,
+    );
+  });
+
+  it('032e: a carried root on or after `from` is still bought once, by its own week', () => {
+    // Next week listed while its cook (the week before) is not yet in the past.
+    const carried = plannedMeal({ key: 'b', date: '2027-01-08', leftoverOf: 'w0' });
+    for (const date of ['2027-01-04', '2027-01-06'] as const) {
+      const carryIn = [{ key: 'w0', date }];
+      expect(weekDemand(base({ meals: [carried], carryIn }))).toEqual({
+        demand: [],
+        missingRecipes: 0,
+      });
+      const chained = plannedMeal({
+        key: 'c',
+        date: '2027-01-09',
+        leftoverOf: 'b',
+        recipeId: null,
+      });
+      expect(weekDemand(base({ meals: [carried, chained], carryIn })).demand).toEqual([]);
+    }
+  });
+
+  it('032e: a cook of this week buys the meals ahead it covers (passed with the meals)', () => {
+    const root = plannedMeal({ key: 'a', date: '2027-01-10' });
+    const ahead = plannedMeal({ key: 'n', date: '2027-01-11', leftoverOf: 'a' });
+    const r = weekDemand(base({ meals: [root, ahead] }));
+    expect(sumOf(r.demand, 'f-a', 'g')).toBe(400);
+  });
+
   it('a looping or broken chain uses the own date', () => {
     const a = plannedMeal({ key: 'a', date: '2027-01-05', leftoverOf: 'b' });
     const b = plannedMeal({ key: 'b', date: '2027-01-03', leftoverOf: 'a' });

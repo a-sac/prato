@@ -51,6 +51,12 @@ type Loaded<T> = Result<T, 'invalid', WeekIssueCode>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const has = (o: Obj, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 
+interface Linked {
+  key: string;
+  leftoverOf: string | null;
+  cooksFor: unknown;
+}
+
 /** One fail-closed reader: every check records an issue (code + path, never stored text). */
 function reader() {
   const issues: Issue<WeekIssueCode>[] = [];
@@ -149,7 +155,8 @@ const WEEK_KEYS = [
   'approvedBy',
   'approvedAt',
 ] as const;
-const WEEK_OPT_KEYS = ['guests', 'leftoverRhythm'] as const;
+const WEEK_OPT_KEYS = ['guests', 'leftoverRhythm', 'ahead', 'carryIn'] as const;
+const CARRY_KEYS = ['key', 'date', 'meal', 'eaters', 'recipeId'] as const;
 const GUEST_ENTRY_KEYS = ['date', 'meal', 'adults', 'children', 'scale', 'label'] as const;
 const DAY_KEYS = ['date', 'weekday', 'holiday', 'away', 'meals'] as const;
 const MEAL_CTX_KEYS = ['attendance', 'diners', 'lunchboxes', 'out', 'cook', 'minutes', 'quick'];
@@ -214,6 +221,16 @@ export function loadWeekDoc(raw: unknown, memberIds: readonly PersonId[]): Loade
     ? mealCells(root.days as WeekDoc['days'])
     : undefined;
   const keys = new Set(cells?.map((c) => c.key) ?? []);
+  // 032e: the week before's cooks (carried-in roots) and next week's meals ahead, both optional.
+  const carryKeys = has(root, 'carryIn')
+    ? carryIn(r, root.carryIn, start, keys, memberIds)
+    : new Set<string>();
+  const aheadRaw = has(root, 'ahead')
+    ? r.arr(root.ahead, 'ahead', PB.days * 2 * (1 + PB.maxEaters))
+    : [];
+  const aheadKeys = new Set(
+    (aheadRaw ?? []).flatMap((m) => (isObj(m) && typeof m.key === 'string' ? [m.key] : [])),
+  );
   const meals = r.arr(root.meals, 'meals', PB.days * 2 * (1 + PB.maxEaters));
   if (meals && cells && meals.length !== cells.length) r.err('badKey', 'meals');
   meals?.forEach((m, i) => {
@@ -252,40 +269,56 @@ export function loadWeekDoc(raw: unknown, memberIds: readonly PersonId[]): Loade
       )
         r.err('badId', field('recipeId'));
     }
-    const cellRef = (v: unknown, path: string) => {
+    const cellRef = (v: unknown, path: string, also: ReadonlySet<string>) => {
       const s = r.id(v, path);
-      if (s !== undefined && cells && !keys.has(s)) {
+      if (s !== undefined && cells && !keys.has(s) && !also.has(s)) {
         r.err('badKey', path);
         return;
       }
       return s;
     };
+    // A leftover's source is a cell of the week or (032e) a carried-in cook of the week before.
     if (o.leftoverOf !== null) {
-      if (cellRef(o.leftoverOf, field('leftoverOf')) === o.key)
+      if (cellRef(o.leftoverOf, field('leftoverOf'), carryKeys) === o.key)
         r.err('badKey', field('leftoverOf'));
     }
-    r.set(o.cooksFor, field('cooksFor'), L.maxCooksFor, cellRef);
+    // A cook covers cells of the week and (032e) meals ahead.
+    r.set(o.cooksFor, field('cooksFor'), L.maxCooksFor, (x, path) => cellRef(x, path, aheadKeys));
     r.set(o.why, field('why'), SHARED_WHY.length, (x, path) => r.code(x, path, SHARED_WHY));
     if (has(o, 'unfilled')) r.code(o.unfilled, field('unfilled'), UNFILLED_CODES);
     if ((o.recipeId === null) !== has(o, 'unfilled')) r.err('badShape', field('unfilled'));
   });
 
-  // 032c: `cooksFor` is derived, never trusted. Judged once every meal's own shape passed.
+  aheadRaw?.forEach((m, i) => {
+    aheadMeal(r, m, r.at('ahead', i), start, keys, memberIds);
+  });
+  {
+    const seenAhead = new Set<unknown>();
+    aheadRaw?.forEach((m, i) => {
+      const k = isObj(m) ? m.key : undefined;
+      if (seenAhead.has(k)) r.err('duplicateKey', r.at(r.at('ahead', i), 'key'));
+      seenAhead.add(k);
+    });
+  }
+
+  // 032c: `cooksFor` is derived, never trusted. Judged once every meal's own shape passed (032e:
+  // over the week's meals and the meals ahead, which a cook of the week covers too).
   if (meals && r.failed() === 0) {
-    const linked = meals as readonly {
-      key: string;
-      leftoverOf: string | null;
-      cooksFor: unknown;
-    }[];
+    const linked = [...(meals as readonly Linked[]), ...((aheadRaw ?? []) as readonly Linked[])];
     const want = cooksForOf(linked);
     linked.forEach((m, i) => {
       if (JSON.stringify(m.cooksFor) !== JSON.stringify(want[i]))
-        r.err('badKey', r.at(r.at('meals', i), 'cooksFor'));
+        r.err(
+          'badKey',
+          i < meals.length
+            ? r.at(r.at('meals', i), 'cooksFor')
+            : r.at(r.at('ahead', i - meals.length), 'cooksFor'),
+        );
     });
   }
 
   const eatersOf = new Map<unknown, readonly unknown[]>(
-    (meals ?? []).flatMap((m) =>
+    [...(meals ?? []), ...(aheadRaw ?? [])].flatMap((m) =>
       isObj(m) && Array.isArray(m.eaters) ? [[m.key, m.eaters as readonly unknown[]]] : [],
     ),
   );
@@ -331,6 +364,97 @@ export function loadWeekDoc(raw: unknown, memberIds: readonly PersonId[]): Loade
   r.set(root.approvedBy, 'approvedBy', PB.maxEaters, (x, p) => r.member(x, p, memberIds));
   if (root.approvedAt !== null) r.date(root.approvedAt, 'approvedAt');
   return r.done<WeekDoc>(raw);
+}
+
+/**
+ * Optional `carryIn` (032e): closed entries with distinct keys that are not cells of the week,
+ * dated in the 7 days before `start`, with one or two current members and a recipe id that is not
+ * a bank ref; `aheadEaters`, when present, a set of current members. Returns the keys.
+ */
+function carryIn(
+  r: ReturnType<typeof reader>,
+  v: unknown,
+  start: IsoDate | undefined,
+  cellKeys: ReadonlySet<string>,
+  memberIds: readonly PersonId[],
+): Set<string> {
+  const out = new Set<string>();
+  r.arr(v, 'carryIn', PB.maxCarryIn)?.forEach((c, i) => {
+    const p = r.at('carryIn', i);
+    const o = r.obj(c, p, CARRY_KEYS, ['aheadEaters']);
+    if (!o) return;
+    const key = r.id(o.key, r.at(p, 'key'));
+    if (key !== undefined) {
+      if (out.has(key) || cellKeys.has(key)) r.err('duplicateKey', r.at(p, 'key'));
+      out.add(key);
+    }
+    const date = r.date(o.date, r.at(p, 'date'));
+    if (date !== undefined && start !== undefined && (date < addDays(start, -7) || date >= start))
+      r.err('badDate', r.at(p, 'date'));
+    r.code(o.meal, r.at(p, 'meal'), MEALS);
+    const eaters = r.arr(o.eaters, r.at(p, 'eaters'), PB.maxEaters);
+    if (eaters?.length === 0) r.err('badShape', r.at(p, 'eaters'));
+    eaters?.forEach((x, j) => r.member(x, r.at(r.at(p, 'eaters'), j), memberIds));
+    if (has(o, 'aheadEaters'))
+      r.set(o.aheadEaters, r.at(p, 'aheadEaters'), PB.maxEaters, (x, q) =>
+        r.member(x, q, memberIds),
+      );
+    const rid = r.id(o.recipeId, r.at(p, 'recipeId'));
+    if (rid?.startsWith(BANK_REF_PREFIX) === true) r.err('badId', r.at(p, 'recipeId'));
+  });
+  return out;
+}
+
+/**
+ * One meal ahead (032e): a closed planned meal on one of next week's cells (its key is
+ * `cellKey(date, meal, kind, member)`, dated `start + 7` to `start + 13`), a leftover of a cell of
+ * the week with a recipe that is not a bank ref; `cooksFor` is checked with the week's.
+ */
+function aheadMeal(
+  r: ReturnType<typeof reader>,
+  m: unknown,
+  p: string,
+  start: IsoDate | undefined,
+  weekKeys: ReadonlySet<string>,
+  memberIds: readonly PersonId[],
+): void {
+  const o = r.obj(m, p, PLANNED_KEYS);
+  if (!o) return;
+  const field = (k: string) => r.at(p, k);
+  const key = r.id(o.key, field('key'));
+  const date = r.date(o.date, field('date'));
+  const meal = r.code(o.meal, field('meal'), MEALS);
+  const kind = r.code(o.kind, field('kind'), KINDS);
+  const eaters = r.arr(o.eaters, field('eaters'), PB.maxEaters);
+  eaters?.forEach((x, j) => r.member(x, r.at(field('eaters'), j), memberIds));
+  if (o.cook !== null) r.member(o.cook, field('cook'), memberIds);
+  r.num(o.minutes, field('minutes'), PB.minutes.min, PB.minutes.max, true);
+  if (date !== undefined && start !== undefined) {
+    if (date < addDays(start, PB.days) || date > addDays(start, 2 * PB.days - 1))
+      r.err('badDate', field('date'));
+  }
+  const one = eaters?.length === 1 ? eaters[0] : undefined;
+  const shapeOk =
+    eaters !== undefined &&
+    eaters.length > 0 &&
+    (kind === 'shared' ? eaters.length >= 2 : eaters.length === 1) &&
+    (kind !== 'lunchbox' || meal === 'lunch');
+  if (
+    key === undefined ||
+    date === undefined ||
+    meal === undefined ||
+    kind === undefined ||
+    !shapeOk ||
+    key !== cellKey(date, meal, kind, kind === 'shared' ? null : (one as string))
+  )
+    r.err('badKey', field('key'));
+  const rid = o.recipeId === null ? undefined : r.id(o.recipeId, field('recipeId'));
+  if (o.recipeId === null || rid?.startsWith(BANK_REF_PREFIX) === true)
+    r.err('badId', field('recipeId'));
+  const lo = o.leftoverOf === null ? undefined : r.id(o.leftoverOf, field('leftoverOf'));
+  if (lo === undefined || !weekKeys.has(lo)) r.err('badKey', field('leftoverOf'));
+  r.set(o.cooksFor, field('cooksFor'), L.maxCooksFor, (x, path) => r.id(x, path));
+  r.set(o.why, field('why'), SHARED_WHY.length, (x, path) => r.code(x, path, SHARED_WHY));
 }
 
 /** Optional `guests` (036 AC5): closed entries, unique per meal, each with a home cell. */
@@ -448,9 +572,9 @@ export function loadPersonWeekDoc(
   if (has(root, 'eatsLeftovers')) r.bool(root.eatsLeftovers, 'eatsLeftovers');
   if (has(root, 'relaxed'))
     r.set(root.relaxed, 'relaxed', RELAX_CODES.length, (x, p) => r.code(x, p, RELAX_CODES));
-  const inWeek = (d: unknown, p: string) => {
+  const inWeek = (d: unknown, p: string, last = 6) => {
     const s = r.date(d, p);
-    if (s !== undefined && (s < start || s > addDays(start, 6))) {
+    if (s !== undefined && (s < start || s > addDays(start, last))) {
       r.err('badDate', p);
       return;
     }
@@ -495,7 +619,8 @@ export function loadPersonWeekDoc(
     const o = r.obj(s, p, ['key', 'scale', 'gaps', 'fit', 'why']);
     if (!o) return;
     const [d, meal, kind, who, ...rest] = typeof o.key === 'string' ? o.key.split(':') : [];
-    const date = d === undefined ? undefined : inWeek(d, r.at(p, 'key'));
+    // 032e: a serving may key a meal ahead (next week's cell a cook of this week covers).
+    const date = d === undefined ? undefined : inWeek(d, r.at(p, 'key'), 2 * PB.days - 1);
     const okKind = (KINDS as readonly unknown[]).includes(kind)
       ? (kind as (typeof KINDS)[number])
       : null;

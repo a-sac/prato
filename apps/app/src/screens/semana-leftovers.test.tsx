@@ -12,9 +12,14 @@ import { weekStarts } from '@/screens/Semana';
 import { FAKE_ME, fakeAuth } from '@/test/fake-auth';
 import { fakeRecipes } from '@/test/fake-recipes';
 import { fakeWeek, weekFor } from '@/test/fake-week';
-import type { WeekCell, WeekView } from '@/week/api';
 import { dayLabel } from '@/week/DayCard';
-import { cooksMoreLine, leftoverLabel, swapNotes } from '@/week/leftover-label';
+import { parseWeekBody, type WeekCell, type WeekView } from '@/week/api';
+import {
+  cooksMoreLine,
+  cooksMoreNextWeekLine,
+  leftoverLabel,
+  swapNotes,
+} from '@/week/leftover-label';
 
 const axeOpts = { rules: { 'color-contrast': { enabled: false } } };
 const starts = weekStarts(Date.now());
@@ -219,5 +224,74 @@ describe('Semana leftovers (032d AC9)', () => {
     await userEvent.click(await main().findByRole('button', { name: lbl }));
     const sheet = await screen.findByRole('dialog', { name: t('screens.week.swap.title') });
     expect(within(sheet).getByText(t('screens.week.swapLeftoverNote'))).toBeVisible();
+  });
+});
+
+/** Sunday dinner of this week covers next Monday's lunch (a meal ahead); Monday lunch is carried in. */
+function acrossWeek(): WeekView {
+  const sunday = cell(day(6), 'dinner');
+  const nextMon = `${day(7)}:lunch:shared:all`;
+  const nextTue = `${day(8)}:lunch:shared:all`;
+  const prevSun = { key: `${day(-1)}:dinner:shared:all`, date: day(-1), meal: 'dinner' as const };
+  const carried = cell(day(0), 'lunch', {
+    leftoverOf: prevSun.key,
+    cooksFor: [],
+    why: ['known', 'leftover'],
+  });
+  return weekFor(starts.this, {
+    meals: [carried, { ...sunday, cooksFor: [sunday.key, nextMon, nextTue] }],
+    carried: [prevSun],
+    mine: { meals: [], adapted: [], fits: {} },
+    leftoverRhythm: { fridgeDays: 3, useFreezer: false },
+  });
+}
+
+describe('leftovers across weeks (032e)', () => {
+  it('parses carried roots, and a missing key reads as none', () => {
+    const w = acrossWeek();
+    expect(parseWeekBody({ week: w })?.carried).toEqual(w.carried);
+    const without: Record<string, unknown> = { ...w };
+    delete without.carried;
+    expect(parseWeekBody({ week: without })).not.toHaveProperty('carried');
+    expect(() =>
+      parseWeekBody({ week: { ...w, carried: [{ key: 'k', date: day(-1), meal: 'brunch' }] } }),
+    ).toThrow();
+  });
+
+  it('labels a carried leftover with its root in the week before', () => {
+    const w = acrossWeek();
+    const l = leftoverLabel(w, mealAt(w, 0));
+    expect(l?.state).toBe('fridge');
+    expect(l && t(l.from.key, { day: t(l.from.day) })).toBe('Sobras do jantar de domingo');
+    // Without the root (cut by the server), no label.
+    expect(leftoverLabel({ ...w, carried: [] }, mealAt(w, 0))).toBeNull();
+  });
+
+  it('says how many of the extra meals are next week', () => {
+    const w = acrossWeek();
+    const sunday = mealAt(w, 1);
+    expect(cooksMoreLine(sunday)).toEqual({ key: 'screens.week.cooksMore', vars: { n: 2 } });
+    expect(cooksMoreNextWeekLine(w, sunday)).toEqual({
+      key: 'screens.week.cooksMoreNextWeek',
+      vars: { n: 2 },
+    });
+    expect(cooksMoreNextWeekLine(w, { ...sunday, cooksFor: sunday.cooksFor.slice(0, 2) })).toEqual({
+      key: 'screens.week.cooksMoreNextWeekOne',
+    });
+    // Only this week's meals, or a leftover: no line.
+    expect(
+      cooksMoreNextWeekLine(w, { ...sunday, cooksFor: [sunday.key, mealAt(w, 0).key] }),
+    ).toBeNull();
+    expect(cooksMoreNextWeekLine(w, mealAt(w, 0))).toBeNull();
+  });
+
+  it('Semana shows the carried origin and the next-week line, axe clean', async () => {
+    await setup(fakeWeek({ [starts.this]: acrossWeek() }));
+    expect(await main().findByText('Sobras do jantar de domingo')).toBeVisible();
+    expect(main().getByText(t('screens.week.cooksMoreNextWeek', { n: 2 }))).toBeVisible();
+    expect(t('screens.week.cooksMoreNextWeek', { n: 2 })).toBe(
+      'Inclui 2 refeições da próxima semana.',
+    );
+    expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
   });
 });

@@ -17,6 +17,7 @@ export {
   type SwapResult,
   type SwapTarget,
 } from './swap';
+export { carryDrift, carryFrom, carryRootsOf, generateCarried, offeredCarry } from './carry';
 export { carryGuests, guestCell, homeCellKey, partsAt, setGuests } from './guests';
 export { PLAN_FITS, planFitsOf, type PlanFit } from './fits';
 export { sampleDays, sampleView, type SampleRecipe, type SampleWeek } from './sample';

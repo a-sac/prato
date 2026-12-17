@@ -75,12 +75,16 @@ export interface WeekView {
   members: WeekMember[];
   listReady: boolean;
   drift: boolean;
+  /** 032e: the week before changed the leftovers it planned for this week; regenerate. */
+  carryDrift: boolean;
   relaxed: boolean;
   /** `bankId` only for a dish from "Ideias de receitas" not yet adopted (027f). */
   recipes: Record<string, { name: string; totalMinutes: number; bankId?: string; freezes?: true }>;
   /** The week's fridge days and freezer use (032c snapshot); absent on weeks stored before it. */
   leftoverRhythm?: { fridgeDays: number; useFreezer: boolean };
   meals: WeekCell[];
+  /** 032e: origins of the carried leftovers in `meals` (cooks of the week before). */
+  carried?: { key: string; date: string; meal: MealName }[];
   guests: WeekGuests[];
   mine: {
     meals: PersonalSlotMeal[];
@@ -205,6 +209,15 @@ function parseMember(v: unknown): WeekMember {
   };
 }
 
+function parseCarried(v: unknown): { key: string; date: string; meal: MealName } {
+  if (!isRecord(v)) fail();
+  return {
+    key: str(v.key),
+    date: date(v.date),
+    meal: oneOf<MealName>(['lunch', 'dinner'], v.meal),
+  };
+}
+
 function parseCell(v: unknown): WeekCell {
   if (!isRecord(v)) fail();
   return {
@@ -299,6 +312,7 @@ export function parseWeekBody(body: unknown): WeekView | null {
     members: arr(w.members).map(parseMember),
     listReady: bool(w.listReady),
     drift: bool(w.drift),
+    carryDrift: bool(w.carryDrift),
     relaxed: bool(w.relaxed),
     recipes,
     ...(isRecord(w.leftoverRhythm)
@@ -310,6 +324,7 @@ export function parseWeekBody(body: unknown): WeekView | null {
         }
       : {}),
     meals: arr(w.meals).map(parseCell),
+    ...(w.carried === undefined ? {} : { carried: arr(w.carried).map(parseCarried) }),
     guests: w.guests === undefined ? [] : arr(w.guests).map(parseGuestEntry),
     mine: {
       meals: arr(w.mine.meals).map(parsePersonal),

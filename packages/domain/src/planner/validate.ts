@@ -136,16 +136,32 @@ export function validatePlannerInput(input: unknown): PlannerValidation {
     if (s !== undefined && !eaterIds.has(s)) err('unknownMember', p);
   };
 
-  // days
+  // days, and (032e) the days ahead: consecutive from `start` (or from `start + 7`).
   const cellKeys = new Set<string>();
-  const days = arr(root.days, 'days');
-  if (days && days.length !== B.days) err('badShape', 'days', { min: B.days, max: B.days });
-  days?.forEach((d, i) => {
-    const p = `days[${String(i)}]`;
+  const aheadKeys = new Set<string>();
+  const dayList = (
+    v: unknown,
+    path: string,
+    offset: number,
+    keysOut: Set<string>,
+  ): readonly unknown[] | undefined => {
+    const list = arr(v, path);
+    if (offset === 0 && list && list.length !== B.days)
+      err('badShape', path, { min: B.days, max: B.days });
+    if (offset > 0 && list && list.length > B.days) {
+      err('tooMany', path, { max: B.days });
+      return undefined;
+    }
+    list?.forEach((d, i) => {
+      dayContext(d, `${path}[${String(i)}]`, offset + i, keysOut);
+    });
+    return list;
+  };
+  const dayContext = (d: unknown, p: string, index: number, keysOut: Set<string>) => {
     const day = obj(d, p);
     if (!day) return;
     const date = day.date;
-    const dateOk = startOk && isIsoDate(date) && date === addDays(start, i);
+    const dateOk = startOk && isIsoDate(date) && date === addDays(start, index);
     if (!isIsoDate(date) || (startOk && !dateOk)) err('badDate', `${p}.date`);
     const meals = obj(day.meals, `${p}.meals`);
     if (!meals) return;
@@ -175,14 +191,19 @@ export function validatePlannerInput(input: unknown): PlannerValidation {
       num(m.minutes, `${mp}.minutes`, B.minutes);
       if (dateOk) {
         const [only, second] = lists.diners;
-        if (second !== undefined) cellKeys.add(cellKey(date, meal, 'shared', null));
-        else if (only !== undefined) cellKeys.add(cellKey(date, meal, 'individual', only));
+        if (second !== undefined) keysOut.add(cellKey(date, meal, 'shared', null));
+        else if (only !== undefined) keysOut.add(cellKey(date, meal, 'individual', only));
         if (meal === 'lunch') {
-          for (const id of lists.lunchboxes) cellKeys.add(cellKey(date, meal, 'lunchbox', id));
+          for (const id of lists.lunchboxes) keysOut.add(cellKey(date, meal, 'lunchbox', id));
         }
       }
     }
-  });
+  };
+  const days = dayList(root.days, 'days', 0, cellKeys);
+  if (root.ahead !== undefined) {
+    const ahead = obj(root.ahead, 'ahead');
+    if (ahead) dayList(ahead.days, 'ahead.days', B.days, aheadKeys);
+  }
 
   // household
   const h = obj(root.household, 'household');
@@ -328,6 +349,37 @@ export function validatePlannerInput(input: unknown): PlannerValidation {
   const aff = obj(root.affinity, 'affinity');
   if (aff) for (const k of Object.keys(aff)) num(aff[k], 'affinity', B.affinity);
 
+  // 032e: cooks of the seven days before `start`, distinct keys that are not cells of the week.
+  const carryKeys = new Set<string>();
+  if (root.carryIn !== undefined) {
+    const carry = arr(root.carryIn, 'carryIn', B.maxCarryIn);
+    carry?.forEach((x, i) => {
+      const p = `carryIn[${String(i)}]`;
+      const o = obj(x, p);
+      if (!o) return;
+      const key = str(o.key, `${p}.key`);
+      if (key !== undefined) {
+        if (carryKeys.has(key) || cellKeys.has(key)) err('duplicateId', `${p}.key`);
+        carryKeys.add(key);
+      }
+      const d = o.date;
+      if (!isIsoDate(d) || (startOk && (d < addDays(start, -B.days) || d >= start)))
+        err('badDate', `${p}.date`);
+      oneOf(o.meal, `${p}.meal`, MEALS);
+      const who = arr(o.eaters, `${p}.eaters`, B.maxEaters);
+      if (who?.length === 0) err('badShape', `${p}.eaters`);
+      who?.forEach((x, j) => {
+        member(x, `${p}.eaters[${String(j)}]`);
+      });
+      if (o.aheadEaters !== undefined)
+        arr(o.aheadEaters, `${p}.aheadEaters`, B.maxEaters)?.forEach((x, j) => {
+          member(x, `${p}.aheadEaters[${String(j)}]`);
+        });
+      const rid = str(o.recipeId, `${p}.recipeId`);
+      if (rid !== undefined && !recipeIds.has(rid)) err('unknownRecipe', `${p}.recipeId`);
+    });
+  }
+
   // Without a valid start (or days) no cell key can be known: report the root error only.
   const cellsKnown = startOk && days !== undefined;
   const fixed = arr(root.fixed, 'fixed', B.maxFixed);
@@ -346,7 +398,10 @@ export function validatePlannerInput(input: unknown): PlannerValidation {
     if (rid !== undefined && !recipeIds.has(rid)) err('unknownRecipe', `${p}.recipeId`);
     if (o.leftoverOf !== undefined) {
       const lo = str(o.leftoverOf, `${p}.leftoverOf`);
-      if (lo !== undefined && ((cellsKnown && !cellKeys.has(lo)) || lo === key))
+      if (
+        lo !== undefined &&
+        ((cellsKnown && !cellKeys.has(lo) && !carryKeys.has(lo)) || lo === key)
+      )
         err('badCell', `${p}.leftoverOf`);
     }
   });

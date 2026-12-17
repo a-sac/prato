@@ -47,12 +47,15 @@ export function acceptsOf(eaters: readonly Eater[]): (memberId: PersonId) => boo
  * days (or the freezer's limit) and below `maxLeftovers` dependents: the fewest dependents, then the
  * latest source, then the smaller key. A candidate with no source stays fresh, and when it has
  * cooking time (not a lunch box) it is a source for later candidates; a leftover never is (no chains).
+ * Cells in `ahead` (032e: the days after the week, after every cell of it) are candidates only,
+ * never sources: one with no source is simply not planned.
  */
 export function leftoverPlan(
   cells: readonly MealCell[],
   rhythm: CookingRhythm,
   accepts: (memberId: PersonId) => boolean,
   fixed: ReadonlySet<string> = new Set(),
+  ahead: ReadonlySet<string> = new Set(),
 ): LeftoverPlan {
   const first = cells[0]?.date;
   const isCandidate = (c: MealCell): boolean => {
@@ -71,8 +74,9 @@ export function leftoverPlan(
   };
   const candidates = cells.filter(isCandidate);
   const isCand = new Set(candidates.map((c) => c.key));
+  // 032e: a cell of the days ahead (next week) is only ever a leftover of this week's cooks.
   const canSource = (c: MealCell): boolean =>
-    !fixed.has(c.key) && c.kind !== 'lunchbox' && c.minutes > 0;
+    !fixed.has(c.key) && !ahead.has(c.key) && c.kind !== 'lunchbox' && c.minutes > 0;
   const indexed = cells.map((c, i) => ({ c, i }));
   const sources = indexed.filter(({ c }) => !isCand.has(c.key) && canSource(c));
   const limit = maxLeftoverAge(rhythm);

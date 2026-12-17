@@ -6,6 +6,7 @@ import { PROMPT_NAMES, TOOL_ACTIONS, TOOL_NAMES } from '../server.ts';
 import {
   briefSamples,
   fullSamples,
+  leftoverWeekSamples,
   listPromptNames,
   listToolDefinitions,
   maxPlanFit,
@@ -81,6 +82,18 @@ describe('MCP token budget (CLAUDE.md rule 3)', () => {
     for (const s of await briefSamples()) {
       expect(estimateTokens(s.text), s.label).toBeLessThanOrEqual(BRIEF_BUDGET);
     }
+  });
+
+  it('a week with leftovers, meals ahead and carried leftovers keeps every brief within budget (032e)', async () => {
+    const samples = await leftoverWeekSamples();
+    expect(samples.map((s) => s.label)).toEqual([
+      'context.week-leftovers',
+      'prices.estimate.week-leftovers',
+    ]);
+    for (const s of samples)
+      expect(estimateTokens(s.text), s.label).toBeLessThanOrEqual(BRIEF_BUDGET);
+    // The week's leftover links (`cooksFor`, `leftoverOf`, `carryIn`) never reach a brief.
+    for (const s of samples) expect(s.text).not.toMatch(/cooksFor|leftoverOf|carryIn|"ahead"/);
   });
 
   it('context detail "full" with 30 max-size supplement entries stays within 2,500 tokens (025h)', async () => {
@@ -227,6 +240,7 @@ describe('prices (063)', () => {
         'prices.estimate.empty',
         'prices.estimate.worst-case',
         'prices.estimate.worst-case-markup',
+        'prices.estimate.week-leftovers',
         'prices.record',
         'prices.record.errors',
         'prices.record.shape',

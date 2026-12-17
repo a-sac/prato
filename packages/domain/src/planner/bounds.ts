@@ -18,6 +18,8 @@ export const PLANNER_BOUNDS = {
   maxTags: 20,
   maxRecent: 200,
   maxFixed: 21,
+  /** 032e: cooks of the week before that this week's fixed leftovers come from. */
+  maxCarryIn: 21,
   maxEaters: 2,
   maxBlocked: 1000,
   maxExcludedFoods: 200,

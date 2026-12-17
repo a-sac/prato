@@ -440,6 +440,7 @@ export function Semana() {
       ) : (
         <div className="mt-3 flex flex-col gap-3">
           {week.drift ? <Notice tone="warning">{t('screens.week.drift')}</Notice> : null}
+          {week.carryDrift ? <Notice tone="warning">{t('screens.week.carryDrift')}</Notice> : null}
           {week.relaxed ? <Notice tone="info">{t('screens.week.relaxed')}</Notice> : null}
           <div
             role="group"

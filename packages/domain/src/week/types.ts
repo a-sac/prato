@@ -1,7 +1,8 @@
-import type { CookingRhythm, DayContext, PersonId } from '../context/types';
+import type { CookingRhythm, DayContext, Meal, PersonId } from '../context/types';
 import type { IsoDate } from '../dates';
 import type { SharingPrefs } from '../household/visibility';
 import type {
+  CarryRoot,
   CellKind,
   PersonalMeal,
   PersonalSlot,
@@ -61,6 +62,19 @@ export interface WeekDoc {
    * current rhythm.
    */
   readonly leftoverRhythm?: LeftoverRhythm;
+  /**
+   * 032e: next week's cells planned as leftovers of this week's cooks (dated `start + 7` to
+   * `start + 13`, `leftoverOf` a cell of this week, never a bank ref). This week's list buys them;
+   * `servings` may key them. Absent means none.
+   */
+  readonly ahead?: readonly PlannedMeal[];
+  /**
+   * 032e: the cooks of the week before that its meals ahead came from, as they were when this week
+   * was generated (sorted by key). Carried leftovers (`leftoverOf` one of these keys) resolve
+   * through it, and a difference from the week before's current meals ahead is drift. Absent
+   * means none.
+   */
+  readonly carryIn?: readonly CarryRoot[];
 }
 
 /** The part of the cooking rhythm that judges a leftover's age (032c week snapshot). */
@@ -114,6 +128,13 @@ export interface PersonalMealView {
 }
 
 /** The pure part of `GET /api/weeks/:start` (the server adds `rev`, `drift` and recipe names). */
+/** A carried leftover's origin as a view shows it (032e): never its eaters or dish. */
+export interface CarriedRoot {
+  readonly key: string;
+  readonly date: IsoDate;
+  readonly meal: Meal;
+}
+
 export interface WeekView {
   readonly start: IsoDate;
   readonly status: WeekStatus;
@@ -126,6 +147,12 @@ export interface WeekView {
   readonly listReady: boolean;
   readonly relaxed: boolean;
   readonly meals: readonly WeekMealView[];
+  /**
+   * 032e: the week before's cooks that a visible leftover of this view comes from (`leftoverOf` one
+   * of these keys), by key, date and meal only, so a carried leftover is labelled with its origin.
+   * Absent when there is none.
+   */
+  readonly carried?: readonly CarriedRoot[];
   /** Guests of every meal: household data, the same for every member. */
   readonly guests: readonly MealGuests[];
   readonly mine: {

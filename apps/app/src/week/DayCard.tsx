@@ -12,7 +12,12 @@ import type { MealName, PersonalSlotMeal, WeekCell, WeekMember, WeekView } from 
 import type { SwapRequest } from './SwapSheet.tsx';
 import type { GuestRequest } from './GuestSheet.tsx';
 import { GuestChip } from './GuestChip.tsx';
-import { cooksMoreLine, leftoverLabel, swapNotes } from './leftover-label.ts';
+import {
+  cooksMoreLine,
+  cooksMoreNextWeekLine,
+  leftoverLabel,
+  swapNotes,
+} from './leftover-label.ts';
 import { attendanceOf } from './attendance.ts';
 import { AttendanceChips } from './AttendanceChips.tsx';
 
@@ -172,6 +177,7 @@ function Cell({
   });
   const leftover = leftoverLabel(week, cell);
   const more = cooksMoreLine(cell);
+  const nextWeek = cooksMoreNextWeekLine(week, cell);
   return (
     <div className="flex items-start justify-between gap-2">
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -225,6 +231,9 @@ function Cell({
           </div>
         ) : null}
         {more ? <span className="text-sm text-ink-muted">{t(more.key, more.vars)}</span> : null}
+        {nextWeek ? (
+          <span className="text-sm text-ink-muted">{t(nextWeek.key, nextWeek.vars)}</span>
+        ) : null}
         {guests ? <GuestChip guests={guests} /> : null}
       </div>
       <div className="flex min-w-0 flex-wrap justify-end gap-1.5">
