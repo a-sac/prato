@@ -31,6 +31,20 @@ describe('week api sample (028g AC15)', () => {
     }
   });
 
+  it('keeps retry-after on a 429 so the strip can retry when the window allows', async () => {
+    const limited = createWeekApi(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ code: 'RATE_LIMITED' }), {
+          status: 429,
+          headers: { 'retry-after': '12' },
+        }),
+      ),
+    );
+    await expect(limited.sample()).rejects.toMatchObject({ status: 429, retryAfterS: 12 });
+    const noHeader = createWeekApi(() => Promise.resolve(new Response('', { status: 429 })));
+    await expect(noHeader.sample()).rejects.toMatchObject({ status: 429, retryAfterS: undefined });
+  });
+
   it('fails closed on a malformed body', () => {
     const ok = fakeSample();
     const bad: unknown[] = [

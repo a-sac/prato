@@ -2,7 +2,8 @@
  * The live sample-week strip of the setup flow (spec 028g AC15). Reads `GET /api/weeks/sample`
  * (next week's shared cells as names; nothing is stored) and refetches `SAMPLE_REFRESH_MS` after
  * the last successful write anywhere on the screen, so it changes when answers change. No € until
- * 061 has prices (DR-58). A failed read is a warning only: answers are saved on their own.
+ * 061 has prices (DR-58). A rate-limited read retries after `retry-after`; any other failed read
+ * is a warning only: answers are saved on their own.
  */
 import { weekdayOf } from '@prato/domain';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -12,11 +13,17 @@ import { useEffect, useId } from 'react';
 import { Notice } from '@/components/notice';
 import { WEEKDAY_LONG } from '@/context/weekdays';
 import { t, type MessageKey } from '@/i18n';
-import type { SampleWeek, WeekApi } from '@/week/api';
+import { WeekLoadError, type SampleWeek, type WeekApi } from '@/week/api';
 import { weekKey } from '@/week/query';
 
 export const SAMPLE_REFRESH_MS = 600;
 export const sampleKey = [...weekKey, 'sample'] as const;
+/** Wait before retrying a rate-limited read when the server sends no usable `retry-after`. */
+export const SAMPLE_LIMITED_RETRY_MS = 3_000;
+const MAX_LIMITED_RETRY_MS = 60_000;
+
+const rateLimited = (error: unknown): error is WeekLoadError =>
+  error instanceof WeekLoadError && error.status === 429;
 
 export function sampleQuery(api: WeekApi) {
   return queryOptions({
@@ -28,7 +35,14 @@ export function sampleQuery(api: WeekApi) {
     // rare). Writes made while the strip is not mounted (Eu → Preferências) are not observed, so
     // a fresh mount must never show the cached pre-answer week.
     refetchOnMount: 'always',
-    retry: false,
+    // A 429 after a burst of answers must not leave the last answer unreflected: retry it once the
+    // window allows (retry-after), so the strip catches up without another write. Other failures
+    // stay a warning.
+    retry: (failures, error) => rateLimited(error) && failures < 3,
+    retryDelay: (_failures, error) =>
+      rateLimited(error) && error.retryAfterS !== undefined
+        ? Math.min(error.retryAfterS * 1000, MAX_LIMITED_RETRY_MS)
+        : SAMPLE_LIMITED_RETRY_MS,
     refetchOnWindowFocus: false,
   });
 }

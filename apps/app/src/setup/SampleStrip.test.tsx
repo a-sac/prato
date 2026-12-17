@@ -124,7 +124,7 @@ describe('SampleStrip (028g AC15)', () => {
 
   it('a failed read is a warning (never an alert) that keeps the answers reassurance', async () => {
     const week = fakeWeek();
-    week.sample.mockRejectedValue(new WeekLoadError(429));
+    week.sample.mockRejectedValue(new WeekLoadError(500));
     await setup(week);
     const failed = await screen.findByText(t('screens.setup.sample.failed'));
     expect(failed.closest('[data-tone]')?.getAttribute('data-tone')).toBe('warning');
@@ -152,6 +152,24 @@ describe('SampleStrip (028g AC15)', () => {
     expect(Date.now() - at).toBeGreaterThanOrEqual(SAMPLE_REFRESH_MS - 50);
     await new Promise((r) => setTimeout(r, SAMPLE_REFRESH_MS + 200));
     expect(week.sample).toHaveBeenCalledTimes(2);
+  });
+
+  it('a rate-limited refresh retries after retry-after and catches up without another write', async () => {
+    const week = await setup(fakeWeek());
+    await screen.findByText(t('screens.setup.sample.title.other', { n: 2 }));
+    week.sample
+      .mockRejectedValueOnce(new WeekLoadError(429, 1))
+      .mockResolvedValueOnce(fakeSample({ people: 1 }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'write-ok' }));
+    await waitFor(() => {
+      expect(week.sample).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.queryByText(t('screens.setup.sample.failed'))).toBeNull();
+    expect(
+      await screen.findByText(t('screens.setup.sample.title.one'), {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(week.sample).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText(t('screens.setup.sample.failed'))).toBeNull();
   });
 
   it('a write just before unmounting still refreshes the next strip (no stale week)', async () => {

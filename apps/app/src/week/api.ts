@@ -155,10 +155,13 @@ export class WeekParseError extends Error {
   }
 }
 
-/** `status` 0 = network. */
+/** `status` 0 = network. `retryAfterS` is the 429 `retry-after` header, when it is a number. */
 export class WeekLoadError extends Error {
   override readonly name = 'WeekLoadError';
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly retryAfterS?: number,
+  ) {
     super('week_unavailable');
   }
 }
@@ -400,7 +403,13 @@ export function createWeekApi(fetchImpl: FetchLike = (url, init) => fetch(url, i
       }
       if (res.status !== 200) {
         await res.text().catch(() => undefined);
-        throw new WeekLoadError(res.status);
+        const retryAfter = Number(res.headers.get('retry-after') ?? Number.NaN);
+        throw new WeekLoadError(
+          res.status,
+          res.status === 429 && Number.isFinite(retryAfter) && retryAfter > 0
+            ? retryAfter
+            : undefined,
+        );
       }
       let json: unknown;
       try {
