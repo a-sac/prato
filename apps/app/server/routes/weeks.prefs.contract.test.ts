@@ -566,6 +566,65 @@ describe("Privacy (028e): the other member's ratings and hard prefs never steer 
       expect(readerOf(after)).toEqual(readerOf(before));
     },
   );
+
+  /**
+   * 028e2: the week's `relaxed` notice is the reader's own (shared and own cells). The rater's milk
+   * allergy leaves two dishes for the 14 meals they eat alone, so their own week relaxes; the
+   * reader's lunchboxes do not, and before 028e2 the reader's body carried the rater's bit.
+   */
+  it.each<Who>(['a', 'b'])(
+    "%s's allergy relaxes only their own week: the other's relaxed bit and reads stay byte-identical",
+    async (rater) => {
+      const reader = otherOf(rater);
+      const milk = withIngredient({
+        key: 'leite',
+        name: 'Leite',
+        qty: 100,
+        unit: 'ml',
+        contains: ['milk'],
+      });
+      await addRecipe(recipe('Arroz um'));
+      await addRecipe(recipe('Arroz dois'));
+      for (const [name, protein] of [
+        ['Peixe com natas', 'fish'],
+        ['Frango com natas', 'poultry'],
+        ['Ovos com queijo', 'eggs'],
+        ['Porco com natas', 'pork'],
+        ['Vaca com queijo', 'redMeat'],
+        ['Grão com queijo', 'legumes'],
+      ] as const)
+        await addRecipe(recipe(name, { protein, ...milk }));
+      await contextOps([
+        attendance(idOf(reader), NEXT, '2026-03-15', ['dinner'], 'out'),
+        attendance(idOf(reader), NEXT, '2026-03-13', ['lunch'], 'lunchbox'),
+        attendance(idOf(reader), '2026-03-14', '2026-03-15', ['lunch'], 'out'),
+      ]);
+      await prefsOps(rater, [{ op: 'setPersonalSlots', slots: [] }]);
+      await prefsOps(reader, [{ op: 'setPersonalSlots', slots: [] }]);
+      await mealNamesOff(rater);
+      const read = reads(reader);
+      const relaxedOf = (bodies: readonly string[]) =>
+        bodies.map((b) => {
+          const o = JSON.parse(b) as { relaxed?: boolean; week?: { relaxed: boolean } };
+          return o.week?.relaxed ?? o.relaxed;
+        });
+      const before = await read();
+      expect(before.all.some((m) => m.kind === 'shared')).toBe(false);
+      expect(relaxedOf(before.bodies)).toEqual([false, false]);
+      await prefsOps(rater, [{ op: 'setSensitivity', id: 'milk', level: 'allergy' }]);
+      const after = await read();
+      expect(after.bodies).toEqual(before.bodies);
+      expect(after.mine).toEqual(before.mine);
+      expect(after.cells).toEqual(before.cells);
+      // Not vacuous: the rater's own week relaxed, stored in their own person doc and read by them.
+      expect((await storedPerson(idOf(rater))).relaxed).toContain('variety');
+      expect((await storedDoc()).relaxed).toContain('variety');
+      const own = await (
+        await api(hh.h.app, 'GET', `/api/weeks/${NEXT}`, { cookie: cookie(rater) })
+      ).text();
+      expect(relaxedOf([own])).toEqual([true]);
+    },
+  );
 });
 
 describe('A new allergy on a stored week', () => {
