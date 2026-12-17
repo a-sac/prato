@@ -107,6 +107,19 @@ describe('days ahead (032e AC10)', () => {
     );
   });
 
+  it('only a known dish is eaten next week too', () => {
+    const d = draft(
+      input({
+        recipes: pool(20, () => ({ known: false })),
+        household: SUNDAY_BATCH,
+        ahead: { days: next(days()) },
+        novelty: { maxNew: 7 },
+      }),
+    );
+    expect(d.ahead).toBeUndefined();
+    expect(d.stats.filled).toBeGreaterThan(0);
+  });
+
   it('a cell ahead with no cook to reheat is left out, never cooked fresh', () => {
     // everyMeal: only quick or no-time cells and lunch boxes are candidates.
     const inp = input({

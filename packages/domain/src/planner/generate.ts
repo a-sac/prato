@@ -223,6 +223,12 @@ export function generateWeek(input: PlannerInput): GenerateResult {
   const strict = input.novelty.strict === true;
   const { rhythm } = input.household;
   const cellByKey = new Map(cells.map((c) => [c.key, c]));
+  // 032e: the days ahead (next week) come after every cell of the week; their cells are only ever
+  // leftovers of this week's cooks, never cooked fresh or left unfilled here.
+  const aheadCells = mealCells(input.ahead?.days ?? []);
+  const aheadKeys = new Set(aheadCells.map((c) => c.key));
+  for (const c of aheadCells) cellByKey.set(c.key, c);
+  aheadCells.forEach((c, i) => cellIdx.set(c.key, cells.length + i));
 
   /**
    * Options of a unit (a fresh cook plus the cells it covers, 032a AC3): eligible for the cook as
@@ -237,6 +243,8 @@ export function generateWeek(input: PlannerInput): GenerateResult {
     for (const r of recipes) {
       // 027d AC4: under `strict` a new dish only goes to a meal everyone at home shares.
       if (strict && !r.known && unit.some((c) => c.kind !== 'shared')) continue;
+      // 032e: a dish eaten next week too is a known one (never a new idea carried across weeks).
+      if (!r.known && rest.some((c) => aheadKeys.has(c.key))) continue;
       if (frozen && !r.tags.includes(FREEZES_TAG)) continue;
       const e = eligible(r, src, prepared, input.household);
       if (!e.ok) continue;
@@ -253,12 +261,6 @@ export function generateWeek(input: PlannerInput): GenerateResult {
   // Leftover groups first (032a AC1/AC2): a group with no option drops its latest leftover. Under
   // `stableDraws` it is never trimmed: a group with no pick splits into singletons in the loop
   // below, the same path as a group whose options all fail.
-  // 032e: the days ahead (next week) come after every cell of the week; their cells are only ever
-  // leftovers of this week's cooks, never cooked fresh or left unfilled here.
-  const aheadCells = mealCells(input.ahead?.days ?? []);
-  const aheadKeys = new Set(aheadCells.map((c) => c.key));
-  for (const c of aheadCells) cellByKey.set(c.key, c);
-  aheadCells.forEach((c, i) => cellIdx.set(c.key, cells.length + i));
   const plan = leftoverPlan(
     [...cells, ...aheadCells],
     rhythm,

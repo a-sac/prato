@@ -731,7 +731,7 @@ function judgePersonal(
  * server returns the neutral `othersCell`, never that member's keys or `ruleId`s (ADR-042).
  */
 export function checkAll(
-  week: { readonly meals: readonly CheckedMeal[] },
+  week: { readonly meals: readonly CheckedMeal[]; readonly ahead?: readonly CheckedMeal[] },
   personal: Readonly<Record<PersonId, readonly CheckedPersonalMeal[]>>,
   input: PlannerInput,
 ): WeekCheck {

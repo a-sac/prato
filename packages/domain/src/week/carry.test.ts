@@ -1,0 +1,335 @@
+// 032e: leftovers across weeks (meals ahead, carry-in, loader, drift, swap, projection, demand).
+import { describe, expect, it } from 'vitest';
+import { days, eater, recipe } from '../../test/arbitraries/planner';
+import { A, B, MEMBER_IDS, plannerInput, servingsOf, START } from '../../test/arbitraries/week';
+import type { DayContext } from '../context/types';
+import { addDays } from '../dates';
+import { weekDemand } from '../grocery/demand';
+import { DEFAULT_SHARING } from '../household/visibility';
+import { checkAll, isWeekValid } from '../planner';
+import { cellKey } from '../planner/cells';
+import type { PlannedMeal, PlannerInput, PlannerRecipe, WeekPlanDraft } from '../planner/types';
+import type { RecipeContent } from '../recipes/types';
+import {
+  applySwap,
+  carryDrift,
+  carryFrom,
+  carryRootsOf,
+  forCheck,
+  generateCarried,
+  loadPersonWeekDoc,
+  loadWeekDoc,
+  splitDraft,
+  swapOptions,
+  weekViewFor,
+  type WeekDoc,
+} from '.';
+
+const PROTEINS = ['fish', 'poultry', 'eggs', 'redMeat', 'pork', 'dairy', 'seafood'] as const;
+const POOL: PlannerRecipe[] = Array.from({ length: 16 }, (_, i) =>
+  recipe(`r-${String(i).padStart(3, '0')}`, { protein: PROTEINS[i % PROTEINS.length] ?? 'none' }),
+);
+const NEXT = addDays(START, 7);
+const shift = (d: readonly DayContext[]): DayContext[] =>
+  d.map((x) => ({ ...x, date: addDays(x.date, 7) }));
+const S = (i: number, meal: 'lunch' | 'dinner') => cellKey(addDays(START, i), meal, 'shared', null);
+const SUNDAY_BATCH: PlannerInput['household'] = {
+  equipment: [],
+  rhythm: { kind: 'batch', batchDays: [6], fridgeDays: 3, useFreezer: false },
+};
+
+/** Week W: everyone home, a Sunday batch with 3 fridge days, next week's days ahead. */
+function weekW(o: Partial<PlannerInput> = {}): PlannerInput {
+  return plannerInput({
+    days: days([A, B]),
+    recipes: POOL,
+    household: SUNDAY_BATCH,
+    ahead: { days: shift(days([A, B])) },
+    ...o,
+  });
+}
+
+function draftOf(inp: PlannerInput): WeekPlanDraft {
+  const r = generateCarried(inp);
+  if (!r.ok) throw new Error(JSON.stringify(r));
+  return r.value;
+}
+
+function stored(inp: PlannerInput, carryIn: PlannerInput['carryIn'] = []) {
+  const draft = draftOf(inp);
+  const servings = servingsOf({ ...draft, meals: [...draft.meals, ...(draft.ahead ?? [])] }, inp);
+  return { draft, ...splitDraft(draft, inp.days, servings, {}, inp.household.rhythm, carryIn) };
+}
+
+/** Week W+1 built from the stored W as the server does: carried leftovers fixed. */
+function weekNext(prev: Pick<WeekDoc, 'meals' | 'ahead'> | null, o: Partial<PlannerInput> = {}) {
+  const base = plannerInput({
+    start: NEXT,
+    days: shift(days([A, B])),
+    recipes: POOL,
+    household: { ...SUNDAY_BATCH, rhythm: { ...SUNDAY_BATCH.rhythm, kind: 'everyMeal' } },
+    ...o,
+  });
+  const carry = carryFrom(prev, base.days);
+  const inp = { ...base, fixed: carry.fixed, carryIn: carry.carryIn };
+  return { inp, ...stored(inp, carry.carryIn) };
+}
+
+describe('W stores its meals ahead (032e AC10)', () => {
+  const inp = weekW();
+  const w = stored(inp);
+
+  it('the doc holds the meals ahead and their servings, and loads', () => {
+    const ahead = w.household.ahead ?? [];
+    expect(ahead.length).toBe(6);
+    expect(new Set(ahead.map((m) => m.date))).toEqual(
+      new Set([addDays(START, 7), addDays(START, 8), addDays(START, 9)]),
+    );
+    const served = new Set(w.household.servings.map((s) => s.mealKey));
+    for (const m of ahead) expect(served.has(m.key)).toBe(true);
+    expect(loadWeekDoc(w.household, MEMBER_IDS)).toMatchObject({ ok: true });
+    expect(isWeekValid(checkAll(...forCheck(w.household, w.persons), inp))).toBe(true);
+    // The gate without the days ahead judges each meal ahead as it describes itself.
+    const noDays = { ...inp };
+    delete (noDays as { ahead?: unknown }).ahead;
+    expect(isWeekValid(checkAll(...forCheck(w.household, w.persons), noDays))).toBe(true);
+  });
+
+  it('the loader refuses a tampered meal ahead or carry-in', () => {
+    const [first, ...rest] = w.household.ahead ?? [];
+    if (!first) throw new Error('fixture');
+    const bad = (ahead: unknown, o: Record<string, unknown> = {}) =>
+      loadWeekDoc({ ...w.household, ahead, ...o }, MEMBER_IDS).ok;
+    expect(bad([{ ...first, date: addDays(START, 14) }, ...rest])).toBe(false);
+    expect(bad([{ ...first, leftoverOf: 'nope' }, ...rest])).toBe(false);
+    expect(bad([{ ...first, leftoverOf: null }, ...rest])).toBe(false);
+    expect(bad([{ ...first, recipeId: 'bank:x' }, ...rest])).toBe(false);
+    expect(bad([{ ...first, key: 'x' }, ...rest])).toBe(false);
+    expect(bad([first, first, ...rest])).toBe(false);
+    // `cooksFor` is derived over the week and the meals ahead: dropping one is refused.
+    expect(bad(rest)).toBe(false);
+    expect(bad(w.household.ahead)).toBe(true);
+    const root = {
+      key: cellKey(addDays(START, -1), 'dinner', 'shared', null),
+      date: addDays(START, -1),
+      meal: 'dinner',
+      eaters: [A, B],
+      recipeId: 'r-000',
+    };
+    expect(bad(w.household.ahead, { carryIn: [root] })).toBe(true);
+    expect(bad(w.household.ahead, { carryIn: [{ ...root, date: START }] })).toBe(false);
+    expect(bad(w.household.ahead, { carryIn: [{ ...root, date: addDays(START, -8) }] })).toBe(
+      false,
+    );
+    expect(bad(w.household.ahead, { carryIn: [{ ...root, recipeId: 'bank:x' }] })).toBe(false);
+    expect(bad(w.household.ahead, { carryIn: [{ ...root, key: S(0, 'lunch') }] })).toBe(false);
+    expect(bad(w.household.ahead, { carryIn: [root, root] })).toBe(false);
+    expect(bad(w.household.ahead, { carryIn: [{ ...root, extra: 1 }] })).toBe(false);
+  });
+
+  it('a person doc may key a serving next week, never later', () => {
+    const serving = { key: S(8, 'lunch'), scale: 1, gaps: [], fit: 'within', why: ['fitsSlot'] };
+    const doc = { v: 1, meals: [], servings: [serving], ruleShort: [] };
+    expect(loadPersonWeekDoc(doc, A, START).ok).toBe(true);
+    const late = { ...doc, servings: [{ ...serving, key: S(14, 'lunch') }] };
+    expect(loadPersonWeekDoc(late, A, START).ok).toBe(false);
+  });
+
+  it('W’s list buys the meals ahead (their root is in W)', () => {
+    const contents = new Map<string, RecipeContent>(
+      POOL.map((r) => [
+        r.id,
+        {
+          v: 1,
+          name: r.id,
+          servings: 2,
+          meals: ['lunch', 'dinner'],
+          totalMinutes: 15,
+          activeMinutes: 10,
+          effort: 'easy',
+          equipment: [],
+          protein: 'fish',
+          tags: [],
+          ingredients: [{ key: 'a', name: 'Rice', qty: 100, unit: 'g', foodId: 'f-rice' }],
+          steps: ['x'],
+        } as unknown as RecipeContent,
+      ]),
+    );
+    const demand = (meals: readonly PlannedMeal[]) =>
+      weekDemand({
+        from: START,
+        meals,
+        servings: w.household.servings,
+        personalMeals: [],
+        recipes: contents,
+        guests: [],
+      }).demand.reduce((s, d) => s + (d.qty ?? 0), 0);
+    const ahead = w.household.ahead ?? [];
+    expect(demand([...w.household.meals, ...ahead])).toBeGreaterThan(demand(w.household.meals));
+  });
+});
+
+describe('W+1 takes over the meals ahead (032e AC10)', () => {
+  const w = stored(weekW());
+
+  it('each meal ahead still a W+1 cell becomes a fixed leftover resolved through carryIn', () => {
+    const next = weekNext(w.household);
+    const carried = next.household.meals.filter((m) => m.leftoverOf?.startsWith(START.slice(0, 8)));
+    const ahead = w.household.ahead ?? [];
+    expect(carried.map((m) => m.key).sort()).toEqual(ahead.map((m) => m.key).sort());
+    for (const m of carried) {
+      const a = ahead.find((x) => x.key === m.key);
+      expect(m).toMatchObject({ recipeId: a?.recipeId, leftoverOf: a?.leftoverOf, cooksFor: [] });
+    }
+    expect(next.household.carryIn).toEqual(carryRootsOf(w.household));
+    expect(loadWeekDoc(next.household, MEMBER_IDS)).toMatchObject({ ok: true });
+    expect(isWeekValid(checkAll(...forCheck(next.household, next.persons), next.inp))).toBe(true);
+    expect(carryDrift(w.household, next.household)).toBe(false);
+  });
+
+  it('W+1’s list does not buy the carried leftovers again', () => {
+    const next = weekNext(w.household);
+    const carriedKeys = new Set(
+      next.household.meals.filter((m) => m.why.includes('leftover')).map((m) => m.key),
+    );
+    const counted = (carryIn: PlannerInput['carryIn']) =>
+      weekDemand({
+        from: NEXT,
+        meals: next.household.meals.filter((m) => carriedKeys.has(m.key)),
+        servings: next.household.servings,
+        personalMeals: [],
+        recipes: new Map(),
+        guests: [],
+        ...(carryIn ? { carryIn } : {}),
+      }).missingRecipes;
+    // Without carryIn each carried leftover would be bought (here: counted as a missing recipe).
+    expect(counted(undefined)).toBeGreaterThan(0);
+    expect(counted(next.household.carryIn)).toBe(0);
+  });
+
+  it('an unmatched meal ahead is dropped; a refused one is cooked fresh instead', () => {
+    // A is out on next Monday lunch: that cell becomes B's individual cell, so it does not match.
+    const outMonday = shift(
+      days([A, B], (i) => (i === 0 ? { lunch: { diners: [B], out: [A], cook: B } } : {})),
+    );
+    const next = weekNext(w.household, { days: outMonday });
+    expect(next.household.meals.some((m) => m.key === S(7, 'lunch'))).toBe(false);
+    const fresh = next.household.meals.find(
+      (m) => m.key === cellKey(addDays(START, 7), 'lunch', 'individual', B),
+    );
+    expect(fresh?.leftoverOf).toBeNull();
+    // B no longer accepts leftovers: every shared carried leftover is dropped, the week still
+    // generates, and no meal of B's is a leftover.
+    const declined = weekNext(w.household, {
+      eaters: [eater(A), eater(B, { acceptsLeftovers: false })],
+    });
+    expect(declined.household.meals.filter((m) => m.leftoverOf !== null)).toEqual([]);
+    expect(
+      isWeekValid(checkAll(...forCheck(declined.household, declined.persons), declined.inp)),
+    ).toBe(true);
+  });
+
+  it('drift: true once W’s meals ahead change after W+1 was generated', () => {
+    const next = weekNext(w.household);
+    const swapped: WeekDoc = {
+      ...w.household,
+      meals: w.household.meals.map((m) =>
+        m.key === S(6, 'dinner') ? { ...m, recipeId: 'r-015' } : m,
+      ),
+      ahead: (w.household.ahead ?? []).map((m) =>
+        m.leftoverOf === S(6, 'dinner') ? { ...m, recipeId: 'r-015' } : m,
+      ),
+    };
+    expect(carryDrift(swapped, next.household)).toBe(true);
+    expect(carryDrift({ ...w.household, ahead: [] }, next.household)).toBe(true);
+    expect(carryDrift(null, next.household)).toBe(true);
+    // A W+1 generated before W had meals ahead drifts once W has them.
+    const early = weekNext(null);
+    expect(early.household.carryIn).toBeUndefined();
+    expect(carryDrift(null, early.household)).toBe(false);
+    expect(carryDrift(w.household, early.household)).toBe(true);
+  });
+
+  it('a swap of a carried leftover in W+1 detaches it (the gate resolves carryIn)', () => {
+    const next = weekNext(w.household);
+    const key = S(7, 'lunch');
+    expect(next.household.meals.find((m) => m.key === key)?.leftoverOf).not.toBeNull();
+    const [pick] = swapOptions(next.inp, next.household, next.persons, key, A) ?? [];
+    expect(pick).toBeDefined();
+    const r = applySwap(next.inp, next.household, next.persons, MEMBER_IDS, key, A, pick ?? '', {});
+    if (!r.ok) throw new Error(r.error);
+    expect(r.household.meals.find((m) => m.key === key)?.leftoverOf).toBeNull();
+    expect(r.household.carryIn).toEqual(next.household.carryIn);
+    expect(loadWeekDoc(r.household, MEMBER_IDS).ok).toBe(true);
+    // Without carryIn the gate cannot resolve the carried leftovers.
+    const blind = { ...next.inp, carryIn: [] };
+    expect(isWeekValid(checkAll(...forCheck(next.household, next.persons), blind))).toBe(false);
+  });
+});
+
+describe('swap and projection with meals ahead (032e)', () => {
+  const inp = weekW();
+  const w = stored(inp);
+
+  it('swapping a Sunday cook moves its meals ahead and their servings', () => {
+    const cook = w.household.meals.find((m) => m.key === S(6, 'dinner'));
+    const ahead = (w.household.ahead ?? []).filter((m) => m.leftoverOf === S(6, 'dinner'));
+    expect(ahead.length).toBeGreaterThan(0);
+    const pick = POOL.find(
+      (r) => r.id !== cook?.recipeId && !w.household.meals.some((m) => m.recipeId === r.id),
+    );
+    const r = applySwap(
+      inp,
+      w.household,
+      w.persons,
+      MEMBER_IDS,
+      S(6, 'dinner'),
+      A,
+      pick?.id ?? '',
+      {},
+    );
+    if (!r.ok) throw new Error(r.error);
+    for (const a of ahead)
+      expect(r.household.ahead?.find((m) => m.key === a.key)?.recipeId).toBe(pick?.id);
+    expect(loadWeekDoc(r.household, MEMBER_IDS).ok).toBe(true);
+    const served = r.household.servings.filter((s) => ahead.some((a) => a.key === s.mealKey));
+    expect(served.length).toBe(ahead.length * 2);
+  });
+
+  it('a shared cook’s cooksFor hides a hidden meal ahead; the view keeps servings in the week', () => {
+    // B's lunch box next Monday is a leftover of Sunday dinner; B hides meal names.
+    const box = cellKey(addDays(START, 7), 'lunch', 'lunchbox', B);
+    const sunday = w.household.meals.find((m) => m.key === S(6, 'dinner'));
+    if (!sunday) throw new Error('fixture');
+    const doc: WeekDoc = {
+      ...w.household,
+      meals: w.household.meals.map((m) =>
+        m.key === sunday.key ? { ...m, cooksFor: [...m.cooksFor, box] } : m,
+      ),
+      ahead: [
+        ...(w.household.ahead ?? []),
+        {
+          ...sunday,
+          key: box,
+          date: addDays(START, 7),
+          meal: 'lunch',
+          kind: 'lunchbox',
+          eaters: [B],
+          leftoverOf: sunday.key,
+          cooksFor: [],
+          why: ['leftover'],
+        },
+      ],
+    };
+    const members = [
+      { id: A, displayName: 'A', sharing: DEFAULT_SHARING },
+      { id: B, displayName: 'B', sharing: { ...DEFAULT_SHARING, personalMeals: false } },
+    ];
+    const seenByA = weekViewFor(A, doc, null, members).meals.find((m) => m.key === sunday.key);
+    expect(seenByA?.cooksFor).not.toContain(box);
+    const seenByB = weekViewFor(B, doc, null, members).meals.find((m) => m.key === sunday.key);
+    expect(seenByB?.cooksFor).toContain(box);
+    const mine = weekViewFor(A, w.household, null, members).mine.servings;
+    expect(mine.every((s) => w.household.meals.some((m) => m.key === s.mealKey))).toBe(true);
+  });
+});

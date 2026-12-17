@@ -2,6 +2,7 @@ import type { CookingRhythm, DayContext, PersonId } from '../context/types';
 import type { IsoDate } from '../dates';
 import type { SharingPrefs } from '../household/visibility';
 import type {
+  CarryRoot,
   CellKind,
   PersonalMeal,
   PersonalSlot,
@@ -61,6 +62,19 @@ export interface WeekDoc {
    * current rhythm.
    */
   readonly leftoverRhythm?: LeftoverRhythm;
+  /**
+   * 032e: next week's cells planned as leftovers of this week's cooks (dated `start + 7` to
+   * `start + 13`, `leftoverOf` a cell of this week, never a bank ref). This week's list buys them;
+   * `servings` may key them. Absent means none.
+   */
+  readonly ahead?: readonly PlannedMeal[];
+  /**
+   * 032e: the cooks of the week before that its meals ahead came from, as they were when this week
+   * was generated (sorted by key). Carried leftovers (`leftoverOf` one of these keys) resolve
+   * through it, and a difference from the week before's current meals ahead is drift. Absent
+   * means none.
+   */
+  readonly carryIn?: readonly CarryRoot[];
 }
 
 /** The part of the cooking rhythm that judges a leftover's age (032c week snapshot). */

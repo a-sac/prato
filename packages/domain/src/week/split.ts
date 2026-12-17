@@ -1,6 +1,7 @@
 import type { DayContext, MealContext, PersonId } from '../context/types';
 import type { IsoDate } from '../dates';
 import type {
+  CarryRoot,
   CheckedMeal,
   CheckedPersonalMeal,
   PersonalMeal,
@@ -29,6 +30,10 @@ function plannedMeal(m: PlannedMeal): PlannedMeal {
     why: [...m.why],
     ...(m.unfilled === undefined ? {} : { unfilled: m.unfilled }),
   };
+}
+
+function carryRoot(c: CarryRoot): CarryRoot {
+  return { key: c.key, date: c.date, meal: c.meal, eaters: [...c.eaters], recipeId: c.recipeId };
 }
 
 function householdServing(s: HouseholdServing): HouseholdServing {
@@ -77,6 +82,8 @@ function serving(s: Serving): Serving {
  * (personal meals, private servings, `ruleShort`). `days` are the planner input's days.
  * `eatsLeftovers` (032c) is each member's preference at generation, snapshotted in their own doc;
  * `leftoverRhythm` (032c) the household's fridge days and freezer use, snapshotted in the week.
+ * 032e: the draft's meals ahead are stored as `ahead`, and `carryIn` (the week before's cooks this
+ * week's carried leftovers come from) as a snapshot; both only when not empty.
  */
 export function splitDraft(
   draft: WeekPlanDraft,
@@ -84,6 +91,7 @@ export function splitDraft(
   servings: readonly HouseholdServing[],
   eatsLeftovers: Readonly<Record<PersonId, boolean>> = {},
   leftoverRhythm?: LeftoverRhythm,
+  carryIn: readonly CarryRoot[] = [],
 ): { household: WeekDoc; persons: Record<PersonId, PersonWeekDoc> } {
   const household: WeekDoc = {
     v: WEEK_DOC_VERSION,
@@ -107,6 +115,8 @@ export function splitDraft(
     },
     approvedBy: [],
     approvedAt: null,
+    ...(draft.ahead && draft.ahead.length > 0 ? { ahead: draft.ahead.map(plannedMeal) } : {}),
+    ...(carryIn.length > 0 ? { carryIn: carryIn.map(carryRoot) } : {}),
     ...(leftoverRhythm
       ? {
           leftoverRhythm: {
@@ -150,17 +160,20 @@ function mealContext(m: MealContext): MealContext {
   };
 }
 
-/** The stored docs as `checkAll` arguments: `checkAll(...forCheck(doc, persons), input)`. */
+/**
+ * The stored docs as `checkAll` arguments: `checkAll(...forCheck(doc, persons), input)`. The meals
+ * ahead (032e) are judged with the week; pass `input.carryIn` from the doc's `carryIn`.
+ */
 export function forCheck(
-  doc: Pick<WeekDoc, 'meals'>,
+  doc: Pick<WeekDoc, 'meals' | 'ahead'>,
   persons: Readonly<Record<PersonId, Pick<PersonWeekDoc, 'meals'>>>,
 ): readonly [
-  { readonly meals: readonly CheckedMeal[] },
+  { readonly meals: readonly CheckedMeal[]; readonly ahead?: readonly CheckedMeal[] },
   Readonly<Record<PersonId, readonly CheckedPersonalMeal[]>>,
 ] {
   const personal: Record<PersonId, readonly CheckedPersonalMeal[]> = {};
   for (const [id, p] of Object.entries(persons)) personal[id] = p.meals;
-  return [{ meals: doc.meals }, personal];
+  return [doc.ahead ? { meals: doc.meals, ahead: doc.ahead } : { meals: doc.meals }, personal];
 }
 
 /**
