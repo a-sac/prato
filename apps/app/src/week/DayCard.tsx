@@ -4,6 +4,7 @@ import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
+import { NoticeBox } from '@/components/notice';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
 import { cn } from '@/lib/utils';
 import type { MealName, PersonalSlotMeal, WeekCell, WeekMember, WeekView } from './api.ts';
@@ -205,7 +206,15 @@ function Cell({
           </span>
         ) : null}
         {leftover?.state === 'expired' ? (
-          <span className="text-sm font-semibold">{t('screens.week.leftoverExpired')}</span>
+          <div role="status">
+            <NoticeBox tone="warning">
+              {t(
+                swappable && onSwap
+                  ? 'screens.week.leftoverExpired'
+                  : 'screens.week.leftoverExpiredView',
+              )}
+            </NoticeBox>
+          </div>
         ) : null}
         {more ? <span className="text-sm text-ink-muted">{t(more.key, more.vars)}</span> : null}
         {guests ? <GuestChip guests={guests} /> : null}

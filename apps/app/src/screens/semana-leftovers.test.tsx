@@ -97,7 +97,20 @@ describe('leftover-label (032d)', () => {
     const l = leftoverLabel(w, box);
     expect(l?.state).toBe('fridge');
     expect(l?.from.key).toBe('screens.week.leftoverFromDinner');
-    expect(l && t(l.from.day)).toMatch(/^(segunda|terça|quarta|quinta|sexta|sábado|domingo)$/);
+    expect(l && t(l.from.day)).toBe('segunda');
+    expect(l && t(l.from.key, { day: t(l.from.day) })).toBe('Sobras do jantar de segunda');
+  });
+
+  it('maps a Sunday root and a lunch root to the exact weekday and meal', () => {
+    const w = leftoverWeek();
+    const sunday: WeekCell = { ...mealAt(w, 0), date: day(6), key: `${day(6)}:dinner:shared:all` };
+    const box: WeekCell = { ...mealAt(w, 1), date: day(6), leftoverOf: sunday.key };
+    const sun = leftoverLabel({ ...w, meals: [sunday, box] }, box);
+    expect(sun && t(sun.from.key, { day: t(sun.from.day) })).toBe('Sobras do jantar de domingo');
+    const lunchRoot: WeekCell = { ...sunday, meal: 'lunch', key: `${day(0)}:lunch:shared:all` };
+    const lunchBox: WeekCell = { ...box, leftoverOf: lunchRoot.key };
+    const l = leftoverLabel({ ...w, meals: [{ ...lunchRoot, date: day(0) }, lunchBox] }, lunchBox);
+    expect(l && t(l.from.key, { day: t(l.from.day) })).toBe('Sobras do almoço de segunda');
   });
 
   it('is frozen only with the week snapshot freezer, a freezes dish and age <= 7', () => {
@@ -145,7 +158,7 @@ describe('Semana leftovers (032d AC9)', () => {
   it('shows Sobras, the origin line and Fazer a mais, axe clean', async () => {
     await setup(fakeWeek({ [starts.this]: leftoverWeek() }));
     expect(await main().findByText(t('screens.week.leftover'))).toBeVisible();
-    expect(main().getByText(/^Sobras do jantar de /)).toBeVisible();
+    expect(main().getByText('Sobras do jantar de segunda')).toBeVisible();
     expect(main().getByText(t('screens.week.cooksMoreOne'))).toBeVisible();
     expect((await axe.run(document.body, axeOpts)).violations).toEqual([]);
   });
@@ -156,12 +169,24 @@ describe('Semana leftovers (032d AC9)', () => {
     await setup(fakeWeek({ [starts.this]: frozen }));
     expect(await main().findByText(new RegExp(t('screens.week.frozen')))).toBeVisible();
     cleanup();
-    await setup(
-      fakeWeek({
-        [starts.this]: leftoverWeek({ leftoverRhythm: { fridgeDays: 2, useFreezer: false } }, 5),
-      }),
-    );
-    expect(await main().findByText(t('screens.week.leftoverExpired'))).toBeVisible();
+    const expired = leftoverWeek({ leftoverRhythm: { fridgeDays: 2, useFreezer: false } }, 5);
+    await setup(fakeWeek({ [starts.this]: expired }));
+    // Ana's own box: swappable, so the notice carries the imperative.
+    const own = await main().findByText(t('screens.week.leftoverExpired'));
+    expect(own.closest('[data-tone="warning"]')).not.toBeNull();
+    expect(own.closest('[role="status"]')).not.toBeNull();
+    cleanup();
+    // Rui's view of the same box (another member's lunch box): no swap, so no instruction.
+    const others = leftoverWeek({ leftoverRhythm: { fridgeDays: 2, useFreezer: false } }, 5);
+    others.meals[1] = {
+      ...mealAt(others, 1),
+      eaters: ['p-b'],
+      key: `${day(5)}:lunch:lunchbox:p-b`,
+    };
+    await setup(fakeWeek({ [starts.this]: others }));
+    const notice = await main().findByText(t('screens.week.leftoverExpiredView'));
+    expect(notice.closest('[data-tone="warning"]')).not.toBeNull();
+    expect(main().queryByText(t('screens.week.leftoverExpired'))).toBeNull();
   });
 
   it('shows the swap notes in the sheet', async () => {
@@ -174,5 +199,20 @@ describe('Semana leftovers (032d AC9)', () => {
     await userEvent.click(await main().findByRole('button', { name: lbl }));
     const sheet = await screen.findByRole('dialog', { name: t('screens.week.swap.title') });
     expect(within(sheet).getByText(t('screens.week.swapSourceNote'))).toBeVisible();
+  });
+
+  it('shows the leftover swap note when swapping the leftover row itself', async () => {
+    const w = leftoverWeek();
+    const box = mealAt(w, 1);
+    // Make the box swappable by the viewer: a shared cell.
+    w.meals[1] = { ...box, kind: 'shared', eaters: ['p-a', 'p-b'] };
+    await setup(fakeWeek({ [starts.this]: w }));
+    const lbl = t('screens.week.swap.swapFor', {
+      meal: t('screens.week.lunch').toLocaleLowerCase('pt-PT'),
+      day: dayLabel(day(1)),
+    });
+    await userEvent.click(await main().findByRole('button', { name: lbl }));
+    const sheet = await screen.findByRole('dialog', { name: t('screens.week.swap.title') });
+    expect(within(sheet).getByText(t('screens.week.swapLeftoverNote'))).toBeVisible();
   });
 });

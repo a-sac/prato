@@ -296,6 +296,7 @@ export const ptPT = {
       leftoverFromDinner: 'Sobras do jantar de {day}',
       frozen: 'Do congelador',
       leftoverExpired: 'Sobras fora do prazo de conservação. Troca esta refeição.',
+      leftoverExpiredView: 'Sobras fora do prazo de conservação.',
       cooksMoreOne: 'Fazer a mais: dá para mais uma refeição.',
       cooksMore: 'Fazer a mais: dá para mais {n} refeições.',
       swapSourceNote: 'As refeições com sobras deste prato mudam também.',
