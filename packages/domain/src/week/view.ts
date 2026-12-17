@@ -82,6 +82,11 @@ export function weekViewFor(
       ...(v.cooksFor === undefined ? {} : { cooksFor: v.cooksFor.filter((k) => !hidden.has(k)) }),
     };
   });
+  // 032e: the origins of carried leftovers the viewer sees (a cut link names nothing).
+  const linked = new Set(meals.flatMap((m) => (m.leftoverOf ? [m.leftoverOf] : [])));
+  const carried = (doc.carryIn ?? [])
+    .filter((r) => linked.has(r.key))
+    .map((r) => ({ key: r.key, date: r.date, meal: r.meal }));
   const weekKeys = new Set(doc.meals.map((m) => m.key));
   const mine = (ownPerson?.meals ?? []).map((m): PersonalMealView => ({
     key: m.key,
@@ -103,6 +108,7 @@ export function weekViewFor(
     listReady: status === 'aprovada',
     relaxed: doc.relaxed.length > 0,
     meals,
+    ...(carried.length > 0 ? { carried } : {}),
     guests: doc.guests ?? [],
     // The week's own meals only: servings of meals ahead (032e) belong to next week's view.
     mine: {

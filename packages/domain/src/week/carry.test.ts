@@ -323,6 +323,52 @@ describe('swap and projection with meals ahead (032e)', () => {
     expect(served.length).toBe(ahead.length * 2);
   });
 
+  it('the view names the carried roots behind visible leftovers, by key, date and meal only', () => {
+    const next = weekNext(w.household);
+    const members = MEMBER_IDS.map((id) => ({ id, displayName: id, sharing: DEFAULT_SHARING }));
+    const view = weekViewFor(A, next.household, null, members);
+    const roots = new Set(view.meals.flatMap((m) => (m.leftoverOf ? [m.leftoverOf] : [])));
+    const expected = (next.household.carryIn ?? [])
+      .filter((r) => roots.has(r.key))
+      .map((r) => ({ key: r.key, date: r.date, meal: r.meal }));
+    expect(expected.length).toBeGreaterThan(0);
+    expect(view.carried).toEqual(expected);
+    // A week with nothing carried has no `carried` at all (unchanged bytes).
+    expect(weekViewFor(A, w.household, null, members)).not.toHaveProperty('carried');
+  });
+
+  it('a carried root behind a leftover the viewer may not see is never named', () => {
+    const root = {
+      key: S(-1, 'dinner'),
+      date: addDays(START, -1),
+      meal: 'dinner' as const,
+      eaters: [B],
+      recipeId: 'r-000',
+    };
+    const box: PlannedMeal = {
+      key: cellKey(START, 'lunch', 'lunchbox', B),
+      date: START,
+      meal: 'lunch',
+      kind: 'lunchbox',
+      eaters: [B],
+      cook: null,
+      minutes: 0,
+      recipeId: 'r-000',
+      leftoverOf: root.key,
+      cooksFor: [],
+      why: ['leftover'],
+    };
+    const doc: WeekDoc = { ...w.household, meals: [box], ahead: [], carryIn: [root] };
+    const members = [
+      { id: A, displayName: 'A', sharing: DEFAULT_SHARING },
+      { id: B, displayName: 'B', sharing: { ...DEFAULT_SHARING, personalMeals: false } },
+    ];
+    expect(weekViewFor(A, doc, null, members)).not.toHaveProperty('carried');
+    expect(weekViewFor(B, doc, null, members).carried).toEqual([
+      { key: root.key, date: root.date, meal: 'dinner' },
+    ]);
+  });
+
   it('a shared cook’s cooksFor hides a hidden meal ahead; the view keeps servings in the week', () => {
     // B's lunch box next Monday is a leftover of Sunday dinner; B hides meal names.
     const box = cellKey(addDays(START, 7), 'lunch', 'lunchbox', B);

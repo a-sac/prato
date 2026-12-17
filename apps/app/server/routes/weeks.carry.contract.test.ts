@@ -77,6 +77,7 @@ interface View {
   drift: boolean;
   carryDrift: boolean;
   meals: { key: string; leftoverOf?: string | null; cooksFor?: string[] }[];
+  carried?: unknown[];
 }
 const view = async (res: Response): Promise<View> => {
   const w = ((await res.json()) as { week: View | null }).week;
@@ -181,6 +182,12 @@ describe('032e AC10 a Sunday batch covers next Monday to Wednesday', () => {
     );
     expect(carried.map((m) => m.key).sort()).toEqual([...ahead].sort());
     expect(next.carryDrift).toBe(false);
+    // The body names each carried leftover's origin by key, date and meal only (labels).
+    const roots = [...new Set(carried.map((m) => m.leftoverOf))].sort();
+    expect(next.carried?.map((r) => (r as { key: string }).key)).toEqual(roots);
+    for (const r of next.carried ?? [])
+      expect(Object.keys(r as object).sort()).toEqual(['date', 'key', 'meal']);
+    expect((await get(THIS)).carried).toBeUndefined();
     const carriedQty = await listQty(NEXT);
     // Twin: the same meals cooked fresh in W+1 would be bought there.
     const fresh: WeekDoc = {

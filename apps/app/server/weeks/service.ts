@@ -130,6 +130,8 @@ export interface WeekBody {
   /** The fridge days and freezer use the week was generated with (032c); labels judge age by it. */
   leftoverRhythm?: { fridgeDays: number; useFreezer: boolean };
   meals: unknown[];
+  /** 032e: origins (key, date, meal) of the carried leftovers this viewer sees; absent if none. */
+  carried?: { key: string; date: IsoDate; meal: string }[];
   /** Household data: every entry for every member (036 AC7). */
   guests: unknown[];
   mine: {
@@ -316,6 +318,7 @@ async function viewOf(
         }
       : {}),
     meals: [...view.meals],
+    ...(view.carried ? { carried: view.carried.map((r) => ({ ...r })) } : {}),
     guests: [...view.guests],
     mine: { meals: [...view.mine.meals], servings: view.mine.servings, fits },
   };

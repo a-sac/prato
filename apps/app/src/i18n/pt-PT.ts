@@ -299,6 +299,8 @@ export const ptPT = {
       leftoverExpiredView: 'Sobras fora do prazo de conservação.',
       cooksMoreOne: 'Fazer a mais: dá para mais uma refeição.',
       cooksMore: 'Fazer a mais: dá para mais {n} refeições.',
+      cooksMoreNextWeekOne: 'Inclui uma refeição da próxima semana.',
+      cooksMoreNextWeek: 'Inclui {n} refeições da próxima semana.',
       swapSourceNote: 'As refeições com sobras deste prato mudam também.',
       swapLeftoverNote: 'Ao trocar, esta refeição passa a ser cozinhada na hora.',
       noSuggestion: 'Sem sugestão para esta refeição.',

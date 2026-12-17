@@ -1,4 +1,4 @@
-import type { CookingRhythm, DayContext, PersonId } from '../context/types';
+import type { CookingRhythm, DayContext, Meal, PersonId } from '../context/types';
 import type { IsoDate } from '../dates';
 import type { SharingPrefs } from '../household/visibility';
 import type {
@@ -122,6 +122,13 @@ export interface PersonalMealView {
 }
 
 /** The pure part of `GET /api/weeks/:start` (the server adds `rev`, `drift` and recipe names). */
+/** A carried leftover's origin as a view shows it (032e): never its eaters or dish. */
+export interface CarriedRoot {
+  readonly key: string;
+  readonly date: IsoDate;
+  readonly meal: Meal;
+}
+
 export interface WeekView {
   readonly start: IsoDate;
   readonly status: WeekStatus;
@@ -134,6 +141,12 @@ export interface WeekView {
   readonly listReady: boolean;
   readonly relaxed: boolean;
   readonly meals: readonly WeekMealView[];
+  /**
+   * 032e: the week before's cooks that a visible leftover of this view comes from (`leftoverOf` one
+   * of these keys), by key, date and meal only, so a carried leftover is labelled with its origin.
+   * Absent when there is none.
+   */
+  readonly carried?: readonly CarriedRoot[];
   /** Guests of every meal: household data, the same for every member. */
   readonly guests: readonly MealGuests[];
   readonly mine: {
