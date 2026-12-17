@@ -18,6 +18,8 @@ export interface SwapRequest {
   key: string;
   /** "Trocar {meal} de {day}": names the meal being swapped. */
   label: string;
+  /** Explanations shown above the options (032d): leftovers that follow, or a fresh cook. */
+  notes?: MessageKey[];
 }
 
 type State = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; options: SwapOption[] };
@@ -98,6 +100,11 @@ export function SwapSheet({
                   {t('screens.week.swap.close')}
                 </AriaButton>
               </div>
+              {request.notes?.map((n) => (
+                <p key={n} className="text-sm text-ink-muted">
+                  {t(n)}
+                </p>
+              ))}
               {refusal ? (
                 <div ref={refusalRef} tabIndex={-1} role="alert" className="outline-none">
                   <NoticeBox tone={refusal.tone}>{t(refusal.message)}</NoticeBox>
