@@ -55,7 +55,7 @@ describe('t()', () => {
 });
 
 describe('recipeTags (026f AC4)', () => {
-  it('pins the 17 pt-PT labels', () => {
+  it('pins the 18 pt-PT labels', () => {
     expect(ptPT.recipeTags).toEqual({
       packable: 'Dá para a marmita',
       freezes: 'Congela bem',
@@ -74,6 +74,7 @@ describe('recipeTags (026f AC4)', () => {
       vegetarian: 'Vegetariano',
       vegan: 'Vegan',
       spicy: 'Picante',
+      dessert: 'Sobremesa',
     });
   });
 });

@@ -55,6 +55,7 @@ export const ptPT = {
     vegetarian: 'Vegetariano',
     vegan: 'Vegan',
     spicy: 'Picante',
+    dessert: 'Sobremesa',
   },
   weekdays: {
     long: {
