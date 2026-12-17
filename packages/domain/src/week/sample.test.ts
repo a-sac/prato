@@ -219,4 +219,27 @@ describe('sampleDays (028g)', () => {
     expect(out?.meals.lunch.lunchboxes).toEqual([]);
     expect(out?.meals.dinner).toEqual(day.meals.dinner);
   });
+
+  it('three members: a meal two eat at home keeps its diners and drops the third one’s lunch box', () => {
+    const meal = (diners: string[], lunchboxes: string[] = []) => ({
+      attendance: {},
+      diners,
+      lunchboxes,
+      out: [],
+      cook: diners[0] ?? null,
+      minutes: 30,
+      quick: false,
+    });
+    const day = {
+      date: START,
+      weekday: 0 as const,
+      holiday: false,
+      away: false,
+      meals: { lunch: meal(['a', 'b'], ['c']), dinner: meal(['c'], ['a']) },
+    };
+    const [out] = sampleDays([day], 3);
+    expect(out?.meals.lunch).toEqual({ ...day.meals.lunch, lunchboxes: [] });
+    expect(out?.meals.dinner.diners).toEqual([]);
+    expect(out?.meals.dinner.lunchboxes).toEqual([]);
+  });
 });

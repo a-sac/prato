@@ -48,6 +48,7 @@ import { mcpRoutes } from './mcp/routes.ts';
 
 import type { FoodReference } from './foods/catalog.ts';
 import { preparedBank } from './recipes/bank.ts';
+import { keyedSampleSeed } from './weeks/service.ts';
 import type { PreparedRecipe } from './recipes/store.ts';
 
 export interface AppOptions {
@@ -317,6 +318,8 @@ export function createApp({
       reference: recipeReference ?? foodReference,
       bank: weekBank,
       sampleLimit: db ? (personId) => hitSampleRateLimit(db, personId, clock().getTime()) : null,
+      // 028g (ADR-110): keyed with the Better Auth secret; without auth, a per-instance random key.
+      sampleSeed: keyedSampleSeed(authConfig?.secret ?? crypto.getRandomValues(new Uint8Array(32))),
     }),
   );
 

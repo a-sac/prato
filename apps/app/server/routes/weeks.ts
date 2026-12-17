@@ -18,6 +18,7 @@ import {
   options,
   readWeek,
   sample,
+  type SampleSeed,
   setGuestsFor,
   swap,
   StoredWeekInvalid,
@@ -34,6 +35,8 @@ export interface WeekRouteDeps extends WeekDeps {
   requireScope: MiddlewareHandler<ScopeEnv>;
   /** The per-person bucket of `GET /sample` (028g AC15); `null` without a DB. */
   sampleLimit: ((personId: string) => Promise<RateLimitResult>) | null;
+  /** The sample's keyed seed (028g, ADR-110): never reproducible without the server secret. */
+  sampleSeed: SampleSeed;
 }
 
 type C = Context<ScopeEnv>;
@@ -106,7 +109,7 @@ function answer(c: C, r: WeekOutcome, ok: 200 | 201 = 200): Response {
   );
 }
 
-export function weekRoutes({ requireScope, sampleLimit, ...deps }: WeekRouteDeps) {
+export function weekRoutes({ requireScope, sampleLimit, sampleSeed, ...deps }: WeekRouteDeps) {
   const app = new Hono<ScopeEnv>();
   app.use('*', async (c, next) => {
     c.header('cache-control', 'no-store');
@@ -124,7 +127,7 @@ export function weekRoutes({ requireScope, sampleLimit, ...deps }: WeekRouteDeps
         return c.json({ code: 'RATE_LIMITED' }, 429);
       }
     }
-    return guarded(c, async () => c.json(await sample(c.var.sdb, deps)));
+    return guarded(c, async () => c.json(await sample(c.var.sdb, deps, sampleSeed)));
   });
 
   app.get('/:start', (c) =>

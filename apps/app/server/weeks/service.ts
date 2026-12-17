@@ -5,6 +5,7 @@
  * `sdb.weekPlanning`. Stored docs are untrusted until `load*` accepts them; every generated week
  * passes the full `checkAll` gate before any write. The response is the caller's projection only.
  */
+import { createHmac } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   adoptBankRefs,
@@ -21,7 +22,6 @@ import {
   forCheck,
   generateWeek,
   guestCell,
-  hashString,
   type GuestsInput,
   type HouseholdContext,
   type HouseholdServing,
@@ -570,8 +570,10 @@ export async function generate(
 
 /**
  * Generate's pipeline up to the split documents, writing nothing (shared by `generate` and the
- * 028g sample): the planner input, the draft from today on with no-plan portions, servings, the
- * split and the `checkAll` gate. `null` when no household recipe exists (`NO_RECIPES`).
+ * 028g sample): the planner input, the draft from today on with no-plan portions, servings and
+ * the split. It runs no `checkAll`: each caller gates the result itself before using it. `null`
+ * when no household recipe exists (`NO_RECIPES`). The sample passes `cellsOf` (its shared cells)
+ * and `stableDraws` (ADR-110); generate passes neither.
  */
 async function draftWeek(
   sdb: ScopedDb,
@@ -580,7 +582,13 @@ async function draftWeek(
   memberIds: readonly PersonId[],
   today: IsoDate,
   deps: WeekDeps,
-  cellsOf: (days: PlannerInput['days']) => PlannerInput['days'] = (days) => days,
+  {
+    cellsOf = (days) => days,
+    stableDraws = false,
+  }: {
+    cellsOf?: (days: PlannerInput['days']) => PlannerInput['days'];
+    stableDraws?: boolean;
+  } = {},
 ) {
   const planned = await plannerInputOf(
     sdb,
@@ -596,6 +604,7 @@ async function draftWeek(
   // member's own person doc, which later edit gates read (a change in Eu applies to new weeks).
   const input: PlannerInput = {
     ...planned.input,
+    ...(stableDraws ? { stableDraws: true } : {}),
     eaters: planned.input.eaters.map((e) => ({
       ...e,
       acceptsLeftovers: leftovers[e.memberId] ?? true,
@@ -630,18 +639,30 @@ async function draftWeek(
   return { input, rows: planned.rows, draft, split, persons };
 }
 
-/** The sample's seed (028g AC15): from the week's start only, so it changes with answers, not by chance. */
-export const sampleSeed = (start: IsoDate): number => hashString(`sample:${start}`);
+/** The sample's seed for a household and week (028g AC15, ADR-110). */
+export type SampleSeed = (householdId: string, start: IsoDate) => number;
+
+/**
+ * HMAC-SHA256(`key`, `householdId:start`) as a uint32 (ADR-110 amendment): stable per household and
+ * week, so the sample changes with answers and not by chance, yet nobody without the server secret
+ * can replay the planner offline to test a guess about the other member's private prefs.
+ */
+export function keyedSampleSeed(key: string | Uint8Array): SampleSeed {
+  return (householdId, start) =>
+    createHmac('sha256', key).update(`${householdId}:${start}`).digest().readUInt32BE(0);
+}
 
 /**
  * `GET /api/weeks/sample` (028g AC15): a dry run of generate for next Monday that stores nothing,
  * planned on shared meals only and projected onto them as names (`sampleDays`, `sampleView`; a
- * one-person household's own cells). `{ empty: true }` where generate would
- * answer `NO_RECIPES`. A member's stored doc that fails to load fails closed (500), as in generate.
+ * one-person household's own cells), with the household's keyed seed (`seedOf`). `{ empty: true }`
+ * where generate would answer `NO_RECIPES`. A member's stored doc that fails to load, or a draft
+ * that fails `checkAll`, fails closed (500), as in generate.
  */
 export async function sample(
   sdb: ScopedDb,
   deps: WeekDeps,
+  seedOf: SampleSeed,
 ): Promise<SampleWeek | { readonly empty: true }> {
   const today = deps.today();
   const start = addDays(weekStart(today), 7);
@@ -649,9 +670,13 @@ export async function sample(
   const memberIds = members.map((m) => m.id);
   // Shared meals only (all of a one-person household's): the other member's prefs that touch only
   // their own single-eater cells never reach the planner, so they cannot move the shared picks.
-  const drafted = await draftWeek(sdb, start, sampleSeed(start), memberIds, today, deps, (days) =>
-    sampleDays(days, members.length),
-  );
+  // Draws independent of never-shown candidates (`stableDraws`): a private hard pref that removes
+  // only dishes the sample never shows cannot move a shown pick.
+  const seed = seedOf(sdb.scope.householdId, start);
+  const drafted = await draftWeek(sdb, start, seed, memberIds, today, deps, {
+    cellsOf: (days) => sampleDays(days, members.length),
+    stableDraws: true,
+  });
   if (!drafted) return { empty: true };
   const { input, rows, draft, split, persons } = drafted;
   if (!isWeekValid(checkAll(...forCheck(split, persons), input))) throw new WeekGenerateInvalid();

@@ -303,6 +303,8 @@ export function validatePlannerInput(input: unknown): PlannerValidation {
     }
 
   num(root.seed, 'seed', B.seed, true);
+  if (root.stableDraws !== undefined && typeof root.stableDraws !== 'boolean')
+    err('badShape', 'stableDraws');
   const novelty = obj(root.novelty, 'novelty');
   if (novelty) {
     num(novelty.maxNew, 'novelty.maxNew', B.maxNew, true);
