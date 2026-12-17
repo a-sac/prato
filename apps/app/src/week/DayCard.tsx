@@ -1,15 +1,18 @@
 import { homeCellKey } from '@prato/domain';
 import { Link } from '@tanstack/react-router';
+import { Recycle } from 'lucide-react';
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { t } from '@/i18n';
 import type { MessageKey } from '@/i18n';
+import { NoticeBox } from '@/components/notice';
 import { nativeNeutralButtonClass } from '@/components/button-classes';
 import { cn } from '@/lib/utils';
 import type { MealName, PersonalSlotMeal, WeekCell, WeekMember, WeekView } from './api.ts';
 import type { SwapRequest } from './SwapSheet.tsx';
 import type { GuestRequest } from './GuestSheet.tsx';
 import { GuestChip } from './GuestChip.tsx';
+import { cooksMoreLine, leftoverLabel, swapNotes } from './leftover-label.ts';
 import { attendanceOf } from './attendance.ts';
 import { AttendanceChips } from './AttendanceChips.tsx';
 
@@ -54,9 +57,10 @@ function RecipeName({ week, id }: { week: WeekView; id: string }) {
   );
 }
 
-function Badge({ children }: { children: string }) {
+function Badge({ children, icon }: { children: string; icon?: ReactNode }) {
   return (
-    <span className="rounded-input border border-line bg-surface-2 px-1.5 py-0.5 text-xs font-semibold">
+    <span className="inline-flex items-center gap-1 rounded-input border border-line bg-surface-2 px-1.5 py-0.5 text-xs font-semibold">
+      {icon}
       {children}
     </span>
   );
@@ -166,6 +170,8 @@ function Cell({
     meal: lower(t(MEAL_LABEL[cell.meal])),
     day: dayLabel(cell.date),
   });
+  const leftover = leftoverLabel(week, cell);
+  const more = cooksMoreLine(cell);
   return (
     <div className="flex items-start justify-between gap-2">
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -185,6 +191,13 @@ function Cell({
               </Badge>
             ) : null}
             {cell.why.includes('quick') ? <Badge>{t('screens.week.badges.quick')}</Badge> : null}
+            {leftover ? (
+              <Badge
+                icon={<Recycle aria-hidden="true" className="size-3" data-testid="leftover-icon" />}
+              >
+                {t('screens.week.leftover')}
+              </Badge>
+            ) : null}
             {eats ? <OwnBadges week={week} mealKey={cell.key} /> : null}
           </span>
         ) : (
@@ -194,6 +207,24 @@ function Cell({
               : t('screens.week.noSuggestion')}
           </span>
         )}
+        {leftover ? (
+          <span className="text-sm text-ink-muted">
+            {t(leftover.from.key, { day: t(leftover.from.day) })}
+            {leftover.state === 'frozen' ? ` · ${t('screens.week.frozen')}` : ''}
+          </span>
+        ) : null}
+        {leftover?.state === 'expired' ? (
+          <div role="status">
+            <NoticeBox tone="warning">
+              {t(
+                swappable && onSwap
+                  ? 'screens.week.leftoverExpired'
+                  : 'screens.week.leftoverExpiredView',
+              )}
+            </NoticeBox>
+          </div>
+        ) : null}
+        {more ? <span className="text-sm text-ink-muted">{t(more.key, more.vars)}</span> : null}
         {guests ? <GuestChip guests={guests} /> : null}
       </div>
       <div className="flex min-w-0 flex-wrap justify-end gap-1.5">
@@ -227,7 +258,7 @@ function Cell({
             label={swapLabel}
             mealKey={cell.key}
             onPress={() => {
-              onSwap({ key: cell.key, label: swapLabel });
+              onSwap({ key: cell.key, label: swapLabel, notes: swapNotes(cell) });
             }}
           />
         ) : null}
