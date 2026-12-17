@@ -9,6 +9,7 @@
  */
 import { createHash } from 'node:crypto';
 import {
+  affinityOf,
   bankRef,
   defaultFoodPrefs,
   type Eater,
@@ -48,6 +49,13 @@ export type WeekConstraints = Readonly<{
   eaters: readonly Eater[];
   /** Each member's usual portion (031b), used for no-plan servings. */
   prefs: Readonly<Record<PersonId, PortionPref>>;
+  /**
+   * The household's taste (028e AC12): `affinityOf` every member's ratings, with the bank alias.
+   * Ranks cooks for shared cells only. With two members, given one's own rating the mean reveals the
+   * other's, so it never ranks a cook eaten by one member alone (personal, `individual`, `lunchbox`):
+   * those use that member's `Eater.affinity` (own ratings, ADR-110).
+   */
+  affinity: Readonly<Record<string, number>>;
   /**
    * Each member's "Como sobras reaquecidas" (032b/032c), own-row private data: the service sets
    * `Eater.acceptsLeftovers` from it at generation and snapshots each value in that member's own
@@ -246,19 +254,21 @@ export function weekPlanningOps(db: Db, scope: Scope): WeekPlanning {
       for (const r of copies) if (r.bankId !== null) alias[bankRef(r.bankId)] = r.id;
       const prefs: Record<PersonId, PortionPref> = {};
       for (const r of rows) prefs[r.id] = toPortionPref(r.portionScale);
+      const docs = memberIds.map((id) => foodPrefsOf.get(id) ?? defaultFoodPrefs());
       const leftovers: Record<PersonId, boolean> = {};
       for (const r of rows) leftovers[r.id] = toLeftoverPref(r.eatsLeftovers).eatsLeftovers;
       return brand({
         memberIds,
-        eaters: memberIds.map((id) =>
-          eaterFromPrefs(
-            id,
-            rulesOf.get(id) ?? null,
-            foodPrefsOf.get(id) ?? defaultFoodPrefs(),
+        eaters: memberIds.map((id, i) =>
+          eaterFromPrefs(id, rulesOf.get(id) ?? null, docs[i] ?? defaultFoodPrefs(), alias),
+        ),
+        prefs,
+        affinity: Object.freeze(
+          affinityOf(
+            docs.map((d) => d.taste),
             alias,
           ),
         ),
-        prefs,
         leftovers,
       });
     },

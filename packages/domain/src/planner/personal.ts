@@ -355,6 +355,8 @@ export function planPersonal(
   };
   const used = (k: string) => uses.get(k) ?? 0;
   const household = input.household.equipment;
+  // Only this person's own taste: the household mean would carry the other member's ratings (028e).
+  const taste = p.eater.affinity ?? {};
 
   const meals = plans.map((sp, n): PersonalMeal => {
     const tag = PERSONAL_SLOT_TAG[sp.slot];
@@ -389,7 +391,7 @@ export function planPersonal(
       const scale = fit?.ok ? fit.scale : 1;
       const dish = dishOf(x, sp.date, r, scale, [], false);
       if (overMax(x, dish) || smallOkFull(x, dish)) continue;
-      const affinity = input.affinity[r.id] ?? 0;
+      const affinity = taste[r.id] ?? 0;
       const soft = smallOkHit(p, r) || r.tags.some((t) => p.eater.avoidTags.includes(t));
       const kind = fit?.ok
         ? fit.unverified
@@ -461,7 +463,7 @@ export function planPersonal(
     if (best.fit && best.progress) why.push('ruleProgress');
     if (best.recipe) {
       why.push('known');
-      if ((input.affinity[best.recipe.id] ?? 0) >= Q.favouriteAffinity) why.push('favourite');
+      if ((taste[best.recipe.id] ?? 0) >= Q.favouriteAffinity) why.push('favourite');
     }
     return {
       ...base,

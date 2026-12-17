@@ -69,8 +69,9 @@ const feasibleArb: fc.Arbitrary<PlannerInput> = fc
   });
 
 /**
- * Variety limits: repeats and gaps over fresh cooks, one protein per day over every filled meal
- * except the meals of one cook (a dish and its leftovers, 032a).
+ * Variety limits, per eater-set (028e, ADR-110): repeats and gaps over fresh cooks, at most 2 fresh
+ * cooks of a recipe per eater, one protein per day over the filled meals sharing an eater, except
+ * the meals of one cook (a dish and its leftovers, 032a).
  */
 function varietyHolds(d: WeekPlanDraft, inp: PlannerInput): boolean {
   const protein = new Map(inp.recipes.map((r) => [r.id, r.protein]));
@@ -79,9 +80,14 @@ function varietyHolds(d: WeekPlanDraft, inp: PlannerInput): boolean {
   const counts = new Map<string, number>();
   for (const m of meals) {
     if (m.recipeId === null) continue;
-    if (m.leftoverOf === null) counts.set(m.recipeId, (counts.get(m.recipeId) ?? 0) + 1);
+    if (m.leftoverOf === null)
+      for (const id of m.eaters) {
+        const k = `${m.recipeId}|${id}`;
+        counts.set(k, (counts.get(k) ?? 0) + 1);
+      }
     for (const o of meals) {
       if (o === m || root(o) === root(m)) continue;
+      if (!o.eaters.some((id) => m.eaters.includes(id))) continue;
       if (
         o.leftoverOf === null &&
         m.leftoverOf === null &&

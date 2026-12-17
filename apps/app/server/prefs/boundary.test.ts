@@ -55,8 +55,15 @@ describe('food prefs boundary (028b)', () => {
     for (const f of files.filter((x) => x.startsWith('server/mcp/')))
       for (const clause of storeImports(f)) expect(hookOnly(clause), f).toBe(true);
     // Elsewhere: the caller-only read hooks (no person argument, `sdb.own` only) and the error class.
-    const ownOnly = (clause: string) =>
-      /^\{\s*(ownSensitivities|ownAvoidPrefs|StoredPrefsInvalid)\s*\}$/.test(clause);
+    const OWN_ONLY = /^(ownSensitivities|ownAvoidPrefs|ownFoodPrefs|StoredPrefsInvalid)$/;
+    const ownOnly = (clause: string) => {
+      const m = /^\{([^}]*)\}$/.exec(clause.trim());
+      const names = (m?.[1] ?? '')
+        .split(',')
+        .map((n) => n.trim())
+        .filter(Boolean);
+      return names.length > 0 && names.every((n) => OWN_ONLY.test(n));
+    };
     // Anything beyond those (read, write, plan check) is the prefs route's alone.
     expect(files.filter((f) => storeImports(f).some((c) => !ownOnly(c)))).toEqual([
       'server/routes/prefs.ts',

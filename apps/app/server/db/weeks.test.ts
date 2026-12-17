@@ -54,7 +54,13 @@ describe('weekPlanning.constraints', () => {
     );
     const c = await (await sdbOf(ids.personA)).weekPlanning.constraints();
     expect(c.memberIds).toEqual([ids.personA, ids.personB]);
-    expect(Object.keys(c).sort()).toEqual(['eaters', 'leftovers', 'memberIds', 'prefs']);
+    expect(Object.keys(c).sort()).toEqual([
+      'affinity',
+      'eaters',
+      'leftovers',
+      'memberIds',
+      'prefs',
+    ]);
   });
 
   it('032c: reads eats_leftovers of the household members only, never onto the eaters', async () => {

@@ -13,3 +13,4 @@ export {
 } from './validate';
 export { applyFoodPrefsOps, type FoodPrefsOpsContext } from './ops';
 export { blockedOf, eaterFromPrefs } from './eater';
+export { affinityOf, DECK_SIZE, deckCards, type DeckCard, type DeckSource } from './taste';

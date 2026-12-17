@@ -39,6 +39,7 @@ import { productRoutes } from './routes/products.ts';
 import { priceRoutes } from './routes/prices.ts';
 import { storeRoutes } from './routes/stores.ts';
 import { recipeBankRoutes } from './routes/recipe-bank.ts';
+import { tasteRoutes } from './routes/taste.ts';
 import { shoppingRoutes } from './routes/shopping.ts';
 import { recipeRoutes } from './routes/recipes.ts';
 import { weekRoutes } from './routes/weeks.ts';
@@ -218,6 +219,14 @@ export function createApp({
   app.route(
     '/me/food-prefs',
     prefsRoutes({ requireScope: scoped, isFood: catalogHas(recipeReference ?? foodReference) }),
+  );
+  app.route(
+    '/me/taste',
+    tasteRoutes({
+      requireScope: scoped,
+      reference: recipeReference ?? foodReference,
+      bank: weekBank,
+    }),
   );
   app.route(
     '/me/plan',
