@@ -79,7 +79,9 @@ export interface WeekView {
   carryDrift: boolean;
   relaxed: boolean;
   /** `bankId` only for a dish from "Ideias de receitas" not yet adopted (027f). */
-  recipes: Record<string, { name: string; totalMinutes: number; bankId?: string }>;
+  recipes: Record<string, { name: string; totalMinutes: number; bankId?: string; freezes?: true }>;
+  /** The week's fridge days and freezer use (032c snapshot); absent on weeks stored before it. */
+  leftoverRhythm?: { fridgeDays: number; useFreezer: boolean };
   meals: WeekCell[];
   guests: WeekGuests[];
   mine: {
@@ -289,6 +291,7 @@ export function parseWeekBody(body: unknown): WeekView | null {
       name: str(r.name),
       totalMinutes: nonNeg(r.totalMinutes),
       ...(r.bankId === undefined ? {} : { bankId: bankId(r.bankId) }),
+      ...(r.freezes === true ? { freezes: true as const } : {}),
     };
   }
   return {
@@ -301,6 +304,14 @@ export function parseWeekBody(body: unknown): WeekView | null {
     carryDrift: bool(w.carryDrift),
     relaxed: bool(w.relaxed),
     recipes,
+    ...(isRecord(w.leftoverRhythm)
+      ? {
+          leftoverRhythm: {
+            fridgeDays: nonNeg(w.leftoverRhythm.fridgeDays),
+            useFreezer: bool(w.leftoverRhythm.useFreezer),
+          },
+        }
+      : {}),
     meals: arr(w.meals).map(parseCell),
     guests: w.guests === undefined ? [] : arr(w.guests).map(parseGuestEntry),
     mine: {

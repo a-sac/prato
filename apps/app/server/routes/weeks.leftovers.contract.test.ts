@@ -11,6 +11,7 @@ import {
   type PersonWeekDoc,
   type WeekDoc,
 } from '@prato/domain';
+import { parseWeekBody } from '../../src/week/api.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { api, seedLinkedHouseholds, type Household } from '../http/test/api.ts';
@@ -271,6 +272,29 @@ describe('AC8 generation and snapshot', () => {
     await generate('a', w.rev + 1);
     expect((await personDoc(hh.ids.personA)).eatsLeftovers).toBe(false);
     for (const m of leftovers(await storedDoc())) expect(m.eaters).not.toContain(hh.ids.personA);
+  });
+});
+
+describe('032d view: rhythm snapshot and freezes flag for the labels', () => {
+  it('the view carries the week snapshot rhythm and flags only freezes dishes', async () => {
+    await seedRecipes();
+    const freezing = await addRecipe(recipe('Arroz que congela', { tags: ['rice', 'freezes'] }));
+    await lunchboxRoutine();
+    await setRhythm(2);
+    await generate();
+    const w = (await (await get('a')).json()) as {
+      week: {
+        leftoverRhythm?: unknown;
+        recipes: Record<string, { freezes?: boolean }>;
+        meals: MealView[];
+      };
+    };
+    expect(w.week.leftoverRhythm).toEqual({ fridgeDays: 2, useFreezer: false });
+    for (const [id, r] of Object.entries(w.week.recipes))
+      expect(r.freezes === true).toBe(id === freezing);
+    // The client parser accepts exactly this body.
+    const parsed = parseWeekBody(w);
+    expect(parsed?.leftoverRhythm).toEqual({ fridgeDays: 2, useFreezer: false });
   });
 });
 

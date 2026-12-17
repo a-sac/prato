@@ -233,6 +233,7 @@ describe('AC1 generate and AC5 view', () => {
       'carryDrift',
       'relaxed',
       'recipes',
+      'leftoverRhythm',
       'meals',
       'guests',
       'mine',
