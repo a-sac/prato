@@ -14,7 +14,6 @@ import { acceptsOf, cooksForOf, leftoverPlan, leftoverRoot } from './leftovers';
 import { planPersonal } from './personal';
 import type { Fit } from './fit';
 import {
-  RELAX_CODES,
   SHARED_WHY,
   type DietWhy,
   type FixedRefusalCode,
@@ -504,8 +503,9 @@ function draftOf(
       ),
     ]),
   );
-  // The household's codes: any member's (stored in the week doc, never shown as such).
-  const relaxed = RELAX_CODES.filter((r) => [...relaxedBy.values()].some((c) => c.includes(r)));
+  // The household's codes, judged on the whole week so they match `stats` (stored in the week doc,
+  // never shown as such; each member reads only their own `personal[*].relaxed`).
+  const relaxed = relaxedOf(placed, input.novelty.maxNew);
 
   const cooksFor = cooksForOf(
     cells.map((c) => ({ key: c.key, leftoverOf: byKey.get(c.key)?.leftoverOf ?? null })),
