@@ -13,6 +13,7 @@ import { eligible, fitFor, prepareEaters } from './eligible';
 import { generateWeek } from './generate';
 import type { PlannerInput, PlannerRecipe, WeekPlanDraft } from './types';
 import { validatePlannerInput } from './validate';
+import fixture from './bank-p8-twin.fixture.json';
 
 const RUNS = { numRuns: 200 } as const;
 
@@ -225,30 +226,39 @@ describe('027d planner with bank refs (strict novelty)', () => {
     );
   }, 60_000);
 
+  // The twin differs from the original only in m-b's private strings, yet those strings (incl.
+  // `foodId`) legitimately steer the household picks through m-b's rules. A pick is the recipe and,
+  // since 032a, which meal is a leftover of which cook (G7 compares the same). Only when the picks
+  // agree must the whole household part be identical.
+  const checkTwin = (inp: PlannerInput): void => {
+    const [first, other] = inp.eaters;
+    fc.pre(other?.rules != null && first !== undefined);
+    const variant = {
+      ...inp,
+      eaters: [first, { ...other, rules: markStrings(other.rules, '§', false) }],
+    };
+    fc.pre(validatePlannerInput(variant).ok);
+    const a = run(inp);
+    const b = run(variant);
+    expect(JSON.stringify({ meals: b.meals, s: b.stats, r: b.relaxed })).not.toContain('§');
+    for (const p of Object.values(b.personal))
+      for (const m of p.meals)
+        expect(m.recipeId === null || bankIdOf(m.recipeId) === null).toBe(true);
+    const picks = (d: WeekPlanDraft) =>
+      JSON.stringify(d.meals.map((m) => [m.recipeId, m.leftoverOf]));
+    if (picks(a) === picks(b)) expect(b.meals).toEqual(a.meals);
+  };
+
   it("P8 twin: one eater's private strings never reach the household part, no ref in personal", () => {
-    fc.assert(
-      fc.property(bankInputArb, (inp) => {
-        const [first, other] = inp.eaters;
-        fc.pre(other?.rules != null && first !== undefined);
-        const variant = {
-          ...inp,
-          eaters: [first, { ...other, rules: markStrings(other.rules, '§', false) }],
-        };
-        fc.pre(validatePlannerInput(variant).ok);
-        const a = run(inp);
-        const b = run(variant);
-        expect(JSON.stringify({ meals: b.meals, s: b.stats, r: b.relaxed })).not.toContain('§');
-        for (const p of Object.values(b.personal))
-          for (const m of p.meals)
-            expect(m.recipeId === null || bankIdOf(m.recipeId) === null).toBe(true);
-        // As G7 (L7, 032a): the picks include which meals are leftovers of which cook.
-        const picks = (d: WeekPlanDraft) =>
-          JSON.stringify(d.meals.map((m) => [m.recipeId, m.leftoverOf]));
-        if (picks(a) === picks(b)) expect(b.meals).toEqual(a.meals);
-      }),
-      RUNS,
-    );
+    fc.assert(fc.property(bankInputArb, checkTwin), RUNS);
   }, 60_000);
+
+  it('P8 twin regression (seed -984020356): same recipes but a different leftover plan is not a leak', () => {
+    // Shrunk counterexample: m-b's marked rules (via `foodId`) turn the lunchbox leftover of the
+    // first dinner into a freshly cooked pick of the same recipe.
+    const inp = fixture as unknown as PlannerInput;
+    fc.assert(fc.property(fc.constant(inp), checkTwin), { numRuns: 1 });
+  });
 
   it('a full household plus the whole bank fits the planner bounds and stays fast', () => {
     expect(800 + 160).toBeLessThanOrEqual(PLANNER_BOUNDS.maxRecipes);
