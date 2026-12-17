@@ -425,6 +425,20 @@ describe('AC7 view: refs carry bankId and resolve to a copy first', () => {
     expect(parseWeekBody(await (await get(a())).json())?.recipes).toBeDefined();
   });
 
+  it('flags a bank ref whose entry carries the freezes tag (032d "Do congelador")', async () => {
+    await seedRecipes();
+    const { refs } = await withRefs();
+    const [ref] = refs;
+    const id = bankIdOf(ref ?? '') ?? '';
+    bank = new Map([
+      ...SYNTHETIC_BANK,
+      [id, prepared(recipe('Ideia que congela', { tags: ['rice', 'packable', 'freezes'] }))],
+    ]);
+    const w = await week(await get(a()));
+    expect(w.recipes[ref ?? '']).toMatchObject({ bankId: id, freezes: true });
+    for (const other of refs.slice(1)) expect(w.recipes[other]).not.toHaveProperty('freezes');
+  });
+
   it('prefers the unarchived copy added from "Ideias" meanwhile; a vanished entry has no name', async () => {
     await seedRecipes();
     const { refs } = await withRefs();
