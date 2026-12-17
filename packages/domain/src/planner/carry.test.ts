@@ -4,6 +4,7 @@ import {
   days,
   eater,
   input as baseInput,
+  PLAN,
   plannerInputArb,
   recipe,
 } from '../../test/arbitraries/planner';
@@ -22,6 +23,7 @@ import type {
   WeekPlanDraft,
 } from './types';
 import { validatePlannerInput } from './validate';
+import { generateCarried } from '../week/carry';
 
 const START = '2027-01-04';
 const input = (o: Partial<PlannerInput> = {}): PlannerInput =>
@@ -337,3 +339,88 @@ describe('checkWeek on meals ahead (032e)', () => {
     });
   });
 });
+
+describe.each([
+  ['m-a', 'm-b'],
+  ['m-b', 'm-a'],
+] as const)(
+  'shared tier first with carry-in (032e, ADR-110): %s’s carried leftover never moves what %s sees',
+  (owner, viewer) => {
+    // The owner's lunch box on Monday is a leftover of their own cook of the Sunday before (their
+    // own, possibly hidden, meal); the viewer eats alone at home that lunch.
+    const ROOT = cellKey('2027-01-03', 'dinner', 'individual', owner);
+    const BOX = cellKey(START, 'lunch', 'lunchbox', owner);
+    const base = (seed: number, o: Partial<PlannerInput> = {}) =>
+      input({
+        seed,
+        recipes: pool(12),
+        eaters: [eater('m-a'), eater('m-b')],
+        household: rhythm({ fridgeDays: 3 }),
+        days: days(['m-a', 'm-b'], (i) =>
+          i === 0 ? { lunch: { diners: [viewer], lunchboxes: [owner] } } : {},
+        ),
+        ...o,
+      });
+    const carry = (inp: PlannerInput, recipeId = 'r-000'): PlannerInput => ({
+      ...inp,
+      carryIn: [{ key: ROOT, date: '2027-01-03', meal: 'dinner', eaters: [owner], recipeId }],
+      fixed: [{ key: BOX, recipeId, leftoverOf: ROOT }],
+    });
+    const seen = (d: WeekPlanDraft) =>
+      JSON.stringify({
+        meals: d.meals.filter((m) => m.eaters.includes(viewer)),
+        ahead: (d.ahead ?? []).filter((m) => m.eaters.includes(viewer)),
+        personal: d.personal[viewer],
+      });
+
+    it('present or absent, the viewer’s meals and personal output are byte-identical', () => {
+      const FISH = new Set(pool(12).flatMap((r) => (r.protein === 'fish' ? [r.id] : [])));
+      let blind = 0;
+      for (let seed = 1; seed <= 40; seed += 1) {
+        const absent = draft(base(seed));
+        const inp = carry(base(seed));
+        const present = draft(inp);
+        expect(seen(present)).toBe(seen(absent));
+        expect(present.meals.find((m) => m.key === BOX)).toMatchObject({
+          recipeId: 'r-000',
+          leftoverOf: ROOT,
+        });
+        expect(checkWeek(present, inp)).toEqual({ shared: [], personal: {} });
+        // Not vacuous: the shared Monday dinner sometimes has the carried box's protein (fish),
+        // which it would have avoided had it seen the box (one protein a day, per eater-set).
+        const dinner = present.meals.find((m) => m.key === S(0, 'dinner'))?.recipeId ?? '';
+        if (FISH.has(dinner)) blind += 1;
+      }
+      expect(blind).toBeGreaterThan(0);
+    });
+
+    it('a hard rule the shared picks then break refuses the carried leftover; generateCarried drops it', () => {
+      // The owner may eat fried food at most once a week. The household loves a fried dish; the
+      // shared tier, blind to the owner's fried carried box, places it once.
+      const recipes = [
+        recipe('r-fry', { tags: ['packable', 'fried'], protein: 'none' }),
+        recipe('r-fry-box', { tags: ['packable', 'fried'], protein: 'none' }),
+        ...pool(10),
+      ];
+      const eaters = [eater(owner, { rules: PLAN }), eater(viewer)].sort((x, y) =>
+        x.memberId < y.memberId ? -1 : 1,
+      );
+      const absentInp = base(7, { recipes, eaters, affinity: { 'r-fry': 1 } });
+      const absent = draft(absentInp);
+      expect(absent.meals.some((m) => m.kind === 'shared' && m.recipeId === 'r-fry')).toBe(true);
+      const inp = carry(absentInp, 'r-fry-box');
+      const r = generateWeek(inp);
+      expect(r).toEqual({
+        ok: false,
+        error: 'fixedViolates',
+        issues: [],
+        personal: { [owner]: [{ code: 'fixedViolates', path: 'fixed[0]' }] },
+      });
+      const again = generateCarried(inp);
+      if (!again.ok) throw new Error(JSON.stringify(again));
+      expect(again.value.meals.find((m) => m.key === BOX)?.leftoverOf).not.toBe(ROOT);
+      expect(checkWeek(again.value, { ...inp, fixed: [] })).toEqual({ shared: [], personal: {} });
+      expect(seen(again.value)).toBe(seen(absent));
+    });
+  },
+);

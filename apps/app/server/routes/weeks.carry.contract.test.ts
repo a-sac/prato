@@ -253,6 +253,33 @@ describe('032e AC10 a Sunday batch covers next Monday to Wednesday', () => {
     expect((await get(NEXT, 'b')).carryDrift).toBe(false);
   });
 
+  it('generate reads the household context once to plan across weeks (032e review)', async () => {
+    // A fresh world whose database counts the statements reading the household context.
+    await t.close();
+    let reads: string[] | null = null;
+    t = await createTestDb({
+      onQuery: (sql) => {
+        if (sql.includes('"household_context"')) reads?.push(sql);
+      },
+    });
+    hh = await seedLinkedHouseholds(t.db, { app: { clock: () => NOW, newSeed: () => 4242 } });
+    await seedRecipes();
+    await sundayBatch();
+    await generate(THIS, null);
+    reads = [];
+    const next = await generate(NEXT, null);
+    const counted = reads.length;
+    reads = null;
+    // One read plans the week and the days ahead; one more builds the returned view.
+    expect(counted).toBe(2);
+    // The same week as ever: the meals ahead of the week before are carried over.
+    const carried = (await storedDoc(NEXT)).meals.filter((m) =>
+      m.leftoverOf?.startsWith('2026-03-08'),
+    );
+    expect(carried.length).toBeGreaterThan(0);
+    expect(next.carryDrift).toBe(false);
+  });
+
   it('a week before that is absent or unreadable carries nothing', async () => {
     await seedRecipes();
     await sundayBatch();
@@ -266,4 +293,96 @@ describe('032e AC10 a Sunday batch covers next Monday to Wednesday', () => {
     const again = await generate(NEXT, (await get(NEXT)).rev);
     expect(again.carryDrift).toBe(false);
   });
+});
+
+describe('privacy twins (032e review, ADR-110): a hidden carried leftover never moves the other member’s week', () => {
+  const idOf = (who: Who) => (who === 'a' ? hh.ids.personA : hh.ids.personB);
+  const PROTEINS = ['fish', 'fish', 'fish', 'poultry', 'poultry'] as const;
+
+  /** Dishes of two proteins, so one protein a day links the owner's box to a shared meal. */
+  async function seedProteinRecipes(): Promise<void> {
+    const names = ['Arroz um', 'Arroz dois', 'Arroz três', 'Arroz quatro', 'Arroz cinco'];
+    for (const [i, name] of names.entries()) {
+      const res = await api(hh.h.app, 'POST', '/api/recipes', {
+        cookie: hh.cookies.a,
+        body: { content: { ...recipe(name), protein: PROTEINS[i] } },
+      });
+      expect(res.status).toBe(201);
+    }
+  }
+  async function ownerSetup(owner: Who): Promise<void> {
+    const ops = await api(hh.h.app, 'POST', '/api/household/context/ops', {
+      cookie: hh.cookies.a,
+      body: {
+        ops: [
+          { op: 'setPattern', memberId: idOf(owner), weekday: 0, meal: 'lunch', value: 'lunchbox' },
+        ],
+      },
+    });
+    expect(ops.status).toBe(200);
+    const sharing = await api(hh.h.app, 'PATCH', '/api/me/sharing', {
+      cookie: hh.cookies[owner],
+      body: { personalMeals: false },
+    });
+    expect(sharing.status).toBe(200);
+  }
+
+  for (const owner of ['a', 'b'] as const) {
+    const viewer: Who = owner === 'a' ? 'b' : 'a';
+    it(`${owner.toUpperCase()}'s carried lunch box present or absent: ${viewer.toUpperCase()}'s generate and GET bytes are identical`, async () => {
+      await seedProteinRecipes();
+      await sundayBatch();
+      await ownerSetup(owner);
+      await generate(THIS, null);
+      const doc = await storedDoc(THIS);
+      const BOX = `${NEXT}:lunch:lunchbox:${idOf(owner)}`;
+      const box = (doc.ahead ?? []).find((m) => m.key === BOX);
+      if (!box?.leftoverOf) throw new Error('fixture: the owner’s Monday box is not a meal ahead');
+
+      // The week before with only the owner's box ahead, or nothing ahead (the shared Monday cells
+      // of next week are then cooked fresh, next to the box).
+      const weekBefore = (ahead: WeekDoc['ahead']): WeekDoc => {
+        const keep = new Set([...doc.meals, ...(ahead ?? [])].map((m) => m.key));
+        const all = [...doc.meals, ...(ahead ?? [])];
+        const covers = cooksForOf(all);
+        const out: WeekDoc = {
+          ...doc,
+          meals: doc.meals.map((m, i) => ({ ...m, cooksFor: [...(covers[i] ?? [m.key])] })),
+          servings: doc.servings.filter((s) => keep.has(s.mealKey)),
+          ...(ahead && ahead.length > 0
+            ? {
+                ahead: ahead.map((m, i) => ({
+                  ...m,
+                  cooksFor: [...(covers[doc.meals.length + i] ?? [])],
+                })),
+              }
+            : {}),
+        };
+        if (!ahead || ahead.length === 0) delete (out as { ahead?: unknown }).ahead;
+        return out;
+      };
+      const observe = async (before: WeekDoc) => {
+        await writeDoc(THIS, before);
+        await t.query(`delete from week_plan where start = '${NEXT}'`);
+        const gen = await api(hh.h.app, 'POST', `/api/weeks/${NEXT}/generate`, {
+          cookie: hh.cookies[viewer],
+          body: { rev: null },
+        });
+        expect(gen.status).toBe(201);
+        const generated = await gen.text();
+        const got = await (
+          await api(hh.h.app, 'GET', `/api/weeks/${NEXT}`, { cookie: hh.cookies[viewer] })
+        ).text();
+        return { generated, got, next: await storedDoc(NEXT) };
+      };
+
+      const present = await observe(weekBefore([box]));
+      expect(present.next.meals.find((m) => m.key === BOX)?.leftoverOf).toBe(box.leftoverOf);
+      const absent = await observe(weekBefore(undefined));
+      expect(absent.next.meals.find((m) => m.key === BOX)?.leftoverOf).not.toBe(box.leftoverOf);
+
+      expect(absent.generated).toBe(present.generated);
+      expect(absent.got).toBe(present.got);
+    });
+  }
 });

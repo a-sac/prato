@@ -595,7 +595,7 @@ async function plannerInputOf(
     affinity: constraints.affinity,
     fixed: [],
   };
-  return { input, rows, prefs: constraints.prefs, leftovers: constraints.leftovers };
+  return { input, rows, household, prefs: constraints.prefs, leftovers: constraints.leftovers };
 }
 
 export async function generate(
@@ -694,8 +694,9 @@ async function draftWeek(
   const across = carried
     ? {
         ahead: {
+          // The context the week was planned from (read once per generate).
           days: resolveWeek({
-            household: (await readHouseholdContext(sdb, today)).context,
+            household: planned.household,
             memberIds,
             start: addDays(start, 7),
           }).days,
