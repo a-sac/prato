@@ -72,6 +72,12 @@ function serving(s: Serving): Serving {
 }
 
 /**
+ * The `stats` the household row stores (028e2, ADR-110): neutral, since week-wide counts include
+ * each member's own cells. Nothing reads them; the field stays for the stored shape.
+ */
+export const NEUTRAL_STATS: WeekDoc['stats'] = { cells: 0, filled: 0, known: 0, newDistinct: 0 };
+
+/**
  * A generated draft split into what is stored (ADR-067): the household doc (resolved `days`, 030
  * cells, household servings, no approvals yet) and one person doc per member in `draft.personal`
  * (personal meals, private servings, `ruleShort`). `days` are the planner input's days.
@@ -98,13 +104,10 @@ export function splitDraft(
     })),
     meals: draft.meals.map(plannedMeal),
     servings: servings.map(householdServing),
-    relaxed: [...draft.relaxed],
-    stats: {
-      cells: draft.stats.cells,
-      filled: draft.stats.filled,
-      known: draft.stats.known,
-      newDistinct: draft.stats.newDistinct,
-    },
+    // Household-wide codes and counts are judged on every cell, a member's own cells included, so
+    // the shared row keeps neither (028e2, ADR-110): each member reads their own `relaxed`.
+    relaxed: [],
+    stats: { ...NEUTRAL_STATS },
     approvedBy: [],
     approvedAt: null,
     ...(leftoverRhythm
@@ -127,6 +130,7 @@ export function splitDraft(
       servings: p.servings.map(serving),
       ruleShort: [...p.ruleShort],
       ...(typeof accepts === 'boolean' ? { eatsLeftovers: accepts } : {}),
+      relaxed: [...p.relaxed],
     };
   }
   return { household, persons };
