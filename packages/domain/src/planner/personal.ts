@@ -651,8 +651,10 @@ function judgePersonal(
     if (r && m.eaters.includes(memberId)) {
       tally(x, eatenDish(x, { date: m.date, meal: m.meal, recipe: r }));
       // 032f: extras count for tag rules and the smallOk cap, as in `checkWeek`.
-      for (const e of Array.isArray(m.extras) ? (m.extras as readonly PlannedExtra[]) : []) {
-        const er = recipes.get(e.recipeId);
+      // A malformed entry is `checkWeek`'s `badExtra`; it never throws here (fail closed).
+      for (const e of Array.isArray(m.extras) ? (m.extras as readonly unknown[]) : []) {
+        if (!e || typeof e !== 'object') continue;
+        const er = recipes.get((e as PlannedExtra).recipeId);
         if (er) tally(x, eatenDish(x, { date: m.date, meal: m.meal, recipe: er, extra: true }));
       }
     }

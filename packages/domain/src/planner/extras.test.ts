@@ -217,6 +217,15 @@ describe('checkWeek judges extras (032f AC11)', () => {
     );
   });
 
+  it('malformed extras are badExtra in checkAll, never a throw (fail closed)', () => {
+    const p = personalOf(w);
+    for (const bad of [[null], 'x', ['x'], [7]] as const) {
+      const meals = patch(root.key, (m) => ({ ...m, extras: bad as unknown as PlannedExtra[] }));
+      const c = checkAll({ meals }, p, inp);
+      expect(c.shared).toContainEqual({ code: 'badExtra', key: root.key });
+    }
+  });
+
   it('an unknown recipe, and a reheated extra with no matching cook, are refused', () => {
     expect(
       codes(
