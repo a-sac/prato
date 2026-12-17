@@ -18,7 +18,7 @@ import { cellKey } from './cells';
 import { checkWeek } from './check';
 import { fixedRefusalFor, generateWeek } from './generate';
 import { validatePlannerInput } from './validate';
-import type { PlannedMeal, PlannerInput, PlannerRecipe, WeekPlanDraft } from './types';
+import type { Eater, PlannedMeal, PlannerInput, PlannerRecipe, WeekPlanDraft } from './types';
 
 const run = (inp: PlannerInput): WeekPlanDraft => {
   const r = generateWeek(inp);
@@ -397,4 +397,127 @@ describe('stableDraws (028g sample, ADR-110)', () => {
       { seed: 2803, numRuns: 50 },
     );
   });
+});
+
+describe.each([
+  ['m-a', 'm-b'],
+  ['m-b', 'm-a'],
+] as const)(
+  'shared tier first (028e2, ADR-110): %s’s change on a dish only their own cells can hold never moves %s',
+  (owner, other) => {
+    const MEALS = ['lunch', 'dinner'] as const;
+    const PROTEINS = ['fish', 'poultry', 'eggs', 'redMeat', 'pork', 'seafood'] as const;
+    const twinArb = fc.record({
+      seed: fc.integer({ min: 0, max: 0xffffffff }),
+      ownSlot: fc.constantFrom(...MEALS),
+      ownHome: fc.array(fc.boolean(), { minLength: 7, maxLength: 7 }),
+      rest: fc.array(fc.constantFrom('shared', 'owner', 'other', 'none'), {
+        minLength: 7,
+        maxLength: 7,
+      }),
+      rhythm: validRhythmArb,
+      leftovers: fc.boolean(),
+      stable: fc.boolean(),
+      maxNew: fc.integer({ min: 0, max: 3 }),
+      target: fc.integer({ min: 0, max: 5 }),
+      change: fc.constantFrom('love', 'like', 'allergy', 'blocked'),
+    });
+
+    it('the other’s cells and personal output stay byte-identical', () => {
+      let moved = 0;
+      let shared = 0;
+      fc.assert(
+        fc.property(twinArb, (t) => {
+          const restSlot = t.ownSlot === 'lunch' ? 'dinner' : 'lunch';
+          // Own-slot dishes fit only the slot the owner always eats alone; the rest fit the other
+          // slot or both. Real proteins, so variety links cells; milk only in own-slot dishes.
+          const recipes: PlannerRecipe[] = [
+            ...Array.from({ length: 6 }, (_, i) =>
+              recipe(`r-o${String(i)}`, {
+                meals: [t.ownSlot],
+                protein: PROTEINS[i % PROTEINS.length] ?? 'none',
+                contains: i % 2 === 0 ? ['milk'] : [],
+              }),
+            ),
+            ...Array.from({ length: 6 }, (_, i) =>
+              recipe(`r-r${String(i)}`, {
+                meals: [restSlot],
+                protein: PROTEINS[(i + 1) % PROTEINS.length] ?? 'none',
+                known: i < 5,
+              }),
+            ),
+            ...Array.from({ length: 4 }, (_, i) =>
+              recipe(`r-b${String(i)}`, {
+                protein: PROTEINS[(i + 2) % PROTEINS.length] ?? 'none',
+                known: i < 3,
+              }),
+            ),
+          ];
+          const target = `r-o${String(t.target)}`;
+          const cellOf = (k: 'shared' | 'owner' | 'other' | 'none') =>
+            k === 'shared'
+              ? { diners: ['m-a', 'm-b'] }
+              : k === 'owner'
+                ? { diners: [owner], out: [other] }
+                : k === 'other'
+                  ? { diners: [other], out: [owner] }
+                  : { diners: [] };
+          const week = days(['m-a', 'm-b'], (i) => ({
+            [t.ownSlot]: t.ownHome[i] ? cellOf('owner') : cellOf('none'),
+            [restSlot]: cellOf(t.rest[i] ?? 'none'),
+          }));
+          const twin = (ownerOver: Partial<Eater>, affinity: PlannerInput['affinity']) =>
+            run(
+              input({
+                seed: t.seed,
+                days: week,
+                recipes,
+                affinity,
+                stableDraws: t.stable,
+                novelty: { maxNew: t.maxNew },
+                household: { equipment: ['oven', 'microwave'], rhythm: t.rhythm },
+                eaters: [
+                  eater(owner, { acceptsLeftovers: t.leftovers, ...ownerOver }),
+                  eater(other, { acceptsLeftovers: t.leftovers }),
+                ].sort((x, y) => (x.memberId < y.memberId ? -1 : 1)),
+              }),
+            );
+          const before = twin({}, {});
+          const rating = t.change === 'love' ? 1 : 0.5;
+          const after =
+            t.change === 'allergy'
+              ? twin({ sensitivities: [{ id: 'milk', level: 'allergy' }] }, {})
+              : t.change === 'blocked'
+                ? twin({ blocked: [target] }, {})
+                : twin({ affinity: { [target]: rating } }, { [target]: rating / 2 });
+          const seen = (d: WeekPlanDraft) =>
+            JSON.stringify({
+              meals: d.meals.filter((m) => m.eaters.includes(other)),
+              personal: d.personal[other],
+            });
+          const own = (d: WeekPlanDraft) =>
+            JSON.stringify(d.meals.filter((m) => m.eaters.join() === owner));
+          expect(seen(after)).toBe(seen(before));
+          if (own(after) !== own(before)) moved += 1;
+          if (before.meals.some((m) => m.kind === 'shared' && m.recipeId !== null)) shared += 1;
+        }),
+        { seed: owner === 'm-a' ? 2804 : 2805, numRuns: 400 },
+      );
+      // Not vacuous: the change moves the owner's own cells, next to filled shared cells.
+      expect(moved).toBeGreaterThan(100);
+      expect(shared).toBeGreaterThan(300);
+    }, 60_000);
+  },
+);
+
+describe('maxNew household-wide (028e2, ADR-109)', () => {
+  it('under strict with no fixed meals, the week holds at most maxNew distinct new dishes', () => {
+    fc.assert(
+      fc.property(fc.oneof(plannerInputArb, feasibleArb), (inp) => {
+        const strict = { ...inp, fixed: [], novelty: { maxNew: inp.novelty.maxNew, strict: true } };
+        expect(run(strict).stats.newDistinct).toBeLessThanOrEqual(inp.novelty.maxNew);
+      }),
+      { seed: 2806, numRuns: 200 },
+    );
+  }, 60_000);
 });

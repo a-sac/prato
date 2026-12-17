@@ -75,20 +75,22 @@ const declining = (inp: PlannerInput): PlannerInput => ({
  * stream, so these are 030a's rules under that change; every case still passes `checkWeek` below.
  * 028e2 (known share and `maxNew` per eater-set, relaxed per member) moved none of them; its review
  * fix (a shared cell's `why` judged on cells all its eaters eat) moved only `why` codes, never a pick.
+ * Re-recorded for 028e2's safety review: units cooked for a shared cell are placed before any
+ * single-eater unit (shared tier first), which moves picks; every case still passes `checkWeek`.
  */
 const GOLDEN: readonly string[] = [
-  '3f5bdc3f8fff95bd',
-  '90b50ee5a6fd7143',
-  '863ac641a2d5719f',
-  '9bb2a52de49d81d7',
-  'f1b0864c3de54c82',
-  '6f14cca651934c58',
-  '6a60ac33d73fd07d',
-  '5ee0aeed2041177f',
-  '5a82a9e1050e2b23',
-  '3eee972275b55728',
-  '019b03c9b8844a17',
-  'ec10a865a7bba043',
+  'c28f41d2f2db43d4',
+  '8c40bb5f929fc339',
+  '7b801246a46f9780',
+  '12f8c18531a90aa7',
+  '2581e7f8a96182de',
+  'd49b9ad0a2e5966a',
+  '14b52af771c590ed',
+  '190a5fd76af5cedd',
+  'ff785060269629c6',
+  '738a130eb748e96c',
+  'b53d89f32afc1259',
+  '2d4706db6165a671',
   '36f9cfc8242a6d9a',
   '09f1e7226705177c',
   'f7d5e8c79a2d4de9',

@@ -159,11 +159,14 @@ export function fixedRefusalFor(
 /**
  * Generates a week deterministically (030a, ADR-042): validation, fixed meals (each must pass
  * `checkWeek` for its cell, else a server-only `FixedRefusal`), static eligibility per (cell, recipe), then a
- * greedy pass over the open cells, most constrained first. Each cell takes the best-scoring
+ * greedy pass over the open cells: the units cooked for a shared cell first, then the single-eater
+ * ones (028e2), most constrained first within each tier. Each cell takes the best-scoring
  * candidate under the hard constraints (never relaxed: `eligible`, tag `max` rules, the weekly
  * `smallOk` cap) plus variety, novelty and the known ratio; when no candidate is left, those three
  * relax in `RELAX_CODES` order, and a cell with none at all stays `noEligibleRecipe`. With
- * `novelty.strict` (027d) novelty never relaxes and new dishes only go to `shared` cells. Relaxation is
+ * `novelty.strict` (027d) novelty never relaxes and new dishes only go to `shared` cells; `maxNew` is
+ * counted per eater-set (028e2), so a fixed new dish on a single-eater cell does not count against
+ * the shared picks (with no fixed meals the week holds at most `maxNew` new dishes). Relaxation is
  * then reported from the picks alone (so explanations never depend on anyone's private data beyond
  * the pick), and diet details go to `personal` only.
  *
@@ -292,8 +295,15 @@ export function generateWeek(input: PlannerInput): GenerateResult {
     const y = b.cells[0]?.key ?? '';
     return x < y ? -1 : x > y ? 1 : 0;
   };
-  const order = [...units].sort((a, b) =>
-    stable ? byUnitKey(a, b) : a.opts.length - b.opts.length || byUnitKey(a, b),
+  // Shared tier first (028e2, ADR-110): every unit cooked for a shared cell is placed before any
+  // single-eater unit, so a member's own cells (and so their private prefs) never move a shared
+  // pick through variety, and through it the other member's own cells. Most constrained first
+  // within each tier.
+  const tier = (u: Unit) => (u.cells[0]?.kind === 'shared' ? 0 : 1);
+  const order = [...units].sort(
+    (a, b) =>
+      tier(a) - tier(b) ||
+      (stable ? byUnitKey(a, b) : a.opts.length - b.opts.length || byUnitKey(a, b)),
   );
 
   const eatersOf = (c: MealCell) =>
@@ -459,9 +469,16 @@ export function generateWeek(input: PlannerInput): GenerateResult {
       for (const c of unit.cells.slice(1)) place(c, best.o.recipe, cell.key);
     } else if (unit.cells.length > 1) {
       // AC3: retry the cook alone; its leftover cells are queued as fresh singletons.
+      // Shared singletons stay in the shared tier: before the first single-eater unit (028e2).
       order[i] = { cells: [cell], opts: optionsFor([cell]) };
-      for (const c of unit.cells.slice(1))
-        if (!noCookTime(c)) order.push({ cells: [c], opts: optionsFor([c]) });
+      const retry = unit.cells
+        .slice(1)
+        .filter((c) => !noCookTime(c))
+        .map((c): Unit => ({ cells: [c], opts: optionsFor([c]) }));
+      const firstSingle = order.findIndex((u, k) => k > i && tier(u) === 1);
+      const at = firstSingle === -1 ? order.length : firstSingle;
+      order.splice(at, 0, ...retry.filter((u) => tier(u) === 0));
+      order.push(...retry.filter((u) => tier(u) === 1));
       i -= 1;
     }
   }
@@ -503,8 +520,9 @@ function draftOf(
       ),
     ]),
   );
-  // The household's codes, judged on the whole week so they match `stats` (stored in the week doc,
-  // never shown as such; each member reads only their own `personal[*].relaxed`).
+  // The household's codes, judged on the whole week so they match `stats`. Domain-only: the week
+  // doc stores `[]` and neutral stats (028e2, `splitDraft`); each member reads only their own
+  // `personal[*].relaxed`.
   const relaxed = relaxedOf(placed, input.novelty.maxNew);
 
   const cooksFor = cooksForOf(

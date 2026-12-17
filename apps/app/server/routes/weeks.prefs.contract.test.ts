@@ -26,7 +26,9 @@ import { StoredWeekInvalid } from '../db/weeks.ts';
 import { seedActivePlan } from '../db/test/plan-rules.ts';
 import { createTestDb, type TestDb } from '../db/test/pglite.ts';
 import { scopeForPerson } from '../db/test/scope.ts';
+import { foodReference } from '../foods/catalog.ts';
 import { api, type Household, seedLinkedHouseholds } from '../http/test/api.ts';
+import { prepareRecipe, type PreparedRecipe } from '../recipes/store.ts';
 
 /** The `PlannerInput` of the last generate, so the stored week can be re-judged with `checkAll`. */
 const planned = vi.hoisted(() => ({
@@ -618,7 +620,9 @@ describe("Privacy (028e): the other member's ratings and hard prefs never steer 
       expect(after.cells).toEqual(before.cells);
       // Not vacuous: the rater's own week relaxed, stored in their own person doc and read by them.
       expect((await storedPerson(idOf(rater))).relaxed).toContain('variety');
-      expect((await storedDoc()).relaxed).toContain('variety');
+      // 028e2 (N2): the household row keeps no week-wide codes or counts.
+      expect((await storedDoc()).relaxed).toEqual([]);
+      expect((await storedDoc()).stats).toEqual({ cells: 0, filled: 0, known: 0, newDistinct: 0 });
       const own = await (
         await api(hh.h.app, 'GET', `/api/weeks/${NEXT}`, { cookie: cookie(rater) })
       ).text();
@@ -677,6 +681,75 @@ describe("Privacy (028e): the other member's ratings and hard prefs never steer 
       expect(after.cells).toEqual(before.cells);
     },
   );
+
+  /**
+   * 028e2 safety review (N1): the known share and `maxNew` are counted per eater-set, and shared
+   * units are placed first. The rater dines alone (dishes hidden) on dinner-only milk dishes; the
+   * shared lunches mix own dishes with bank ideas. The rater's milk allergy empties every lone
+   * dinner, which a household-wide known share would count against the shared lunches.
+   */
+  describe('with a synthetic bank', () => {
+    const idea = (name: string) => {
+      const p = prepareRecipe(recipe(name, { meals: ['lunch'] }), foodReference());
+      if (!p.ok) throw new Error('prepare failed');
+      return p;
+    };
+    const BANK: ReadonlyMap<string, PreparedRecipe> = new Map([
+      ['ideia-um', idea('Ideia um')],
+      ['ideia-dois', idea('Ideia dois')],
+      ['ideia-tres', idea('Ideia três')],
+    ]);
+    beforeEach(async () => {
+      await t.close();
+      t = await createTestDb();
+      hh = await seedLinkedHouseholds(t.db, {
+        app: { clock: () => NOW, newSeed: () => 4242, weekBank: () => BANK },
+      });
+    });
+
+    it.each<Who>(['a', 'b'])(
+      "%s's allergy empties their lone dinners: the shared lunches with bank ideas and the other's reads stay byte-identical",
+      async (rater) => {
+        const reader = otherOf(rater);
+        const milk = withIngredient({
+          key: 'leite',
+          name: 'Leite',
+          qty: 100,
+          unit: 'ml',
+          contains: ['milk'],
+        });
+        // Three own lunch dishes cover six of the seven shared lunches (repeat gap, two cooks
+        // each): the rest go to bank ideas.
+        for (const n of ['um', 'dois', 'três'])
+          await addRecipe(recipe(`Arroz almoço ${n}`, { meals: ['lunch'] }));
+        for (const n of ['um', 'dois', 'três', 'quatro', 'cinco'])
+          await addRecipe(recipe(`Arroz doce jantar ${n}`, { meals: ['dinner'], ...milk }));
+        await contextOps([
+          attendance(idOf(reader), NEXT, '2026-03-15', ['dinner'], 'out'),
+          { op: 'setNovelty', level: 'adventurous' },
+        ]);
+        await prefsOps(rater, [{ op: 'setPersonalSlots', slots: [] }]);
+        await prefsOps(reader, [{ op: 'setPersonalSlots', slots: [] }]);
+        await mealNamesOff(rater);
+        const read = reads(reader);
+        const before = await read();
+        const dinners = (r: typeof before) =>
+          r.all.filter((m) => m.meal === 'dinner').map((m) => m.recipeId);
+        // Not vacuous: the shared lunches take bank ideas, and the rater's dinners are all filled.
+        const lunches = before.cells.filter((m) => m.kind === 'shared');
+        expect(lunches).toHaveLength(7);
+        expect(lunches.some((m) => m.recipeId?.startsWith('bank:') === true)).toBe(true);
+        expect(dinners(before)).toHaveLength(7);
+        expect(dinners(before).every((id) => id !== null)).toBe(true);
+        await prefsOps(rater, [{ op: 'setSensitivity', id: 'milk', level: 'allergy' }]);
+        const after = await read();
+        expect(dinners(after).every((id) => id === null)).toBe(true);
+        expect(after.bodies).toEqual(before.bodies);
+        expect(after.mine).toEqual(before.mine);
+        expect(after.cells).toEqual(before.cells);
+      },
+    );
+  });
 });
 
 describe('A new allergy on a stored week', () => {

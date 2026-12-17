@@ -421,6 +421,170 @@ describe('generateWeek (030a)', () => {
     },
   );
 
+  describe.each([
+    ['m-a', 'm-b'],
+    ['m-b', 'm-a'],
+  ] as const)(
+    'shared tier first: %s’s own cells never move a shared pick, nor through it %s’s own cells (028e2)',
+    (owner, other) => {
+      // Monday: the owner lunches alone, dinner is shared. Tuesday: the other dines alone. A lunch
+      // dish's protein could block the shared dinner's fish (one protein a day), and the shared
+      // dinner's dish is barred from the other's Tuesday dinner (the repeat gap).
+      const week = days(['m-a', 'm-b'], (i) => ({
+        lunch: i === 0 ? { diners: [owner], out: [other] } : { diners: [] },
+        dinner:
+          i === 0
+            ? { diners: ['m-a', 'm-b'] }
+            : i === 1
+              ? { diners: [other], out: [owner] }
+              : { diners: [] },
+      }));
+      const recipes = [
+        recipe('r-lfish', { meals: ['lunch'], protein: 'fish' }),
+        recipe('r-lpoultry', { meals: ['lunch'], protein: 'poultry', contains: ['milk'] }),
+        recipe('r-dfish', { meals: ['dinner'], protein: 'fish' }),
+        recipe('r-dpoultry', { meals: ['dinner'], protein: 'poultry' }),
+        recipe('r-deggs', { meals: ['dinner'], protein: 'eggs' }),
+      ];
+      const love = { 'r-dfish': 1 };
+      const run = (seed: number, ownerOver: Partial<Eater>) =>
+        draft(
+          input({
+            seed,
+            days: week,
+            recipes,
+            affinity: love,
+            eaters: [
+              eater(owner, { acceptsLeftovers: false, ...ownerOver }),
+              eater(other, { acceptsLeftovers: false, affinity: love }),
+            ].sort((x, y) => (x.memberId < y.memberId ? -1 : 1)),
+          }),
+        );
+      const seen = (d: WeekPlanDraft) =>
+        JSON.stringify({
+          meals: d.meals.filter((m) => m.eaters.includes(other)),
+          personal: d.personal[other],
+        });
+      const lunch = (d: WeekPlanDraft) => d.meals.find((m) => m.meal === 'lunch');
+      const base = { affinity: { ...love, 'r-lpoultry': 1 } };
+
+      // Placed by fewest options first alone, the owner's lunch (one or two options) went before
+      // the shared dinner (three): a fish lunch then moved the shared dinner off fish, and with it
+      // the other's Tuesday dinner. The allergy leaves fish as the only lunch; the love is held off
+      // fish by the shared dinner placed first.
+      it.each([
+        [
+          'a milk allergy',
+          { ...base, sensitivities: [{ id: 'milk' as const, level: 'allergy' as const }] },
+          'r-lfish',
+        ],
+        [
+          'a love moved to another lunch dish',
+          { affinity: { ...love, 'r-lfish': 1 } },
+          'r-lpoultry',
+        ],
+      ])(
+        '%s on the owner’s lunch-only dish leaves the other’s cells byte-identical',
+        (_, over, owned) => {
+          for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+            const before = run(seed, base);
+            const after = run(seed, over);
+            expect(lunch(before)?.recipeId).toBe('r-lpoultry');
+            expect(lunch(after)?.recipeId).toBe(owned);
+            expect(after.meals.find((m) => m.kind === 'shared')?.recipeId).toBe('r-dfish');
+            expect(seen(after)).toBe(seen(before));
+          }
+        },
+      );
+    },
+  );
+
+  describe.each([
+    ['m-a', 'm-b'],
+    ['m-b', 'm-a'],
+  ] as const)(
+    'scoped flags: %s’s own cells never flag a shared meal %s reads (028e2, relaxFlags `scoped`)',
+    (owner, viewer) => {
+      const order = (x: Eater, y: Eater) => (x.memberId < y.memberId ? -1 : 1);
+      const seen = (d: WeekPlanDraft) =>
+        JSON.stringify({
+          meals: d.meals.filter((m) => m.eaters.includes(viewer)),
+          personal: d.personal[viewer],
+        });
+
+      it('fresh cooks: the owner’s own cooks of the shared dish never flag Friday’s shared dinner', () => {
+        // Shared dinners on Monday and Friday can only hold r-only; the owner lunches alone on
+        // Tuesday and Wednesday, where a milk allergy leaves r-only too (four fresh cooks for the
+        // owner, two on the shared cells).
+        const week = days(['m-a', 'm-b'], (i) => ({
+          lunch: i === 1 || i === 2 ? { diners: [owner], out: [viewer] } : { diners: [] },
+          dinner: i === 0 || i === 4 ? { diners: ['m-a', 'm-b'] } : { diners: [] },
+        }));
+        const recipes = [
+          recipe('r-only', { protein: 'none' }),
+          recipe('r-l1', { meals: ['lunch'], protein: 'none', contains: ['milk'] }),
+          recipe('r-l2', { meals: ['lunch'], protein: 'none', contains: ['milk'] }),
+        ];
+        const run = (seed: number, ownerOver: Partial<Eater>) =>
+          draft(
+            input({
+              seed,
+              days: week,
+              recipes,
+              eaters: [
+                eater(owner, { acceptsLeftovers: false, ...ownerOver }),
+                eater(viewer, { acceptsLeftovers: false }),
+              ].sort(order),
+            }),
+          );
+        for (const seed of [1, 2, 3, 4]) {
+          const before = run(seed, {});
+          const after = run(seed, { sensitivities: [{ id: 'milk', level: 'allergy' }] });
+          // Not vacuous: every cell holds r-only, so the owner eats four fresh cooks of it.
+          expect(filled(after).every((m) => m.recipeId === 'r-only')).toBe(true);
+          expect(filled(after)).toHaveLength(4);
+          const friday = after.meals.find((m) => m.kind === 'shared' && m.date === '2027-01-08');
+          expect(friday?.recipeId).toBe('r-only');
+          expect(friday?.why).not.toContain('relaxedVariety');
+          expect(seen(after)).toBe(seen(before));
+        }
+      });
+
+      it('fixed own meal: a fish or poultry lunch fixed on the owner’s own Monday leaves the shared fish dinner’s why identical', () => {
+        const week = days(['m-a', 'm-b'], (i) => ({
+          lunch: i === 0 ? { diners: [owner], out: [viewer] } : { diners: [] },
+          dinner: i === 0 ? { diners: ['m-a', 'm-b'] } : { diners: [] },
+        }));
+        const recipes = [
+          recipe('r-lfish', { meals: ['lunch'], protein: 'fish' }),
+          recipe('r-lpoultry', { meals: ['lunch'], protein: 'poultry' }),
+          recipe('r-dfish', { meals: ['dinner'], protein: 'fish' }),
+        ];
+        const key = `2027-01-04:lunch:individual:${owner}`;
+        const run = (seed: number, recipeId: string) =>
+          draft(
+            input({
+              seed,
+              days: week,
+              recipes,
+              fixed: [{ key, recipeId }],
+              eaters: [eater(owner), eater(viewer)].sort(order),
+            }),
+          );
+        for (const seed of [1, 2, 3, 4]) {
+          const poultry = run(seed, 'r-lpoultry');
+          const fish = run(seed, 'r-lfish');
+          const dinner = (d: WeekPlanDraft) => d.meals.find((m) => m.kind === 'shared');
+          // Not vacuous: the fish lunch shares the shared dinner's protein on the same day.
+          expect(dinner(fish)?.recipeId).toBe('r-dfish');
+          expect(dinner(fish)?.why).toEqual(dinner(poultry)?.why);
+          expect(dinner(fish)?.why).not.toContain('relaxedVariety');
+          expect(seen(fish)).toBe(seen(poultry));
+        }
+      });
+    },
+  );
+
   it('ranks a smallOk dish down but still uses it, and keeps the weekly cap hard', () => {
     const plain = recipe('r-plain', { protein: 'fish' });
     const milky = recipe('r-milk', { protein: 'poultry', contains: ['milk'] });
