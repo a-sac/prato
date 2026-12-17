@@ -33,19 +33,19 @@ export interface WeekDemand {
 }
 
 /**
- * Date of the leftover-chain root; a loop or a break uses the cell's own date. A link to a carried
- * root (032e) ends the chain at that root's date.
+ * Date of the leftover-chain root; a loop or a break uses the cell's own date. A chain that ends at
+ * a carried root (032e) returns `null`: the week before bought it, whatever the root's date.
  */
 function rootDate(
   meal: PlannedMeal,
   byKey: ReadonlyMap<string, PlannedMeal>,
-  carried: ReadonlyMap<string, IsoDate>,
-): IsoDate {
+  carried: ReadonlySet<string>,
+): IsoDate | null {
   const seen = new Set<string>([meal.key]);
   let cur = meal;
   while (cur.leftoverOf !== null) {
     const next = byKey.get(cur.leftoverOf);
-    if (!next) return carried.get(cur.leftoverOf) ?? meal.date;
+    if (!next) return carried.has(cur.leftoverOf) ? null : meal.date;
     if (seen.has(next.key)) return meal.date;
     seen.add(next.key);
     cur = next;
@@ -89,13 +89,14 @@ function recipeDemand(
 
 /**
  * The household's demand for the rest of an approved week (040 AC9). Each eaten serving is bought
- * once; food cooked before `from` is skipped (032e: a carried-in root is always before it, and a
- * week's meals ahead are passed with its meals, so the cook's week buys them); personal meals feed the shared list without any
+ * once; food cooked before `from` is skipped, and so is (032e) any meal whose chain ends at a
+ * carried-in root, whatever that root's date (the cook's week bought it: a week's meals ahead are
+ * passed with its meals); personal meals feed the shared list without any
  * member, key or date (ADR-020). Plan text (items without a food) never reaches the list.
  */
 export function weekDemand(input: WeekDemandInput): WeekDemand {
   const byKey = new Map(input.meals.map((m) => [m.key, m]));
-  const carried = new Map((input.carryIn ?? []).map((c) => [c.key, c.date]));
+  const carried = new Set((input.carryIn ?? []).map((c) => c.key));
   const servedBy = new Map<string, ServedPart[]>();
   for (const s of input.servings) {
     const list = servedBy.get(s.mealKey) ?? [];
@@ -108,7 +109,8 @@ export function weekDemand(input: WeekDemandInput): WeekDemand {
   for (const meal of input.meals) {
     if (meal.unfilled !== undefined) continue;
     const id = rootRecipeId(meal, byKey);
-    if (rootDate(meal, byKey, carried) < input.from) continue;
+    const date = rootDate(meal, byKey, carried);
+    if (date === null || date < input.from) continue;
     if (id === null) {
       // A leftover whose chain loops, breaks or has no recipe cannot be bought: surface it.
       if (meal.leftoverOf !== null) missingRecipes += 1;

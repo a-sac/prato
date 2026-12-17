@@ -197,6 +197,25 @@ describe('weekDemand examples (AC9)', () => {
     );
   });
 
+  it('032e: a carried root on or after `from` is still bought once, by its own week', () => {
+    // Next week listed while its cook (the week before) is not yet in the past.
+    const carried = plannedMeal({ key: 'b', date: '2027-01-08', leftoverOf: 'w0' });
+    for (const date of ['2027-01-04', '2027-01-06'] as const) {
+      const carryIn = [{ key: 'w0', date }];
+      expect(weekDemand(base({ meals: [carried], carryIn }))).toEqual({
+        demand: [],
+        missingRecipes: 0,
+      });
+      const chained = plannedMeal({
+        key: 'c',
+        date: '2027-01-09',
+        leftoverOf: 'b',
+        recipeId: null,
+      });
+      expect(weekDemand(base({ meals: [carried, chained], carryIn })).demand).toEqual([]);
+    }
+  });
+
   it('032e: a cook of this week buys the meals ahead it covers (passed with the meals)', () => {
     const root = plannedMeal({ key: 'a', date: '2027-01-10' });
     const ahead = plannedMeal({ key: 'n', date: '2027-01-11', leftoverOf: 'a' });
