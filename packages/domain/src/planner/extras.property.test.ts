@@ -12,7 +12,7 @@ import { exceeds } from './fit';
 import { generateWeek } from './generate';
 import { portionsWith } from './needs';
 import { checkAll } from './personal';
-import type { PlannerInput, WeekPlanDraft } from './types';
+import type { PlannedMeal, PlannerInput, WeekPlanDraft } from './types';
 
 const run = (inp: PlannerInput): WeekPlanDraft => {
   const r = generateWeek(inp);
@@ -166,8 +166,53 @@ describe('extras properties (032f, ≥ 200 runs)', () => {
     );
   });
 
+  it('E7 twin runs: m-a’s private data reaches m-b’s own cells only through shared cells', () => {
+    // m-a's leftovers preference, smallOk cap and plan act on m-a's hidden lone meals too; when
+    // every shared cell and m-b's own mains come out the same, m-b's lone cells' extras must be
+    // byte-identical (ADR-094).
+    let compared = 0;
+    fc.assert(
+      fc.property(
+        extrasArb,
+        fc.record({
+          acceptsLeftovers: fc.boolean(),
+          smallOkWeeklyCap: fc.option(fc.integer({ min: 0, max: 3 }), { nil: null }),
+          plan: fc.boolean(),
+        }),
+        (inp, o) => {
+          const twin = {
+            ...inp,
+            eaters: inp.eaters.map((e) => {
+              if (e.memberId !== 'm-a') return e;
+              return {
+                ...e,
+                rules: o.plan ? PLAN : null,
+                acceptsLeftovers: o.acceptsLeftovers,
+                smallOkWeeklyCap: o.smallOkWeeklyCap,
+              };
+            }),
+          };
+          const [a, b] = [run(inp), run(twin)];
+          const of = (w: WeekPlanDraft, f: (eaters: readonly string[]) => boolean) =>
+            w.meals.filter((m) => f(m.eaters));
+          const sharedCells = (e: readonly string[]) => e.length > 1;
+          const bAlone = (e: readonly string[]) => e.length === 1 && e[0] === 'm-b';
+          const mainsOnly = (ms: readonly PlannedMeal[]) =>
+            JSON.stringify(ms.map((m) => ({ ...m, extras: undefined })));
+          // The mains are the main planner's (028e, 032a); this property isolates the extras.
+          if (JSON.stringify(of(a, sharedCells)) !== JSON.stringify(of(b, sharedCells))) return;
+          if (mainsOnly(of(a, bAlone)) !== mainsOnly(of(b, bAlone))) return;
+          compared += 1;
+          expect(JSON.stringify(of(b, bAlone))).toBe(JSON.stringify(of(a, bAlone)));
+        },
+      ),
+      { numRuns: 200 },
+    );
+    expect(compared).toBeGreaterThan(20);
+  });
+
   it('the arbitrary is not vacuous: a fixed sample serves batches across meals', () => {
-    const weeks = fc.sample(extrasArb, { numRuns: 100, seed: 0x032f }).map(run);
+    const weeks = fc.sample(extrasArb, { numRuns: 300, seed: 0x032f }).map(run);
     const reheated = weeks.filter((w) =>
       w.meals.some((m) => m.extras?.some((x) => x.leftoverOf !== null)),
     );

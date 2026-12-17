@@ -582,6 +582,98 @@ function renamed(prefix: string) {
   });
 }
 
+describe.each([
+  ['m-a', 'm-b'],
+  ['m-b', 'm-a'],
+] as const)(
+  'extras are judged per eater-set: %s’s private data never moves %s’s own cells (032f, ADR-094)',
+  (rater, other) => {
+    const soup = (id: string, servings: number, o: Partial<PlannerRecipe> = {}) =>
+      recipe(id, {
+        tags: ['soup'],
+        protein: 'none',
+        servings,
+        ingredients: [{ key: 'a', foodId: 'f-veg', grams: 100 * servings }],
+        ...o,
+      });
+    // Everyone likes every main a little, so a soup is never a main unless the rater loves it.
+    const likes = Object.fromEntries(pool(10).map((r) => [r.id, 0.5]));
+    const run = (
+      seed: number,
+      week: PlannerInput['days'],
+      recipes: PlannerRecipe[],
+      o: Partial<Eater>,
+    ) =>
+      draft(
+        input({
+          seed,
+          recipes,
+          days: week,
+          affinity: likes,
+          extras: { starter: true, dessert: false },
+          eaters: [
+            eater(rater, { ...o, affinity: { ...likes, ...o.affinity } }),
+            eater(other, { affinity: likes }),
+          ].sort((x, y) => (x.memberId < y.memberId ? -1 : 1)),
+        }),
+      );
+    const otherOf = (d: WeekPlanDraft) =>
+      JSON.stringify({
+        meals: d.meals.filter((m) => m.eaters.includes(other)),
+        personal: d.personal[other],
+      });
+
+    it('no shared meal: the rater’s ratings and hard prefs leave the other’s extras byte-identical', () => {
+      // The rater eats every lunch alone, the other every dinner: each has their own batches.
+      const week = days(['m-a', 'm-b'], () => ({
+        lunch: { diners: [rater], out: [other] },
+        dinner: { diners: [other], out: [rater] },
+      }));
+      const recipes = [...pool(10), soup('s-one', 2, { contains: ['celery'] }), soup('s-two', 2)];
+      for (const seed of [1, 2, 3, 4, 5, 6]) {
+        const before = run(seed, week, recipes, {});
+        expect(before.meals.some((m) => m.eaters.includes(other) && m.extras !== undefined)).toBe(
+          true,
+        );
+        for (const o of [
+          { affinity: { 's-one': 1 } },
+          { affinity: { 's-two': 1 } },
+          { sensitivities: [{ id: 'celery', level: 'allergy' }] },
+          { acceptsLeftovers: false },
+          { rules: PLAN },
+        ] satisfies Partial<Eater>[] as Partial<Eater>[])
+          expect(otherOf(run(seed, week, recipes, o))).toBe(otherOf(before));
+      }
+    });
+
+    it('a batch cooked at a shared meal: the rater’s hidden meal holds its serving, eaten or not', () => {
+      // Monday lunch shared (the cook), Monday dinner the rater alone, Tuesday lunch the other
+      // alone; nobody home otherwise.
+      const week = days(['m-a', 'm-b'], (i) => ({
+        lunch: { diners: i === 0 ? ['m-a', 'm-b'] : i === 1 ? [other] : [] },
+        dinner: { diners: i === 0 ? [rater] : [] },
+      }));
+      const recipes = [...pool(10), soup('s-pot', 3, { contains: ['soy'] })];
+      const before = run(1, week, recipes, {});
+      const alone = (id: string) =>
+        before.meals.find((m) => m.eaters.length === 1 && m.eaters[0] === id);
+      // 3 servings: 2 at the cook, the rater's dinner takes the last, none left for Tuesday.
+      expect(alone(rater)?.extras).toEqual([
+        { role: 'starter', recipeId: 's-pot', leftoverOf: before.meals[0]?.key },
+      ]);
+      expect(alone(other)?.extras).toBeUndefined();
+      // Each keeps the rater's hidden dinner from the soup (their leftovers preference, or a
+      // weekly cap of 1 on a `smallOk` sensitivity, the cook already counts 1); its serving stays
+      // held, so Tuesday still gets none.
+      for (const o of [
+        { acceptsLeftovers: false },
+        { sensitivities: [{ id: 'soy', level: 'smallOk' }], smallOkWeeklyCap: 1 },
+      ] satisfies Partial<Eater>[] as Partial<Eater>[])
+        expect(otherOf(run(1, week, recipes, o))).toBe(otherOf(before));
+    });
+  },
+);
+
 describe('generateWeek leftovers (032a)', () => {
   const D = (i: number, meal: 'lunch' | 'dinner') =>
     `2027-01-${String(4 + i).padStart(2, '0')}:${meal}:shared:all`;

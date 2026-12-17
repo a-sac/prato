@@ -17,7 +17,7 @@ import {
   smallOkHit,
   type PreparedEater,
 } from './eligible';
-import { EXTRA_TAG, planExtras } from './extras';
+import { canBeMain, planExtras } from './extras';
 import { acceptsOf, cooksForOf, leftoverPlan, leftoverRoot } from './leftovers';
 import { planPersonal } from './personal';
 import type { Fit } from './fit';
@@ -248,7 +248,7 @@ export function generateWeek(input: PlannerInput): GenerateResult {
       if (strict && !r.known && unit.some((c) => c.kind !== 'shared')) continue;
       if (frozen && !r.tags.includes(FREEZES_TAG)) continue;
       // 032f: a dessert is only ever an extra, never the main dish.
-      if (r.tags.includes(EXTRA_TAG.dessert)) continue;
+      if (!canBeMain(r)) continue;
       const e = eligible(r, src, prepared, input.household);
       if (!e.ok) continue;
       if (rest.every((c) => eligible(r, c, prepared, input.household, { reheat: true }).ok))

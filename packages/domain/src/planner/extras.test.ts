@@ -217,6 +217,21 @@ describe('checkWeek judges extras (032f AC11)', () => {
     );
   });
 
+  it('a dessert as a main, or an extra equal to its own main, is badExtra', () => {
+    expect(codes(patch(root.key, (m) => ({ ...m, recipeId: 'd-cake', extras: [] })))).toContain(
+      'badExtra',
+    );
+    expect(
+      codes(
+        patch(root.key, (m) => ({
+          ...m,
+          recipeId: 's-soup',
+          extras: [{ role: 'starter', recipeId: 's-soup', leftoverOf: null }],
+        })),
+      ),
+    ).toContain('badExtra');
+  });
+
   it('malformed extras are badExtra in checkAll, never a throw (fail closed)', () => {
     const p = personalOf(w);
     for (const bad of [[null], 'x', ['x'], [7]] as const) {

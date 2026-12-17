@@ -11,7 +11,7 @@ import {
   smallOkHit,
   type PreparedEater,
 } from './eligible';
-import { eaterPortion, EXTRA_TAG, mealNeed } from './extras';
+import { canBeMain, eaterPortion, EXTRA_TAG, mealNeed } from './extras';
 import { isEarlier, leftoverRoot, leftoverState } from './leftovers';
 import {
   EXTRA_ROLES,
@@ -88,35 +88,43 @@ export function checkWeek(
     if (n > PLANNER_QUOTAS.maxLeftovers) overCap.add(m.key);
   }
 
-  // 032f: per extra batch, in chronological order, its dependents (≤ `maxLeftovers`) and the
-  // servings left (never below zero, Σ eater portions per meal).
+  // 032f: per extra batch, as `planExtras` counts it: the cook's eaters, then every home meal
+  // after it up to the reheated one whose eaters all ate the cook, served or not (so a batch's life
+  // depends on attendance alone). At most `maxLeftovers` such meals, never below zero servings.
   const eaterById = new Map(input.eaters.map((e) => [e.memberId, e]));
   const portionOf = (id: PersonId) => eaterPortion(eaterById.get(id));
   const batchKey = (key: string, role: unknown) => `${key}\u0000${String(role)}`;
+  const cellIdx = new Map(cells.map((c, i) => [c.key, i]));
   const extraBad = new Set<string>();
   const extraOverCap = new Set<string>();
-  const batchLeft = new Map<string, number>();
-  const extraDeps = new Map<string, number>();
-  for (const m of [...firstByKey.values()].sort((a, b) => (order(a) < order(b) ? -1 : 1)))
+  for (const m of firstByKey.values())
     for (const x of extrasOf(m)) {
-      if (!x) continue;
-      const need = mealNeed(m.eaters, portionOf);
+      if (!x || typeof x !== 'object') continue;
       if (x.leftoverOf === null) {
         const r = recipes.get(x.recipeId);
-        if (!r) continue;
-        const left = r.servings - need;
-        batchLeft.set(batchKey(m.key, x.role), left);
-        if (left < -FIT_EPSILON) extraBad.add(batchKey(m.key, x.role));
+        if (r && r.servings - mealNeed(m.eaters, portionOf) < -FIT_EPSILON)
+          extraBad.add(batchKey(m.key, x.role));
         continue;
       }
-      const k = batchKey(x.leftoverOf, x.role);
-      const n = (extraDeps.get(k) ?? 0) + 1;
-      extraDeps.set(k, n);
+      const root = cellByKey.get(x.leftoverOf);
+      const cooked = firstByKey.get(x.leftoverOf);
+      const cook = cooked
+        ? extrasOf(cooked).find((y) => y?.role === x.role && y.leftoverOf === null)
+        : undefined;
+      const r = cook ? recipes.get(cook.recipeId) : undefined;
+      const from = cellIdx.get(x.leftoverOf);
+      const to = cellIdx.get(m.key);
+      // A missing or later cook is `badLeftover` below.
+      if (!root || !r || from === undefined || to === undefined || to <= from) continue;
+      let left = r.servings - mealNeed(root.eaters, portionOf);
+      let n = 0;
+      for (const c of cells.slice(from + 1, to + 1)) {
+        if (c.kind === 'lunchbox' || !c.eaters.every((id) => root.eaters.includes(id))) continue;
+        left -= mealNeed(c.eaters, portionOf);
+        n += 1;
+      }
       if (n > PLANNER_QUOTAS.maxLeftovers) extraOverCap.add(batchKey(m.key, x.role));
-      const left = batchLeft.get(k);
-      if (left === undefined) continue;
-      batchLeft.set(k, left - need);
-      if (left - need < -FIT_EPSILON) extraBad.add(batchKey(m.key, x.role));
+      if (left < -FIT_EPSILON) extraBad.add(batchKey(m.key, x.role));
     }
 
   const seen = new Set<string>();
@@ -187,7 +195,9 @@ export function checkWeek(
     const extraRecipes: PlannerRecipe[] = [];
     let reheatedExtra = false;
     const roles = new Set<unknown>();
-    let badExtra = extrasOf(m).length > 0 && (cell?.kind ?? m.kind) === 'lunchbox';
+    // A dessert is never a main (032f).
+    let badExtra =
+      !canBeMain(recipe) || (extrasOf(m).length > 0 && (cell?.kind ?? m.kind) === 'lunchbox');
     for (const x of extrasOf(m)) {
       if (!x || !isRole(x.role) || roles.has(x.role)) {
         badExtra = true;
@@ -199,7 +209,12 @@ export function checkWeek(
         addShared('unknownRecipe', m.key);
         continue;
       }
-      if (!r.tags.includes(EXTRA_TAG[x.role]) || extraBad.has(batchKey(m.key, x.role)))
+      if (
+        !r.tags.includes(EXTRA_TAG[x.role]) ||
+        // An extra is never its own meal's main.
+        r.id === recipe.id ||
+        extraBad.has(batchKey(m.key, x.role))
+      )
         badExtra = true;
       extraRecipes.push(r);
       eaten.push({ meal: m, recipe: r });
