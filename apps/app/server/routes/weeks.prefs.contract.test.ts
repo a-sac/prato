@@ -348,7 +348,7 @@ describe('AC12 (028e) affinity wiring', () => {
   });
 });
 
-describe("Privacy (028e): the other member's ratings never steer my personal cells", () => {
+describe("Privacy (028e): the other member's ratings never steer my single-eater cells", () => {
   /** Everyone out for lunch and dinner: no shared cells, only each member's personal slots. */
   async function nobodyHome() {
     const res = await api(hh.h.app, 'POST', '/api/household/context/ops', {
@@ -410,6 +410,65 @@ describe("Privacy (028e): the other member's ratings never steer my personal cel
     expect(own.mine.meals.some((m) => m.recipeId === target && m.why.includes('favourite'))).toBe(
       true,
     );
+  });
+
+  it("B's like and love leave A's lone-diner and lunchbox cells, A's person doc and A's reads byte-identical", async () => {
+    const dishes: string[] = [];
+    for (const name of ['Arroz um', 'Arroz dois', 'Arroz três', 'Arroz quatro', 'Arroz cinco'])
+      dishes.push(await addRecipe(recipe(name)));
+    // B is out all week, A eats every dinner and most lunches alone and takes a lunchbox Mon-Tue.
+    const attendance = (memberId: string, to: string, meals: string[], value: string) => ({
+      op: 'setAttendance',
+      memberId,
+      from: NEXT,
+      to,
+      meals,
+      value,
+    });
+    const res = await api(hh.h.app, 'POST', '/api/household/context/ops', {
+      cookie: cookie('a'),
+      body: {
+        ops: [
+          attendance(hh.ids.personB, '2026-03-15', ['lunch', 'dinner'], 'out'),
+          attendance(hh.ids.personA, '2026-03-10', ['lunch'], 'lunchbox'),
+        ],
+      },
+    });
+    expect(res.status).toBe(200);
+    await prefsOps('b', [{ op: 'setPersonalSlots', slots: [] }]);
+    let rev: number | null = null;
+    const readA = async () => {
+      const gen = await generate('a', rev);
+      expect(gen.status).toBe(201);
+      const text = await gen.text();
+      rev = (JSON.parse(text) as { week: { rev: number } }).week.rev;
+      const week = await (
+        await api(hh.h.app, 'GET', `/api/weeks/${NEXT}`, { cookie: cookie('a') })
+      ).text();
+      return {
+        bodies: [text, week].map(norm),
+        mine: await storedPerson(hh.ids.personA),
+        shared: (await storedDoc()).meals,
+      };
+    };
+    const before = await readA();
+    expect(new Set(before.shared.map((m) => m.kind))).toEqual(new Set(['individual', 'lunchbox']));
+    for (const m of before.shared) expect(m.eaters).toEqual([hh.ids.personA]);
+    const picked = before.shared.map((m) => m.recipeId);
+    // The dish A gets least: any pull towards it would show in A's picks.
+    const [target = ''] = [...dishes].sort(
+      (x, y) => picked.filter((id) => id === x).length - picked.filter((id) => id === y).length,
+    );
+    for (const rating of ['like', 'love'] as const) {
+      await prefsOps('b', [{ op: 'rate', ref: target, rating }]);
+      expect(await readA()).toEqual(before);
+    }
+    // Not vacuous: A's own love of the same dish moves A's cells and reads as a favourite.
+    await prefsOps('b', [{ op: 'rate', ref: target, rating: null }]);
+    await prefsOps('a', [{ op: 'rate', ref: target, rating: 'love' }]);
+    const own = await readA();
+    expect(own.shared).not.toEqual(before.shared);
+    expect(own.shared.some((m) => m.recipeId === target && m.why.includes('favourite'))).toBe(true);
   });
 });
 

@@ -82,6 +82,24 @@ const LADDER = [
   { variety: true, novelty: true, knownRatio: true },
 ] as const;
 
+/**
+ * The taste that ranks a cook and its leftovers (028e, ADR-110). A unit eaten by one member alone
+ * (individual or lunchbox cells) uses that member's own `Eater.affinity`; a unit cooked for a
+ * shared cell uses the household mean. Any other mix gets no taste, so neither member's ratings
+ * steer the other's single-eater cell.
+ */
+const tasteOf = (
+  unit: readonly MealCell[],
+  input: PlannerInput,
+  eaters: ReadonlyMap<PersonId, PreparedEater>,
+): Readonly<Record<string, number>> => {
+  const ids = new Set(unit.flatMap((c) => c.eaters));
+  const [only] = [...ids];
+  if (ids.size === 1 && only !== undefined && unit.every((c) => c.kind !== 'shared'))
+    return eaters.get(only)?.eater.affinity ?? {};
+  return unit[0]?.kind === 'shared' ? input.affinity : {};
+};
+
 /** The chronologically previous meal slot: same-day lunch for a dinner, last dinner for a lunch. */
 const isPrevSlot = (prev: MealCell, cell: MealCell): boolean =>
   cell.meal === 'dinner'
@@ -333,6 +351,7 @@ export function generateWeek(input: PlannerInput): GenerateResult {
     const seenNew = newIds();
     const noveltyFull = seenNew.size >= input.novelty.maxNew;
     const mine = eatersOf(cell);
+    const taste = tasteOf(unit.cells, input, preparedById);
 
     const score = (o: Option, j: number): number => {
       const r = o.recipe;
@@ -363,7 +382,7 @@ export function generateWeek(input: PlannerInput): GenerateResult {
       return (
         W.fit * fit +
         W.known * (r.known ? 1 : 0) +
-        W.affinity * (input.affinity[r.id] ?? 0) +
+        W.affinity * (taste[r.id] ?? 0) +
         W.notRecent * (isRecent(r.id, cell.date) ? 0 : 1) -
         W.sameProteinPrev * (sameProtein ? 1 : 0) -
         W.soft * (soft ? 1 : 0) +
@@ -415,6 +434,13 @@ function draftOf(
   const placed = [...placedIn].sort((a, b) => a.idx - b.idx);
   const byKey = new Map(placed.map((x) => [x.cell.key, x]));
   const flags = relaxFlags(placed, input.novelty.maxNew);
+  const preparedById = new Map(prepared.map((p) => [p.eater.memberId, p]));
+  const taste = (x: Placed) =>
+    tasteOf(
+      [x.cell, ...placed.filter((o) => o.leftoverOf === x.cell.key).map((o) => o.cell)],
+      input,
+      preparedById,
+    );
 
   const filled = placed.length;
   const known = placed.filter((x) => x.recipe.known).length;
@@ -456,7 +482,7 @@ function draftOf(
       ? [x.leftoverOf === null ? 'fixed' : 'leftover']
       : x.leftoverOf !== null
         ? [...relax, 'leftover']
-        : sharedWhy(x, placed, relax, input, isRecent);
+        : sharedWhy(x, placed, relax, taste(x), isRecent);
     return { ...base, recipeId: x.recipe.id, leftoverOf: x.leftoverOf, why };
   });
 
@@ -557,11 +583,11 @@ function sharedWhy(
   x: Placed,
   placed: readonly Placed[],
   relax: readonly SharedWhy[],
-  input: PlannerInput,
+  taste: Readonly<Record<string, number>>,
   isRecent: (id: string, date: IsoDate) => boolean,
 ): SharedWhy[] {
   const r = x.recipe;
-  const affinity = input.affinity[r.id] ?? 0;
+  const affinity = taste[r.id] ?? 0;
   const prev = placed.filter((o) => isPrevSlot(o.cell, x.cell));
   const terms: [SharedWhy, number][] = [
     [r.known ? 'known' : 'new', W.known],

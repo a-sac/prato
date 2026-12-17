@@ -87,9 +87,12 @@ describe('generateWeek (030a)', () => {
     ];
     const inp = input({
       recipes,
-      affinity: { 'r-fish': 1 },
+      affinity: { 'r-fish': 0.5 },
       days: days(['m-a', 'm-b'], () => ({ lunch: { diners: ['m-a'] } })),
-      eaters: [eater('m-a'), eater('m-b', { sensitivities: [{ id: 'fish', level: 'allergy' }] })],
+      eaters: [
+        eater('m-a', { affinity: { 'r-fish': 1 } }),
+        eater('m-b', { sensitivities: [{ id: 'fish', level: 'allergy' }] }),
+      ],
     });
     const d = draft(inp);
     const fish = filled(d).filter((m) => m.recipeId === 'r-fish');
@@ -97,6 +100,50 @@ describe('generateWeek (030a)', () => {
     for (const m of fish) {
       expect(m.meal).toBe('lunch');
       expect(m.kind).toBe('individual');
+    }
+  });
+
+  it('single-eater cells (lone diner, lunchbox) rank by their eater’s own taste, never the mean (028e, ADR-110)', () => {
+    const recipes = pool(6);
+    const target = recipes[2]?.id ?? '';
+    // A eats alone (B out) at Monday lunch and dinner and takes a lunchbox on Tuesday. No shared
+    // cell, so nothing B may steer (the ADR-110 residual) can reach A's cells through variety.
+    const week = days(['m-a', 'm-b'], (i) => ({
+      lunch:
+        i === 0
+          ? { diners: ['m-a'], out: ['m-b'] }
+          : i === 1
+            ? { diners: [], lunchboxes: ['m-a'], out: ['m-b'], cook: null, minutes: 0 }
+            : { diners: [] },
+      dinner: { diners: i === 0 ? ['m-a'] : [], out: i === 0 ? ['m-b'] : [] },
+    }));
+    const solo = (d: WeekPlanDraft) =>
+      d.meals.filter((m) => m.kind !== 'shared' && m.eaters.join() === 'm-a');
+    const run = (seed: number, bLoves: boolean, aLoves = false) =>
+      draft(
+        input({
+          seed,
+          recipes,
+          days: week,
+          affinity:
+            (bLoves ? 0.5 : 0) + (aLoves ? 0.5 : 0) > 0
+              ? { [target]: (bLoves ? 0.5 : 0) + (aLoves ? 0.5 : 0) }
+              : {},
+          eaters: [
+            eater('m-a', aLoves ? { affinity: { [target]: 1 } } : {}),
+            eater('m-b', bLoves ? { affinity: { [target]: 1 } } : {}),
+          ],
+        }),
+      );
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const before = solo(run(seed, false));
+      expect(before.map((m) => m.kind).sort()).toEqual(['individual', 'individual', 'lunchbox']);
+      // B's love leaves A's own cells (dish and why) byte-identical.
+      expect(JSON.stringify(solo(run(seed, true)))).toBe(JSON.stringify(before));
+      // A's own love still reads as a favourite on A's own cells.
+      const mine = solo(run(seed, true, true)).filter((m) => m.recipeId === target);
+      expect(mine.length).toBeGreaterThan(0);
+      for (const m of mine) if (m.leftoverOf === null) expect(m.why).toContain('favourite');
     }
   });
 

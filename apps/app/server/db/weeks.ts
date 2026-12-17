@@ -51,8 +51,9 @@ export type WeekConstraints = Readonly<{
   prefs: Readonly<Record<PersonId, PortionPref>>;
   /**
    * The household's taste (028e AC12): `affinityOf` every member's ratings, with the bank alias.
-   * Ranks shared cells only. With two members, given one's own rating the mean reveals the other's,
-   * so it never steers a single-eater cell: those use each `Eater.affinity` (own ratings, ADR-110).
+   * Ranks cooks for shared cells only. With two members, given one's own rating the mean reveals the
+   * other's, so it never ranks a cook eaten by one member alone (personal, `individual`, `lunchbox`):
+   * those use that member's `Eater.affinity` (own ratings, ADR-110).
    */
   affinity: Readonly<Record<string, number>>;
   /**

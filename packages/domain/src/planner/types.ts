@@ -123,9 +123,10 @@ export interface Eater {
    */
   readonly acceptsLeftovers?: boolean;
   /**
-   * This person's own taste (028e, ADR-110), in [0, 1] per recipe id: ranks only their single-eater
-   * personal cells, so another member's ratings never steer (or show through) them. Absent means no
-   * taste. Shared cells use the household's `PlannerInput.affinity`.
+   * This person's own taste (028e, ADR-110), in [0, 1] per recipe id: ranks their personal cells and
+   * every cook eaten by them alone (`individual` and `lunchbox` cells and those cells' leftovers), so
+   * another member's ratings never steer (or show through) them. Absent means no taste. A cook for a
+   * `shared` cell uses the household's `PlannerInput.affinity`.
    */
   readonly affinity?: Readonly<Record<string, number>>;
 }
