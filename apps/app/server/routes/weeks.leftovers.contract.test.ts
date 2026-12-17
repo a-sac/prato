@@ -554,7 +554,7 @@ describe('privacy twins (032c S4): a hidden leftover leaves no trace in the othe
           ? { ...m, recipeId: other, leftoverOf: null, why: ['known' as const] }
           : m,
       );
-      const covers = cooksForOf(withAhead({ meals, ahead: doc.ahead }));
+      const covers = cooksForOf([...meals, ...(doc.ahead ?? [])]);
       await writeDoc(
         { ...doc, meals: meals.map((m, i) => ({ ...m, cooksFor: [...(covers[i] ?? [])] })) },
         NEXT,
