@@ -19,7 +19,8 @@ const MEALS: readonly Meal[] = ['lunch', 'dinner'];
 
 /**
  * 012b facets of a 030 cell (spec 033 AC6): a shared cell is household data; on another member's
- * individual cell or lunch box, what they eat (dish, leftover, reasons, batch, unfilled code) is
+ * individual cell or lunch box, what they eat (dish, leftover, reasons, batch, unfilled code,
+ * extras) is
  * `mealName`, while who, when and how long stay household data.
  */
 export function plannedMealFacetMap(kind: CellKind): FacetMap<PlannedMeal> {
@@ -37,6 +38,8 @@ export function plannedMealFacetMap(kind: CellKind): FacetMap<PlannedMeal> {
     cooksFor: dish,
     why: dish,
     unfilled: dish,
+    // 032f: a soup starter or dessert is part of what they eat.
+    extras: dish,
   };
 }
 

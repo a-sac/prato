@@ -385,7 +385,7 @@ describe('view (033a, AC5/AC6)', () => {
         .filter(([, f]) => f !== 'household')
         .map(([k]) => k)
         .sort();
-      expect(hidden).toEqual(['cooksFor', 'leftoverOf', 'recipeId', 'unfilled', 'why']);
+      expect(hidden).toEqual(['cooksFor', 'extras', 'leftoverOf', 'recipeId', 'unfilled', 'why']);
       expect(new Set(Object.values(m))).toEqual(new Set(['household', 'mealName']));
     }
   });
