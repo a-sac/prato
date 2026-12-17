@@ -113,7 +113,9 @@ export interface WeekBody {
   drift: boolean;
   relaxed: boolean;
   /** `bankId` only for a bank ref (027e AC7): a dish from "Ideias de receitas" not yet adopted. */
-  recipes: Record<string, { name: string; totalMinutes: number; bankId?: string }>;
+  recipes: Record<string, { name: string; totalMinutes: number; bankId?: string; freezes?: true }>;
+  /** The fridge days and freezer use the week was generated with (032c); labels judge age by it. */
+  leftoverRhythm?: { fridgeDays: number; useFreezer: boolean };
   meals: unknown[];
   /** Household data: every entry for every member (036 AC7). */
   guests: unknown[];
@@ -227,7 +229,7 @@ async function viewOf(
   const recipes: WeekBody['recipes'] = {};
   for (const r of [...rows].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const n = nameOf(r.content);
-    if (n) recipes[r.id] = n;
+    if (n) recipes[r.id] = { ...n, ...(hasFreezes(r.content) ? { freezes: true as const } : {}) };
   }
   for (const [ref, n] of refs.names) recipes[ref] = n;
   // Own badges (033d): computed from the viewer's own docs and plan only, and only when they hold
@@ -257,6 +259,14 @@ async function viewOf(
     drift: contextDrift(stored.doc, current.days, today, household.context.rhythm),
     relaxed: view.relaxed,
     recipes,
+    ...(stored.doc.leftoverRhythm
+      ? {
+          leftoverRhythm: {
+            fridgeDays: stored.doc.leftoverRhythm.fridgeDays,
+            useFreezer: stored.doc.leftoverRhythm.useFreezer,
+          },
+        }
+      : {}),
     meals: [...view.meals],
     guests: [...view.guests],
     mine: { meals: [...view.mine.meals], servings: view.mine.servings, fits },
@@ -393,6 +403,12 @@ function nameOf(content: unknown): { name: string; totalMinutes: number } | null
   return typeof c?.name === 'string' && typeof c.totalMinutes === 'number'
     ? { name: c.name, totalMinutes: c.totalMinutes }
     : null;
+}
+
+/** Whether a stored recipe carries the `freezes` tag (032d: "Do congelador" needs it). */
+function hasFreezes(content: unknown): boolean {
+  const tags = (content as Partial<RecipeContent> | null)?.tags;
+  return Array.isArray(tags) && (tags as readonly string[]).includes('freezes');
 }
 
 /** The household's unarchived copies of bank entries: bank id -> row (027e). */

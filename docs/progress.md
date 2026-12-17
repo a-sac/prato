@@ -209,3 +209,4 @@ Note (012c): develop → main must not ship 012c without 012e and 012f. The Acei
 | 2026-12-16 | 027f "Novo · Ideias de receitas" badge and hint in Semana, committed bank wired into the planner; e2e isolation; first-render cap 205.4 (measured) | done | PR #208 | 3 | ADR-109 |
 | 2026-12-16 | 032c Leftovers wired into generate/regenerate/swap: combined cook+leftovers swap (allergen contract both members), per-member group judging, rhythm snapshot with drift, privacy twins both directions; Fable review fixes | done | PR #217 | 3 | ADR-094 |
 | 2026-12-16 | 025i Supplement review categories: verified sources (EU 1169/2011 Annex II, WADA 2026/2027 lists), matcher where `unless` never hides an allergen | done | PR #220 | 3 | ADR-098 |
+| 2026-12-17 | 032d Semana leftover labels: Sobras badge, origin line, Do congelador, expired notice, Fazer a mais, swap notes; view carries the week rhythm snapshot and a `freezes` flag | done | (this PR) | 1 | ADR-094 |

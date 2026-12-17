@@ -10,6 +10,7 @@ import type { MealName, PersonalSlotMeal, WeekCell, WeekMember, WeekView } from 
 import type { SwapRequest } from './SwapSheet.tsx';
 import type { GuestRequest } from './GuestSheet.tsx';
 import { GuestChip } from './GuestChip.tsx';
+import { cooksMoreLine, leftoverLabel, swapNotes } from './leftover-label.ts';
 import { attendanceOf } from './attendance.ts';
 import { AttendanceChips } from './AttendanceChips.tsx';
 
@@ -166,6 +167,8 @@ function Cell({
     meal: lower(t(MEAL_LABEL[cell.meal])),
     day: dayLabel(cell.date),
   });
+  const leftover = leftoverLabel(week, cell);
+  const more = cooksMoreLine(cell);
   return (
     <div className="flex items-start justify-between gap-2">
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -185,6 +188,7 @@ function Cell({
               </Badge>
             ) : null}
             {cell.why.includes('quick') ? <Badge>{t('screens.week.badges.quick')}</Badge> : null}
+            {leftover ? <Badge>{t('screens.week.leftover')}</Badge> : null}
             {eats ? <OwnBadges week={week} mealKey={cell.key} /> : null}
           </span>
         ) : (
@@ -194,6 +198,16 @@ function Cell({
               : t('screens.week.noSuggestion')}
           </span>
         )}
+        {leftover ? (
+          <span className="text-sm text-ink-muted">
+            {t(leftover.from.key, { day: t(leftover.from.day) })}
+            {leftover.state === 'frozen' ? ` · ${t('screens.week.frozen')}` : ''}
+          </span>
+        ) : null}
+        {leftover?.state === 'expired' ? (
+          <span className="text-sm font-semibold">{t('screens.week.leftoverExpired')}</span>
+        ) : null}
+        {more ? <span className="text-sm text-ink-muted">{t(more.key, more.vars)}</span> : null}
         {guests ? <GuestChip guests={guests} /> : null}
       </div>
       <div className="flex min-w-0 flex-wrap justify-end gap-1.5">
@@ -227,7 +241,7 @@ function Cell({
             label={swapLabel}
             mealKey={cell.key}
             onPress={() => {
-              onSwap({ key: cell.key, label: swapLabel });
+              onSwap({ key: cell.key, label: swapLabel, notes: swapNotes(cell) });
             }}
           />
         ) : null}
