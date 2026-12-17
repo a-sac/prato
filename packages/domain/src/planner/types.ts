@@ -317,6 +317,11 @@ export interface WeekPlanDraft {
         readonly ruleShort: readonly string[];
         /** Personal slots (030b), in date then slot order. */
         readonly meals: readonly PersonalMeal[];
+        /**
+         * The relaxation of the cells this member eats (shared and their own, 028e2, ADR-110):
+         * what their week's `relaxed` notice reads, never another member's cells.
+         */
+        readonly relaxed: readonly RelaxCode[];
       }
     >
   >;

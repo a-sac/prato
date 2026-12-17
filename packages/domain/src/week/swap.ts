@@ -26,7 +26,7 @@ import { FREEZES_TAG } from '../recipes/types';
 import { DEFAULT_PORTION_PREF } from '../servings/bounds';
 import type { HouseholdServing, PortionPref } from '../servings/types';
 import { afterEdit } from './approval';
-import { forCheck } from './split';
+import { forCheck, NEUTRAL_STATS } from './split';
 import type { EditKind, PersonWeekDoc, WeekDoc } from './types';
 
 /** At most this many options, from at most this many `checkAll` runs (spec 033d). */
@@ -665,11 +665,6 @@ export function applySwap(
   const servings: HouseholdServing[] = both.flatMap(
     (m) => fresh.get(m.key) ?? doc.servings.filter((s) => s.mealKey === m.key),
   );
-  const byId = new Map(input.recipes.map((r) => [r.id, r]));
-  const picked = next.meals.flatMap((m) => {
-    const r = m.recipeId === null ? undefined : byId.get(m.recipeId);
-    return r ? [r] : [];
-  });
   // A cook's leftover on a shared cell changes household data too (approvals follow it).
   const kind = cells.some((m) => m.kind === 'shared') ? 'shared' : cell.kind;
   const household = afterEdit(
@@ -678,12 +673,7 @@ export function applySwap(
       meals: next.meals,
       ...(next.ahead ? { ahead: next.ahead } : {}),
       servings,
-      stats: {
-        cells: doc.stats.cells,
-        filled: picked.length,
-        known: picked.filter((r) => r.known).length,
-        newDistinct: new Set(picked.filter((r) => !r.known).map((r) => r.id)).size,
-      },
+      stats: { ...NEUTRAL_STATS },
     },
     memberIds,
     viewer,

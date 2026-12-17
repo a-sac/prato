@@ -552,8 +552,8 @@ const PERSON_MEAL_KEYS = [
  * A stored person week (untrusted `jsonb`) for `memberId` in the week of `start` (ADR-067):
  * closed schema; personal meal keys are `personalKey(date, slot, memberId)` inside the week;
  * private serving keys are cell keys of that week that are shared or name `memberId`; codes come
- * from the const tuples; an optional boolean `eatsLeftovers` (032c snapshot). Never throws; never
- * repairs.
+ * from the const tuples; an optional boolean `eatsLeftovers` (032c snapshot) and optional own
+ * relaxation codes `relaxed` (028e2). Never throws; never repairs.
  */
 export function loadPersonWeekDoc(
   raw: unknown,
@@ -561,10 +561,17 @@ export function loadPersonWeekDoc(
   start: IsoDate,
 ): Loaded<PersonWeekDoc> {
   const r = reader();
-  const root = r.obj(raw, '', ['v', 'meals', 'servings', 'ruleShort'], ['eatsLeftovers']);
+  const root = r.obj(
+    raw,
+    '',
+    ['v', 'meals', 'servings', 'ruleShort'],
+    ['eatsLeftovers', 'relaxed'],
+  );
   if (!root) return r.done(raw);
   if (root.v !== WEEK_DOC_VERSION) r.err('badVersion', 'v');
   if (has(root, 'eatsLeftovers')) r.bool(root.eatsLeftovers, 'eatsLeftovers');
+  if (has(root, 'relaxed'))
+    r.set(root.relaxed, 'relaxed', RELAX_CODES.length, (x, p) => r.code(x, p, RELAX_CODES));
   const inWeek = (d: unknown, p: string, last = 6) => {
     const s = r.date(d, p);
     if (s !== undefined && (s < start || s > addDays(start, last))) {
