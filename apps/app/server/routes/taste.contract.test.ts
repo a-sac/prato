@@ -216,6 +216,27 @@ describe('AC12 GET /api/me/taste/deck', () => {
     expect((await deck('b')).status).toBe(200);
   });
 
+  it('skips a stored recipe whose content is JSON null (or any invalid content) instead of failing', async () => {
+    await seed();
+    await t.query(
+      `insert into recipe (household_id, content, name_key, origin)
+       values ('${hh.ids.h1}', 'null'::jsonb, 'nulo', 'own'),
+              ('${hh.ids.h1}', '{"v":1}'::jsonb, 'sem nome', 'own')`,
+    );
+    const { cards, left } = await cardsOf('a');
+    expect(cards.map((c) => c.name)).toEqual([
+      'Arroz de tomate',
+      'Arroz um',
+      'Bacalhau sintético',
+      'Caril de amendoim',
+      'Ideia adotada',
+      'Alfa ideia',
+      'Ideia de amendoim',
+      'Zeta ideia',
+    ]);
+    expect(left).toBe(8);
+  });
+
   it('answers 401 without a session', async () => {
     const res = await api(hh.h.app, 'GET', '/api/me/taste/deck', {});
     expect(res.status).toBe(401);
@@ -223,20 +244,26 @@ describe('AC12 GET /api/me/taste/deck', () => {
 });
 
 describe('Privacy (028e)', () => {
-  it("B's deck is byte-identical whatever A stores, and holds none of A's choices", async () => {
-    const s = await seed();
-    const before = await (await deck('b')).text();
-    await prefsOps('a', [
-      { op: 'setSensitivity', id: 'peanuts', level: 'allergy' },
-      { op: 'setExcludedFood', foodId: 'tomate', excluded: true },
-      { op: 'rate', ref: s.arroz, rating: 'pass' },
-      { op: 'rate', ref: bankRef('ideia-zeta'), rating: 'love' },
-      { op: 'setOnboarding', status: 'skipped' },
-    ]);
-    const after = await (await deck('b')).text();
-    expect(after).toBe(before);
-    expect(after).not.toMatch(/peanuts|allergy|"pass"|"love"|skipped|excluded/);
-  });
+  it.each<'a' | 'b'>(['a', 'b'])(
+    "the other member's deck is byte-identical whatever %s stores, and holds none of their choices",
+    async (rater) => {
+      const reader = rater === 'a' ? 'b' : 'a';
+      const s = await seed();
+      const before = await (await deck(reader)).text();
+      await prefsOps(rater, [
+        { op: 'setSensitivity', id: 'peanuts', level: 'allergy' },
+        { op: 'setExcludedFood', foodId: 'tomate', excluded: true },
+        { op: 'rate', ref: s.arroz, rating: 'pass' },
+        { op: 'rate', ref: bankRef('ideia-zeta'), rating: 'love' },
+        { op: 'setOnboarding', status: 'skipped' },
+      ]);
+      const after = await (await deck(reader)).text();
+      expect(after).toBe(before);
+      expect(after).not.toMatch(/peanuts|allergy|"pass"|"love"|skipped|excluded/);
+      // Not vacuous: the rater's own deck does change.
+      expect(await (await deck(rater)).text()).not.toBe(before);
+    },
+  );
 
   it("C (another household) sees only C's own dishes and the bank, never H1's", async () => {
     await seed();

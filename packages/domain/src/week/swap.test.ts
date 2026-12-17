@@ -336,7 +336,8 @@ describe('swap gate judges what the swap introduces (033d, ADR-042)', () => {
       ],
     });
     const { household, persons } = build(inp);
-    // Two plain shared cells (no leftovers either way): one becomes a milk dish B's cap later breaks.
+    // Two plain shared cells (no leftovers either way): one becomes a milk dish B's cap later breaks;
+    // the other holds no milk dish, so a milk swap there adds to the cap.
     const plain = household.meals.filter(
       (m) =>
         m.kind === 'shared' &&
@@ -344,7 +345,10 @@ describe('swap gate judges what the swap introduces (033d, ADR-042)', () => {
         m.leftoverOf === null &&
         !household.meals.some((x) => x.leftoverOf === m.key),
     );
-    const [first, second] = plain;
+    const [first] = plain;
+    const second = plain.find(
+      (m) => m !== first && m.recipeId !== 'r-milk' && m.recipeId !== 'r-milk2',
+    );
     if (!first || !second) throw new Error('need two plain shared cells');
     const stored: WeekDoc = {
       ...household,

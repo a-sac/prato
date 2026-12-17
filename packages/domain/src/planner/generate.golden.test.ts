@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { days, eater, input, PLAN, plannerInputArb, recipe } from '../../test/arbitraries/planner';
 import { RECIPE_PROTEINS } from '../recipes/types';
+import { checkWeek } from './check';
 import { generateWeek } from './generate';
 import type { PlannerInput } from './types';
 
@@ -68,20 +69,24 @@ const declining = (inp: PlannerInput): PlannerInput => ({
   eaters: inp.eaters.map((e) => ({ ...e, acceptsLeftovers: false })),
 });
 
-/** Fingerprints of 030a's output for `cases()` (recorded before 032a). */
+/**
+ * Fingerprints of 030a's output for `cases()` (recorded before 032a). Re-recorded once for 028e
+ * (ADR-110 amendment): variety is judged per eater-set and each unit draws its jitter from its own
+ * stream, so these are 030a's rules under that change; every case still passes `checkWeek` below.
+ */
 const GOLDEN: readonly string[] = [
-  'e2c769f95c22ae0f',
-  '39170e86ee99dcb4',
-  'd71fa0bc6069ed2e',
-  '44a38508ce04ad52',
-  '391d72e14371d0e3',
-  'c52591a1dc27076b',
-  '3e54230ca66d9fbe',
-  '9704b27fb45fcafd',
-  '8aba3c202b7599fa',
-  '8409c57348a23335',
-  '3279d7ee85e794e4',
-  '244bedeb6958bf19',
+  '3f5bdc3f8fff95bd',
+  '1d2c96b640768b98',
+  '863ac641a2d5719f',
+  'e01518810e07e663',
+  'f1b0864c3de54c82',
+  'df1d24a6886b2af8',
+  '6a60ac33d73fd07d',
+  'fdae973367631b0d',
+  '5a82a9e1050e2b23',
+  'dd7d65c7167ef405',
+  '019b03c9b8844a17',
+  'd52f56cf6b62ca89',
   '36f9cfc8242a6d9a',
   '09f1e7226705177c',
   'f7d5e8c79a2d4de9',
@@ -103,7 +108,7 @@ const GOLDEN: readonly string[] = [
   'fb39962b26b83591',
   '317f10d2b12d7c44',
   'ed09291fae4c649d',
-  '46c9b5ac6f0c283e',
+  '5b77bb2beb13a6c5',
   '3cd9ac89c95117ab',
   'e27c9474f9aa0c7a',
   'a620e74b3ff44c2d',
@@ -137,5 +142,9 @@ describe('generateWeek golden (032a AC3)', () => {
     expect(cases().filter((i) => generateWeek(i).ok).length).toBeGreaterThan(40);
     const got = cases().map((inp) => fingerprint(JSON.stringify(generateWeek(declining(inp)))));
     expect(got).toEqual(GOLDEN);
+    for (const inp of cases().map(declining)) {
+      const r = generateWeek(inp);
+      if (r.ok) expect(checkWeek(r.value, inp)).toEqual({ shared: [], personal: {} });
+    }
   });
 });

@@ -348,128 +348,224 @@ describe('AC12 (028e) affinity wiring', () => {
   });
 });
 
-describe("Privacy (028e): the other member's ratings never steer my single-eater cells", () => {
-  /** Everyone out for lunch and dinner: no shared cells, only each member's personal slots. */
-  async function nobodyHome() {
+describe("Privacy (028e): the other member's ratings and hard prefs never steer my single-eater cells (variety per eater-set)", () => {
+  const idOf = (who: Who) => (who === 'a' ? hh.ids.personA : hh.ids.personB);
+  const otherOf = (who: Who): Who => (who === 'a' ? 'b' : 'a');
+  const attendance = (
+    memberId: string,
+    from: string,
+    to: string,
+    meals: string[],
+    value: string,
+  ) => ({
+    op: 'setAttendance',
+    memberId,
+    from,
+    to,
+    meals,
+    value,
+  });
+  async function contextOps(ops: unknown[]) {
     const res = await api(hh.h.app, 'POST', '/api/household/context/ops', {
       cookie: cookie('a'),
-      body: {
-        ops: [hh.ids.personA, hh.ids.personB].map((memberId) => ({
-          op: 'setAttendance',
-          memberId,
-          from: NEXT,
-          to: '2026-03-15',
-          meals: ['lunch', 'dinner'],
-          value: 'out',
-        })),
-      },
+      body: { ops },
+    });
+    expect(res.status).toBe(200);
+  }
+  /** Everyone out for lunch and dinner: no shared cells, only each member's personal slots. */
+  const nobodyHome = () =>
+    contextOps(
+      [hh.ids.personA, hh.ids.personB].map((id) =>
+        attendance(id, NEXT, '2026-03-15', ['lunch', 'dinner'], 'out'),
+      ),
+    );
+  /** `who` hides the dishes of their own single-eater cells from the other member. */
+  async function mealNamesOff(who: Who) {
+    const res = await api(hh.h.app, 'PATCH', '/api/me/sharing', {
+      cookie: cookie(who),
+      body: { personalMeals: false },
     });
     expect(res.status).toBe(200);
   }
   const norm = (text: string) => text.replace(/"rev":\d+/g, '"rev":0');
 
-  it("B's like and love of a breakfast dish leave A's personal week and A's reads byte-identical", async () => {
-    const dishes: string[] = [];
-    for (const name of ['Papas um', 'Papas dois', 'Papas três', 'Papas quatro'])
-      dishes.push(
-        await addRecipe(recipe(name, { meals: ['lunch'], tags: ['breakfast', 'snack'] })),
-      );
-    await nobodyHome();
-    await prefsOps('b', [{ op: 'setPersonalSlots', slots: [] }]);
+  /** `reader` generates and reads the week: their bodies, their person doc and their cells. */
+  function reads(reader: Who) {
     let rev: number | null = null;
-    const readA = async () => {
-      const gen = await generate('a', rev);
+    return async () => {
+      const gen = await generate(reader, rev);
       expect(gen.status).toBe(201);
       const text = await gen.text();
       rev = (JSON.parse(text) as { week: { rev: number } }).week.rev;
       const week = await (
-        await api(hh.h.app, 'GET', `/api/weeks/${NEXT}`, { cookie: cookie('a') })
+        await api(hh.h.app, 'GET', `/api/weeks/${NEXT}`, { cookie: cookie(reader) })
       ).text();
+      const doc = await storedDoc();
       return {
         bodies: [text, week].map(norm),
-        mine: await storedPerson(hh.ids.personA),
-        shared: (await storedDoc()).meals,
+        mine: await storedPerson(idOf(reader)),
+        cells: doc.meals.filter((m) => m.eaters.includes(idOf(reader))),
+        all: doc.meals,
       };
     };
-    const before = await readA();
-    expect(before.shared).toEqual([]);
-    const picked = before.mine.meals.map((m) => m.recipeId);
-    // The dish A gets least: any pull towards it would show in A's picks.
-    const [target = ''] = [...dishes].sort(
+  }
+  /** The dish `picked` holds least: any pull towards it would show in the picks. */
+  const leastOf = (dishes: readonly string[], picked: readonly (string | null)[]) =>
+    [...dishes].sort(
       (x, y) => picked.filter((id) => id === x).length - picked.filter((id) => id === y).length,
-    );
-    for (const rating of ['like', 'love'] as const) {
-      await prefsOps('b', [{ op: 'rate', ref: target, rating }]);
-      expect(await readA()).toEqual(before);
-    }
-    // Not vacuous: A's own love of the same dish does move A's picks and reads as a favourite.
-    await prefsOps('b', [{ op: 'rate', ref: target, rating: null }]);
-    await prefsOps('a', [{ op: 'rate', ref: target, rating: 'love' }]);
-    const own = await readA();
-    expect(own.mine).not.toEqual(before.mine);
-    expect(own.mine.meals.some((m) => m.recipeId === target && m.why.includes('favourite'))).toBe(
-      true,
-    );
-  });
+    )[0] ?? '';
 
-  it("B's like and love leave A's lone-diner and lunchbox cells, A's person doc and A's reads byte-identical", async () => {
-    const dishes: string[] = [];
-    for (const name of ['Arroz um', 'Arroz dois', 'Arroz três', 'Arroz quatro', 'Arroz cinco'])
-      dishes.push(await addRecipe(recipe(name)));
-    // B is out all week, A eats every dinner and most lunches alone and takes a lunchbox Mon-Tue.
-    const attendance = (memberId: string, to: string, meals: string[], value: string) => ({
-      op: 'setAttendance',
-      memberId,
-      from: NEXT,
-      to,
-      meals,
-      value,
-    });
-    const res = await api(hh.h.app, 'POST', '/api/household/context/ops', {
-      cookie: cookie('a'),
-      body: {
-        ops: [
-          attendance(hh.ids.personB, '2026-03-15', ['lunch', 'dinner'], 'out'),
-          attendance(hh.ids.personA, '2026-03-10', ['lunch'], 'lunchbox'),
-        ],
-      },
-    });
-    expect(res.status).toBe(200);
-    await prefsOps('b', [{ op: 'setPersonalSlots', slots: [] }]);
-    let rev: number | null = null;
-    const readA = async () => {
-      const gen = await generate('a', rev);
-      expect(gen.status).toBe(201);
-      const text = await gen.text();
-      rev = (JSON.parse(text) as { week: { rev: number } }).week.rev;
-      const week = await (
-        await api(hh.h.app, 'GET', `/api/weeks/${NEXT}`, { cookie: cookie('a') })
-      ).text();
-      return {
-        bodies: [text, week].map(norm),
-        mine: await storedPerson(hh.ids.personA),
-        shared: (await storedDoc()).meals,
-      };
+  it.each<Who>(['a', 'b'])(
+    "%s's like and love of a breakfast dish leave the other's personal week and reads byte-identical",
+    async (rater) => {
+      const reader = otherOf(rater);
+      const dishes: string[] = [];
+      for (const name of ['Papas um', 'Papas dois', 'Papas três', 'Papas quatro'])
+        dishes.push(
+          await addRecipe(recipe(name, { meals: ['lunch'], tags: ['breakfast', 'snack'] })),
+        );
+      await nobodyHome();
+      await prefsOps(rater, [{ op: 'setPersonalSlots', slots: [] }]);
+      const read = reads(reader);
+      const before = await read();
+      expect(before.all).toEqual([]);
+      const target = leastOf(
+        dishes,
+        before.mine.meals.map((m) => m.recipeId),
+      );
+      for (const rating of ['like', 'love'] as const) {
+        await prefsOps(rater, [{ op: 'rate', ref: target, rating }]);
+        expect(await read()).toEqual(before);
+      }
+      // Not vacuous: the reader's own love of the same dish moves their picks, read as a favourite.
+      await prefsOps(rater, [{ op: 'rate', ref: target, rating: null }]);
+      await prefsOps(reader, [{ op: 'rate', ref: target, rating: 'love' }]);
+      const own = await read();
+      expect(own.mine).not.toEqual(before.mine);
+      expect(own.mine.meals.some((m) => m.recipeId === target && m.why.includes('favourite'))).toBe(
+        true,
+      );
+    },
+  );
+
+  it.each<Who>(['a', 'b'])(
+    "%s's like and love leave the other's lone-diner and lunchbox cells, person doc and reads byte-identical",
+    async (rater) => {
+      const reader = otherOf(rater);
+      const dishes: string[] = [];
+      for (const name of ['Arroz um', 'Arroz dois', 'Arroz três', 'Arroz quatro', 'Arroz cinco'])
+        dishes.push(await addRecipe(recipe(name)));
+      // The rater is out all week; the reader eats alone and takes a lunchbox Mon-Tue.
+      await contextOps([
+        attendance(idOf(rater), NEXT, '2026-03-15', ['lunch', 'dinner'], 'out'),
+        attendance(idOf(reader), NEXT, '2026-03-10', ['lunch'], 'lunchbox'),
+      ]);
+      await prefsOps(rater, [{ op: 'setPersonalSlots', slots: [] }]);
+      const read = reads(reader);
+      const before = await read();
+      expect(new Set(before.all.map((m) => m.kind))).toEqual(new Set(['individual', 'lunchbox']));
+      for (const m of before.all) expect(m.eaters).toEqual([idOf(reader)]);
+      const target = leastOf(
+        dishes,
+        before.cells.map((m) => m.recipeId),
+      );
+      for (const rating of ['like', 'love'] as const) {
+        await prefsOps(rater, [{ op: 'rate', ref: target, rating }]);
+        expect(await read()).toEqual(before);
+      }
+      // Not vacuous: the reader's own love of the same dish moves their cells, read as a favourite.
+      await prefsOps(rater, [{ op: 'rate', ref: target, rating: null }]);
+      await prefsOps(reader, [{ op: 'rate', ref: target, rating: 'love' }]);
+      const own = await read();
+      expect(own.cells).not.toEqual(before.cells);
+      expect(own.cells.some((m) => m.recipeId === target && m.why.includes('favourite'))).toBe(
+        true,
+      );
+    },
+  );
+
+  /**
+   * The rater eats every lunch and dinner alone; the reader takes a lunchbox Mon-Fri and is out
+   * otherwise. No shared cell: before 028e's fix, variety (one protein a day, repeat gaps) carried
+   * the rater's picks, and so their ratings and allergies, into the reader's lunchboxes. The rater
+   * hides their own dishes (`personalMeals` off), so the reader's bodies show none of them.
+   */
+  async function soloWeek(rater: Who, likesFish = false) {
+    const reader = otherOf(rater);
+    const fish = {
+      ...withIngredient({ key: 'peixe', name: 'Peixe', qty: 120, unit: 'g', contains: ['fish'] }),
     };
-    const before = await readA();
-    expect(new Set(before.shared.map((m) => m.kind))).toEqual(new Set(['individual', 'lunchbox']));
-    for (const m of before.shared) expect(m.eaters).toEqual([hh.ids.personA]);
-    const picked = before.shared.map((m) => m.recipeId);
-    // The dish A gets least: any pull towards it would show in A's picks.
-    const [target = ''] = [...dishes].sort(
-      (x, y) => picked.filter((id) => id === x).length - picked.filter((id) => id === y).length,
-    );
-    for (const rating of ['like', 'love'] as const) {
-      await prefsOps('b', [{ op: 'rate', ref: target, rating }]);
-      expect(await readA()).toEqual(before);
-    }
-    // Not vacuous: A's own love of the same dish moves A's cells and reads as a favourite.
-    await prefsOps('b', [{ op: 'rate', ref: target, rating: null }]);
-    await prefsOps('a', [{ op: 'rate', ref: target, rating: 'love' }]);
-    const own = await readA();
-    expect(own.shared).not.toEqual(before.shared);
-    expect(own.shared.some((m) => m.recipeId === target && m.why.includes('favourite'))).toBe(true);
-  });
+    const dishes = [
+      await addRecipe(recipe('Peixe um', { protein: 'fish', ...fish })),
+      await addRecipe(recipe('Peixe dois', { protein: 'fish', ...fish })),
+      await addRecipe(recipe('Frango um', { protein: 'poultry' })),
+      await addRecipe(recipe('Frango dois', { protein: 'poultry' })),
+      await addRecipe(recipe('Ovos', { protein: 'eggs' })),
+      await addRecipe(recipe('Porco', { protein: 'pork' })),
+      await addRecipe(recipe('Vaca', { protein: 'redMeat' })),
+      await addRecipe(recipe('Grão', { protein: 'legumes' })),
+      // Enough dishes without fish that the rater's week needs no variety relax either way.
+      await addRecipe(recipe('Lentilhas', { protein: 'legumes' })),
+      await addRecipe(recipe('Feijão', { protein: 'legumes' })),
+      await addRecipe(recipe('Ovos dois', { protein: 'eggs' })),
+      await addRecipe(recipe('Porco dois', { protein: 'pork' })),
+      await addRecipe(recipe('Vaca dois', { protein: 'redMeat' })),
+    ];
+    await contextOps([
+      attendance(idOf(reader), NEXT, '2026-03-15', ['dinner'], 'out'),
+      attendance(idOf(reader), NEXT, '2026-03-13', ['lunch'], 'lunchbox'),
+      attendance(idOf(reader), '2026-03-14', '2026-03-15', ['lunch'], 'out'),
+    ]);
+    await prefsOps(rater, [{ op: 'setPersonalSlots', slots: [] }]);
+    await prefsOps(reader, [{ op: 'setPersonalSlots', slots: [] }]);
+    await mealNamesOff(rater);
+    // The rater's own like of both fish dishes puts fish on their week whatever the recipe ids.
+    if (likesFish)
+      await prefsOps(
+        rater,
+        dishes.slice(0, 2).map((ref) => ({ op: 'rate', ref, rating: 'like' }) as const),
+      );
+    const read = reads(reader);
+    const before = await read();
+    expect(before.all.some((m) => m.kind === 'shared')).toBe(false);
+    expect(before.cells.map((m) => m.kind)).toEqual(Array(5).fill('lunchbox'));
+    expect(before.all.filter((m) => m.eaters.join() === idOf(rater))).toHaveLength(14);
+    const raterCells = (r: typeof before) =>
+      r.all.filter((m) => m.eaters.includes(idOf(rater))).map((m) => m.recipeId);
+    /** What the reader sees and holds: their bodies, their person doc and their own cells. */
+    const readerOf = (r: typeof before) => ({ bodies: r.bodies, mine: r.mine, cells: r.cells });
+    return { dishes, fishIds: dishes.slice(0, 2), read, before, raterCells, readerOf };
+  }
+
+  it.each<Who>(['a', 'b'])(
+    "%s's like and love on their own lone-diner week leave the other's lunchboxes and reads byte-identical",
+    async (rater) => {
+      const { dishes, read, before, raterCells, readerOf } = await soloWeek(rater);
+      let moved = 0;
+      for (const target of dishes)
+        for (const rating of ['like', 'love', null] as const) {
+          await prefsOps(rater, [{ op: 'rate', ref: target, rating }]);
+          const after = await read();
+          expect(readerOf(after)).toEqual(readerOf(before));
+          if (JSON.stringify(raterCells(after)) !== JSON.stringify(raterCells(before))) moved += 1;
+        }
+      // Not vacuous: the ratings do move the rater's own cells.
+      expect(moved).toBeGreaterThan(0);
+    },
+  );
+
+  it.each<Who>(['a', 'b'])(
+    "%s's fish allergy on their own lone-diner week leaves the other's lunchboxes and reads byte-identical",
+    async (rater) => {
+      const { fishIds, read, before, raterCells, readerOf } = await soloWeek(rater, true);
+      expect(raterCells(before).some((id) => fishIds.includes(id ?? ''))).toBe(true);
+      await prefsOps(rater, [{ op: 'setSensitivity', id: 'fish', level: 'allergy' }]);
+      const after = await read();
+      // Not vacuous: the allergy moves the rater's own cells off every fish dish.
+      expect(raterCells(after).some((id) => fishIds.includes(id ?? ''))).toBe(false);
+      expect(readerOf(after)).toEqual(readerOf(before));
+    },
+  );
 });
 
 describe('A new allergy on a stored week', () => {

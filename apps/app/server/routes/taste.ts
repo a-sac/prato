@@ -33,10 +33,12 @@ function sourcesOf(
   bank: readonly { id: string; content: unknown }[],
   foods: FoodReference['foods'],
 ): DeckSource[] {
+  // Any stored content may be read here, a JSON `null` included: `recipePool` validates every
+  // content and only valid ones (with a string name) come back.
+  const nameOf = (content: unknown) => (content as Partial<RecipeContent> | null)?.name ?? '';
   const names = new Map<string, string>();
-  for (const r of rows) names.set(r.id, (r.content as RecipeContent).name);
-  for (const b of bank) names.set(bankRef(b.id), (b.content as RecipeContent).name);
-  // `recipePool` validates every content; only valid ones (with a string name) come back.
+  for (const r of rows) names.set(r.id, nameOf(r.content));
+  for (const b of bank) names.set(bankRef(b.id), nameOf(b.content));
   return recipePool({ household: rows, bank }, foods).recipes.map((recipe) => ({
     recipe,
     name: names.get(recipe.id) ?? '',
