@@ -1,9 +1,9 @@
 import type { PersonId } from '../context/types';
-import { daysBetween } from '../dates';
+import { addDays, daysBetween } from '../dates';
 import type { CountRule } from '../plan-rules/types';
 import { FREEZES_TAG, PACKABLE_TAG, type PlannerRecipe } from '../recipes/types';
-import { PLANNER_QUOTAS, SMALL_OK_WEEKLY_CAP_DEFAULT } from './bounds';
-import { mealCells } from './cells';
+import { PLANNER_BOUNDS, PLANNER_QUOTAS, SMALL_OK_WEEKLY_CAP_DEFAULT } from './bounds';
+import { cellKey, mealCells } from './cells';
 import { fitFor, hardHit, prepareEaters, smallOkHit, type PreparedEater } from './eligible';
 import { isEarlier, leftoverRoot, leftoverState } from './leftovers';
 import type {
@@ -38,7 +38,7 @@ const tagMaxRules = (p: PreparedEater): readonly (CountRule & { readonly max: nu
  * Anything about one member's diet or health is under `personal[memberId]`.
  */
 export function checkWeek(
-  week: { readonly meals: readonly CheckedMeal[] },
+  week: { readonly meals: readonly CheckedMeal[]; readonly ahead?: readonly CheckedMeal[] },
   input: PlannerInput,
 ): WeekCheck {
   const cells = mealCells(input.days);
@@ -54,9 +54,18 @@ export function checkWeek(
     list.push(v);
     personal.set(id, list);
   };
+  const ahead = week.ahead ?? [];
 
+  // Leftover chains resolve through this week's meals, the meals ahead (032e: always leftovers of
+  // this week) and the week before's cooks in `carryIn` (032e), in that order of precedence.
   const firstByKey = new Map<string, CheckedMeal>();
-  for (const m of week.meals) if (!firstByKey.has(m.key)) firstByKey.set(m.key, m);
+  for (const m of [...week.meals, ...ahead]) if (!firstByKey.has(m.key)) firstByKey.set(m.key, m);
+  const carryKeys = new Set<string>();
+  for (const c of input.carryIn ?? [])
+    if (!firstByKey.has(c.key)) {
+      carryKeys.add(c.key);
+      firstByKey.set(c.key, { ...c, kind: 'shared', leftoverOf: null });
+    }
 
   // 032a: a fresh cook covers at most `maxLeftovers` reheated meals; later ones are refused.
   const overCap = new Set<string>();
@@ -70,32 +79,17 @@ export function checkWeek(
     if (n > PLANNER_QUOTAS.maxLeftovers) overCap.add(m.key);
   }
 
-  const seen = new Set<string>();
   const eaten: { meal: CheckedMeal; recipe: PlannerRecipe }[] = [];
-  for (const m of week.meals) {
-    const cell = cellByKey.get(m.key);
-    if (
-      !cell ||
-      seen.has(m.key) ||
-      m.date !== cell.date ||
-      m.meal !== cell.meal ||
-      m.kind !== cell.kind ||
-      !sameList(m.eaters, cell.eaters)
-    ) {
-      addShared('wrongEaters', m.key);
-    }
-    const duplicate = seen.has(m.key);
-    seen.add(m.key);
-    if (duplicate) continue;
-
+  /** Every per-meal rule, for a meal of the week or one ahead (`cell` is its cell, if known). */
+  const judge = (m: CheckedMeal, cell: MealCell | undefined): void => {
     if (m.recipeId === null) {
       if (m.leftoverOf !== null) addShared('badLeftover', m.key);
-      continue;
+      return;
     }
     const recipe = recipes.get(m.recipeId);
     if (!recipe) {
       addShared('unknownRecipe', m.key);
-      continue;
+      return;
     }
     eaten.push({ meal: m, recipe });
     if (!recipe.meals.includes(m.meal)) addShared('wrongMeal', m.key);
@@ -159,6 +153,58 @@ export function checkWeek(
     // that person's health or diet data in a shared result.
     if (notForEveryone && cell?.kind === 'shared' && diners.size >= 2)
       addShared('notForEveryone', m.key);
+  };
+
+  const seen = new Set<string>(carryKeys);
+  for (const m of week.meals) {
+    const cell = cellByKey.get(m.key);
+    if (
+      !cell ||
+      seen.has(m.key) ||
+      m.date !== cell.date ||
+      m.meal !== cell.meal ||
+      m.kind !== cell.kind ||
+      !sameList(m.eaters, cell.eaters)
+    ) {
+      addShared('wrongEaters', m.key);
+    }
+    const duplicate = seen.has(m.key);
+    seen.add(m.key);
+    if (duplicate) continue;
+    judge(m, cell);
+  }
+
+  // 032e: meals ahead are next week's cells (from `input.ahead` when given, else as they describe
+  // themselves), each a leftover whose chain root is a cook of this week.
+  const aheadCells = new Map(mealCells(input.ahead?.days ?? []).map((c) => [c.key, c]));
+  const first = addDays(input.start, PLANNER_BOUNDS.days);
+  const last = addDays(input.start, 2 * PLANNER_BOUNDS.days - 1);
+  for (const m of ahead) {
+    const own = m.kind === 'shared' ? null : (m.eaters[0] ?? null);
+    const cell: MealCell | undefined = input.ahead
+      ? aheadCells.get(m.key)
+      : { ...m, cook: null, minutes: 0, packable: m.kind === 'lunchbox' };
+    if (
+      !cell ||
+      seen.has(m.key) ||
+      m.date < first ||
+      m.date > last ||
+      m.key !== cellKey(m.date, m.meal, m.kind, own) ||
+      m.date !== cell.date ||
+      m.meal !== cell.meal ||
+      m.kind !== cell.kind ||
+      !sameList(m.eaters, cell.eaters)
+    )
+      addShared('wrongEaters', m.key);
+    const duplicate = seen.has(m.key);
+    seen.add(m.key);
+    if (duplicate) continue;
+    const root = leftoverRoot(m, firstByKey);
+    if (m.leftoverOf === null || !root || !cellByKey.has(root.key)) {
+      addShared('badLeftover', m.key);
+      if (m.leftoverOf === null) continue;
+    }
+    judge(m, cell);
   }
   for (const c of cells) if (!seen.has(c.key)) addShared('wrongEaters', c.key);
 

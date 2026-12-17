@@ -134,7 +134,20 @@ export interface Eater {
 export interface FixedMeal {
   readonly key: string;
   readonly recipeId: string;
+  /** A cell of this week, or (032e) the key of a `PlannerInput.carryIn` root of the week before. */
   readonly leftoverOf?: string;
+}
+
+/**
+ * A fresh cook of the week before (032e) that some of this week's fixed leftovers come from: its
+ * key, when and for whom it was cooked, and the dish. Never a cell of this week.
+ */
+export interface CarryRoot {
+  readonly key: string;
+  readonly date: IsoDate;
+  readonly meal: Meal;
+  readonly eaters: readonly PersonId[];
+  readonly recipeId: string;
 }
 
 /**
@@ -172,6 +185,16 @@ export interface PlannerInput {
   /** The household's taste for shared cells; personal cells use each `Eater.affinity` (028e). */
   readonly affinity: Readonly<Record<string, number>>;
   readonly fixed: readonly FixedMeal[];
+  /**
+   * 032e: up to seven resolved days right after the week (never `own`). Their cells may only be
+   * planned as leftovers of this week's cooks (`WeekPlanDraft.ahead`), never cooked fresh.
+   */
+  readonly ahead?: { readonly days: readonly DayContext[] };
+  /**
+   * 032e: cooks of the seven days before `start` that fixed leftovers of this week come from
+   * (`FixedMeal.leftoverOf`); leftover roots resolve through them. Absent means none.
+   */
+  readonly carryIn?: readonly CarryRoot[];
 }
 
 /** One meal to fill: a (date, meal) for the diners at home, or one lunch box. */
@@ -267,6 +290,11 @@ export interface WeekPlanDraft {
   readonly start: IsoDate;
   readonly seed: number;
   readonly meals: readonly PlannedMeal[];
+  /**
+   * 032e: next week's cells planned as leftovers of this week's cooks (`PlannerInput.ahead`), in
+   * cell order; their personal `Serving`s are in `personal`. Absent when there are none.
+   */
+  readonly ahead?: readonly PlannedMeal[];
   readonly relaxed: readonly RelaxCode[];
   readonly stats: {
     readonly cells: number;

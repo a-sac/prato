@@ -253,7 +253,19 @@ export function generateWeek(input: PlannerInput): GenerateResult {
   // Leftover groups first (032a AC1/AC2): a group with no option drops its latest leftover. Under
   // `stableDraws` it is never trimmed: a group with no pick splits into singletons in the loop
   // below, the same path as a group whose options all fail.
-  const plan = leftoverPlan(cells, rhythm, acceptsOf(input.eaters), new Set(fixedByKey.keys()));
+  // 032e: the days ahead (next week) come after every cell of the week; their cells are only ever
+  // leftovers of this week's cooks, never cooked fresh or left unfilled here.
+  const aheadCells = mealCells(input.ahead?.days ?? []);
+  const aheadKeys = new Set(aheadCells.map((c) => c.key));
+  for (const c of aheadCells) cellByKey.set(c.key, c);
+  aheadCells.forEach((c, i) => cellIdx.set(c.key, cells.length + i));
+  const plan = leftoverPlan(
+    [...cells, ...aheadCells],
+    rhythm,
+    acceptsOf(input.eaters),
+    new Set(fixedByKey.keys()),
+    aheadKeys,
+  );
   const units: Unit[] = [];
   const grouped = new Set<string>();
   for (const g of plan.groups) {
@@ -275,7 +287,9 @@ export function generateWeek(input: PlannerInput): GenerateResult {
     if (!fixedByKey.has(c.key) && !grouped.has(c.key) && !noCookTime(c))
       units.push({ cells: [c], opts: optionsFor([c]) });
 
-  const fillable = cells.filter((c) => !noCookTime(c) || grouped.has(c.key));
+  const fillable = [...cells, ...aheadCells].filter(
+    (c) => grouped.has(c.key) || (!aheadKeys.has(c.key) && !noCookTime(c)),
+  );
   const targetKnown = Math.ceil(Q.knownShare * fillable.length);
   const byUnitKey = (a: Unit, b: Unit) => {
     const x = a.cells[0]?.key ?? '';
@@ -445,31 +459,40 @@ export function generateWeek(input: PlannerInput): GenerateResult {
     } else if (unit.cells.length > 1) {
       // AC3: retry the cook alone; its leftover cells are queued as fresh singletons.
       order[i] = { cells: [cell], opts: optionsFor([cell]) };
+      // A cell ahead is never cooked fresh here (032e): it is simply left out of the week.
       for (const c of unit.cells.slice(1))
-        if (!noCookTime(c)) order.push({ cells: [c], opts: optionsFor([c]) });
+        if (!noCookTime(c) && !aheadKeys.has(c.key))
+          order.push({ cells: [c], opts: optionsFor([c]) });
       i -= 1;
     }
   }
 
-  return { ok: true, value: draftOf(input, cells, placed, prepared, isRecent, recipes) };
+  return {
+    ok: true,
+    value: draftOf(input, cells, aheadCells, placed, prepared, isRecent, recipes),
+  };
 }
 
 /** Builds the draft from the picks alone: why codes, relaxation and personal servings. */
 function draftOf(
   input: PlannerInput,
   cells: readonly MealCell[],
+  aheadCells: readonly MealCell[],
   placedIn: readonly Placed[],
   prepared: readonly PreparedEater[],
   isRecent: (id: string, date: IsoDate) => boolean,
   recipes: readonly PlannerRecipe[],
 ): WeekPlanDraft {
-  const placed = [...placedIn].sort((a, b) => a.idx - b.idx);
-  const byKey = new Map(placed.map((x) => [x.cell.key, x]));
-  const flags = relaxFlags(placed, input.novelty.maxNew);
+  const all = [...placedIn].sort((a, b) => a.idx - b.idx);
+  const byKey = new Map(all.map((x) => [x.cell.key, x]));
+  // 032e: picks on the days ahead are next week's meals; the week's own numbers leave them out.
+  const inWeek = new Set(cells.map((c) => c.key));
+  const placed = all.filter((x) => inWeek.has(x.cell.key));
+  const flags = relaxFlags(all, input.novelty.maxNew);
   const preparedById = new Map(prepared.map((p) => [p.eater.memberId, p]));
   const taste = (x: Placed) =>
     tasteOf(
-      [x.cell, ...placed.filter((o) => o.leftoverOf === x.cell.key).map((o) => o.cell)],
+      [x.cell, ...all.filter((o) => o.leftoverOf === x.cell.key).map((o) => o.cell)],
       input,
       preparedById,
     );
@@ -486,10 +509,12 @@ function draftOf(
     relaxed.push('novelty');
   if (known < Math.ceil(Q.knownShare * filled)) relaxed.push('knownRatio');
 
+  const aheadPlaced = aheadCells.filter((c) => byKey.has(c.key));
+  const linked = [...cells, ...aheadPlaced];
   const cooksFor = cooksForOf(
-    cells.map((c) => ({ key: c.key, leftoverOf: byKey.get(c.key)?.leftoverOf ?? null })),
+    linked.map((c) => ({ key: c.key, leftoverOf: byKey.get(c.key)?.leftoverOf ?? null })),
   );
-  const meals: PlannedMeal[] = cells.map((c, i) => {
+  const planned: PlannedMeal[] = linked.map((c, i) => {
     const x = byKey.get(c.key);
     const base = {
       key: c.key,
@@ -517,15 +542,19 @@ function draftOf(
         : sharedWhy(x, placed, relax, taste(x), isRecent);
     return { ...base, recipeId: x.recipe.id, leftoverOf: x.leftoverOf, why };
   });
+  const meals = planned.slice(0, cells.length);
+  const ahead = planned.slice(cells.length);
 
   // Personal slots come last (030b): the shared picks never depend on them.
   const personal = Object.fromEntries(
     prepared.map((p) => {
-      const mine = placed.filter((x) => x.cell.eaters.includes(p.eater.memberId));
+      const mine = all.filter((x) => x.cell.eaters.includes(p.eater.memberId));
       const own = planPersonal(
         p,
         input,
-        mine.map((x) => ({ date: x.cell.date, meal: x.cell.meal, recipe: x.recipe })),
+        mine
+          .filter((x) => inWeek.has(x.cell.key))
+          .map((x) => ({ date: x.cell.date, meal: x.cell.meal, recipe: x.recipe })),
         recipes,
       );
       if (!p.eater.rules)
@@ -542,6 +571,7 @@ function draftOf(
     start: input.start,
     seed: input.seed,
     meals,
+    ...(ahead.length > 0 ? { ahead } : {}),
     relaxed,
     stats: { cells: cells.length, filled, known, newDistinct },
     personal,
