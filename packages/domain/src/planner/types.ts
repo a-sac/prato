@@ -122,6 +122,13 @@ export interface Eater {
    * leftovers. Absent means `true`, the DB default. A leftover cell needs every eater to accept.
    */
   readonly acceptsLeftovers?: boolean;
+  /**
+   * This person's own taste (028e, ADR-110), in [0, 1] per recipe id: ranks their personal cells and
+   * every cook eaten by them alone (`individual` and `lunchbox` cells and those cells' leftovers), so
+   * another member's ratings never steer (or show through) them. Absent means no taste. A cook for a
+   * `shared` cell uses the household's `PlannerInput.affinity`.
+   */
+  readonly affinity?: Readonly<Record<string, number>>;
 }
 
 export interface FixedMeal {
@@ -150,11 +157,19 @@ export interface PlannerInput {
   readonly containsOfFood: Readonly<Record<string, readonly Sensitivity[]>>;
   readonly seed: number;
   /**
+   * 028g sample only (ADR-110): every candidate's jitter is a hash of (`seed`, cell key, recipe id)
+   * instead of a draw from one shared stream, units go in cell-key order instead of fewest options
+   * first, and a leftover group is never trimmed for lack of options. Removing a candidate that is
+   * never placed then leaves every pick unchanged. Off (absent) for generate.
+   */
+  readonly stableDraws?: boolean;
+  /**
    * `maxNew` defaults to 2 until 028. With `strict` (027d, ADR-109) `maxNew` is a hard cap (the
    * ladder never relaxes novelty) and a `known: false` recipe is only placed on `shared` cells.
    */
   readonly novelty: { readonly maxNew: number; readonly strict?: boolean };
   readonly recent: readonly { readonly recipeId: string; readonly date: IsoDate }[];
+  /** The household's taste for shared cells; personal cells use each `Eater.affinity` (028e). */
   readonly affinity: Readonly<Record<string, number>>;
   readonly fixed: readonly FixedMeal[];
 }

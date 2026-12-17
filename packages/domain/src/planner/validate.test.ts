@@ -113,6 +113,16 @@ describe('validatePlannerInput (AC1)', () => {
     ]);
   });
 
+  it("validates an eater's own affinity (028e): an object of values in [0, 1] when present", () => {
+    expect(codes(input({ eaters: [EA, { ...EB, affinity: { 'r-1': 0.5 } }] }))).toEqual([]);
+    expect(codes(input({ eaters: [EA, { ...EB, affinity: { 'r-1': 2 } }] }))).toEqual([
+      'outOfBounds@eaters[1].affinity',
+    ]);
+    expect(codes(input({ eaters: [EA, { ...EB, affinity: 'x' as never }] }))).toEqual([
+      'badShape@eaters[1].affinity',
+    ]);
+  });
+
   it('validates the cooking rhythm (032a S2): kind, batch days and the freezer flag', () => {
     const base = input();
     const withRhythm = (r: Record<string, unknown>) =>
@@ -186,6 +196,11 @@ describe('validatePlannerInput (AC1)', () => {
       { code: 'outOfBounds', path: 'affinity', params: { min: 0, max: 1 } },
     ]);
     expect(codes(input({ seed: 1.5 }))).toEqual(['badStep@seed']);
+  });
+
+  it('stableDraws is an optional boolean (028g)', () => {
+    expect(codes(input({ stableDraws: true }))).toEqual([]);
+    expect(codes({ ...input(), stableDraws: 'yes' })).toEqual(['badShape@stableDraws']);
   });
 
   it('caps collection sizes (tooMany)', () => {

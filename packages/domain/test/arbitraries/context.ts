@@ -128,7 +128,7 @@ const validEventArb = (memberIds: readonly string[]): fc.Arbitrary<Omit<Recurrin
       minutes: minutesArb,
     }),
   );
-const validRhythmArb = fc.record({
+export const validRhythmArb = fc.record({
   kind: fc.constantFrom('everyMeal', 'cookOnceEatTwice', 'everyFewDays', 'batch' as const),
   batchDays: fc
     .uniqueArray(fc.integer({ min: 0, max: 6 }), { minLength: 1, maxLength: 3 })

@@ -1336,6 +1336,28 @@ export const ptPT = {
         fibreG: 'Fibra',
       },
     },
+    setup: {
+      sample: {
+        label: 'Exemplo de semana',
+        title: {
+          one: 'Exemplo da próxima semana · 1 pessoa',
+          other: 'Exemplo da próxima semana · {n} pessoas',
+        },
+        filled: '{n} de {t} refeições partilhadas com sugestão',
+        filledSolo: '{n} de {t} refeições com sugestão',
+        known: { one: '1 prato da casa', other: '{n} pratos da casa' },
+        new: { one: '1 novo', other: '{n} novos' },
+        dishes: '{casa} · {novos}',
+        show: 'Ver os pratos',
+        meal: '{dia}, {refeicao}: {prato}',
+        mealEmpty: '{dia}, {refeicao}: sem sugestão',
+        note: 'É só um exemplo: nada fica planeado até gerares a semana.',
+        empty: 'Ainda não há pratos para planear. Junta os primeiros no passo «Os pratos».',
+        loading: 'A atualizar o exemplo…',
+        failed: 'Não foi possível atualizar o exemplo. As tuas respostas ficaram guardadas.',
+        initials: { mon: 'S', tue: 'T', wed: 'Q', thu: 'Q', fri: 'S', sat: 'S', sun: 'D' },
+      },
+    },
     prefs: {
       row: 'Preferências alimentares',
       title: 'Preferências alimentares',

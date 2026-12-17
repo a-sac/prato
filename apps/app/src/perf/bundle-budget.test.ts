@@ -26,10 +26,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // 204 was replaced by this measured figure.
 // 028d: the Preferências alimentares and Receitas novas strings (the prefs adapter loads lazily)
 // measure 204.564 on top of that, so 205 still holds (before 027f).
+// 028g: the sample-week strings in the single catalog plus the `sample` method on the entry week
+// adapter measure 205.728 (+0.33, CI 205.73), so the cap is 205.8 (measured delta only). The
+// one-person summary string (028g review) measures 205.812 in CI, so the cap is 205.9.
 // 032d: the Semana leftover-label strings and wiring measure 206.103 in CI, so the cap is 206.2
 // (the measured delta only, ADR-114 amendment 032d). Review fix: the Sobras badge icon (lucide
 // Recycle, aria-hidden, AC9) measures 206.414, so the cap is 206.5 (measured delta only).
-const BUDGET = { firstRender: 206.5, lazyRoute: 40, css: 10 } as const;
+// 032d merged with 028g (develop): the leftover labels plus the sample-week strings measure
+// 206.928, so the cap is 207.0 (measured delta only, ADR-114).
+const BUDGET = { firstRender: 207.0, lazyRoute: 40, css: 10 } as const;
 // 062d: named exceptions to the 40 kB lazy rule (gzip kB), and the self-hosted OCR download.
 const RECEIPT_BUDGET = { pdfChunk: 150, ocrGlue: 15, pdfWorker: 400, ocrDownloadMB: 6 } as const;
 const kB = (code: string | Uint8Array) => gzipSync(code).length / 1000;

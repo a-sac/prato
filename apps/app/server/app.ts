@@ -8,7 +8,12 @@ import { mountAuth } from './auth/http.ts';
 import { mcpGate } from './auth/mcp-gate.ts';
 import { wellKnownRoutes } from './auth/well-known.ts';
 import { type DbProbe, LATEST_MIGRATION_WHEN, probeDb, type ProbePool } from './db/health.ts';
-import { hitMcpRateLimit, hitShoppingRateLimit, resolveMcpPrincipal } from './db/mcp-principal.ts';
+import {
+  hitMcpRateLimit,
+  hitSampleRateLimit,
+  hitShoppingRateLimit,
+  resolveMcpPrincipal,
+} from './db/mcp-principal.ts';
 import { type Me, readMe } from './db/me.ts';
 import { findConsentClient } from './db/oauth-clients.ts';
 import { grantsFor, refreshGrantAllowed } from './db/oauth-grants.ts';
@@ -34,6 +39,7 @@ import { productRoutes } from './routes/products.ts';
 import { priceRoutes } from './routes/prices.ts';
 import { storeRoutes } from './routes/stores.ts';
 import { recipeBankRoutes } from './routes/recipe-bank.ts';
+import { tasteRoutes } from './routes/taste.ts';
 import { shoppingRoutes } from './routes/shopping.ts';
 import { recipeRoutes } from './routes/recipes.ts';
 import { weekRoutes } from './routes/weeks.ts';
@@ -43,6 +49,7 @@ import { mcpRoutes } from './mcp/routes.ts';
 
 import type { FoodReference } from './foods/catalog.ts';
 import { preparedBank } from './recipes/bank.ts';
+import { keyedSampleSeed } from './weeks/service.ts';
 import type { PreparedRecipe } from './recipes/store.ts';
 
 export interface AppOptions {
@@ -214,6 +221,14 @@ export function createApp({
     prefsRoutes({ requireScope: scoped, isFood: catalogHas(recipeReference ?? foodReference) }),
   );
   app.route(
+    '/me/taste',
+    tasteRoutes({
+      requireScope: scoped,
+      reference: recipeReference ?? foodReference,
+      bank: weekBank,
+    }),
+  );
+  app.route(
     '/me/plan',
     planRoutes({
       requireScope: scoped,
@@ -311,6 +326,9 @@ export function createApp({
       newSeed,
       reference: recipeReference ?? foodReference,
       bank: weekBank,
+      sampleLimit: db ? (personId) => hitSampleRateLimit(db, personId, clock().getTime()) : null,
+      // 028g (ADR-110): keyed with the Better Auth secret; without auth, a per-instance random key.
+      sampleSeed: keyedSampleSeed(authConfig?.secret ?? crypto.getRandomValues(new Uint8Array(32))),
     }),
   );
 

@@ -10,6 +10,7 @@ import {
   plannerInputArb,
   recipe,
 } from '../../test/arbitraries/planner';
+import { validRhythmArb } from '../../test/arbitraries/context';
 import { daysBetween } from '../dates';
 import { RECIPE_PROTEINS } from '../recipes/types';
 import { SENSITIVITIES } from '../sensitivities';
@@ -68,8 +69,9 @@ const feasibleArb: fc.Arbitrary<PlannerInput> = fc
   });
 
 /**
- * Variety limits: repeats and gaps over fresh cooks, one protein per day over every filled meal
- * except the meals of one cook (a dish and its leftovers, 032a).
+ * Variety limits, per eater-set (028e, ADR-110): repeats and gaps over fresh cooks, at most 2 fresh
+ * cooks of a recipe per eater, one protein per day over the filled meals sharing an eater, except
+ * the meals of one cook (a dish and its leftovers, 032a).
  */
 function varietyHolds(d: WeekPlanDraft, inp: PlannerInput): boolean {
   const protein = new Map(inp.recipes.map((r) => [r.id, r.protein]));
@@ -78,9 +80,14 @@ function varietyHolds(d: WeekPlanDraft, inp: PlannerInput): boolean {
   const counts = new Map<string, number>();
   for (const m of meals) {
     if (m.recipeId === null) continue;
-    if (m.leftoverOf === null) counts.set(m.recipeId, (counts.get(m.recipeId) ?? 0) + 1);
+    if (m.leftoverOf === null)
+      for (const id of m.eaters) {
+        const k = `${m.recipeId}|${id}`;
+        counts.set(k, (counts.get(k) ?? 0) + 1);
+      }
     for (const o of meals) {
       if (o === m || root(o) === root(m)) continue;
+      if (!o.eaters.some((id) => m.eaters.includes(id))) continue;
       if (
         o.leftoverOf === null &&
         m.leftoverOf === null &&
@@ -325,6 +332,42 @@ describe('generateWeek properties (030a)', () => {
         },
       ),
       { seed: 302, numRuns: 100 },
+    );
+  });
+});
+
+describe('stableDraws (028g sample, ADR-110)', () => {
+  /** Rich weeks under every rhythm, so leftover groups (and their zero-option case) are covered. */
+  const stableArb = fc
+    .tuple(fc.oneof(plannerInputArb, feasibleArb), validRhythmArb, fc.boolean())
+    .map(([inp, rhythm, keep]): PlannerInput => ({
+      ...inp,
+      household: keep ? inp.household : { ...inp.household, rhythm },
+      stableDraws: true,
+    }));
+
+  it('S1: removing recipes the week never places leaves every meal unchanged', () => {
+    fc.assert(
+      fc.property(stableArb, fc.array(fc.boolean(), { maxLength: 40 }), (inp, mask) => {
+        const a = run(inp);
+        expect(checkWeek(a, inp)).toEqual({ shared: [], personal: {} });
+        const used = new Set(a.meals.flatMap((m) => (m.recipeId === null ? [] : [m.recipeId])));
+        const unused = inp.recipes.filter((r) => !used.has(r.id));
+        const drop = new Set(unused.filter((_, i) => mask[i] ?? true).map((r) => r.id));
+        fc.pre(drop.size > 0);
+        const b = run({ ...inp, recipes: inp.recipes.filter((r) => !drop.has(r.id)) });
+        expect(b.meals).toEqual(a.meals);
+      }),
+      { seed: 2801, numRuns: 400 },
+    );
+  }, 120_000);
+
+  it('S2: without the option the shared stream is kept (generate unchanged)', () => {
+    fc.assert(
+      fc.property(feasibleArb, (inp) => {
+        expect(run({ ...inp, stableDraws: false })).toEqual(run(inp));
+      }),
+      { seed: 2803, numRuns: 50 },
     );
   });
 });
