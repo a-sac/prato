@@ -207,19 +207,6 @@ describe('validatePlannerInput (AC1)', () => {
     expect(codes({ ...input(), extras: true })).toEqual(['badShape@extras']);
   });
 
-  it("validates an eater's usual portion (032f): a 031b preference scale when present", () => {
-    expect(codes(input({ eaters: [EA, { ...EB, usualPortion: 1.5 }] }))).toEqual([]);
-    expect(codes(input({ eaters: [EA, { ...EB, usualPortion: 3 }] }))).toEqual([
-      'outOfBounds@eaters[1].usualPortion',
-    ]);
-    expect(codes(input({ eaters: [EA, { ...EB, usualPortion: 1.1 }] }))).toEqual([
-      'badStep@eaters[1].usualPortion',
-    ]);
-    expect(codes(input({ eaters: [EA, { ...EB, usualPortion: '1' as never }] }))).toEqual([
-      'badShape@eaters[1].usualPortion',
-    ]);
-  });
-
   it('stableDraws is an optional boolean (028g)', () => {
     expect(codes(input({ stableDraws: true }))).toEqual([]);
     expect(codes({ ...input(), stableDraws: 'yes' })).toEqual(['badShape@stableDraws']);

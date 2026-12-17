@@ -6,7 +6,6 @@ import { validatePlanRules } from '../plan-rules/validate';
 import { RECIPE_PROTEINS } from '../recipes/types';
 import type { Issue } from '../result';
 import { SENSITIVITIES, SENSITIVITY_LEVELS } from '../sensitivities';
-import { PREF_SCALES, SERVING_BOUNDS } from '../servings/bounds';
 import { PLANNER_BOUNDS as B } from './bounds';
 import { cellKey } from './cells';
 import { PERSONAL_SLOTS } from './types';
@@ -249,12 +248,6 @@ export function validatePlannerInput(input: unknown): PlannerValidation {
     // 032a: absent means `true` (the DB default); anything but a boolean is refused.
     if (o.acceptsLeftovers !== undefined && typeof o.acceptsLeftovers !== 'boolean')
       err('badShape', `${p}.acceptsLeftovers`);
-    // 032f: 031b's preference grid (`PREF_SCALES`) when present.
-    if (o.usualPortion !== undefined) {
-      const n = num(o.usualPortion, `${p}.usualPortion`, SERVING_BOUNDS.pref);
-      if (n !== undefined && !PREF_SCALES.includes(n))
-        err('badStep', `${p}.usualPortion`, { step: 0.25 });
-    }
     if (o.affinity !== undefined) {
       const own = obj(o.affinity, `${p}.affinity`);
       if (own) for (const k of Object.keys(own)) num(own[k], `${p}.affinity`, B.affinity);

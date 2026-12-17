@@ -11,7 +11,7 @@ import {
   smallOkHit,
   type PreparedEater,
 } from './eligible';
-import { canBeMain, EXTRA_TAG, mealNeed } from './extras';
+import { batchLife, canBeMain, EXTRA_TAG } from './extras';
 import { isEarlier, leftoverRoot, leftoverState } from './leftovers';
 import {
   EXTRA_ROLES,
@@ -88,9 +88,8 @@ export function checkWeek(
     if (n > PLANNER_QUOTAS.maxLeftovers) overCap.add(m.key);
   }
 
-  // 032f: per extra batch, as `planExtras` counts it (one serving per eater): the cook's eaters,
-  // then every home meal after it up to the reheated one whose eaters all ate the cook, served or
-  // not (so a batch's life depends on attendance alone). At most `maxLeftovers` such meals, never below zero servings.
+  // 032f: per extra batch, counted with `batchLife` as `planExtras` does, up to the reheated meal.
+  // At most `maxLeftovers` dependents, never below zero servings.
   const batchKey = (key: string, role: unknown) => `${key}\u0000${String(role)}`;
   const cellIdx = new Map(cells.map((c, i) => [c.key, i]));
   const extraBad = new Set<string>();
@@ -100,7 +99,8 @@ export function checkWeek(
       if (!x || typeof x !== 'object') continue;
       if (x.leftoverOf === null) {
         const r = recipes.get(x.recipeId);
-        if (r && r.servings - mealNeed(m.eaters) < -FIT_EPSILON)
+        const at = cellIdx.get(m.key);
+        if (r && at !== undefined && batchLife(cells, at, at, r.servings).left < -FIT_EPSILON)
           extraBad.add(batchKey(m.key, x.role));
         continue;
       }
@@ -114,14 +114,8 @@ export function checkWeek(
       const to = cellIdx.get(m.key);
       // A missing or later cook is `badLeftover` below.
       if (!root || !r || from === undefined || to === undefined || to <= from) continue;
-      let left = r.servings - mealNeed(root.eaters);
-      let n = 0;
-      for (const c of cells.slice(from + 1, to + 1)) {
-        if (c.kind === 'lunchbox' || !c.eaters.every((id) => root.eaters.includes(id))) continue;
-        left -= mealNeed(c.eaters);
-        n += 1;
-      }
-      if (n > PLANNER_QUOTAS.maxLeftovers) extraOverCap.add(batchKey(m.key, x.role));
+      const { left, deps } = batchLife(cells, from, to, r.servings);
+      if (deps > PLANNER_QUOTAS.maxLeftovers) extraOverCap.add(batchKey(m.key, x.role));
       if (left < -FIT_EPSILON) extraBad.add(batchKey(m.key, x.role));
     }
 

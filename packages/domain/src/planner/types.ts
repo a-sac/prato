@@ -128,12 +128,6 @@ export interface Eater {
    */
   readonly acceptsLeftovers?: boolean;
   /**
-   * 031b's usual portion for a person without a plan (a `PREF_SCALES` value), server-only. 032f
-   * serves extras from a batch at this many servings per meal; absent means 1. A person with a plan
-   * always takes one serving of an extra.
-   */
-  readonly usualPortion?: number;
-  /**
    * This person's own taste (028e, ADR-110), in [0, 1] per recipe id: ranks their personal cells and
    * every cook eaten by them alone (`individual` and `lunchbox` cells and those cells' leftovers), so
    * another member's ratings never steer (or show through) them. Absent means no taste. A cook for a

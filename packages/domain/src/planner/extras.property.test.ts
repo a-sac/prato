@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { days, eater, input, PLAN, plannerInputArb, recipe } from '../../test/arbitraries/planner';
 import type { CookingRhythm } from '../context/types';
 import { RECIPE_PROTEINS } from '../recipes/types';
-import { PREF_SCALES } from '../servings/bounds';
 import { FIT_EPSILON } from './bounds';
 import { checkWeek } from './check';
 import { needsFor, prepareEaters } from './eligible';
@@ -38,7 +37,6 @@ const extrasArb: fc.Arbitrary<PlannerInput> = fc
     seed: fc.integer({ min: 0, max: 0xffffffff }),
     rhythm: rhythmArb,
     prefs: fc.tuple(prefArb, prefArb),
-    portion: fc.option(fc.constantFrom(...PREF_SCALES), { nil: undefined }),
     rules: fc.tuple(fc.boolean(), fc.boolean()),
     minutes: fc.array(fc.constantFrom(0, 15, 60, 60), { minLength: 14, maxLength: 14 }),
     lunchbox: fc.array(fc.constantFrom('none', 'm-a', 'm-b'), { minLength: 7, maxLength: 7 }),
@@ -60,7 +58,7 @@ const extrasArb: fc.Arbitrary<PlannerInput> = fc
     ),
     cap: fc.option(fc.integer({ min: 0, max: 5 }), { nil: null }),
   })
-  .map(({ seed, rhythm, prefs, portion, rules, minutes, lunchbox, away, extras, pool, cap }) => {
+  .map(({ seed, rhythm, prefs, rules, minutes, lunchbox, away, extras, pool, cap }) => {
     const mains = Array.from({ length: 14 }, (_, i) =>
       recipe(`r-${String(i).padStart(3, '0')}`, {
         protein: RECIPE_PROTEINS[i % RECIPE_PROTEINS.length] ?? 'none',
@@ -104,7 +102,6 @@ const extrasArb: fc.Arbitrary<PlannerInput> = fc
           eater('m-b', {
             ...(rules[1] ? { rules: PLAN } : {}),
             sensitivities: [{ id: 'gluten', level: 'allergy' }],
-            ...(portion === undefined ? {} : { usualPortion: portion }),
           }),
           prefs[1],
         ),
@@ -143,8 +140,9 @@ describe('extras properties (032f, ≥ 200 runs)', () => {
       fc.property(extrasArb, (inp) => {
         const w = run(inp);
         const servings = new Map(inp.recipes.map((r) => [r.id, r.servings]));
-        const batches = extraBatches(w.meals, (id) => servings.get(id));
-        for (const b of batches) expect(b.left).toBeGreaterThanOrEqual(-FIT_EPSILON);
+        for (const viewer of ['m-a', 'm-b'])
+          for (const b of extraBatches(w.meals, (id) => servings.get(id), viewer))
+            expect(b.left).toBeGreaterThanOrEqual(-FIT_EPSILON);
         for (const m of w.meals) {
           const roles = (m.extras ?? []).map((x) => x.role);
           expect(new Set(roles).size).toBe(roles.length);
@@ -230,9 +228,9 @@ describe('extras properties (032f, ≥ 200 runs)', () => {
   });
 
   it('E8 data that only touches a member’s own cells never changes a cell the other eats', () => {
-    // A member's own ratings only rank their lone cells (028e) and their usual portion only sizes
-    // their own servings (one serving per eater in a batch, ADR-094). No gate: every cell the other
-    // member eats, mains and extras, must be byte-identical. Both ways.
+    // A member's own ratings only rank their lone cells (028e). No gate: every cell the other
+    // member eats, mains and extras, and the batch counts they see (ADR-094) must be
+    // byte-identical. Both ways.
     fc.assert(
       fc.property(
         extrasArb.chain((inp) =>
@@ -240,17 +238,17 @@ describe('extras properties (032f, ≥ 200 runs)', () => {
             inp: fc.constant(inp),
             who: fc.constantFrom(...MEMBERS),
             affinity: fc.option(tasteArb(inp), { nil: undefined }),
-            usualPortion: fc.option(fc.constantFrom(...PREF_SCALES), { nil: undefined }),
           }),
         ),
-        ({ inp, who, affinity, usualPortion }) => {
-          const twin = withEater(inp, who, {
-            ...(affinity === undefined ? {} : { affinity }),
-            ...(usualPortion === undefined ? {} : { usualPortion }),
-          });
+        ({ inp, who, affinity }) => {
+          const twin = withEater(inp, who, affinity === undefined ? {} : { affinity });
           const [a, b] = [run(inp), run(twin)];
+          const servings = new Map(inp.recipes.map((r) => [r.id, r.servings]));
           const theirs = (w: WeekPlanDraft) =>
-            JSON.stringify(w.meals.filter((m) => m.eaters.includes(other(who))));
+            JSON.stringify([
+              w.meals.filter((m) => m.eaters.includes(other(who))),
+              extraBatches(w.meals, (id) => servings.get(id), other(who)),
+            ]);
           expect(theirs(b)).toBe(theirs(a));
         },
       ),
@@ -259,7 +257,7 @@ describe('extras properties (032f, ≥ 200 runs)', () => {
   });
 
   it('the arbitrary is not vacuous: a fixed sample serves batches across meals', () => {
-    const weeks = fc.sample(extrasArb, { numRuns: 300, seed: 0x032f }).map(run);
+    const weeks = fc.sample(extrasArb, { numRuns: 600, seed: 0x032f }).map(run);
     const reheated = weeks.filter((w) =>
       w.meals.some((m) => m.extras?.some((x) => x.leftoverOf !== null)),
     );

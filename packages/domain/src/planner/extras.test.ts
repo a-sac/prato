@@ -3,7 +3,7 @@ import { days, eater, input, PLAN, recipe } from '../../test/arbitraries/planner
 import { addDays } from '../dates';
 import { cellKey } from './cells';
 import { checkWeek } from './check';
-import { eaterPortion, EXTRA_TAG, extraBatches } from './extras';
+import { batchLife, EXTRA_TAG, extraBatches } from './extras';
 import { generateWeek } from './generate';
 import { checkAll } from './personal';
 import type { CheckedMeal, PlannedExtra, PlannedMeal, PlannerInput, WeekPlanDraft } from './types';
@@ -84,7 +84,7 @@ describe('soup and dessert batches (032f AC11)', () => {
     const inp = noPlans();
     const w = run(inp);
     const servings = new Map(inp.recipes.map((r) => [r.id, r.servings]));
-    const batches = extraBatches(w.meals, (id) => servings.get(id));
+    const batches = extraBatches(w.meals, (id) => servings.get(id), 'm-a');
     expect(batches.length).toBeGreaterThan(0);
     for (const b of batches) expect(b.left).toBeGreaterThanOrEqual(0);
     expect(batches[0]).toEqual({
@@ -96,17 +96,41 @@ describe('soup and dessert batches (032f AC11)', () => {
     });
   });
 
-  it('a usual portion never changes how long a batch lasts (one serving per eater, ADR-094)', () => {
-    const base = noPlans({ extras: { starter: true, dessert: false } });
-    const inp = noPlans({
-      eaters: [eater('m-a'), eater('m-b', { usualPortion: 2 })],
-      extras: { starter: true, dessert: false },
+  it('avoid tags are soft: a member avoiding soup gets no soup unless the household likes it', () => {
+    const starter = { starter: true, dessert: false };
+    const avoids = [eater('m-a'), eater('m-b', { avoidTags: ['soup'] })];
+    const plain = noPlans({ eaters: avoids, extras: starter });
+    const w = run(plain);
+    expect(w.meals.some((m) => extraOf(m, 'starter'))).toBe(false);
+    expect(checkWeek(w, plain).shared).toEqual([]);
+    // Without the avoid tag the same week has soup.
+    expect(run(noPlans({ extras: starter })).meals.some((m) => extraOf(m, 'starter'))).toBe(true);
+    // A soup the household rates highly still comes (a preference, not a hard filter).
+    const liked = noPlans({
+      eaters: avoids,
+      extras: starter,
+      affinity: { ...Object.fromEntries(mains.map((r) => [r.id, 1])), [soup.id]: 1 },
     });
-    const w = run(inp);
-    expect(JSON.stringify(w.meals)).toBe(JSON.stringify(run(base).meals));
-    const byKey = new Map(w.meals.map((m) => [m.key, m]));
-    expect(extraOf(byKey.get(shared(1, 'lunch')), 'starter')?.leftoverOf).toBe(shared(0, 'lunch'));
-    expect(checkWeek(w, inp).shared).toEqual([]);
+    const v = run(liked);
+    expect(v.meals.some((m) => extraOf(m, 'starter')?.recipeId === soup.id)).toBe(true);
+    expect(checkWeek(v, liked).shared).toEqual([]);
+  });
+
+  it('a lone meal is judged on its eater’s avoid tags only', () => {
+    const starter = { starter: true, dessert: false };
+    // Every meal is m-a's alone: m-b avoiding soup changes nothing.
+    const alone = (avoid: readonly string[]) =>
+      noPlans({
+        eaters: [eater('m-a'), eater('m-b', { avoidTags: avoid })],
+        days: days(['m-a', 'm-b'], () => ({
+          lunch: { diners: ['m-a'] },
+          dinner: { diners: ['m-a'] },
+        })),
+        extras: starter,
+      });
+    const a = run(alone([]));
+    expect(a.meals.some((m) => extraOf(m, 'starter'))).toBe(true);
+    expect(JSON.stringify(run(alone(['soup'])).meals)).toBe(JSON.stringify(a.meals));
   });
 
   it('stays within the fridge days', () => {
@@ -307,12 +331,20 @@ describe('checkWeek judges extras (032f AC11)', () => {
   });
 });
 
-describe('eaterPortion and extraBatches (032f)', () => {
-  it('a plan eater takes 1, anyone else their usual portion (default 1)', () => {
-    expect(eaterPortion(eater('m-a', { rules: PLAN, usualPortion: 2 }))).toBe(1);
-    expect(eaterPortion(eater('m-b', { usualPortion: 1.5 }))).toBe(1.5);
-    expect(eaterPortion(eater('m-b'))).toBe(1);
-    expect(eaterPortion(undefined)).toBe(1);
+describe('batchLife and extraBatches (032f)', () => {
+  it('batchLife counts one serving per eater on every later home meal the cook’s eaters cover', () => {
+    const ab = { eaters: ['m-a', 'm-b'] };
+    const meals = [
+      ab,
+      { eaters: ['m-a'] },
+      { kind: 'lunchbox', eaters: ['m-b'] },
+      { eaters: ['m-a', 'm-b', 'm-c'] },
+      ab,
+    ];
+    expect(batchLife(meals, 0, 0, 6)).toEqual({ left: 4, deps: 0 });
+    // The lunch box and the meal with someone who missed the cook hold nothing.
+    expect(batchLife(meals, 0, 4, 6)).toEqual({ left: 1, deps: 2 });
+    expect(batchLife(meals, 9, 9, 6)).toEqual({ left: 6, deps: 0 });
   });
 
   it('a batch whose recipe is unknown is skipped; dependents count against their root', () => {
@@ -328,9 +360,61 @@ describe('eaterPortion and extraBatches (032f)', () => {
         m('c', [{ role: 'starter', recipeId: 'zz', leftoverOf: null }]),
       ],
       (id) => (id === 'd' ? 5 : undefined),
+      'm-a',
     );
     expect(batches).toEqual([{ key: 'a', role: 'dessert', recipeId: 'd', servings: 5, left: 1 }]);
   });
+});
+
+describe('viewer-scoped batch counts (032f review, ADR-094)', () => {
+  // A shared cook and a shared reheat, then the other member's lone meal, which may or may not
+  // take the extra (their leftovers preference, plan fit or caps: private data).
+  const week = (lone: string, took: boolean) => [
+    {
+      key: 'a',
+      kind: 'shared',
+      eaters: ['m-a', 'm-b'],
+      extras: [{ role: 'starter' as const, recipeId: 's', leftoverOf: null }],
+    },
+    {
+      key: 'b',
+      kind: 'shared',
+      eaters: ['m-a', 'm-b'],
+      extras: [{ role: 'starter' as const, recipeId: 's', leftoverOf: 'a' }],
+    },
+    {
+      key: 'c',
+      kind: 'individual',
+      eaters: [lone],
+      ...(took ? { extras: [{ role: 'starter' as const, recipeId: 's', leftoverOf: 'a' }] } : {}),
+    },
+  ];
+  const servingsOf = (id: string) => (id === 's' ? 6 : undefined);
+
+  for (const [viewer, lone] of [
+    ['m-a', 'm-b'],
+    ['m-b', 'm-a'],
+  ] as const)
+    it(`${viewer}'s counts never depend on whether ${lone}'s lone meal took the extra`, () => {
+      const took = JSON.stringify(extraBatches(week(lone, true), servingsOf, viewer));
+      const not = JSON.stringify(extraBatches(week(lone, false), servingsOf, viewer));
+      expect(took).toBe(not);
+      expect(extraBatches(week(lone, true), servingsOf, viewer)[0]?.left).toBe(2);
+      // The member who ate the lone meal sees it.
+      expect(extraBatches(week(lone, true), servingsOf, lone)[0]?.left).toBe(1);
+      expect(extraBatches(week(lone, false), servingsOf, lone)[0]?.left).toBe(2);
+      // A batch cooked on the other member's lone meal is not the viewer's to see.
+      const own = [
+        {
+          key: 'x',
+          kind: 'individual',
+          eaters: [lone],
+          extras: [{ role: 'dessert' as const, recipeId: 's', leftoverOf: null }],
+        },
+      ];
+      expect(extraBatches(own, servingsOf, viewer)).toEqual([]);
+      expect(extraBatches(own, servingsOf, lone)).toHaveLength(1);
+    });
 });
 
 describe('capped extras on shared meals (032f review, ADR-094)', () => {

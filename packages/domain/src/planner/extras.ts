@@ -12,7 +12,6 @@ import { eligible, fitWithExtrasFor, smallOkHit, type PreparedEater } from './el
 import { acceptsOf, leftoverState } from './leftovers';
 import {
   EXTRA_ROLES,
-  type Eater,
   type ExtraRole,
   type MealCell,
   type PlannedExtra,
@@ -28,18 +27,7 @@ export const EXTRA_TAG: Readonly<Record<ExtraRole, RecipeTag>> = {
 /** Whether a recipe may be a meal's main dish (032f): a dessert is only ever an extra. */
 export const canBeMain = (r: PlannerRecipe): boolean => !r.tags.includes(EXTRA_TAG.dessert);
 
-/**
- * Servings of an extra one person takes at a meal (032f): one for a person with a plan (their main
- * is sized around it), their usual portion otherwise, 1 when unknown. Only for the person's own
- * servings and the cook's totals: a batch's life counts one serving per eater (`mealNeed`), so no
- * member's usual portion shows in which meals are cooked or reheated (ADR-094).
- */
-export function eaterPortion(e: Eater | undefined): number {
-  if (!e || e.rules) return 1;
-  return e.usualPortion ?? 1;
-}
-
-/** One batch of an extra: cooked at `key`, with `left` servings after every meal served from it. */
+/** One batch of an extra: cooked at `key`, with `left` servings after the meals served from it. */
 export interface ExtraBatch {
   readonly key: string;
   readonly role: ExtraRole;
@@ -48,11 +36,14 @@ export interface ExtraBatch {
   readonly left: number;
 }
 
-interface WithExtras {
-  readonly key: string;
+interface BatchMeal {
   /** A lunch box never holds a batch's servings. */
   readonly kind?: string;
   readonly eaters: readonly PersonId[];
+}
+
+interface WithExtras extends BatchMeal {
+  readonly key: string;
   readonly extras?: readonly PlannedExtra[];
 }
 
@@ -63,36 +54,69 @@ const shareEater = (
 ): boolean => a.eaters.some((id) => b.eaters.includes(id));
 
 /**
- * Servings of a batch a meal holds (032f): one per eater, never their usual portion, which is
- * private to its owner (031b, ADR-094).
+ * Servings of a batch a meal holds (032f): one per eater, never a usual portion, which is private
+ * to its owner (031b, ADR-094).
  */
 export const mealNeed = (eaters: readonly PersonId[]): number => eaters.length;
 
+/** Whether a later meal holds a batch cooked at `cook` (032f): a home meal whose eaters all ate it. */
+const holdsBatch = (cook: BatchMeal, d: BatchMeal): boolean =>
+  d.kind !== 'lunchbox' && d.eaters.every((id) => cook.eaters.includes(id));
+
 /**
- * Servings left per extra batch (032f), counted as `planExtras` and `checkWeek` do: a batch is an
- * extra with `leftoverOf: null`; it feeds its cook's eaters and then holds one serving per eater for
- * every later home meal (in `meals` order, which must be chronological) whose eaters all ate the
- * cook, up to its last reheated meal, served or not. Batches whose recipe has no known servings
- * are skipped. In `meals` order.
+ * A batch's life (032f), the one count `planExtras`, `checkWeek` and `extraBatches` share: a batch
+ * cooked at `meals[from]` feeds its cook's eaters, then every meal in `(from, to]` that holds it
+ * (`holdsBatch`) takes one serving per eater and counts as a dependent, served or not, so how long
+ * a batch lasts depends on attendance alone (ADR-094). `meals` must be chronological.
+ */
+export function batchLife(
+  meals: readonly BatchMeal[],
+  from: number,
+  to: number,
+  servings: number,
+): { readonly left: number; readonly deps: number } {
+  const cook = meals[from];
+  if (!cook) return { left: servings, deps: 0 };
+  let left = servings - mealNeed(cook.eaters);
+  let deps = 0;
+  for (const d of meals.slice(from + 1, to + 1))
+    if (holdsBatch(cook, d)) {
+      left -= mealNeed(d.eaters);
+      deps += 1;
+    }
+  return { left, deps };
+}
+
+/**
+ * Servings left per extra batch as `viewer` sees them (032f): a batch is an extra with
+ * `leftoverOf: null` on a meal the viewer eats, counted with `batchLife` up to the last meal the
+ * viewer eats that is served from it (the cook itself when there is none). So neither a batch
+ * cooked on the other member's lone meal nor whether their lone meal took an extra (their private
+ * data) changes what the viewer sees (ADR-094); meals the viewer does not eat still count by
+ * attendance alone. Batches whose recipe has no known servings are skipped. `meals` must be
+ * chronological; the result is in `meals` order.
  */
 export function extraBatches(
   meals: readonly WithExtras[],
   servingsOf: (recipeId: string) => number | undefined,
+  viewer: PersonId,
 ): readonly ExtraBatch[] {
   const out: ExtraBatch[] = [];
   meals.forEach((m, i) => {
+    if (!m.eaters.includes(viewer)) return;
     for (const x of m.extras ?? []) {
       if (x.leftoverOf !== null) continue;
       const servings = servingsOf(x.recipeId);
       if (servings === undefined) continue;
-      let left = servings - mealNeed(m.eaters);
       let last = i;
       meals.forEach((d, j) => {
-        if (d.extras?.some((y) => y.leftoverOf === m.key && y.role === x.role)) last = j;
+        if (
+          d.eaters.includes(viewer) &&
+          d.extras?.some((y) => y.leftoverOf === m.key && y.role === x.role)
+        )
+          last = j;
       });
-      for (const d of meals.slice(i + 1, last + 1))
-        if (d.kind !== 'lunchbox' && d.eaters.every((id) => m.eaters.includes(id)))
-          left -= mealNeed(d.eaters);
+      const { left } = batchLife(meals, i, last, servings);
       out.push({ key: m.key, role: x.role, recipeId: x.recipeId, servings, left });
     }
   });
@@ -206,9 +230,9 @@ export function planExtras(ctx: ExtrasContext): ReadonlyMap<string, readonly Pla
     if (pool.length === 0) continue;
     // Batch state is per eater-set (028e, ADR-110): a batch only touches cells that share an eater
     // with its cook, so a member's lone cells never move with the other member's private data.
-    const batches: { root: MealCell; recipe: PlannerRecipe; left: number; deps: number }[] = [];
+    const batches: { root: MealCell; at: number; recipe: PlannerRecipe }[] = [];
     let live: typeof batches = [];
-    for (const c of home) {
+    home.forEach((c, at) => {
       const need = mealNeed(c.eaters);
       let held = false;
       const still: typeof live = [];
@@ -218,12 +242,16 @@ export function planExtras(ctx: ExtrasContext): ReadonlyMap<string, readonly Pla
           continue;
         }
         const age = daysBetween(b.root.date, c.date);
-        const covered = c.eaters.every((id) => b.root.eaters.includes(id));
+        const covered = holdsBatch(b.root, c);
+        // Every meal the batch could serve holds its servings, served or not (`batchLife`), so how
+        // long it lasts (and what a later meal gets) depends on attendance alone, never on whether
+        // one member's hidden meal took it (their leftovers preference, plan fit or caps).
+        const life = batchLife(home, b.at, at - 1, b.recipe.servings);
         if (
           leftoverState(age, input.household.rhythm, b.recipe.tags.includes(FREEZES_TAG)) ===
             'expired' ||
-          b.deps >= PLANNER_QUOTAS.maxLeftovers ||
-          (covered && b.left + FIT_EPSILON < need)
+          life.deps >= PLANNER_QUOTAS.maxLeftovers ||
+          (covered && life.left + FIT_EPSILON < need)
         )
           continue;
         held = true;
@@ -231,35 +259,40 @@ export function planExtras(ctx: ExtrasContext): ReadonlyMap<string, readonly Pla
         if (!covered) continue;
         if (mains.has(c.key) && c.eaters.every((id) => accepts(id)) && servable(b.recipe, c, true))
           add(c, { role, recipeId: b.recipe.id, leftoverOf: b.root.key });
-        // Every meal the batch could serve holds its servings, served or not, so how long it lasts
-        // (and what a later meal gets) depends on attendance alone, never on whether one member's
-        // hidden meal took it (their leftovers preference, plan fit or caps).
-        b.left -= need;
-        b.deps += 1;
       }
       live = still;
       // No new batch of this role while one lasts for someone at this meal.
-      if (held || !mains.has(c.key)) continue;
-      if (anyFull && !coversAll(c)) continue;
+      if (held || !mains.has(c.key)) return;
+      if (anyFull && !coversAll(c)) return;
       const taste = ctx.taste(c);
       // The notRecent bonus only looks at batches someone at this meal ate.
       const last = batches.filter((b) => shareEater(b.root, c)).at(-1)?.recipe.id;
+      // Avoid tags are soft, as for mains (030a): they cost `W.soft`. An extra is optional, so a
+      // batch someone at the meal avoids is only cooked when the rest of its score outweighs that
+      // (a well-liked dish); every later meal served from it is eaten only by its cook's eaters,
+      // whose avoid tags were weighed here.
+      const mine = prepared.filter((p) => c.eaters.includes(p.eater.memberId));
       let best: { r: PlannerRecipe; s: number } | undefined;
       for (const r of pool) {
         if (r.servings + FIT_EPSILON < need || !servable(r, c, false)) continue;
         const jitter = nextFloat(
           seedRng(hashString(`${String(input.seed)}:${role}:${c.key}:${r.id}`)),
         )[0];
+        const soft = mine.some((p) => r.tags.some((t) => p.eater.avoidTags.includes(t)));
         const s =
-          W.affinity * (taste[r.id] ?? 0) + (r.id === last ? 0 : W.notRecent) + W.jitter * jitter;
+          W.affinity * (taste[r.id] ?? 0) +
+          (r.id === last ? 0 : W.notRecent) +
+          W.jitter * jitter -
+          W.soft * (soft ? 1 : 0);
+        if (soft && s <= 0) continue;
         if (!best || s > best.s) best = { r, s };
       }
-      if (!best) continue;
+      if (!best) return;
       add(c, { role, recipeId: best.r.id, leftoverOf: null });
-      const b = { root: c, recipe: best.r, left: best.r.servings - need, deps: 0 };
+      const b = { root: c, at, recipe: best.r };
       batches.push(b);
       live.push(b);
-    }
+    });
   }
   return out;
 }
