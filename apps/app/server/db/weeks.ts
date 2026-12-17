@@ -95,10 +95,13 @@ declare const groceryBrand: unique symbol;
 export type GroceryInput = Readonly<{
   stamp: string;
   week: Readonly<{
+    /** The week's cells, then (032e) its meals ahead: a cook's week buys what it covers. */
     meals: readonly PlannedMeal[];
     servings: readonly HouseholdServing[];
     personalMeals: readonly PersonalMeal[];
     guests: readonly MealGuests[];
+    /** 032e: the week before's cooks of carried leftovers (already bought with that week). */
+    carryIn: readonly { readonly key: string; readonly date: IsoDate }[];
   }> | null;
 }> & { readonly [groceryBrand]: true };
 
@@ -441,10 +444,11 @@ export function weekPlanningOps(db: Db, scope: Scope): WeekPlanning {
               ),
               week: serverOnly(
                 {
-                  meals: doc.meals,
+                  meals: [...doc.meals, ...(doc.ahead ?? [])],
                   servings: doc.servings,
                   personalMeals,
                   guests: doc.guests ?? [],
+                  carryIn: (doc.carryIn ?? []).map((c) => ({ key: c.key, date: c.date })),
                 },
                 'grocery_input_not_serialisable',
               ),

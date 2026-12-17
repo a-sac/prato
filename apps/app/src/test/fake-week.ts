@@ -36,6 +36,7 @@ export function weekFor(start: string, patch: Partial<WeekView> = {}): WeekView 
     ],
     listReady: false,
     drift: false,
+    carryDrift: false,
     relaxed: false,
     recipes: {
       'r-001': { name: 'Feijoada teste', totalMinutes: 90 },

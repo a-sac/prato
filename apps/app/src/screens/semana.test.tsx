@@ -202,6 +202,14 @@ describe('proposal (AC8)', () => {
     expect(main().getByText(t('screens.week.approvedHint'))).toBeInTheDocument();
   });
 
+  it('shows the carried-leftovers drift notice (032e)', async () => {
+    await setup({
+      week: fakeWeek({ [starts.this]: weekFor(starts.this, { carryDrift: true }) }),
+    });
+    expect(await main().findByText(t('screens.week.carryDrift'))).toBeInTheDocument();
+    expect(main().queryByText(t('screens.week.drift'))).toBeNull();
+  });
+
   it('shows the drift and relaxed notices', async () => {
     await setup({
       week: fakeWeek({ [starts.this]: weekFor(starts.this, { drift: true, relaxed: true }) }),

@@ -297,6 +297,7 @@ export const ptPT = {
       relaxed:
         'Com as receitas que há, alguns pratos repetem-se. Mais receitas dão semanas mais variadas.',
       drift: 'A rotina da casa mudou depois de gerar esta semana.',
+      carryDrift: 'A semana anterior mudou. Gera esta semana de novo para acertar as sobras.',
       stale: 'A semana foi alterada entretanto. Atualizámos o ecrã; tenta outra vez.',
       needsConnection: 'Precisas de ligação para gerar ou aprovar.',
       daysLabel: 'Dias da semana',

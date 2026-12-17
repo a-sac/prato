@@ -78,6 +78,7 @@ export async function generateList(
           servings: week.servings,
           personalMeals: week.personalMeals,
           guests: week.guests,
+          carryIn: week.carryIn,
           recipes,
         }
       : null,

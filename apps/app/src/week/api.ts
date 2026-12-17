@@ -75,6 +75,8 @@ export interface WeekView {
   members: WeekMember[];
   listReady: boolean;
   drift: boolean;
+  /** 032e: the week before changed the leftovers it planned for this week; regenerate. */
+  carryDrift: boolean;
   relaxed: boolean;
   /** `bankId` only for a dish from "Ideias de receitas" not yet adopted (027f). */
   recipes: Record<string, { name: string; totalMinutes: number; bankId?: string }>;
@@ -296,6 +298,7 @@ export function parseWeekBody(body: unknown): WeekView | null {
     members: arr(w.members).map(parseMember),
     listReady: bool(w.listReady),
     drift: bool(w.drift),
+    carryDrift: bool(w.carryDrift),
     relaxed: bool(w.relaxed),
     recipes,
     meals: arr(w.meals).map(parseCell),

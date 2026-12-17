@@ -212,6 +212,8 @@ async function personDoc(id: string): Promise<PersonWeekDoc> {
   return loaded.value;
 }
 const leftovers = (doc: WeekDoc) => doc.meals.filter((m) => m.leftoverOf !== null);
+/** The week's cells and (032e) its meals ahead, which a cook of the week also covers. */
+const withAhead = (doc: Pick<WeekDoc, 'meals' | 'ahead'>) => [...doc.meals, ...(doc.ahead ?? [])];
 async function writeDoc(doc: WeekDoc, start = THIS): Promise<void> {
   await t.query(
     `update week_plan set doc = '${JSON.stringify(doc).replaceAll("'", "''")}' where start = '${start}'`,
@@ -228,7 +230,7 @@ describe('AC8 generation and snapshot', () => {
     expect(thu?.leftoverOf).toBe(WED_DINNER);
     expect(thu?.why).toContain('leftover');
     expect(thu?.recipeId).toBe(doc.meals.find((m) => m.key === WED_DINNER)?.recipeId);
-    expect(doc.meals.map((m) => m.cooksFor)).toEqual(cooksForOf(doc.meals));
+    expect(withAhead(doc).map((m) => m.cooksFor)).toEqual(cooksForOf(withAhead(doc)));
     expect((await personDoc(hh.ids.personA)).eatsLeftovers).toBe(true);
     expect((await personDoc(hh.ids.personB)).eatsLeftovers).toBe(true);
   });
@@ -286,7 +288,7 @@ describe('AC8 swap of cooks and leftovers', () => {
     const doc = await storedDoc();
     for (const k of group) expect(doc.meals.find((m) => m.key === k)?.recipeId).toBe(pick);
     expect(doc.meals.find((m) => m.key === WED_DINNER)?.cooksFor).toEqual(group);
-    expect(doc.meals.map((m) => m.cooksFor)).toEqual(cooksForOf(doc.meals));
+    expect(withAhead(doc).map((m) => m.cooksFor)).toEqual(cooksForOf(withAhead(doc)));
   });
 
   it('swapping a leftover lunch box detaches it into a fresh cook', async () => {
@@ -422,8 +424,8 @@ describe('BLOCKING AC (032a S4, ADR-110): after a new allergy, each member swaps
         rev = ((await res.json()) as { week: { rev: number } }).week.rev;
         const after = await storedDoc(NEXT);
         for (const key of group) {
-          const was = before.meals.find((m) => m.key === key);
-          expect(after.meals.find((m) => m.key === key)).toMatchObject({
+          const was = withAhead(before).find((m) => m.key === key);
+          expect(withAhead(after).find((m) => m.key === key)).toMatchObject({
             recipeId: pick,
             leftoverOf: was?.leftoverOf ?? null,
           });
@@ -552,7 +554,7 @@ describe('privacy twins (032c S4): a hidden leftover leaves no trace in the othe
           ? { ...m, recipeId: other, leftoverOf: null, why: ['known' as const] }
           : m,
       );
-      const covers = cooksForOf(meals);
+      const covers = cooksForOf(withAhead({ meals, ahead: doc.ahead }));
       await writeDoc(
         { ...doc, meals: meals.map((m, i) => ({ ...m, cooksFor: [...(covers[i] ?? [])] })) },
         NEXT,

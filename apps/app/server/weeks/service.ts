@@ -16,10 +16,13 @@ import {
   bankRef,
   bankRefRecipes,
   bankRefsOf,
+  carryDrift,
+  carryFrom,
   carryGuests,
   checkAll,
   contextDrift,
   forCheck,
+  generateCarried,
   generateWeek,
   guestCell,
   type GuestsInput,
@@ -116,6 +119,11 @@ export interface WeekBody {
   members: { id: string; displayName: string; isSelf: boolean; approved: boolean }[];
   listReady: boolean;
   drift: boolean;
+  /**
+   * 032e: the week before changed the leftovers it planned for this week after this week was
+   * generated (`carryDrift`); generating this week again takes them over.
+   */
+  carryDrift: boolean;
   relaxed: boolean;
   /** `bankId` only for a bank ref (027e AC7): a dish from "Ideias de receitas" not yet adopted. */
   recipes: Record<string, { name: string; totalMinutes: number; bankId?: string }>;
@@ -164,11 +172,37 @@ async function readStored(
     where: (t, o) => o.eq(t.start, start),
     limit: 1,
   });
-  if (!row) return null;
+  return row ? storedOf(row, start, memberIds) : null;
+}
+
+function storedOf(
+  row: { id: string; rev: number; doc: unknown },
+  start: IsoDate,
+  memberIds: readonly PersonId[],
+): StoredWeek {
   const loaded = loadWeekDoc(row.doc, memberIds);
   if (!loaded.ok) throw new StoredWeekInvalid((loaded.issues ?? []).map((i) => i.code));
   if (loaded.value.start !== start) throw new StoredWeekInvalid(['badDate']);
   return { id: row.id, rev: row.rev, doc: loaded.value };
+}
+
+/**
+ * The stored week and (032e) the week before, in one query: the week before is `null` when absent
+ * or unreadable (it only feeds `carryDrift`); the week itself throws as `readStored` does.
+ */
+async function readWithPrev(sdb: ScopedDb, start: IsoDate, memberIds: readonly PersonId[]) {
+  const before = addDays(start, -7);
+  const rows = await sdb.shared.select('week_plan', {
+    where: (t, o) => o.inArray(t.start, [start, before]),
+  });
+  const row = rows.find((r) => r.start === start);
+  const prevRow = rows.find((r) => r.start === before);
+  let prev: WeekDoc | null = null;
+  if (prevRow) {
+    const loaded = loadWeekDoc(prevRow.doc, memberIds);
+    prev = loaded.ok && loaded.value.start === before ? loaded.value : null;
+  }
+  return { stored: row ? storedOf(row, start, memberIds) : null, prev };
 }
 
 /** The caller's own active plan rules, or `null` (none, or one that no longer validates). */
@@ -186,9 +220,12 @@ async function viewOf(
   members: readonly Member[],
   today: IsoDate,
   deps: WeekDeps,
+  /** The week before (032e `carryDrift`), when the caller already read it. */
+  known?: { readonly prev: WeekDoc | null },
 ): Promise<WeekBody> {
   const self = sdb.scope.personId;
   const { start } = stored.doc;
+  const memberIds = members.map((m) => m.id);
   const [ownRow] = await sdb.own.select('week_plan_person', {
     where: (t, o) => o.eq(t.weekPlanId, stored.id),
     limit: 1,
@@ -208,7 +245,7 @@ async function viewOf(
   const household = await readHouseholdContext(sdb, today);
   const current = resolveWeek({
     household: household.context,
-    memberIds: members.map((m) => m.id),
+    memberIds,
     start,
   });
   // Names only for the recipes this viewer may see (a hidden cell's recipe is never looked up).
@@ -260,6 +297,12 @@ async function viewOf(
     members: view.members.map((m) => ({ ...m })),
     listReady: view.listReady,
     drift: contextDrift(stored.doc, current.days, today, household.context.rhythm),
+    // Per viewer: only cooks and carried leftovers this member eats (ADR-042).
+    carryDrift: carryDrift(
+      known ? known.prev : ((await storedOrNull(sdb, addDays(start, -7), memberIds))?.doc ?? null),
+      stored.doc,
+      self,
+    ),
     relaxed: view.relaxed,
     recipes,
     meals: [...view.meals],
@@ -298,14 +341,14 @@ export async function readWeek(sdb: ScopedDb, start: string, deps: WeekDeps) {
   const today = deps.today();
   if (!inRange(start, today)) return fail('WEEK_OUT_OF_RANGE');
   const members = await sdb.members();
-  const stored = await readStored(
+  const { stored, prev } = await readWithPrev(
     sdb,
     start,
     members.map((m) => m.id),
   );
   return {
     ok: true,
-    week: stored ? await viewOf(sdb, stored, members, today, deps) : null,
+    week: stored ? await viewOf(sdb, stored, members, today, deps, { prev }) : null,
   } satisfies WeekOutcome;
 }
 
@@ -333,7 +376,8 @@ function servingsFor(
   prefs: Readonly<Record<PersonId, { readonly scale: number }>>,
 ): HouseholdServing[] {
   const byId = new Map(input.recipes.map((r) => [r.id, r]));
-  return draft.meals.flatMap((m) => {
+  // 032e: the meals ahead are sized too (the cook's week buys them and cooks that much more).
+  return [...draft.meals, ...(draft.ahead ?? [])].flatMap((m) => {
     if (m.recipeId === null) return [];
     const r = householdServingsFor(
       m,
@@ -547,7 +591,9 @@ export async function generate(
     expected = current.rev;
   if ((current?.rev ?? null) !== expected) return fail('WEEK_STALE');
 
-  const drafted = await draftWeek(sdb, start, deps.newSeed(), memberIds, today, deps);
+  const drafted = await draftWeek(sdb, start, deps.newSeed(), memberIds, today, deps, {
+    acrossWeeks: true,
+  });
   if (!drafted) return fail('NO_RECIPES');
   const { input, split, persons } = drafted;
   // Guests of a readable stored week stay on meals that still have a home cell (036 AC9).
@@ -587,9 +633,12 @@ async function draftWeek(
   {
     cellsOf = (days) => days,
     stableDraws = false,
+    acrossWeeks = false,
   }: {
     cellsOf?: (days: PlannerInput['days']) => PlannerInput['days'];
     stableDraws?: boolean;
+    /** 032e (generate only): plan leftovers onto next week and take over the week before's. */
+    acrossWeeks?: boolean;
   } = {},
 ) {
   const planned = await plannerInputOf(
@@ -602,11 +651,30 @@ async function draftWeek(
     { includeArchived: false, memberIds, bank: 'candidates' },
   );
   const { prefs, leftovers } = planned;
+  // 032e: next week's days (resolved from the routine, never `own`) may take leftovers of this
+  // week's cooks; the week before's meals ahead that are still cells here become fixed leftovers
+  // resolved through `carryIn` (an unreadable week before carries nothing).
+  const across = acrossWeeks
+    ? {
+        ahead: {
+          days: resolveWeek({
+            household: (await readHouseholdContext(sdb, today)).context,
+            memberIds,
+            start: addDays(start, 7),
+          }).days,
+        },
+        ...carryFrom(
+          (await storedOrNull(sdb, addDays(start, -7), memberIds))?.doc ?? null,
+          planned.input.days,
+        ),
+      }
+    : null;
   // 032c: leftovers go only to members who accept them now; each value is snapshotted in that
   // member's own person doc, which later edit gates read (a change in Eu applies to new weeks).
   const input: PlannerInput = {
     ...planned.input,
     ...(stableDraws ? { stableDraws: true } : {}),
+    ...(across ? { ahead: across.ahead, fixed: across.fixed, carryIn: across.carryIn } : {}),
     eaters: planned.input.eaters.map((e) => ({
       ...e,
       acceptsLeftovers: leftovers[e.memberId] ?? true,
@@ -614,7 +682,8 @@ async function draftWeek(
   };
   // The bank alone never makes a week (027e AC6).
   if (!input.recipes.some((r) => r.known)) return null;
-  const generated = generateWeek(input);
+  // A carried leftover this week can no longer take is dropped (cooked fresh instead).
+  const generated = generateCarried(input, generateWeek);
   if (!generated.ok) throw new WeekGenerateInvalid();
   const noPlan = new Set(input.eaters.filter((e) => e.rules === null).map((e) => e.memberId));
   // From today on; a no-plan member's slot recipes at their usual portion (031b).
@@ -637,6 +706,7 @@ async function draftWeek(
     servings,
     leftovers,
     input.household.rhythm,
+    across?.carryIn ?? [],
   );
   return { input, rows: planned.rows, draft, split, persons };
 }
@@ -878,6 +948,8 @@ async function swapContext(sdb: ScopedDb, start: string, deps: WeekDeps) {
       ...input,
       household: withRhythmSnapshot(input.household, stored.doc),
       eaters: withLeftoverSnapshot(input.eaters, persons.docs),
+      // 032e: carried leftovers resolve through the week's own snapshot of the week before.
+      ...(stored.doc.carryIn ? { carryIn: stored.doc.carryIn } : {}),
     },
     offered: (id: string) => active.has(id),
     names: new Map(
