@@ -369,7 +369,7 @@ export function loadWeekDoc(raw: unknown, memberIds: readonly PersonId[]): Loade
 /**
  * Optional `carryIn` (032e): closed entries with distinct keys that are not cells of the week,
  * dated in the 7 days before `start`, with one or two current members and a recipe id that is not
- * a bank ref. Returns the keys.
+ * a bank ref; `aheadEaters`, when present, a set of current members. Returns the keys.
  */
 function carryIn(
   r: ReturnType<typeof reader>,
@@ -381,7 +381,7 @@ function carryIn(
   const out = new Set<string>();
   r.arr(v, 'carryIn', PB.maxCarryIn)?.forEach((c, i) => {
     const p = r.at('carryIn', i);
-    const o = r.obj(c, p, CARRY_KEYS);
+    const o = r.obj(c, p, CARRY_KEYS, ['aheadEaters']);
     if (!o) return;
     const key = r.id(o.key, r.at(p, 'key'));
     if (key !== undefined) {
@@ -395,6 +395,10 @@ function carryIn(
     const eaters = r.arr(o.eaters, r.at(p, 'eaters'), PB.maxEaters);
     if (eaters?.length === 0) r.err('badShape', r.at(p, 'eaters'));
     eaters?.forEach((x, j) => r.member(x, r.at(r.at(p, 'eaters'), j), memberIds));
+    if (has(o, 'aheadEaters'))
+      r.set(o.aheadEaters, r.at(p, 'aheadEaters'), PB.maxEaters, (x, q) =>
+        r.member(x, q, memberIds),
+      );
     const rid = r.id(o.recipeId, r.at(p, 'recipeId'));
     if (rid?.startsWith(BANK_REF_PREFIX) === true) r.err('badId', r.at(p, 'recipeId'));
   });

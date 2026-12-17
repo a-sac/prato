@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { days, eater, recipe } from '../../test/arbitraries/planner';
 import { A, B, MEMBER_IDS, plannerInput, servingsOf, START } from '../../test/arbitraries/week';
-import type { DayContext } from '../context/types';
+import type { DayContext, PersonId } from '../context/types';
 import { addDays } from '../dates';
 import { weekDemand } from '../grocery/demand';
 import { DEFAULT_SHARING } from '../household/visibility';
@@ -125,6 +125,9 @@ describe('W stores its meals ahead (032e AC10)', () => {
     expect(bad(w.household.ahead, { carryIn: [{ ...root, key: S(0, 'lunch') }] })).toBe(false);
     expect(bad(w.household.ahead, { carryIn: [root, root] })).toBe(false);
     expect(bad(w.household.ahead, { carryIn: [{ ...root, extra: 1 }] })).toBe(false);
+    expect(bad(w.household.ahead, { carryIn: [{ ...root, aheadEaters: [B] }] })).toBe(true);
+    expect(bad(w.household.ahead, { carryIn: [{ ...root, aheadEaters: [B, B] }] })).toBe(false);
+    expect(bad(w.household.ahead, { carryIn: [{ ...root, aheadEaters: ['x'] }] })).toBe(false);
   });
 
   it('a person doc may key a serving next week, never later', () => {
@@ -275,6 +278,61 @@ describe('W+1 takes over the meals ahead (032e AC10)', () => {
     };
     expect(carryDrift(changed, next.household, A)).toBe(true);
     expect(carryDrift(changed, next.household, B)).toBe(false);
+  });
+
+  it('privacy: a hidden leftover ahead of a shared cook never shows as drift to the other eater', () => {
+    // Twins: the shared Sunday dinner's only meal ahead is `owner`'s lunch box next Monday, or it
+    // has none. `viewer` (who eats the dinner, not the box) swaps the dinner: their drift must be
+    // the same in both twins, before and after (ADR-094 S4: the box may be hidden from them).
+    const sunday = S(6, 'dinner');
+    for (const [owner, viewer] of [
+      [B, A],
+      [A, B],
+    ] as const) {
+      const nextDays = shift(
+        days([A, B], (i) =>
+          i === 0 ? { lunch: { diners: [viewer], lunchboxes: [owner], cook: viewer } } : {},
+        ),
+      );
+      const cook = w.household.meals.find((m) => m.key === sunday);
+      if (!cook) throw new Error('fixture');
+      const box: PlannedMeal = {
+        ...cook,
+        key: cellKey(addDays(START, 7), 'lunch', 'lunchbox', owner),
+        date: addDays(START, 7),
+        meal: 'lunch',
+        kind: 'lunchbox',
+        eaters: [owner],
+        leftoverOf: sunday,
+        cooksFor: [],
+        why: ['leftover'],
+      };
+      const others = (w.household.ahead ?? []).filter((m) => m.leftoverOf !== sunday);
+      const twin = (withBox: boolean): WeekDoc => ({
+        ...w.household,
+        ahead: withBox ? [...others, box] : others,
+      });
+      const swapped = (d: WeekDoc): WeekDoc => ({
+        ...d,
+        meals: d.meals.map((m) =>
+          m.key === sunday || m.leftoverOf === sunday ? { ...m, recipeId: 'r-015' } : m,
+        ),
+        ahead: (d.ahead ?? []).map((m) =>
+          m.leftoverOf === sunday ? { ...m, recipeId: 'r-015' } : m,
+        ),
+      });
+      const drift = (withBox: boolean, who: PersonId) => {
+        const next = weekNext(twin(withBox), { days: nextDays });
+        return [
+          carryDrift(twin(withBox), next.household, who),
+          carryDrift(swapped(twin(withBox)), next.household, who),
+        ];
+      };
+      expect(drift(true, viewer)).toEqual(drift(false, viewer));
+      expect(drift(true, viewer)).toEqual([false, false]);
+      // The box's eater sees the change to their own leftover.
+      expect(drift(true, owner)).toEqual([false, true]);
+    }
   });
 
   it('a swap of a carried leftover in W+1 detaches it (the gate resolves carryIn)', () => {

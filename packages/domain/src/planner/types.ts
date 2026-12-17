@@ -148,6 +148,12 @@ export interface CarryRoot {
   readonly meal: Meal;
   readonly eaters: readonly PersonId[];
   readonly recipeId: string;
+  /**
+   * Who eats a meal ahead of this cook in the week before (sorted), snapshotted at generation:
+   * drift is judged per viewer by the leftovers they eat, never by the cook (ADR-094). Absent (a
+   * doc stored before it) means `eaters`. The planner ignores it.
+   */
+  readonly aheadEaters?: readonly PersonId[];
 }
 
 /**

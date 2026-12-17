@@ -17,6 +17,7 @@ const byKeyOf = (meals: readonly PlannedMeal[]) => new Map(meals.map((m) => [m.k
 export function carryRootsOf(prev: Prev): CarryRoot[] {
   const byKey = byKeyOf([...prev.meals, ...(prev.ahead ?? [])]);
   const roots = new Map<string, CarryRoot>();
+  const aheadEaters = new Map<string, Set<PersonId>>();
   for (const m of prev.ahead ?? []) {
     const root = leftoverRoot(m, byKey);
     if (!root || root.key === m.key || root.recipeId === null) continue;
@@ -28,8 +29,13 @@ export function carryRootsOf(prev: Prev): CarryRoot[] {
       eaters: [...root.eaters],
       recipeId: root.recipeId,
     });
+    const who = aheadEaters.get(root.key) ?? new Set<PersonId>();
+    for (const id of m.eaters) who.add(id);
+    aheadEaters.set(root.key, who);
   }
-  return [...roots.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  return [...roots.values()]
+    .map((c) => ({ ...c, aheadEaters: [...(aheadEaters.get(c.key) ?? [])].sort() }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
 /**
@@ -100,19 +106,25 @@ export function generateCarried(
  * Whether the week before changed its meals ahead after this week was generated (032e AC10): its
  * cooks differ from this week's `carryIn` snapshot, or a carried leftover of this week is no longer
  * one of its meals ahead (same key, cook and dish). Then the week should be generated again.
- * Per viewer (ADR-042): only cooks and carried leftovers `viewer` eats count, so a change to another
- * member's own cells (whose dish may be hidden) never shows as drift to them.
+ * Per viewer (ADR-042): only cooks whose meals ahead `viewer` eats (the `aheadEaters` snapshot,
+ * not the cook's eaters) and carried leftovers `viewer` eats count, so a change to another member's
+ * own cells, or to a shared cook whose only leftover ahead is theirs (whose dish may be hidden),
+ * never shows as drift to them.
  */
 export function carryDrift(
   prev: Prev | null,
   doc: Pick<WeekDoc, 'meals' | 'carryIn'>,
   viewer: PersonId,
 ): boolean {
-  const mine = (c: CarryRoot) => c.eaters.includes(viewer);
-  const stored = (doc.carryIn ?? []).filter(mine);
-  const now = (prev ? carryRootsOf(prev) : []).filter(mine);
-  if (JSON.stringify(now) !== JSON.stringify(stored)) return true;
-  const roots = new Set(stored.map((c) => c.key));
+  const mine = (c: CarryRoot) => (c.aheadEaters ?? c.eaters).includes(viewer);
+  // Compared without `aheadEaters`, which names who else eats a leftover ahead.
+  const seen = (roots: readonly CarryRoot[]) =>
+    JSON.stringify(
+      roots.filter(mine).map((c) => [c.key, c.date, c.meal, c.eaters, c.recipeId] as const),
+    );
+  const now = prev ? carryRootsOf(prev) : [];
+  if (seen(now) !== seen(doc.carryIn ?? [])) return true;
+  const roots = new Set((doc.carryIn ?? []).map((c) => c.key));
   const ahead = prev?.ahead ?? [];
   const byKey = byKeyOf([...(prev?.meals ?? []), ...ahead]);
   return doc.meals.some(

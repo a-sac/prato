@@ -33,7 +33,14 @@ function plannedMeal(m: PlannedMeal): PlannedMeal {
 }
 
 function carryRoot(c: CarryRoot): CarryRoot {
-  return { key: c.key, date: c.date, meal: c.meal, eaters: [...c.eaters], recipeId: c.recipeId };
+  return {
+    key: c.key,
+    date: c.date,
+    meal: c.meal,
+    eaters: [...c.eaters],
+    recipeId: c.recipeId,
+    ...(c.aheadEaters ? { aheadEaters: [...c.aheadEaters] } : {}),
+  };
 }
 
 function householdServing(s: HouseholdServing): HouseholdServing {

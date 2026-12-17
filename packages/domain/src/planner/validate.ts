@@ -371,6 +371,10 @@ export function validatePlannerInput(input: unknown): PlannerValidation {
       who?.forEach((x, j) => {
         member(x, `${p}.eaters[${String(j)}]`);
       });
+      if (o.aheadEaters !== undefined)
+        arr(o.aheadEaters, `${p}.aheadEaters`, B.maxEaters)?.forEach((x, j) => {
+          member(x, `${p}.aheadEaters[${String(j)}]`);
+        });
       const rid = str(o.recipeId, `${p}.recipeId`);
       if (rid !== undefined && !recipeIds.has(rid)) err('unknownRecipe', `${p}.recipeId`);
     });
