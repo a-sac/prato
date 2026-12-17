@@ -481,7 +481,7 @@ function draftOf(
 ): WeekPlanDraft {
   const placed = [...placedIn].sort((a, b) => a.idx - b.idx);
   const byKey = new Map(placed.map((x) => [x.cell.key, x]));
-  const flags = relaxFlags(placed, input.novelty.maxNew);
+  const flags = relaxFlags(placed, input.novelty.maxNew, true);
   const preparedById = new Map(prepared.map((p) => [p.eater.memberId, p]));
   const taste = (x: Placed) =>
     tasteOf(
@@ -592,8 +592,18 @@ function relaxedOf(placed: readonly Placed[], maxNew: number): RelaxCode[] {
  * to a fixed one), the fresh cooks beyond the weekly repeat limit of an eater, and every meal of a
  * new recipe beyond `maxNew` distinct ones among the cells its eaters all eat (`covers`; fixed new
  * recipes count first).
+ *
+ * `scoped` (the per-cell `why`, 028e2 review): a meal is only flagged for a conflict with cells its
+ * whole eater-set eats. A conflict between a shared meal and one member's own meal flags the own
+ * meal, never the shared one (whose `why` the other member reads), and fresh cooks are counted per
+ * eater-set; a conflict whose only flaggable meal is the wider one stays unflagged. Unscoped (one
+ * member's `relaxed` codes, judged on their own cells) the wider meal is flagged instead.
  */
-function relaxFlags(placed: readonly Placed[], maxNew: number): Map<string, SharedWhy[]> {
+function relaxFlags(
+  placed: readonly Placed[],
+  maxNew: number,
+  scoped = false,
+): Map<string, SharedWhy[]> {
   const flags = new Map<string, SharedWhy[]>();
   const flag = (x: Placed, w: SharedWhy) => {
     if (x.fixed) return;
@@ -624,25 +634,46 @@ function relaxFlags(placed: readonly Placed[], maxNew: number): Map<string, Shar
         m.cell.date === o.cell.date &&
         !FREE_PROTEINS.has(m.recipe.protein) &&
         m.recipe.protein === o.recipe.protein;
-      if (repeat || protein) flag(m.fixed ? o : m, 'relaxedVariety');
+      if (!repeat && !protein) continue;
+      // The later meal, unless some of its eaters do not eat the earlier one (then the earlier).
+      const [first, second] = covers(m.cell.eaters, o.cell) ? [m, o] : [o, m];
+      if (!first.fixed) flag(first, 'relaxedVariety');
+      else if (!scoped || covers(second.cell.eaters, first.cell)) flag(second, 'relaxedVariety');
     }
   });
   const cooks = new Map<string, Placed[]>();
   for (const x of placed)
     if (x.leftoverOf === null) cooks.set(x.recipe.id, [...(cooks.get(x.recipe.id) ?? []), x]);
-  // The fresh-cook limit holds per eater: the cooks of a recipe someone eats beyond it.
+  // The fresh-cook limit holds per eater: the cooks of a recipe someone eats beyond it. Scoped, per
+  // eater-set: the cooks a set's eaters all eat, flagging only that set's own meals.
+  const sameSet = (a: MealCell, b: MealCell) =>
+    a.eaters.length === b.eaters.length && covers(a.eaters, b);
   for (const list of cooks.values())
-    for (const id of new Set(list.flatMap((x) => x.cell.eaters))) {
-      const mine = list.filter((x) => x.cell.eaters.includes(id));
-      let extra = mine.length - Q.maxFreshCooks;
-      for (const x of [...mine].reverse()) {
-        if (extra <= 0) break;
-        if (!x.fixed) {
-          flag(x, 'relaxedVariety');
-          extra -= 1;
+    if (scoped)
+      for (const x of list) {
+        if (x.fixed) continue;
+        const group = list.filter((y) => covers(x.cell.eaters, y.cell));
+        const own = group.filter((y) => sameSet(y.cell, x.cell));
+        // The latest `extra` non-fixed meals of the set are the flagged ones.
+        const extra = group.length - Q.maxFreshCooks;
+        const latest = own
+          .filter((y) => !y.fixed)
+          .reverse()
+          .slice(0, Math.max(0, extra));
+        if (latest.includes(x)) flag(x, 'relaxedVariety');
+      }
+    else
+      for (const id of new Set(list.flatMap((x) => x.cell.eaters))) {
+        const mine = list.filter((x) => x.cell.eaters.includes(id));
+        let extra = mine.length - Q.maxFreshCooks;
+        for (const x of [...mine].reverse()) {
+          if (extra <= 0) break;
+          if (!x.fixed) {
+            flag(x, 'relaxedVariety');
+            extra -= 1;
+          }
         }
       }
-    }
   // `maxNew` per eater-set (028e2): the new dishes allowed among the cells a meal's eaters all eat.
   const allowedFor = (group: readonly PersonId[]): ReadonlySet<string> => {
     const mine = placed.filter((x) => covers(group, x.cell));
@@ -668,7 +699,8 @@ function sharedWhy(
 ): SharedWhy[] {
   const r = x.recipe;
   const affinity = taste[r.id] ?? 0;
-  const prev = placed.filter((o) => isPrevSlot(o.cell, x.cell) && shareEater(o.cell, x.cell));
+  // Only meals its whole eater-set eats (028e2 review): a shared `why` never reflects a member's own.
+  const prev = placed.filter((o) => isPrevSlot(o.cell, x.cell) && covers(x.cell.eaters, o.cell));
   const terms: [SharedWhy, number][] = [
     [r.known ? 'known' : 'new', W.known],
     ['favourite', affinity >= Q.favouriteAffinity ? W.affinity * affinity : 0],

@@ -73,21 +73,22 @@ const declining = (inp: PlannerInput): PlannerInput => ({
  * Fingerprints of 030a's output for `cases()` (recorded before 032a). Re-recorded once for 028e
  * (ADR-110 amendment): variety is judged per eater-set and each unit draws its jitter from its own
  * stream, so these are 030a's rules under that change; every case still passes `checkWeek` below.
- * 028e2 (known share and `maxNew` per eater-set, relaxed per member) moved none of them.
+ * 028e2 (known share and `maxNew` per eater-set, relaxed per member) moved none of them; its review
+ * fix (a shared cell's `why` judged on cells all its eaters eat) moved only `why` codes, never a pick.
  */
 const GOLDEN: readonly string[] = [
   '3f5bdc3f8fff95bd',
-  '1d2c96b640768b98',
+  '90b50ee5a6fd7143',
   '863ac641a2d5719f',
-  'e01518810e07e663',
+  '9bb2a52de49d81d7',
   'f1b0864c3de54c82',
-  'df1d24a6886b2af8',
+  '6f14cca651934c58',
   '6a60ac33d73fd07d',
-  'fdae973367631b0d',
+  '5ee0aeed2041177f',
   '5a82a9e1050e2b23',
-  'dd7d65c7167ef405',
+  '3eee972275b55728',
   '019b03c9b8844a17',
-  'd52f56cf6b62ca89',
+  'ec10a865a7bba043',
   '36f9cfc8242a6d9a',
   '09f1e7226705177c',
   'f7d5e8c79a2d4de9',

@@ -625,6 +625,58 @@ describe("Privacy (028e): the other member's ratings and hard prefs never steer 
       expect(relaxedOf([own])).toEqual([true]);
     },
   );
+
+  /**
+   * 028e2 review: a shared cell's `why` is judged only on cells all its eaters eat. The rater
+   * lunches alone (dishes hidden) and dinners are shared fish. The rater's milk allergy leaves fish
+   * lunches only, the same protein as that day's shared dinner; before the fix the shared dinner's
+   * `why` turned `relaxedVariety` and so told the reader what the rater's hidden lunch held.
+   */
+  it.each<Who>(['a', 'b'])(
+    "%s's allergy on their own lunches leaves the shared dinners' why and the other's reads byte-identical",
+    async (rater) => {
+      const reader = otherOf(rater);
+      const milk = withIngredient({
+        key: 'leite',
+        name: 'Leite',
+        qty: 100,
+        unit: 'ml',
+        contains: ['milk'],
+      });
+      const fishLunches: string[] = [];
+      for (const n of ['um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete']) {
+        await addRecipe(
+          recipe(`Frango com natas ${n}`, { meals: ['lunch'], protein: 'poultry', ...milk }),
+        );
+        fishLunches.push(
+          await addRecipe(recipe(`Peixe almoço ${n}`, { meals: ['lunch'], protein: 'fish' })),
+        );
+        await addRecipe(recipe(`Peixe jantar ${n}`, { meals: ['dinner'], protein: 'fish' }));
+      }
+      // No bank ideas: every shared dinner is fish whatever the rater's lunches hold.
+      await contextOps([
+        attendance(idOf(reader), NEXT, '2026-03-15', ['lunch'], 'out'),
+        { op: 'setNovelty', level: 'none' },
+      ]);
+      await prefsOps(rater, [{ op: 'setPersonalSlots', slots: [] }]);
+      await prefsOps(reader, [{ op: 'setPersonalSlots', slots: [] }]);
+      await mealNamesOff(rater);
+      const read = reads(reader);
+      const before = await read();
+      expect(before.cells.filter((m) => m.kind === 'shared' && m.recipeId !== null)).toHaveLength(
+        7,
+      );
+      await prefsOps(rater, [{ op: 'setSensitivity', id: 'milk', level: 'allergy' }]);
+      const after = await read();
+      // Not vacuous: every rater lunch is now fish, the protein of that day's shared dinner.
+      const lunches = after.all.filter((m) => m.meal === 'lunch');
+      expect(lunches).toHaveLength(7);
+      expect(lunches.every((m) => fishLunches.includes(m.recipeId ?? ''))).toBe(true);
+      expect(after.bodies).toEqual(before.bodies);
+      expect(after.mine).toEqual(before.mine);
+      expect(after.cells).toEqual(before.cells);
+    },
+  );
 });
 
 describe('A new allergy on a stored week', () => {

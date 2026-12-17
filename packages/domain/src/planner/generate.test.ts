@@ -369,6 +369,58 @@ describe('generateWeek (030a)', () => {
     },
   );
 
+  describe.each([
+    ['m-a', 'm-b'],
+    ['m-b', 'm-a'],
+  ] as const)(
+    'shared-cell why: %s’s own cells never reach the reasons %s reads on a shared cell (028e2 review)',
+    (owner, viewer) => {
+      // The owner lunches alone (the viewer is out); dinners are shared. Lunch dishes are poultry
+      // with milk or fish, dinner dishes fish: the owner's milk allergy leaves fish lunches only,
+      // the same protein as that day's shared dinner.
+      const week = days(['m-a', 'm-b'], () => ({
+        lunch: { diners: [owner], out: [viewer] },
+        dinner: { diners: ['m-a', 'm-b'] },
+      }));
+      const recipes = [
+        ...pool(7, () => ({ meals: ['lunch'], protein: 'poultry', contains: ['milk'] })).map(
+          renamed('lp'),
+        ),
+        ...pool(7, () => ({ meals: ['lunch'], protein: 'fish' })).map(renamed('lf')),
+        ...pool(7, () => ({ meals: ['dinner'], protein: 'fish' })).map(renamed('df')),
+      ];
+      const run = (seed: number, ownerOver: Partial<Eater>) =>
+        draft(
+          input({
+            seed,
+            days: week,
+            recipes,
+            eaters: [eater(owner, ownerOver), eater(viewer)].sort((x, y) =>
+              x.memberId < y.memberId ? -1 : 1,
+            ),
+          }),
+        );
+      const seen = (d: WeekPlanDraft) =>
+        JSON.stringify({
+          meals: d.meals.filter((m) => m.eaters.includes(viewer)),
+          personal: d.personal[viewer],
+        });
+
+      it('an allergy on the owner’s own lunches leaves the shared dinners’ why byte-identical', () => {
+        for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+          const before = run(seed, {});
+          const after = run(seed, { sensitivities: [{ id: 'milk', level: 'allergy' }] });
+          // Not vacuous: the allergy puts fish on every owner lunch, conflicting with the dinner.
+          const lunches = after.meals.filter((m) => m.meal === 'lunch');
+          expect(lunches.every((m) => m.recipeId?.startsWith('r-lf') === true)).toBe(true);
+          expect(lunches.some((m) => m.why.includes('relaxedVariety'))).toBe(true);
+          expect(after.meals.some((m) => m.kind === 'shared' && m.recipeId !== null)).toBe(true);
+          expect(seen(after)).toBe(seen(before));
+        }
+      });
+    },
+  );
+
   it('ranks a smallOk dish down but still uses it, and keeps the weekly cap hard', () => {
     const plain = recipe('r-plain', { protein: 'fish' });
     const milky = recipe('r-milk', { protein: 'poultry', contains: ['milk'] });
