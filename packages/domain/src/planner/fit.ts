@@ -26,11 +26,20 @@ const SCALES_BY_PREFERENCE = [...PORTION_SCALE].sort(
   (a, b) => Math.abs(a - 1) - Math.abs(b - 1) || a - b,
 );
 
-/** `true` iff eating `scale` servings exceeds some bucket's band (traces in unlisted buckets ignored). */
-export function exceeds(portions: readonly number[], needs: SlotNeeds, scale: number): boolean {
+/**
+ * `true` iff eating `scale` servings exceeds some bucket's band (traces in unlisted buckets ignored).
+ * `base` (032f) adds fixed portions per bucket on top, eaten at scale 1: the meal's extras.
+ */
+export function exceeds(
+  portions: readonly number[],
+  needs: SlotNeeds,
+  scale: number,
+  base?: readonly number[],
+): boolean {
   let b = 0;
   for (const n of needs.needs) {
-    const x = scale * (portions[b++] ?? 0);
+    const x = base ? scale * (portions[b] ?? 0) + (base[b] ?? 0) : scale * (portions[b] ?? 0);
+    b += 1;
     if (n.need === 0 && x < TRACE_PORTIONS) continue;
     if (x > n.band.hi + FIT_EPSILON) return true;
   }
@@ -46,13 +55,14 @@ export function scoreAt(
   needs: SlotNeeds,
   scale: number,
   unverified: boolean,
+  base?: readonly number[],
 ): { readonly gaps: readonly Gap[]; readonly score: number } {
   const gaps: Gap[] = [];
   let dev = 0;
   let listed = 0;
   let b = 0;
   for (const n of needs.needs) {
-    const x = scale * (portions[b] ?? 0);
+    const x = base ? scale * (portions[b] ?? 0) + (base[b] ?? 0) : scale * (portions[b] ?? 0);
     if (x < n.band.lo) gaps.push({ bucket: b, portions: n.band.lo - x });
     if (n.need > 0) {
       dev += Math.min(1, Math.abs(x - n.need) / n.need);
@@ -90,6 +100,29 @@ export function fitRecipe(r: RecipePortions, needs: SlotNeeds): Fit {
   for (const s of SCALES_BY_PREFERENCE) {
     if (exceeds(r.portions, needs, s)) continue;
     const at = scoreAt(r.portions, needs, s, unverified);
+    if (!best || at.score > best.score + FIT_EPSILON) best = { scale: s, ...at };
+  }
+  if (!best) return { ok: false };
+  return { ok: true, scale: best.scale, gaps: best.gaps, score: best.score, unverified };
+}
+
+/**
+ * The best scale of a main recipe when the meal also has extras (032f, a starter soup or a dessert):
+ * the main at the scale plus every extra at one serving, against the slot band. Not `ok` when no
+ * scale keeps every bucket within its maximum (safety 3). Unverified when any part is.
+ */
+export function fitWithExtras(
+  main: RecipePortions,
+  extras: readonly RecipePortions[],
+  needs: SlotNeeds,
+): Fit {
+  if (extras.length === 0) return fitRecipe(main, needs);
+  const base = needs.needs.map((_, b) => extras.reduce((s, e) => s + (e.portions[b] ?? 0), 0));
+  const unverified = isUnverified(main, needs) || extras.some((e) => isUnverified(e, needs));
+  let best: { scale: number; gaps: readonly Gap[]; score: number } | undefined;
+  for (const s of SCALES_BY_PREFERENCE) {
+    if (exceeds(main.portions, needs, s, base)) continue;
+    const at = scoreAt(main.portions, needs, s, unverified, base);
     if (!best || at.score > best.score + FIT_EPSILON) best = { scale: s, ...at };
   }
   if (!best) return { ok: false };
