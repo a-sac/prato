@@ -46,13 +46,14 @@ export function plannedMealFacetMap(kind: CellKind): FacetMap<PlannedMeal> {
 /**
  * The week as `viewer` may see it (spec 033 AC5/AC6). Cells are projected per subject with the
  * subject's own sharing prefs; personal meals and household servings come only from the viewer's
- * own documents, so no other member's personal meals, private servings or `ruleShort` can appear.
+ * own documents, so no other member's personal meals, private servings or `ruleShort` can appear;
+ * `relaxed` likewise reads the viewer's own person doc only (028e2).
  * `ownPerson` must be the viewer's own person doc (or `null` when none is stored).
  */
 export function weekViewFor(
   viewer: PersonId,
   doc: WeekDoc,
-  ownPerson: Pick<PersonWeekDoc, 'meals'> | null,
+  ownPerson: Pick<PersonWeekDoc, 'meals' | 'relaxed'> | null,
   members: readonly WeekMember[],
 ): WeekView {
   const memberIds = members.map((m) => m.id);
@@ -100,7 +101,9 @@ export function weekViewFor(
       approved: doc.approvedBy.includes(m.id),
     })),
     listReady: status === 'aprovada',
-    relaxed: doc.relaxed.length > 0,
+    // 028e2 (ADR-110): the viewer's own codes (shared cells and their own), never the week's, which
+    // also count the other member's cells; none stored (no doc, or one from before) is not relaxed.
+    relaxed: (ownPerson?.relaxed ?? []).length > 0,
     meals,
     guests: doc.guests ?? [],
     mine: { meals: mine, servings: doc.servings.filter((s) => s.memberId === viewer) },

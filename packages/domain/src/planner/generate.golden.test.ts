@@ -73,20 +73,24 @@ const declining = (inp: PlannerInput): PlannerInput => ({
  * Fingerprints of 030a's output for `cases()` (recorded before 032a). Re-recorded once for 028e
  * (ADR-110 amendment): variety is judged per eater-set and each unit draws its jitter from its own
  * stream, so these are 030a's rules under that change; every case still passes `checkWeek` below.
+ * 028e2 (known share and `maxNew` per eater-set, relaxed per member) moved none of them; its review
+ * fix (a shared cell's `why` judged on cells all its eaters eat) moved only `why` codes, never a pick.
+ * Re-recorded for 028e2's safety review: units cooked for a shared cell are placed before any
+ * single-eater unit (shared tier first), which moves picks; every case still passes `checkWeek`.
  */
 const GOLDEN: readonly string[] = [
-  '3f5bdc3f8fff95bd',
-  '1d2c96b640768b98',
-  '863ac641a2d5719f',
-  'e01518810e07e663',
-  'f1b0864c3de54c82',
-  'df1d24a6886b2af8',
-  '6a60ac33d73fd07d',
-  'fdae973367631b0d',
-  '5a82a9e1050e2b23',
-  'dd7d65c7167ef405',
-  '019b03c9b8844a17',
-  'd52f56cf6b62ca89',
+  'c28f41d2f2db43d4',
+  '8c40bb5f929fc339',
+  '7b801246a46f9780',
+  '12f8c18531a90aa7',
+  '2581e7f8a96182de',
+  'd49b9ad0a2e5966a',
+  '14b52af771c590ed',
+  '190a5fd76af5cedd',
+  'ff785060269629c6',
+  '738a130eb748e96c',
+  'b53d89f32afc1259',
+  '2d4706db6165a671',
   '36f9cfc8242a6d9a',
   '09f1e7226705177c',
   'f7d5e8c79a2d4de9',
@@ -137,10 +141,27 @@ const GOLDEN: readonly string[] = [
   'ec0afbb30fec3205',
 ];
 
+/**
+ * The output without each member's own `relaxed` codes (028e2, ADR-110), a field added after the
+ * fingerprints were recorded: everything else (picks, reasons, household codes) must not move.
+ */
+function withoutPersonalRelaxed(r: ReturnType<typeof generateWeek>): unknown {
+  if (!r.ok) return r;
+  const personal = Object.fromEntries(
+    Object.entries(r.value.personal).map(([id, p]) => [
+      id,
+      { servings: p.servings, ruleShort: p.ruleShort, meals: p.meals },
+    ]),
+  );
+  return { ...r, value: { ...r.value, personal } };
+}
+
 describe('generateWeek golden (032a AC3)', () => {
   it('with nobody accepting leftovers the output is byte-identical to 030a', () => {
     expect(cases().filter((i) => generateWeek(i).ok).length).toBeGreaterThan(40);
-    const got = cases().map((inp) => fingerprint(JSON.stringify(generateWeek(declining(inp)))));
+    const got = cases().map((inp) =>
+      fingerprint(JSON.stringify(withoutPersonalRelaxed(generateWeek(declining(inp))))),
+    );
     expect(got).toEqual(GOLDEN);
     for (const inp of cases().map(declining)) {
       const r = generateWeek(inp);

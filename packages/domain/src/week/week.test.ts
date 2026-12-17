@@ -167,6 +167,15 @@ describe('splitDraft / load (033a)', () => {
     expect(loadPersonWeekDoc(p, A, addDays(START, 7)).ok).toBe(false); // other week
     expect(loadPersonWeekDoc({ ...p, gaps: [] }, A, START).ok).toBe(false);
     expect(loadPersonWeekDoc({ ...p, ruleShort: [1] }, A, START).ok).toBe(false);
+    // 028e2: own relaxation codes are optional (absent before), a set of known codes.
+    expect(p.relaxed).toBeDefined();
+    const noCodes = { ...p };
+    delete noCodes.relaxed;
+    expect(loadPersonWeekDoc(noCodes, A, START).ok).toBe(true);
+    expect(loadPersonWeekDoc({ ...p, relaxed: ['variety', 'knownRatio'] }, A, START).ok).toBe(true);
+    expect(loadPersonWeekDoc({ ...p, relaxed: ['nope'] }, A, START).ok).toBe(false);
+    expect(loadPersonWeekDoc({ ...p, relaxed: ['variety', 'variety'] }, A, START).ok).toBe(false);
+    expect(loadPersonWeekDoc({ ...p, relaxed: true }, A, START).ok).toBe(false);
   });
 
   it('issues carry codes and paths only, never stored text', () => {
@@ -427,6 +436,24 @@ describe('view (033a, AC5/AC6)', () => {
     const box = v.meals.find((m) => m.key === cellKey(START, 'lunch', 'lunchbox', A));
     expect(box && 'recipeId' in box).toBe(false);
     expect(v.mine.meals).toEqual([]);
+  });
+
+  it('relaxed is the viewer’s own (028e2): from their person doc, never the week’s codes', () => {
+    const { household, persons } = build();
+    const relaxed = { ...household, relaxed: ['variety' as const] };
+    const own = (id: string, codes: NonNullable<PersonWeekDoc['relaxed']>) => ({
+      ...person(persons, id),
+      relaxed: codes,
+    });
+    // B's cells did not relax, A's did: B never reads the week's (A's) codes.
+    expect(weekViewFor(B, relaxed, own(B, []), MEMBERS).relaxed).toBe(false);
+    expect(weekViewFor(A, relaxed, own(A, ['variety']), MEMBERS).relaxed).toBe(true);
+    expect(weekViewFor(A, household, own(A, ['knownRatio']), MEMBERS).relaxed).toBe(true);
+    // Fail closed: no person doc, or one stored before 028e2 without codes, reads not relaxed.
+    expect(weekViewFor(B, relaxed, null, MEMBERS).relaxed).toBe(false);
+    const legacy = { ...person(persons, B) };
+    delete (legacy as { relaxed?: unknown }).relaxed;
+    expect(weekViewFor(B, relaxed, legacy, MEMBERS).relaxed).toBe(false);
   });
 
   it('mine lists own personal meals with food ids', () => {
