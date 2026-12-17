@@ -241,11 +241,10 @@ describe('027d planner with bank refs (strict novelty)', () => {
         for (const p of Object.values(b.personal))
           for (const m of p.meals)
             expect(m.recipeId === null || bankIdOf(m.recipeId) === null).toBe(true);
-        if (
-          JSON.stringify(a.meals.map((m) => m.recipeId)) ===
-          JSON.stringify(b.meals.map((m) => m.recipeId))
-        )
-          expect(b.meals).toEqual(a.meals);
+        // As G7 (L7, 032a): the picks include which meals are leftovers of which cook.
+        const picks = (d: WeekPlanDraft) =>
+          JSON.stringify(d.meals.map((m) => [m.recipeId, m.leftoverOf]));
+        if (picks(a) === picks(b)) expect(b.meals).toEqual(a.meals);
       }),
       RUNS,
     );
