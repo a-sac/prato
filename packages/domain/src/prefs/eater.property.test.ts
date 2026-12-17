@@ -42,6 +42,7 @@ import { matchedBy, SENSITIVITIES, SENSITIVITY_LEVELS, type Sensitivity } from '
 import { componentAvoid } from '../servings/components';
 import { defaultEater } from '../week/input';
 import { blockedOf, eaterFromPrefs } from './eater';
+import { affinityOf } from './taste';
 import type { FoodPrefs, ValidFoodPrefs } from './types';
 import { defaultFoodPrefs } from './validate';
 
@@ -163,6 +164,7 @@ describe('eaterFromPrefs (AC3, P2)', () => {
     fc.assert(
       fc.property(foodPrefsArb, aliasArb, (p, alias) => {
         const e = eaterFromPrefs(A, null, p, alias);
+        const own = affinityOf([p.taste], alias);
         expect(e).toEqual({
           memberId: A,
           rules: null,
@@ -173,6 +175,7 @@ describe('eaterFromPrefs (AC3, P2)', () => {
           excludedFoodIds: p.excludedFoodIds,
           smallOkWeeklyCap: p.smallOkWeeklyCap,
           personalSlots: p.personalSlots,
+          ...(Object.keys(own).length > 0 ? { affinity: own } : {}),
         });
       }),
       OPTS,

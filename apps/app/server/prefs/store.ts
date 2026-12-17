@@ -86,6 +86,15 @@ async function ownLoaded(sdb: Pick<ScopedDb, 'own'>): Promise<ValidFoodPrefs> {
 }
 
 /**
+ * The caller's whole validated prefs for their own taste deck (028e). Like `ownSensitivities` it
+ * takes no person argument and reads only `sdb.own`; a stored doc that fails to load throws
+ * `StoredPrefsInvalid`. No `rev`: callers of this hook never write.
+ */
+export async function ownFoodPrefs(sdb: Pick<ScopedDb, 'own'>): Promise<ValidFoodPrefs> {
+  return ownLoaded(sdb);
+}
+
+/**
  * 025i1's hook (spec 028 AC8): the caller's own stored sensitivities, `[]` without a row. It takes
  * no person argument, so it can never return the other member's. A stored doc that fails to load
  * throws `StoredPrefsInvalid`, like every other read of it.

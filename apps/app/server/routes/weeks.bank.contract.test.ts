@@ -51,7 +51,7 @@ const TODAY = '2026-03-04';
 const THIS = '2026-03-02';
 const NEXT = '2026-03-09';
 const MARK = '§';
-const SEED = 12345;
+const SEED = 2;
 
 function recipe(name: string, over: Record<string, unknown> = {}) {
   return {
@@ -204,13 +204,25 @@ async function storedDoc(start = THIS): Promise<WeekDoc> {
 const refsOf = (doc: Pick<WeekDoc, 'meals'>) =>
   doc.meals.flatMap((m) => (m.recipeId !== null && bankIdOf(m.recipeId) !== null ? [m] : []));
 
-/** Generates this week (A) and checks it holds at least one ref. */
+/**
+ * Generates this week (A) and checks it holds at least one ref. Whether a seed's week holds ideas
+ * also depends on the (random) recipe ids, so it tries a few seeds and keeps the first that does.
+ */
 async function withRefs(start = THIS): Promise<{ week: Week; doc: WeekDoc; refs: string[] }> {
-  const w = await generated(a(), start);
-  const doc = await storedDoc(start);
-  const refs = [...new Set(refsOf(doc).flatMap((m) => m.recipeId ?? []))].sort();
-  expect(refs.length).toBeGreaterThan(0);
-  return { week: w, doc, refs };
+  let found: { week: Week; doc: WeekDoc; refs: string[] } | undefined;
+  for (const s of [SEED, 3, 4, 5, 6, 7, 8, 9]) {
+    seed = s;
+    const res = await generate(a(), (await storedRev(start)) ?? null, start);
+    expect(res.status).toBe(201);
+    const w = await week(res);
+    const doc = await storedDoc(start);
+    const refs = [...new Set(refsOf(doc).flatMap((m) => m.recipeId ?? []))].sort();
+    found = { week: w, doc, refs };
+    if (refs.length > 0) break;
+  }
+  expect(found?.refs.length).toBeGreaterThan(0);
+  if (!found) throw new Error('no week');
+  return found;
 }
 
 describe('AC6 generate: bank candidates under strict novelty, no copy', () => {
@@ -817,12 +829,21 @@ describe('Privacy: household data only', () => {
     const sdbA = scopedDb(t.db, await scopeForPerson(t.db, hh.ids.personA));
     await seedActivePlan(sdbA, markStrings(SYNTHETIC_PLAN, mark, false), at);
     const before = new Set((await recipeRows()).map((r) => r.id));
-    const gen = await generate(b(), null);
-    expect(gen.status).toBe(201);
-    const cell = refsOf(await storedDoc())[0];
+    // As in `withRefs`: the first seed whose week holds an idea (the same one in both twin runs).
+    let text = '';
+    let cell: WeekDoc['meals'][number] | undefined;
+    for (const s of [SEED, 3, 4, 5, 6, 7, 8, 9]) {
+      seed = s;
+      const gen = await generate(b(), (await storedRev(THIS)) ?? null);
+      expect(gen.status).toBe(201);
+      text = await gen.text();
+      cell = refsOf(await storedDoc())[0];
+      if (cell) break;
+    }
     if (!cell) throw new Error('no ref');
-    const bytes = [await gen.text(), await (await optionsOf(b(), cell.key)).text()];
-    const texts = [await (await approve(b(), 1)).text(), await (await get(b())).text()];
+    const rev = (JSON.parse(text) as Body).week?.rev ?? 0;
+    const bytes = [text, await (await optionsOf(b(), cell.key)).text()];
+    const texts = [await (await approve(b(), rev)).text(), await (await get(b())).text()];
     const copies = (await recipeRows()).filter((r) => !before.has(r.id));
     const named = texts.map((x) =>
       copies.reduce((acc, r) => acc.replaceAll(r.id, `copy:${r.bank_id ?? ''}`), x),

@@ -1,6 +1,7 @@
 import type { PersonId } from '../context/types';
 import type { PlanRulesContent } from '../plan-rules/types';
 import type { Eater } from '../planner/types';
+import { affinityOf } from './taste';
 import type { TasteRating, ValidFoodPrefs } from './types';
 
 /**
@@ -39,6 +40,7 @@ export function eaterFromPrefs(
   prefs: ValidFoodPrefs,
   alias: Readonly<Record<string, string>>,
 ): Eater {
+  const own = affinityOf([prefs.taste], alias);
   return {
     memberId,
     rules,
@@ -49,5 +51,7 @@ export function eaterFromPrefs(
     excludedFoodIds: [...prefs.excludedFoodIds],
     smallOkWeeklyCap: prefs.smallOkWeeklyCap,
     personalSlots: prefs.personalSlots === null ? null : [...prefs.personalSlots],
+    // 028e: own ratings only, for this person's single-eater cells (absent when nothing is liked).
+    ...(Object.keys(own).length > 0 ? { affinity: own } : {}),
   };
 }

@@ -395,6 +395,41 @@ describe('personal slots with a plan (030b)', () => {
   });
 });
 
+describe("personal cells rank by the eater's own taste only (028e, ADR-110)", () => {
+  const recipes = ['r-b1', 'r-b2', 'r-b3', 'r-b4'].map((id) => breakfast(id));
+  const people = (bTaste?: Record<string, number>) => [
+    eater('m-a', { personalSlots: ['breakfast'] }),
+    eater('m-b', { personalSlots: [], ...(bTaste ? { affinity: bTaste } : {}) }),
+  ];
+
+  it("the household mean and B's own taste never change A's personal picks", () => {
+    for (const seed of [1, 2, 3, 99]) {
+      const base = mealsOf(draft(input({ recipes, seed, eaters: people() })), 'm-a');
+      for (const aff of [0.25, 0.5, 1]) {
+        const d = draft(
+          input({ recipes, seed, affinity: { 'r-b3': aff }, eaters: people({ 'r-b3': aff }) }),
+        );
+        expect(mealsOf(d, 'm-a')).toEqual(base);
+      }
+    }
+  });
+
+  it("A's own love steers A's personal picks and reads as favourite", () => {
+    const d = draft(
+      input({
+        recipes,
+        eaters: [
+          eater('m-a', { personalSlots: ['breakfast'], affinity: { 'r-b3': 1 } }),
+          eater('m-b', { personalSlots: [] }),
+        ],
+      }),
+    );
+    const ms = mealsOf(d, 'm-a');
+    expect(ms.filter((m) => m.recipeId === 'r-b3')).toHaveLength(2);
+    expect(ms.find((m) => m.recipeId === 'r-b3')?.why).toContain('favourite');
+  });
+});
+
 describe('personal slots without a plan (030b, ADR-041)', () => {
   const snack = (id: string, o: Partial<PlannerRecipe> = {}) =>
     breakfast(id, { tags: ['snack'], ...o });
@@ -407,7 +442,12 @@ describe('personal slots without a plan (030b, ADR-041)', () => {
       breakfast('r-b4'),
       snack('r-s1'),
     ];
-    const d = draft(input({ recipes, affinity: { 'r-b3': 1 } }));
+    const d = draft(
+      input({
+        recipes,
+        eaters: [eater('m-a', { rules: PLAN_P }), eater('m-b', { affinity: { 'r-b3': 1 } })],
+      }),
+    );
     const ms = mealsOf(d, 'm-b');
     expect(ms.map((m) => m.slot)).toEqual(
       Array.from({ length: 7 }, () => ['breakfast', 'afternoonSnack'] as const).flat(),
