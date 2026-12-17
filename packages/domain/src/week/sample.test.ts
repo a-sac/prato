@@ -4,7 +4,7 @@ import { plannerInputArb } from '../../test/arbitraries/planner';
 import { addDays } from '../dates';
 import { generateWeek } from '../planner/generate';
 import type { PlannedMeal, WeekPlanDraft } from '../planner/types';
-import { sampleView, type SampleRecipe } from './sample';
+import { sampleDays, sampleView, type SampleRecipe } from './sample';
 
 const START = '2026-03-09';
 
@@ -92,14 +92,15 @@ describe('sampleView (028g AC15)', () => {
     return { draft: r.value, names, people: inp.eaters.length };
   });
 
-  it('property: 7 consecutive days, one entry per shared cell, names only from shared picks', () => {
+  it('property: 7 consecutive days, one entry per shown cell, names only from shown picks', () => {
     fc.assert(
       fc.property(caseArb, ({ draft, names, people }) => {
         const view = sampleView(draft, names, people);
         expect(view.days.map((d) => d.date)).toEqual(
           Array.from({ length: 7 }, (_, i) => addDays(draft.start, i)),
         );
-        const shared = draft.meals.filter((m) => m.kind === 'shared');
+        // Shared cells only; a one-person household's cells are all its own.
+        const shared = draft.meals.filter((m) => people <= 1 || m.kind === 'shared');
         expect(view.days.flatMap((d) => d.meals)).toHaveLength(shared.length);
         const sharedNames = new Set(
           shared.flatMap((m) => (m.recipeId === null ? [] : [names.get(m.recipeId)?.name])),
@@ -131,9 +132,10 @@ describe('sampleView (028g AC15)', () => {
     );
   });
 
-  it('property: single-eater cells never change the projection', () => {
+  it('property: single-eater cells never change the projection with two or more people', () => {
     fc.assert(
-      fc.property(caseArb, fc.string(), ({ draft, names, people }, other) => {
+      fc.property(caseArb, fc.string(), ({ draft, names }, other) => {
+        const people = 2;
         const changed = {
           ...draft,
           meals: draft.meals.map((m) =>
@@ -144,5 +146,77 @@ describe('sampleView (028g AC15)', () => {
       }),
       { numRuns: 200 },
     );
+  });
+
+  it('a one-person household sees its own cells (individual and lunch box)', () => {
+    const draft = {
+      start: START,
+      meals: [
+        cell(START, 'lunch', 'lunchbox', ['c'], 'r-solo'),
+        cell(START, 'dinner', 'individual', ['c'], 'bank:ideia'),
+        cell(addDays(START, 1), 'dinner', 'individual', ['c'], null),
+      ],
+    };
+    const view = sampleView(draft, NAMES, 1);
+    expect(view.people).toBe(1);
+    expect(view.days[0]?.meals).toEqual([
+      { meal: 'lunch', name: 'Prato só de um' },
+      { meal: 'dinner', name: 'Ideia nova' },
+    ]);
+    expect(view.days[1]?.meals).toEqual([{ meal: 'dinner', name: null }]);
+    expect(view.known).toBe(1);
+    expect(view.new).toBe(1);
+  });
+});
+
+describe('sampleDays (028g)', () => {
+  const inputArb = plannerInputArb.filter((inp) => generateWeek(inp).ok);
+
+  it('property: a one-person household keeps every day as is', () => {
+    fc.assert(
+      fc.property(inputArb, (inp) => {
+        expect(sampleDays(inp.days, 1)).toBe(inp.days);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('property: with two or more people the planner places shared cells only, the same ones', () => {
+    fc.assert(
+      fc.property(inputArb, fc.integer({ min: 2, max: 6 }), (inp, people) => {
+        const days = sampleDays(inp.days, people);
+        const full = generateWeek(inp);
+        const r = generateWeek({ ...inp, days });
+        if (!r.ok || !full.ok) throw new Error('invalid input');
+        expect(r.value.meals.every((m) => m.kind === 'shared')).toBe(true);
+        const keys = (ms: readonly PlannedMeal[]) =>
+          ms.filter((m) => m.kind === 'shared').map((m) => m.key);
+        expect(r.value.meals.map((m) => m.key)).toEqual(keys(full.value.meals));
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('clears lone diners and lunch boxes, keeps shared meals', () => {
+    const meal = (diners: string[], lunchboxes: string[] = []) => ({
+      attendance: {},
+      diners,
+      lunchboxes,
+      out: [],
+      cook: diners[0] ?? null,
+      minutes: 30,
+      quick: false,
+    });
+    const day = {
+      date: START,
+      weekday: 0 as const,
+      holiday: false,
+      away: false,
+      meals: { lunch: meal(['a'], ['b']), dinner: meal(['a', 'b']) },
+    };
+    const [out] = sampleDays([day], 2);
+    expect(out?.meals.lunch.diners).toEqual([]);
+    expect(out?.meals.lunch.lunchboxes).toEqual([]);
+    expect(out?.meals.dinner).toEqual(day.meals.dinner);
   });
 });

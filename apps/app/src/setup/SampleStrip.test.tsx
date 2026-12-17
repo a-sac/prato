@@ -111,9 +111,13 @@ describe('SampleStrip (028g AC15)', () => {
     expect(screen.queryByText(/€/)).toBeNull();
   });
 
-  it('says 1 pessoa for a one-person household', async () => {
-    await setup(fakeWeek({}, { sample: () => fakeSample({ people: 1, days: [] }) }));
+  it('says 1 pessoa for a one-person household and counts its own meals, not shared ones', async () => {
+    await setup(fakeWeek({}, { sample: () => fakeSample({ people: 1 }) }));
     expect(await screen.findByText(t('screens.setup.sample.title.one'))).toBeInTheDocument();
+    expect(
+      screen.getByText(t('screens.setup.sample.filledSolo', { n: 2, t: 3 })),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(t('screens.setup.sample.filled', { n: 2, t: 3 }))).toBeNull();
   });
 
   it('shows the empty state when there is nothing to plan', async () => {

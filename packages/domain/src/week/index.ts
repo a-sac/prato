@@ -19,4 +19,4 @@ export {
 } from './swap';
 export { carryGuests, guestCell, homeCellKey, partsAt, setGuests } from './guests';
 export { PLAN_FITS, planFitsOf, type PlanFit } from './fits';
-export { sampleView, type SampleRecipe, type SampleWeek } from './sample';
+export { sampleDays, sampleView, type SampleRecipe, type SampleWeek } from './sample';

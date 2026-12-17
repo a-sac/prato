@@ -125,7 +125,13 @@ function Week({ sample }: { sample: SampleWeek }) {
           );
         })}
       </ol>
-      <p>{t('screens.setup.sample.filled', { n: filled, t: meals.length })}</p>
+      <p>
+        {t(
+          // A one-person household sees its own cells: none is shared.
+          sample.people === 1 ? 'screens.setup.sample.filledSolo' : 'screens.setup.sample.filled',
+          { n: filled, t: meals.length },
+        )}
+      </p>
       <p>
         {t('screens.setup.sample.dishes', {
           casa: plural(

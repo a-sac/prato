@@ -1334,6 +1334,7 @@ export const ptPT = {
           other: 'Exemplo da próxima semana · {n} pessoas',
         },
         filled: '{n} de {t} refeições partilhadas com sugestão',
+        filledSolo: '{n} de {t} refeições com sugestão',
         known: { one: '1 prato da casa', other: '{n} pratos da casa' },
         new: { one: '1 novo', other: '{n} novos' },
         dishes: '{casa} · {novos}',

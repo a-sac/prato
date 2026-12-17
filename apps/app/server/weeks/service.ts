@@ -44,6 +44,7 @@ import {
   resolveWeek,
   type SampleRecipe,
   type SampleWeek,
+  sampleDays,
   sampleView,
   setApproval,
   setGuests,
@@ -579,11 +580,13 @@ async function draftWeek(
   memberIds: readonly PersonId[],
   today: IsoDate,
   deps: WeekDeps,
+  cellsOf: (days: PlannerInput['days']) => PlannerInput['days'] = (days) => days,
 ) {
   const planned = await plannerInputOf(
     sdb,
     start,
-    (household) => withoutPastDays(resolveWeek({ household, memberIds, start }).days, today),
+    (household) =>
+      cellsOf(withoutPastDays(resolveWeek({ household, memberIds, start }).days, today)),
     seed,
     deps,
     { includeArchived: false, memberIds, bank: 'candidates' },
@@ -632,7 +635,8 @@ export const sampleSeed = (start: IsoDate): number => hashString(`sample:${start
 
 /**
  * `GET /api/weeks/sample` (028g AC15): a dry run of generate for next Monday that stores nothing,
- * projected onto shared cells as names (`sampleView`). `{ empty: true }` where generate would
+ * planned on shared meals only and projected onto them as names (`sampleDays`, `sampleView`; a
+ * one-person household's own cells). `{ empty: true }` where generate would
  * answer `NO_RECIPES`. A member's stored doc that fails to load fails closed (500), as in generate.
  */
 export async function sample(
@@ -643,17 +647,23 @@ export async function sample(
   const start = addDays(weekStart(today), 7);
   const members = await sdb.members();
   const memberIds = members.map((m) => m.id);
-  const drafted = await draftWeek(sdb, start, sampleSeed(start), memberIds, today, deps);
+  // Shared meals only (all of a one-person household's): the other member's prefs that touch only
+  // their own single-eater cells never reach the planner, so they cannot move the shared picks.
+  const drafted = await draftWeek(sdb, start, sampleSeed(start), memberIds, today, deps, (days) =>
+    sampleDays(days, members.length),
+  );
   if (!drafted) return { empty: true };
   const { input, rows, draft, split, persons } = drafted;
   if (!isWeekValid(checkAll(...forCheck(split, persons), input))) throw new WeekGenerateInvalid();
-  // Names of the shared picks only: household rows, else the public bank entry (027e).
+  // Names of the shown picks only (shared; a one-person household's own): household rows, else the
+  // public bank entry (027e).
   const known = new Map(input.recipes.map((r) => [r.id, r.known]));
   const content = new Map(rows.map((r) => [r.id, r.content]));
   const bank = deps.bank();
   const names = new Map<string, SampleRecipe>();
+  const solo = members.length <= 1;
   for (const m of draft.meals) {
-    if (m.kind !== 'shared' || m.recipeId === null || names.has(m.recipeId)) continue;
+    if ((!solo && m.kind !== 'shared') || m.recipeId === null || names.has(m.recipeId)) continue;
     const id = bankIdOf(m.recipeId);
     const n = nameOf(id === null ? content.get(m.recipeId) : bank.get(id)?.content);
     if (n) names.set(m.recipeId, { name: n.name, known: known.get(m.recipeId) ?? false });

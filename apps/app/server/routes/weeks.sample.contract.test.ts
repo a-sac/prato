@@ -237,10 +237,65 @@ describe('GET /api/weeks/sample (028g AC15)', () => {
     expect(bBefore).not.toContain('sesame');
   });
 
-  it('a household with one person counts 1 and shows no shared cell from another household', async () => {
-    await addRecipe(recipe('Arroz de C'), 'c');
+  it("a one-person household sees its own cells, and none of another household's dishes", async () => {
+    await seedRecipes();
+    for (const name of ['Arroz de C', 'Massa de C', 'Sopa de C'])
+      await addRecipe(recipe(name), 'c');
     const body = (await (await sample('c')).json()) as Sample;
     expect(body.people).toBe(1);
-    expect(body.days.flatMap((d) => d.meals)).toEqual([]);
+    const meals = body.days.flatMap((d) => d.meals);
+    expect(meals.length).toBeGreaterThan(0);
+    expect(meals.some((m) => m.name !== null)).toBe(true);
+    for (const m of meals) if (m.name !== null) expect(m.name).toMatch(/ de C$/);
+    expect(body.known).toBeGreaterThan(0);
   });
+
+  /** Lunches shared; every dinner is `who`'s alone; some dishes fit only those dinners. */
+  async function seedLoneDinners(who: 'a' | 'b') {
+    await outForDinner(who === 'a' ? 'b' : 'a');
+    const proteins = ['none', 'fish', 'poultry', 'eggs', 'legumes', 'redMeat', 'pork', 'none'];
+    for (const [i, name] of [
+      'Um',
+      'Dois',
+      'Três',
+      'Quatro',
+      'Cinco',
+      'Seis',
+      'Sete',
+      'Oito',
+    ].entries())
+      await addRecipe(recipe(`Arroz ${name}`, { protein: proteins[i] }));
+    for (const name of ['Um', 'Dois', 'Três', 'Quatro'])
+      await addRecipe(
+        recipe(`Jantar de amendoim ${name}`, {
+          meals: ['dinner'],
+          totalMinutes: 10,
+          activeMinutes: 5,
+          tags: ['rice', 'spicy'],
+          ingredients: [
+            { key: 'arroz', name: 'Arroz cozido', qty: 200, unit: 'g' },
+            { key: 'amendoim', name: 'Amendoim', qty: 30, unit: 'g', contains: ['peanuts'] },
+          ],
+        }),
+      );
+  }
+
+  for (const [who, other] of [
+    ['a', 'b'],
+    ['b', 'a'],
+  ] as const) {
+    it(`privacy: ${who.toUpperCase()}'s allergy and avoids touching only their own lone cells give ${other.toUpperCase()} a byte-identical body`, async () => {
+      await seedLoneDinners(who);
+      const before = await (await sample(other)).text();
+      const mine = (await (await sample(who)).json()) as Sample;
+      // The dinner-only dishes never reach a shared cell, so they never show.
+      expect(JSON.stringify(mine)).not.toContain('amendoim');
+      await prefsOps(who, [
+        { op: 'setSensitivity', id: 'peanuts', level: 'allergy' },
+        { op: 'setAvoidTag', tag: 'spicy', avoid: true },
+      ]);
+      expect(await (await sample(other)).text()).toBe(before);
+      expect(await (await sample(who)).text()).toBe(before);
+    });
+  }
 });
