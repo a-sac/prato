@@ -645,6 +645,26 @@ export async function generate(
 }
 
 /**
+ * 032e: the week before's carried leftovers the planner can still resolve. A cook whose recipe is
+ * no longer offered (archived since) or whose eaters are no longer all members is dropped with its
+ * leftovers, which are then cooked fresh, so the week before never blocks this one.
+ */
+function offeredCarry(
+  carry: ReturnType<typeof carryFrom>,
+  recipeIds: ReadonlySet<string>,
+  memberIds: readonly PersonId[],
+): ReturnType<typeof carryFrom> {
+  const carryIn = carry.carryIn.filter(
+    (c) => recipeIds.has(c.recipeId) && c.eaters.every((id) => memberIds.includes(id)),
+  );
+  const roots = new Set(carryIn.map((c) => c.key));
+  const fixed = carry.fixed.filter(
+    (f) => recipeIds.has(f.recipeId) && f.leftoverOf !== undefined && roots.has(f.leftoverOf),
+  );
+  return { carryIn, fixed };
+}
+
+/**
  * Generate's pipeline up to the split documents, writing nothing (shared by `generate` and the
  * 028g sample): the planner input, the draft from today on with no-plan portions, servings and
  * the split. It runs no `checkAll`: each caller gates the result itself before using it. `null`
@@ -682,7 +702,15 @@ async function draftWeek(
   // 032e: next week's days (resolved from the routine, never `own`) may take leftovers of this
   // week's cooks; the week before's meals ahead that are still cells here become fixed leftovers
   // resolved through `carryIn` (an unreadable week before carries nothing).
-  const across = acrossWeeks
+  // The stored `carryIn` snapshots every cook of the week before (drift compares with it); the
+  // planner gets only those it can resolve (`offeredCarry`).
+  const carried = acrossWeeks
+    ? carryFrom(
+        (await storedOrNull(sdb, addDays(start, -7), memberIds))?.doc ?? null,
+        planned.input.days,
+      )
+    : null;
+  const across = carried
     ? {
         ahead: {
           days: resolveWeek({
@@ -691,10 +719,7 @@ async function draftWeek(
             start: addDays(start, 7),
           }).days,
         },
-        ...carryFrom(
-          (await storedOrNull(sdb, addDays(start, -7), memberIds))?.doc ?? null,
-          planned.input.days,
-        ),
+        ...offeredCarry(carried, new Set(planned.input.recipes.map((r) => r.id)), memberIds),
       }
     : null;
   // 032c: leftovers go only to members who accept them now; each value is snapshotted in that
@@ -734,7 +759,7 @@ async function draftWeek(
     servings,
     leftovers,
     input.household.rhythm,
-    across?.carryIn ?? [],
+    carried?.carryIn ?? [],
   );
   return { input, rows: planned.rows, draft, split, persons };
 }

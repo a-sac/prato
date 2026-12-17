@@ -230,6 +230,29 @@ describe('032e AC10 a Sunday batch covers next Monday to Wednesday', () => {
     expect(again.carryDrift).toBe(false);
   });
 
+  it('an archived recipe of a cook with meals ahead never blocks W+1: those are cooked fresh', async () => {
+    await seedRecipes();
+    await sundayBatch();
+    await generate(THIS, null);
+    const doc = await storedDoc(THIS);
+    const gone = [...new Set((doc.ahead ?? []).flatMap((m) => (m.recipeId ? [m.recipeId] : [])))];
+    expect(gone.length).toBeGreaterThan(0);
+    for (const id of gone) {
+      const res = await api(hh.h.app, 'DELETE', `/api/recipes/${id}`, { cookie: hh.cookies.b });
+      expect(res.status).toBe(204);
+    }
+    const next = await generate(NEXT, null);
+    const nextDoc = await storedDoc(NEXT);
+    const roots = new Set((doc.ahead ?? []).map((m) => m.leftoverOf));
+    expect(nextDoc.meals.filter((m) => m.leftoverOf !== null && roots.has(m.leftoverOf))).toEqual(
+      [],
+    );
+    expect(nextDoc.meals.some((m) => m.recipeId !== null && gone.includes(m.recipeId))).toBe(false);
+    // W did not change: no drift for either member.
+    expect(next.carryDrift).toBe(false);
+    expect((await get(NEXT, 'b')).carryDrift).toBe(false);
+  });
+
   it('a week before that is absent or unreadable carries nothing', async () => {
     await seedRecipes();
     await sundayBatch();
