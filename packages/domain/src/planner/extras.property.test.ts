@@ -7,12 +7,12 @@ import { PREF_SCALES } from '../servings/bounds';
 import { FIT_EPSILON } from './bounds';
 import { checkWeek } from './check';
 import { needsFor, prepareEaters } from './eligible';
-import { eaterPortion, extraBatches } from './extras';
+import { extraBatches } from './extras';
 import { exceeds } from './fit';
 import { generateWeek } from './generate';
 import { portionsWith } from './needs';
 import { checkAll } from './personal';
-import type { PlannedMeal, PlannerInput, WeekPlanDraft } from './types';
+import type { Eater, PlannedMeal, PlannerInput, WeekPlanDraft } from './types';
 
 const run = (inp: PlannerInput): WeekPlanDraft => {
   const r = generateWeek(inp);
@@ -143,12 +143,7 @@ describe('extras properties (032f, ≥ 200 runs)', () => {
       fc.property(extrasArb, (inp) => {
         const w = run(inp);
         const servings = new Map(inp.recipes.map((r) => [r.id, r.servings]));
-        const byId = new Map(inp.eaters.map((e) => [e.memberId, e]));
-        const batches = extraBatches(
-          w.meals,
-          (id) => servings.get(id),
-          (id) => eaterPortion(byId.get(id)),
-        );
+        const batches = extraBatches(w.meals, (id) => servings.get(id));
         for (const b of batches) expect(b.left).toBeGreaterThanOrEqual(-FIT_EPSILON);
         for (const m of w.meals) {
           const roles = (m.extras ?? []).map((x) => x.role);
@@ -166,49 +161,101 @@ describe('extras properties (032f, ≥ 200 runs)', () => {
     );
   });
 
-  it('E7 twin runs: m-a’s private data reaches m-b’s own cells only through shared cells', () => {
-    // m-a's leftovers preference, smallOk cap and plan act on m-a's hidden lone meals too; when
-    // every shared cell and m-b's own mains come out the same, m-b's lone cells' extras must be
-    // byte-identical (ADR-094).
+  const MEMBERS = ['m-a', 'm-b'] as const;
+  const recipeIdsOf = (inp: PlannerInput) => inp.recipes.map((r) => r.id);
+  /** A rating for every recipe, so the twin really moves the member's own picks. */
+  const tasteArb = (inp: PlannerInput) =>
+    fc
+      .array(fc.constantFrom(0, 0.5, 1), {
+        minLength: inp.recipes.length,
+        maxLength: inp.recipes.length,
+      })
+      .map((v) => Object.fromEntries(recipeIdsOf(inp).map((id, i) => [id, v[i] ?? 0])));
+  const withEater = (inp: PlannerInput, id: string, o: Partial<Eater>): PlannerInput => ({
+    ...inp,
+    eaters: inp.eaters.map((e) => (e.memberId === id ? { ...e, ...o } : e)),
+  });
+  const other = (who: string) => (who === 'm-a' ? 'm-b' : 'm-a');
+
+  it('E7 twin runs: one member’s private data reaches the other’s own cells only through shared cells', () => {
+    // A member's leftovers preference, smallOk cap, plan, own ratings and sensitivities act on
+    // their hidden lone meals too; when every shared cell and the other member's own mains come
+    // out the same, the other member's lone cells must be byte-identical (ADR-094). Both ways.
     let compared = 0;
     fc.assert(
       fc.property(
-        extrasArb,
-        fc.record({
-          acceptsLeftovers: fc.boolean(),
-          smallOkWeeklyCap: fc.option(fc.integer({ min: 0, max: 3 }), { nil: null }),
-          plan: fc.boolean(),
-        }),
-        (inp, o) => {
-          const twin = {
-            ...inp,
-            eaters: inp.eaters.map((e) => {
-              if (e.memberId !== 'm-a') return e;
-              return {
-                ...e,
-                rules: o.plan ? PLAN : null,
-                acceptsLeftovers: o.acceptsLeftovers,
-                smallOkWeeklyCap: o.smallOkWeeklyCap,
-              };
-            }),
-          };
+        extrasArb.chain((inp) =>
+          fc.record({
+            inp: fc.constant(inp),
+            who: fc.constantFrom(...MEMBERS),
+            o: fc.record(
+              {
+                acceptsLeftovers: fc.boolean(),
+                smallOkWeeklyCap: fc.option(fc.integer({ min: 0, max: 3 }), { nil: null }),
+                rules: fc.constantFrom(PLAN, null),
+                affinity: tasteArb(inp),
+                sensitivities: fc.constantFrom(
+                  [],
+                  [{ id: 'soy', level: 'smallOk' }],
+                  [{ id: 'milk', level: 'allergy' }],
+                  [
+                    { id: 'soy', level: 'smallOk' },
+                    { id: 'eggs', level: 'strict' },
+                  ],
+                ),
+              },
+              { requiredKeys: [] },
+            ),
+          }),
+        ),
+        ({ inp, who, o }) => {
+          const twin = withEater(inp, who, o);
           const [a, b] = [run(inp), run(twin)];
           const of = (w: WeekPlanDraft, f: (eaters: readonly string[]) => boolean) =>
             w.meals.filter((m) => f(m.eaters));
           const sharedCells = (e: readonly string[]) => e.length > 1;
-          const bAlone = (e: readonly string[]) => e.length === 1 && e[0] === 'm-b';
+          const alone = (e: readonly string[]) => e.length === 1 && e[0] === other(who);
           const mainsOnly = (ms: readonly PlannedMeal[]) =>
             JSON.stringify(ms.map((m) => ({ ...m, extras: undefined })));
           // The mains are the main planner's (028e, 032a); this property isolates the extras.
           if (JSON.stringify(of(a, sharedCells)) !== JSON.stringify(of(b, sharedCells))) return;
-          if (mainsOnly(of(a, bAlone)) !== mainsOnly(of(b, bAlone))) return;
+          if (mainsOnly(of(a, alone)) !== mainsOnly(of(b, alone))) return;
           compared += 1;
-          expect(JSON.stringify(of(b, bAlone))).toBe(JSON.stringify(of(a, bAlone)));
+          expect(JSON.stringify(of(b, alone))).toBe(JSON.stringify(of(a, alone)));
         },
       ),
-      { numRuns: 200 },
+      { numRuns: 300 },
     );
     expect(compared).toBeGreaterThan(20);
+  });
+
+  it('E8 data that only touches a member’s own cells never changes a cell the other eats', () => {
+    // A member's own ratings only rank their lone cells (028e) and their usual portion only sizes
+    // their own servings (one serving per eater in a batch, ADR-094). No gate: every cell the other
+    // member eats, mains and extras, must be byte-identical. Both ways.
+    fc.assert(
+      fc.property(
+        extrasArb.chain((inp) =>
+          fc.record({
+            inp: fc.constant(inp),
+            who: fc.constantFrom(...MEMBERS),
+            affinity: fc.option(tasteArb(inp), { nil: undefined }),
+            usualPortion: fc.option(fc.constantFrom(...PREF_SCALES), { nil: undefined }),
+          }),
+        ),
+        ({ inp, who, affinity, usualPortion }) => {
+          const twin = withEater(inp, who, {
+            ...(affinity === undefined ? {} : { affinity }),
+            ...(usualPortion === undefined ? {} : { usualPortion }),
+          });
+          const [a, b] = [run(inp), run(twin)];
+          const theirs = (w: WeekPlanDraft) =>
+            JSON.stringify(w.meals.filter((m) => m.eaters.includes(other(who))));
+          expect(theirs(b)).toBe(theirs(a));
+        },
+      ),
+      { numRuns: 1000 },
+    );
   });
 
   it('the arbitrary is not vacuous: a fixed sample serves batches across meals', () => {

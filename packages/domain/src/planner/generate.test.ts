@@ -966,14 +966,10 @@ describe.each([
         { role: 'starter', recipeId: 's-pot', leftoverOf: before.meals[0]?.key },
       ]);
       expect(alone(other)?.extras).toBeUndefined();
-      // Each keeps the rater's hidden dinner from the soup (their leftovers preference, or a
-      // weekly cap of 1 on a `smallOk` sensitivity, the cook already counts 1); its serving stays
-      // held, so Tuesday still gets none.
-      for (const o of [
-        { acceptsLeftovers: false },
-        { sensitivities: [{ id: 'soy', level: 'smallOk' }], smallOkWeeklyCap: 1 },
-      ] satisfies Partial<Eater>[] as Partial<Eater>[])
-        expect(otherOf(run(1, week, recipes, o))).toBe(otherOf(before));
+      // Declining leftovers keeps the rater's hidden dinner from the soup; its serving stays held,
+      // so Tuesday still gets none. (A capped soup never reaches the shared cook here at all, since
+      // the rater also eats alone: extras.test.ts, ADR-094.)
+      expect(otherOf(run(1, week, recipes, { acceptsLeftovers: false }))).toBe(otherOf(before));
     });
   },
 );

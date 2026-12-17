@@ -11,7 +11,7 @@ import {
   smallOkHit,
   type PreparedEater,
 } from './eligible';
-import { canBeMain, eaterPortion, EXTRA_TAG, mealNeed } from './extras';
+import { canBeMain, EXTRA_TAG, mealNeed } from './extras';
 import { isEarlier, leftoverRoot, leftoverState } from './leftovers';
 import {
   EXTRA_ROLES,
@@ -88,11 +88,9 @@ export function checkWeek(
     if (n > PLANNER_QUOTAS.maxLeftovers) overCap.add(m.key);
   }
 
-  // 032f: per extra batch, as `planExtras` counts it: the cook's eaters, then every home meal
-  // after it up to the reheated one whose eaters all ate the cook, served or not (so a batch's life
-  // depends on attendance alone). At most `maxLeftovers` such meals, never below zero servings.
-  const eaterById = new Map(input.eaters.map((e) => [e.memberId, e]));
-  const portionOf = (id: PersonId) => eaterPortion(eaterById.get(id));
+  // 032f: per extra batch, as `planExtras` counts it (one serving per eater): the cook's eaters,
+  // then every home meal after it up to the reheated one whose eaters all ate the cook, served or
+  // not (so a batch's life depends on attendance alone). At most `maxLeftovers` such meals, never below zero servings.
   const batchKey = (key: string, role: unknown) => `${key}\u0000${String(role)}`;
   const cellIdx = new Map(cells.map((c, i) => [c.key, i]));
   const extraBad = new Set<string>();
@@ -102,7 +100,7 @@ export function checkWeek(
       if (!x || typeof x !== 'object') continue;
       if (x.leftoverOf === null) {
         const r = recipes.get(x.recipeId);
-        if (r && r.servings - mealNeed(m.eaters, portionOf) < -FIT_EPSILON)
+        if (r && r.servings - mealNeed(m.eaters) < -FIT_EPSILON)
           extraBad.add(batchKey(m.key, x.role));
         continue;
       }
@@ -116,11 +114,11 @@ export function checkWeek(
       const to = cellIdx.get(m.key);
       // A missing or later cook is `badLeftover` below.
       if (!root || !r || from === undefined || to === undefined || to <= from) continue;
-      let left = r.servings - mealNeed(root.eaters, portionOf);
+      let left = r.servings - mealNeed(root.eaters);
       let n = 0;
       for (const c of cells.slice(from + 1, to + 1)) {
         if (c.kind === 'lunchbox' || !c.eaters.every((id) => root.eaters.includes(id))) continue;
-        left -= mealNeed(c.eaters, portionOf);
+        left -= mealNeed(c.eaters);
         n += 1;
       }
       if (n > PLANNER_QUOTAS.maxLeftovers) extraOverCap.add(batchKey(m.key, x.role));

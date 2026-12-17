@@ -30,7 +30,9 @@ export const canBeMain = (r: PlannerRecipe): boolean => !r.tags.includes(EXTRA_T
 
 /**
  * Servings of an extra one person takes at a meal (032f): one for a person with a plan (their main
- * is sized around it), their usual portion otherwise, 1 when unknown.
+ * is sized around it), their usual portion otherwise, 1 when unknown. Only for the person's own
+ * servings and the cook's totals: a batch's life counts one serving per eater (`mealNeed`), so no
+ * member's usual portion shows in which meals are cooked or reheated (ADR-094).
  */
 export function eaterPortion(e: Eater | undefined): number {
   if (!e || e.rules) return 1;
@@ -60,15 +62,15 @@ const shareEater = (
   b: { readonly eaters: readonly PersonId[] },
 ): boolean => a.eaters.some((id) => b.eaters.includes(id));
 
-/** Σ eater portions of a meal (`portionOf` per member). */
-export const mealNeed = (
-  eaters: readonly PersonId[],
-  portionOf: (memberId: PersonId) => number,
-): number => eaters.reduce((s, id) => s + portionOf(id), 0);
+/**
+ * Servings of a batch a meal holds (032f): one per eater, never their usual portion, which is
+ * private to its owner (031b, ADR-094).
+ */
+export const mealNeed = (eaters: readonly PersonId[]): number => eaters.length;
 
 /**
  * Servings left per extra batch (032f), counted as `planExtras` and `checkWeek` do: a batch is an
- * extra with `leftoverOf: null`; it feeds its cook's eaters and then holds Σ eater portions for
+ * extra with `leftoverOf: null`; it feeds its cook's eaters and then holds one serving per eater for
  * every later home meal (in `meals` order, which must be chronological) whose eaters all ate the
  * cook, up to its last reheated meal, served or not. Batches whose recipe has no known servings
  * are skipped. In `meals` order.
@@ -76,7 +78,6 @@ export const mealNeed = (
 export function extraBatches(
   meals: readonly WithExtras[],
   servingsOf: (recipeId: string) => number | undefined,
-  portionOf: (memberId: PersonId) => number,
 ): readonly ExtraBatch[] {
   const out: ExtraBatch[] = [];
   meals.forEach((m, i) => {
@@ -84,14 +85,14 @@ export function extraBatches(
       if (x.leftoverOf !== null) continue;
       const servings = servingsOf(x.recipeId);
       if (servings === undefined) continue;
-      let left = servings - mealNeed(m.eaters, portionOf);
+      let left = servings - mealNeed(m.eaters);
       let last = i;
       meals.forEach((d, j) => {
         if (d.extras?.some((y) => y.leftoverOf === m.key && y.role === x.role)) last = j;
       });
       for (const d of meals.slice(i + 1, last + 1))
         if (d.kind !== 'lunchbox' && d.eaters.every((id) => m.eaters.includes(id)))
-          left -= mealNeed(d.eaters, portionOf);
+          left -= mealNeed(d.eaters);
       out.push({ key: m.key, role: x.role, recipeId: x.recipeId, servings, left });
     }
   });
@@ -118,8 +119,9 @@ export interface ExtrasContext {
  * servings, its fridge (or freezer) days or `maxLeftovers` run out; no new batch starts on a meal
  * sharing an eater with one that lasts. Every later home meal whose eaters all ate the cook holds
  * its servings and counts as a dependent whether or not it is served, so neither member's private
- * data (on their own hidden meals) moves what the other's meals get (ADR-094). An extra goes to a meal only when every eater may eat it (hard constraints, `max` rules,
- * the `smallOk` cap, and for a plan eater some scale of the main with the extras within the band,
+ * data (on their own hidden meals) moves what the other's meals get (ADR-094). An extra goes to a
+ * meal only when every eater may eat it (hard constraints, `max` rules and the `smallOk` cap, see
+ * `capsOk`, and for a plan eater some scale of the main with the extras within the band,
  * safety 3); a reheated one needs every eater to accept leftovers and to have eaten its cook.
  */
 export function planExtras(ctx: ExtrasContext): ReadonlyMap<string, readonly PlannedExtra[]> {
@@ -128,8 +130,6 @@ export function planExtras(ctx: ExtrasContext): ReadonlyMap<string, readonly Pla
   const on = input.extras;
   if (!on || (!on.starter && !on.dessert)) return out;
 
-  const byId = new Map(input.eaters.map((e) => [e.memberId, e]));
-  const portionOf = (id: PersonId) => eaterPortion(byId.get(id));
   const accepts = acceptsOf(input.eaters);
   const recipeById = new Map(ctx.recipes.map((r) => [r.id, r]));
   // Every home meal, filled or not: a batch's life is judged on attendance alone (below).
@@ -146,7 +146,12 @@ export function planExtras(ctx: ExtrasContext): ReadonlyMap<string, readonly Pla
       return r ? [r] : [];
     });
 
-  /** Hard per-eater caps with the extra added: tag `max` rules and the weekly `smallOk` cap. */
+  /**
+   * Hard per-eater caps with the extra added: tag `max` rules and the weekly `smallOk` cap. The
+   * tally reads every cell the eater eats only when all of them are also eaten by everyone at `c`
+   * (always so on a lone cell); otherwise a capped extra is refused outright, so what one member's
+   * hidden meals hold never decides what a shared meal gets (ADR-094, as `covers` for mains).
+   */
   const capsOk = (p: PreparedEater, r: PlannerRecipe, c: MealCell): boolean => {
     const id = p.eater.memberId;
     const dishes = (x: MealCell) => {
@@ -154,10 +159,12 @@ export function planExtras(ctx: ExtrasContext): ReadonlyMap<string, readonly Pla
       return [...(main ? [main] : []), ...recipesOf(x.key)];
     };
     const mine = cells.filter((x) => x.eaters.includes(id));
+    const visible = mine.every((x) => c.eaters.every((e) => x.eaters.includes(e)));
     for (const rule of p.eater.rules?.rules ?? []) {
       if (rule.kind !== 'count' || rule.subject.type !== 'tag' || rule.max === undefined) continue;
       const tag = rule.subject.id;
       if (!r.tags.includes(tag)) continue;
+      if (!visible) return false;
       let n = 1;
       for (const x of mine)
         if (rule.per === 'week' || x.date === c.date)
@@ -165,6 +172,7 @@ export function planExtras(ctx: ExtrasContext): ReadonlyMap<string, readonly Pla
       if (n > rule.max) return false;
     }
     if (p.smallOk.size > 0 && smallOkHit(p, r)) {
+      if (!visible) return false;
       const cap = p.eater.smallOkWeeklyCap ?? SMALL_OK_WEEKLY_CAP_DEFAULT;
       let n = 1;
       for (const x of mine) n += dishes(x).filter((d) => smallOkHit(p, d)).length;
@@ -201,7 +209,7 @@ export function planExtras(ctx: ExtrasContext): ReadonlyMap<string, readonly Pla
     const batches: { root: MealCell; recipe: PlannerRecipe; left: number; deps: number }[] = [];
     let live: typeof batches = [];
     for (const c of home) {
-      const need = mealNeed(c.eaters, portionOf);
+      const need = mealNeed(c.eaters);
       let held = false;
       const still: typeof live = [];
       for (const b of live) {

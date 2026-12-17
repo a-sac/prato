@@ -84,11 +84,7 @@ describe('soup and dessert batches (032f AC11)', () => {
     const inp = noPlans();
     const w = run(inp);
     const servings = new Map(inp.recipes.map((r) => [r.id, r.servings]));
-    const batches = extraBatches(
-      w.meals,
-      (id) => servings.get(id),
-      () => 1,
-    );
+    const batches = extraBatches(w.meals, (id) => servings.get(id));
     expect(batches.length).toBeGreaterThan(0);
     for (const b of batches) expect(b.left).toBeGreaterThanOrEqual(0);
     expect(batches[0]).toEqual({
@@ -100,16 +96,16 @@ describe('soup and dessert batches (032f AC11)', () => {
     });
   });
 
-  it('a usual portion of 1.5 eats more of the batch', () => {
+  it('a usual portion never changes how long a batch lasts (one serving per eater, ADR-094)', () => {
+    const base = noPlans({ extras: { starter: true, dessert: false } });
     const inp = noPlans({
-      eaters: [eater('m-a'), eater('m-b', { usualPortion: 1.5 })],
+      eaters: [eater('m-a'), eater('m-b', { usualPortion: 2 })],
       extras: { starter: true, dessert: false },
     });
     const w = run(inp);
+    expect(JSON.stringify(w.meals)).toBe(JSON.stringify(run(base).meals));
     const byKey = new Map(w.meals.map((m) => [m.key, m]));
-    // 2.5 a meal: the cook and one more meal (5 of 6), then a new batch.
-    expect(extraOf(byKey.get(shared(0, 'dinner')), 'starter')?.leftoverOf).toBe(shared(0, 'lunch'));
-    expect(extraOf(byKey.get(shared(1, 'lunch')), 'starter')?.leftoverOf).toBeNull();
+    expect(extraOf(byKey.get(shared(1, 'lunch')), 'starter')?.leftoverOf).toBe(shared(0, 'lunch'));
     expect(checkWeek(w, inp).shared).toEqual([]);
   });
 
@@ -331,9 +327,78 @@ describe('eaterPortion and extraBatches (032f)', () => {
         m('b', [{ role: 'dessert', recipeId: 'd', leftoverOf: 'a' }]),
         m('c', [{ role: 'starter', recipeId: 'zz', leftoverOf: null }]),
       ],
-      (id) => (id === 'd' ? 3 : undefined),
-      (id) => (id === 'm-a' ? 1 : 0.5),
+      (id) => (id === 'd' ? 5 : undefined),
     );
-    expect(batches).toEqual([{ key: 'a', role: 'dessert', recipeId: 'd', servings: 3, left: 0 }]);
+    expect(batches).toEqual([{ key: 'a', role: 'dessert', recipeId: 'd', servings: 5, left: 1 }]);
+  });
+});
+
+describe('capped extras on shared meals (032f review, ADR-094)', () => {
+  // m-a lunches alone, dinners are shared. A soy dessert counts against m-a's smallOk cap.
+  const soyCake = recipe('d-soy', {
+    tags: ['dessert'],
+    protein: 'none',
+    servings: 6,
+    contains: ['soy'],
+    ingredients: [{ key: 'a', foodId: 'f-apple', grams: 600 }],
+  });
+  const dinners = Array.from({ length: 7 }, (_, i) =>
+    recipe(`d-${String(i)}`, { meals: ['dinner'], protein: i % 2 === 0 ? 'none' : 'legumes' }),
+  );
+  const lunches = Array.from({ length: 7 }, (_, i) =>
+    recipe(`l-${String(i)}`, { meals: ['lunch'], protein: i % 2 === 0 ? 'none' : 'legumes' }),
+  );
+  const soyLunch = recipe('l-soy', { meals: ['lunch'], protein: 'none', contains: ['soy'] });
+  const split = (blocked: readonly string[]) =>
+    noPlans({
+      recipes: [...dinners, ...lunches, soyLunch, dessert, soyCake],
+      extras: { starter: false, dessert: true },
+      affinity: {},
+      eaters: [
+        eater('m-a', {
+          sensitivities: [{ id: 'soy', level: 'smallOk' }],
+          smallOkWeeklyCap: 2,
+          blocked,
+        }),
+        eater('m-b'),
+      ],
+      days: days(['m-a', 'm-b'], () => ({ lunch: { diners: ['m-a'] } })),
+    });
+
+  it('what m-a’s hidden lunches hold never changes what a shared dinner gets', () => {
+    // The twin only blocks dishes that only m-a's own lunches can hold, so m-a's lunches turn to
+    // the soy dish (or stay unfilled).
+    const base = split([]);
+    const twin = split(lunches.map((r) => r.id));
+    const [a, b] = [run(base), run(twin)];
+    const mbEats = (w: WeekPlanDraft) =>
+      JSON.stringify(w.meals.filter((m) => m.eaters.includes('m-b')));
+    expect(a.meals.some((m) => m.recipeId === 'l-soy')).toBe(false);
+    expect(b.meals.some((m) => m.recipeId === 'l-soy')).toBe(true);
+    expect(mbEats(b)).toBe(mbEats(a));
+    for (const w of [a, b]) {
+      // A capped extra never reaches a meal shared with someone who also eats elsewhere.
+      for (const m of w.meals)
+        if (m.eaters.length > 1)
+          expect(m.extras?.some((x) => x.recipeId === 'd-soy')).not.toBe(true);
+      expect(w.meals.some((m) => m.extras?.some((x) => x.role === 'dessert'))).toBe(true);
+    }
+    expect(checkWeek(a, base)).toEqual({ shared: [], personal: {} });
+    expect(checkWeek(b, twin)).toEqual({ shared: [], personal: {} });
+  });
+
+  it('when every meal is shared the cap is counted and a capped extra can still be served', () => {
+    const inp = noPlans({
+      recipes: [...mains, soyCake],
+      extras: { starter: false, dessert: true },
+      eaters: [
+        eater('m-a', { sensitivities: [{ id: 'soy', level: 'smallOk' }], smallOkWeeklyCap: 2 }),
+        eater('m-b'),
+      ],
+    });
+    const w = run(inp);
+    const served = w.meals.filter((m) => m.extras?.some((x) => x.recipeId === 'd-soy'));
+    expect(served.length).toBe(2);
+    expect(checkWeek(w, inp)).toEqual({ shared: [], personal: {} });
   });
 });
