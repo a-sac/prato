@@ -1,0 +1,449 @@
+{
+  "start": "2027-01-04",
+  "days": [
+    {
+      "date": "2027-01-04",
+      "weekday": 0,
+      "holiday": false,
+      "away": false,
+      "meals": {
+        "lunch": {
+          "attendance": {
+            "m-a": { "value": "out", "source": "pattern" },
+            "m-b": { "value": "out", "source": "pattern" }
+          },
+          "diners": [],
+          "lunchboxes": [],
+          "out": ["m-a", "m-b"],
+          "cook": null,
+          "minutes": 0,
+          "quick": false
+        },
+        "dinner": {
+          "attendance": {
+            "m-a": { "value": "home", "source": "pattern" },
+            "m-b": { "value": "home", "source": "pattern" }
+          },
+          "diners": ["m-a", "m-b"],
+          "lunchboxes": [],
+          "out": [],
+          "cook": "m-a",
+          "minutes": 5,
+          "quick": true
+        }
+      }
+    },
+    {
+      "date": "2027-01-05",
+      "weekday": 1,
+      "holiday": false,
+      "away": false,
+      "meals": {
+        "lunch": {
+          "attendance": {
+            "m-a": { "value": "lunchbox", "source": "pattern" },
+            "m-b": { "value": "lunchbox", "source": "pattern" }
+          },
+          "diners": [],
+          "lunchboxes": ["m-a", "m-b"],
+          "out": [],
+          "cook": null,
+          "minutes": 0,
+          "quick": false
+        },
+        "dinner": {
+          "attendance": {
+            "m-a": { "value": "home", "source": "pattern" },
+            "m-b": { "value": "home", "source": "pattern" }
+          },
+          "diners": ["m-a", "m-b"],
+          "lunchboxes": [],
+          "out": [],
+          "cook": null,
+          "minutes": 0,
+          "quick": true
+        }
+      }
+    },
+    {
+      "date": "2027-01-06",
+      "weekday": 2,
+      "holiday": false,
+      "away": false,
+      "meals": {
+        "lunch": {
+          "attendance": {
+            "m-a": { "value": "home", "source": "pattern" },
+            "m-b": { "value": "home", "source": "pattern" }
+          },
+          "diners": ["m-a", "m-b"],
+          "lunchboxes": [],
+          "out": [],
+          "cook": null,
+          "minutes": 0,
+          "quick": true
+        },
+        "dinner": {
+          "attendance": {
+            "m-a": { "value": "home", "source": "pattern" },
+            "m-b": { "value": "home", "source": "pattern" }
+          },
+          "diners": ["m-a", "m-b"],
+          "lunchboxes": [],
+          "out": [],
+          "cook": null,
+          "minutes": 0,
+          "quick": true
+        }
+      }
+    },
+    {
+      "date": "2027-01-07",
+      "weekday": 3,
+      "holiday": false,
+      "away": false,
+      "meals": {
+        "lunch": {
+          "attendance": {
+            "m-a": { "value": "home", "source": "pattern" },
+            "m-b": { "value": "home", "source": "pattern" }
+          },
+          "diners": ["m-a", "m-b"],
+          "lunchboxes": [],
+          "out": [],
+          "cook": null,
+          "minutes": 0,
+          "quick": true
+        },
+        "dinner": {
+          "attendance": {
+            "m-a": { "value": "home", "source": "pattern" },
+            "m-b": { "value": "home", "source": "pattern" }
+          },
+          "diners": ["m-a", "m-b"],
+          "lunchboxes": [],
+          "out": [],
+          "cook": null,
+          "minutes": 0,
+          "quick": true
+        }
+      }
+    },
+    {
+      "date": "2027-01-08",
+      "weekday": 4,
+      "holiday": false,
+      "away": false,
+      "meals": {
+        "lunch": {
+          "attendance": {
+            "m-a": { "value": "home", "source": "pattern" },
+            "m-b": { "value": "home", "source": "pattern" }
+          },
+          "diners": ["m-a", "m-b"],
+          "lunchboxes": [],
+          "out": [],
+          "cook": null,
+          "minutes": 0,
+          "quick": true
+        },
+        "dinner": {
+          "attendance": {
+            "m-a": { "value": "home", "source": "pattern" },
+            "m-b": { "value": "home", "source": "pattern" }
+          },
+          "diners": ["m-a", "m-b"],
+          "lunchboxes": [],
+          "out": [],
+          "cook": null,
+          "minutes": 0,
+          "quick": true
+        }
+      }
+    },
+    {
+      "date": "2027-01-09",
+      "weekday": 5,
+      "holiday": false,
+      "away": false,
+      "meals": {
+        "lunch": {
+          "attendance": {
+            "m-a": { "value": "home", "source": "pattern" },
+            "m-b": { "value": "home", "source": "pattern" }
+          },
+          "diners": ["m-a", "m-b"],
+          "lunchboxes": [],
+          "out": [],
+          "cook": null,
+          "minutes": 0,
+          "quick": true
+        },
+        "dinner": {
+          "attendance": {
+            "m-a": { "value": "home", "source": "pattern" },
+            "m-b": { "value": "home", "source": "pattern" }
+          },
+          "diners": ["m-a", "m-b"],
+          "lunchboxes": [],
+          "out": [],
+          "cook": null,
+          "minutes": 0,
+          "quick": true
+        }
+      }
+    },
+    {
+      "date": "2027-01-10",
+      "weekday": 6,
+      "holiday": false,
+      "away": false,
+      "meals": {
+        "lunch": {
+          "attendance": {
+            "m-a": { "value": "home", "source": "pattern" },
+            "m-b": { "value": "home", "source": "pattern" }
+          },
+          "diners": ["m-a", "m-b"],
+          "lunchboxes": [],
+          "out": [],
+          "cook": null,
+          "minutes": 0,
+          "quick": true
+        },
+        "dinner": {
+          "attendance": {
+            "m-a": { "value": "home", "source": "pattern" },
+            "m-b": { "value": "home", "source": "pattern" }
+          },
+          "diners": ["m-a", "m-b"],
+          "lunchboxes": [],
+          "out": [],
+          "cook": null,
+          "minutes": 0,
+          "quick": true
+        }
+      }
+    }
+  ],
+  "household": {
+    "equipment": [],
+    "rhythm": { "kind": "everyMeal", "batchDays": [0], "fridgeDays": 1, "useFreezer": false }
+  },
+  "eaters": [
+    {
+      "memberId": "m-a",
+      "rules": null,
+      "dayTypes": ["rest", "rest", "rest", "rest", "rest", "rest", "rest"],
+      "sensitivities": [],
+      "avoidTags": [],
+      "blocked": [],
+      "excludedFoodIds": [],
+      "smallOkWeeklyCap": null,
+      "personalSlots": null
+    },
+    {
+      "memberId": "m-b",
+      "rules": {
+        "groups": [
+          {
+            "id": "cereais",
+            "name": "Cereais",
+            "equivalents": [
+              { "food": "Arroz", "grams": 100, "foodId": "f-rice" },
+              { "food": "P\u00e3o", "grams": 50, "foodId": "f-bread" },
+              { "food": "Batata", "grams": 150, "foodId": "f-potato" }
+            ]
+          },
+          {
+            "id": "proteina",
+            "name": "Prote\u00edna",
+            "equivalents": [
+              { "food": "Peixe", "grams": 120, "foodId": "f-fish" },
+              { "food": "Frango", "grams": 100, "foodId": "f-chicken" }
+            ]
+          },
+          {
+            "id": "ovos",
+            "name": "Ovos",
+            "equivalents": [{ "food": "Ovo", "grams": 55, "foodId": "f-egg" }]
+          },
+          {
+            "id": "horticolas",
+            "name": "Hort\u00edcolas",
+            "equivalents": [{ "food": "Legumes", "grams": 150, "foodId": "f-veg" }]
+          },
+          {
+            "id": "gordura",
+            "name": "Gordura",
+            "equivalents": [{ "food": "Azeite", "grams": 10, "foodId": "f-oil" }]
+          },
+          {
+            "id": "sem-mapa",
+            "name": "Sem mapa",
+            "equivalents": [{ "food": "Coisa", "grams": 30 }]
+          }
+        ],
+        "slots": [
+          {
+            "kind": "lunch",
+            "dayTypes": ["rest", "training"],
+            "exchanges": [
+              { "groupId": "cereais", "portions": 2 },
+              { "groupId": "proteina", "portions": 1 },
+              { "groupId": "gordura", "portions": 1 }
+            ]
+          },
+          {
+            "kind": "dinner",
+            "dayTypes": ["rest"],
+            "exchanges": [
+              { "groupId": "proteina", "portions": 1 },
+              { "groupId": "horticolas", "portions": 1 }
+            ]
+          }
+        ],
+        "daily": { "rest": {} },
+        "rules": [
+          {
+            "kind": "count",
+            "id": "massa-dia",
+            "subject": { "type": "tag", "id": "pasta" },
+            "per": "day",
+            "max": 1,
+            "text": "Massa no m\u00e1ximo 1 vez por dia"
+          },
+          {
+            "kind": "count",
+            "id": "fritos-semana",
+            "subject": { "type": "tag", "id": "fried" },
+            "per": "week",
+            "max": 1,
+            "text": "Fritos no m\u00e1ximo 1 vez por semana"
+          }
+        ],
+        "tolerance": { "pct": 0.1 }
+      },
+      "dayTypes": ["training", "rest", "rest", "rest", "rest", "rest", "rest"],
+      "sensitivities": [],
+      "avoidTags": [],
+      "blocked": [],
+      "excludedFoodIds": [],
+      "smallOkWeeklyCap": null,
+      "personalSlots": null
+    }
+  ],
+  "recipes": [
+    {
+      "id": "bank:r-000",
+      "known": false,
+      "meals": ["dinner"],
+      "totalMinutes": 0,
+      "equipment": [],
+      "contains": [],
+      "tags": [],
+      "protein": "fish",
+      "servings": 1,
+      "ingredients": [],
+      "activeMinutes": 0
+    },
+    {
+      "id": "bank:r-001",
+      "known": false,
+      "meals": ["dinner"],
+      "totalMinutes": 0,
+      "equipment": [],
+      "contains": [],
+      "tags": [],
+      "protein": "fish",
+      "servings": 1,
+      "ingredients": [],
+      "activeMinutes": 0
+    },
+    {
+      "id": "bank:r-002",
+      "known": false,
+      "meals": ["lunch"],
+      "totalMinutes": 0,
+      "equipment": [],
+      "contains": [],
+      "tags": [],
+      "protein": "fish",
+      "servings": 1,
+      "ingredients": [],
+      "activeMinutes": 0
+    },
+    {
+      "id": "bank:r-003",
+      "known": false,
+      "meals": ["dinner"],
+      "totalMinutes": 0,
+      "equipment": [],
+      "contains": [],
+      "tags": [],
+      "protein": "fish",
+      "servings": 1,
+      "ingredients": [],
+      "activeMinutes": 0
+    },
+    {
+      "id": "r-004",
+      "known": true,
+      "meals": ["lunch", "dinner"],
+      "totalMinutes": 0,
+      "equipment": [],
+      "contains": [],
+      "tags": ["packable", "fried"],
+      "protein": "fish",
+      "servings": 1,
+      "ingredients": [{ "key": "i-0", "foodId": "f-rice", "grams": 440.1 }],
+      "activeMinutes": 0
+    },
+    {
+      "id": "bank:r-005",
+      "known": false,
+      "meals": ["dinner"],
+      "totalMinutes": 0,
+      "equipment": [],
+      "contains": [],
+      "tags": [],
+      "protein": "fish",
+      "servings": 1,
+      "ingredients": [],
+      "activeMinutes": 0
+    }
+  ],
+  "categoryOfFood": {
+    "f-rice": "cereals-tubers",
+    "f-bread": "cereals-tubers",
+    "f-potato": "cereals-tubers",
+    "f-fish": "meat-fish-eggs",
+    "f-chicken": "meat-fish-eggs",
+    "f-egg": "meat-fish-eggs",
+    "f-beans": "legumes",
+    "f-apple": "fruit",
+    "f-veg": "vegetables",
+    "f-oil": "fats-oils",
+    "f-cheese": "dairy",
+    "f-salt": "other"
+  },
+  "containsOfFood": {
+    "f-rice": [],
+    "f-bread": ["gluten"],
+    "f-potato": [],
+    "f-fish": ["fish"],
+    "f-chicken": [],
+    "f-egg": ["eggs"],
+    "f-beans": [],
+    "f-apple": [],
+    "f-veg": [],
+    "f-oil": [],
+    "f-cheese": ["milk"],
+    "f-salt": []
+  },
+  "seed": 0,
+  "novelty": { "maxNew": 0, "strict": true },
+  "recent": [],
+  "affinity": {},
+  "fixed": []
+}
